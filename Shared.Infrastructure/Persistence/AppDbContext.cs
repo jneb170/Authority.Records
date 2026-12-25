@@ -92,6 +92,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ViolationFact> ViolationFacts => Set<ViolationFact>();
     public DbSet<ClearanceFact> ClearanceFacts => Set<ClearanceFact>();
     public DbSet<CaseFact> CaseFacts => Set<CaseFact>();
+    public DbSet<ReportFactArea> ReportFactAreas => Set<ReportFactArea>();
     public DbSet<ReportFactsQueueEntry> ReportFactsQueue => Set<ReportFactsQueueEntry>();
     public DbSet<ReportFactsState> ReportFactsStates => Set<ReportFactsState>();
 
@@ -1887,6 +1888,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         ApplyReportFactFilters<ViolationFact>(modelBuilder);
         ApplyReportFactFilters<ClearanceFact>(modelBuilder);
         ApplyReportFactFilters<CaseFact>(modelBuilder);
+        ApplyReportFactFilters<ReportFactArea>(modelBuilder);
         ApplyReportFactFilters<ReportFactsQueueEntry>(modelBuilder);
         ApplyReportFactFilters<ReportFactsState>(modelBuilder);
 

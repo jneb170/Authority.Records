@@ -63,6 +63,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         [typeof(VictimFact)] = "a report fact, written by the fact builder",
         [typeof(ClearanceFact)] = "a report fact, written by the fact builder",
         [typeof(CaseFact)] = "a report fact, written by the fact builder",
+        [typeof(ReportFactArea)] = "a report fact, written by the fact builder",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStamp)] = "which beat and district the draft was in, written with it and by the background job (1.12, D19)",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory)] = "what an area said before a re-derive changed it (1.12, D22), written with it",
     };

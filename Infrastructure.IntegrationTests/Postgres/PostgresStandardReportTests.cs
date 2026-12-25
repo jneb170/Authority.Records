@@ -52,7 +52,7 @@ public sealed class PostgresStandardReportTests : IDisposable
     [PostgresFact]
     public async Task Every_report_and_choice_runs_and_drills_down_on_postgres()
     {
-        await SeedAsync();
+        var layer = new ReportAreaLayer(await SeedAsync(), "Beats");
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
         var year = new ReportParameters { From = today.AddDays(-364), To = today, Comparison = ReportComparison.Both };
 
@@ -60,7 +60,8 @@ public sealed class PostgresStandardReportTests : IDisposable
         Assert.Equal(2m, offenses.Total!.Cells.Single().Value);
 
         var runs = 0;
-        foreach (var report in StandardReports.All)
+        // With the agency's beats among the choices, as the catalog offers them (roadmap 1.12, D24).
+        foreach (var report in StandardReports.All.Select(r => r.With([layer])))
         {
             foreach (var rows in report.Rows)
             foreach (var columns in report.Columns)
@@ -92,6 +93,15 @@ public sealed class PostgresStandardReportTests : IDisposable
         Assert.Equal(1m, (await RunAsync(StandardReports.Offenses, year with { Areas = ["78701"], Codes = ["13B"], OwningUnitIds = [] }))
             .Total!.Cells[^1].Value);
         await RunAsync(StandardReports.Clearance, year with { Columns = ReportDimensions.Period });
+
+        var byBeat = await RunAsync(StandardReports.Offenses, year with { Rows = layer.Key, Columns = ReportDimensions.None });
+        Assert.Equal([("A7", "a7 (Downtown)", 2m), (ReportLabels.NoLocation, "No location", 0m)],
+            byBeat.Rows.Select(r => (r.Key, r.Label, r.Cells.Single().Value ?? 0m)));
+        Assert.Equal(2m, (await RunAsync(StandardReports.Offenses, year with { Columns = ReportDimensions.None, AreaLayerId = layer.Id, Areas = ["a7"] }))
+            .Total!.Cells.Single().Value);
+        await using (var app = Database.CreateAppContext())
+            Assert.Contains((await new GetReportCatalogHandler(app, Reader, Tenant).Handle(new GetReportCatalogQuery(), default)).Standard,
+                r => r.AreaLayers.Any(l => l.Id == layer.Id));
 
         await using (var app = Database.CreateAppContext())
         {
@@ -144,9 +154,13 @@ public sealed class PostgresStandardReportTests : IDisposable
         }
     }
 
-    private async Task SeedAsync()
+    /// <summary>A layer of one beat, a report and an arrest in it, and their facts.</summary>
+    private async Task<Guid> SeedAsync()
     {
         var context = new Editor(Guid.NewGuid());
+        var layer = await PostgresAreas.LayerAsync(Database, usableInPublicOutputs: false,
+            "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"C\":\"a7\",\"N\":\"Downtown\"},"
+            + "\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-98,30],[-97,30],[-97,31],[-98,31],[-98,30]]]}}]}");
         await using (var app = Database.CreateAppContext())
         {
             var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
@@ -191,9 +205,10 @@ public sealed class PostgresStandardReportTests : IDisposable
             await using var app = Database.CreateAppContext();
             await ReportFactsWork.RunAsync(app, Database.TenantId, DateTime.UtcNow, refresh: true, default);
             if (await ReportFactsReadiness.ReadAsync(app, Database.AgencyId, default) == ReportFactsStatus.Ready)
-                return;
+                return layer;
         }
         Assert.Fail("The first fill did not finish.");
+        return layer;
     }
 
     private async Task<ReportResult> RunAsync(string key, ReportParameters parameters)

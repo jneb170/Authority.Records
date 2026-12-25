@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Reports.Facts;
 /// Writes one record's report fact rows from the record as it stands now (roadmap 1.21, D33): an incident's
 /// <see cref="IncidentFact"/>, <see cref="OffenseFact"/>, <see cref="VictimFact"/> and <see cref="ClearanceFact"/> rows,
 /// an arrest's <see cref="ArrestFact"/> and <see cref="ArrestChargeFact"/> rows, a citation's <see cref="CitationFact"/>
-/// and <see cref="ViolationFact"/> rows, and a case's <see cref="CaseFact"/>. The projector and the worker's fill and
+/// and <see cref="ViolationFact"/> rows, a case's <see cref="CaseFact"/>, and the first three's <see cref="ReportFactArea"/> rows. The projector and the worker's fill and
 /// refresh call the same builder, so the two cannot disagree; the event that asked is used only to find the record.
 /// <para>
 /// A record that is not reportable (a draft, a voided incident, an arrest still in Draft, a citation not issued, a deleted
@@ -44,9 +44,10 @@ internal static class ReportFactBuilder
     /// 2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17). 3: the hundred block of a
     /// location whose street number was typed into its street name (1.21 PR 9, the spec's Review, PR 3 item 12). 4: an incident
     /// with no occurred time counts on the date it was reported, before the date it was entered (post-MVP item 2). 5: an
-    /// intersection's masked location is its two streets (1.12 PR 2, D24).
+    /// intersection's masked location is its two streets (1.12 PR 2, D24). 6: the area of each of the agency's layers an incident, an
+    /// arrest or a citation is in (1.12 PR 6b, D24).
     /// </remarks>
-    public const int Version = 5;
+    public const int Version = 6;
 
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>
@@ -69,7 +70,8 @@ internal static class ReportFactBuilder
                 await StageAsync(db, db.IncidentFacts, f => f.IncidentId == incidentId, rows.Incident, f => f.IncidentId, touched, ct)
                 | await StageAsync(db, db.OffenseFacts, f => f.IncidentId == incidentId, rows.Offenses, f => (f.IncidentId, f.OffenseCode), touched, ct)
                 | await StageAsync(db, db.VictimFacts, f => f.IncidentId == incidentId, rows.Victims, f => (f.VictimId, f.OffenseCode), touched, ct)
-                | await StageAsync(db, db.ClearanceFacts, f => f.IncidentId == incidentId, rows.Clearances, f => (f.IncidentId, f.SourceId), touched, ct),
+                | await StageAsync(db, db.ClearanceFacts, f => f.IncidentId == incidentId, rows.Clearances, f => (f.IncidentId, f.SourceId), touched, ct)
+                | await StageAreasAsync(db, incidentId, rows.Areas, touched, ct),
             cancellationToken);
     }
 
@@ -80,7 +82,8 @@ internal static class ReportFactBuilder
             ct => ReadArrestAsync(db, arrestId, ct),
             async (rows, touched, ct) =>
                 await StageAsync(db, db.ArrestFacts, f => f.ArrestId == arrestId, rows.Arrest, f => f.ArrestId, touched, ct)
-                | await StageAsync(db, db.ArrestChargeFacts, f => f.ArrestId == arrestId, rows.Charges, f => (f.ArrestId, f.ChargeId), touched, ct),
+                | await StageAsync(db, db.ArrestChargeFacts, f => f.ArrestId == arrestId, rows.Charges, f => (f.ArrestId, f.ChargeId), touched, ct)
+                | await StageAreasAsync(db, arrestId, rows.Areas, touched, ct),
             cancellationToken);
     }
 
@@ -91,7 +94,8 @@ internal static class ReportFactBuilder
             ct => ReadCitationAsync(db, citationId, ct),
             async (rows, touched, ct) =>
                 await StageAsync(db, db.CitationFacts, f => f.CitationId == citationId, rows.Citation, f => f.CitationId, touched, ct)
-                | await StageAsync(db, db.ViolationFacts, f => f.CitationId == citationId, rows.Violations, f => (f.CitationId, f.ChargeId), touched, ct),
+                | await StageAsync(db, db.ViolationFacts, f => f.CitationId == citationId, rows.Violations, f => (f.CitationId, f.ChargeId), touched, ct)
+                | await StageAreasAsync(db, citationId, rows.Areas, touched, ct),
             cancellationToken);
     }
 
@@ -201,6 +205,10 @@ internal static class ReportFactBuilder
             set.Remove(stale);
         return true;
     }
+
+    private static Task<bool> StageAreasAsync(
+        IApplicationDbContext db, Guid recordId, IReadOnlyList<ReportFactArea> wanted, List<object> touched, CancellationToken cancellationToken) =>
+        StageAsync(db, db.ReportFactAreas, f => f.RecordId == recordId, wanted, f => f.LayerId, touched, cancellationToken);
 
     private static void Forget(IApplicationDbContext db, List<object> touched)
     {
@@ -359,7 +367,8 @@ internal static class ReportFactBuilder
             .ToList();
 
         var clearanceRows = await ReadClearancesAsync(db, incident, cancellationToken);
-        return new IncidentRows([incidentRow], offenseRows, victimRows, clearanceRows);
+        return new IncidentRows(
+            [incidentRow], offenseRows, victimRows, clearanceRows, await ReadAreasAsync(db, ReportFactRecordTypes.Incident, incidentId, cancellationToken));
     }
 
     /// <summary>
@@ -536,7 +545,7 @@ internal static class ReportFactBuilder
                 DpsOffenseCode = agency.State.HasDpsOffenseCodeList ? c.DpsOffenseCode : null,
             }))
             .ToList();
-        return new ArrestRows([arrestRow], chargeRows);
+        return new ArrestRows([arrestRow], chargeRows, await ReadAreasAsync(db, ReportFactRecordTypes.Arrest, arrestId, cancellationToken));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -611,8 +620,35 @@ internal static class ReportFactBuilder
                 DpsOffenseCode = agency.State.HasDpsOffenseCodeList ? c.DpsOffenseCode : null,
             }))
             .ToList();
-        return new CitationRows([citationRow], violationRows);
+        return new CitationRows([citationRow], violationRows, await ReadAreasAsync(db, ReportFactRecordTypes.Citation, citationId, cancellationToken));
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Areas
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The areas the record is stamped in (roadmap 1.12, D24), one for each of the agency's layers. The save of a record stamps it before it asks for
+    /// its facts, and the job that stamps records later queues them for theirs (<c>ReportStampWork</c>).
+    /// </summary>
+    private static async Task<List<ReportFactArea>> ReadAreasAsync(
+        IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken) =>
+        (await db.ReportAreaStamps.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(s => s.OwnerType == recordType && s.OwnerId == recordId)
+            .OrderBy(s => s.LayerId)
+            .Select(s => new { s.LayerId, s.JurisdictionId, s.AgencyId, s.AreaCode, s.Method, s.Retro })
+            .ToListAsync(cancellationToken))
+        .ConvertAll(s => new ReportFactArea
+        {
+            RecordId = recordId,
+            LayerId = s.LayerId,
+            RecordType = recordType,
+            JurisdictionId = s.JurisdictionId,
+            AgencyId = s.AgencyId,
+            AreaCode = AreaKeys.Code(s.AreaCode),
+            Method = s.Method,
+            Retro = s.Retro,
+        });
 
     /// <summary>
     /// D16: the officer's name record, else the badge or identifier trimmed and upper-cased, else null ("Not recorded").
@@ -900,27 +936,32 @@ internal static class ReportFactBuilder
         IReadOnlyList<IncidentFact> Incident,
         IReadOnlyList<OffenseFact> Offenses,
         IReadOnlyList<VictimFact> Victims,
-        IReadOnlyList<ClearanceFact> Clearances) : IFactRows<IncidentRows>
+        IReadOnlyList<ClearanceFact> Clearances,
+        IReadOnlyList<ReportFactArea> Areas) : IFactRows<IncidentRows>
     {
-        public static IncidentRows None => new([], [], [], []);
+        public static IncidentRows None => new([], [], [], [], []);
 
         public bool SameAs(IncidentRows other) =>
             Incident.SequenceEqual(other.Incident) && Offenses.SequenceEqual(other.Offenses)
-            && Victims.SequenceEqual(other.Victims) && Clearances.SequenceEqual(other.Clearances);
+            && Victims.SequenceEqual(other.Victims) && Clearances.SequenceEqual(other.Clearances) && Areas.SequenceEqual(other.Areas);
     }
 
-    private sealed record ArrestRows(IReadOnlyList<ArrestFact> Arrest, IReadOnlyList<ArrestChargeFact> Charges) : IFactRows<ArrestRows>
+    private sealed record ArrestRows(
+        IReadOnlyList<ArrestFact> Arrest, IReadOnlyList<ArrestChargeFact> Charges, IReadOnlyList<ReportFactArea> Areas) : IFactRows<ArrestRows>
     {
-        public static ArrestRows None => new([], []);
+        public static ArrestRows None => new([], [], []);
 
-        public bool SameAs(ArrestRows other) => Arrest.SequenceEqual(other.Arrest) && Charges.SequenceEqual(other.Charges);
+        public bool SameAs(ArrestRows other) =>
+            Arrest.SequenceEqual(other.Arrest) && Charges.SequenceEqual(other.Charges) && Areas.SequenceEqual(other.Areas);
     }
 
-    private sealed record CitationRows(IReadOnlyList<CitationFact> Citation, IReadOnlyList<ViolationFact> Violations) : IFactRows<CitationRows>
+    private sealed record CitationRows(
+        IReadOnlyList<CitationFact> Citation, IReadOnlyList<ViolationFact> Violations, IReadOnlyList<ReportFactArea> Areas) : IFactRows<CitationRows>
     {
-        public static CitationRows None => new([], []);
+        public static CitationRows None => new([], [], []);
 
-        public bool SameAs(CitationRows other) => Citation.SequenceEqual(other.Citation) && Violations.SequenceEqual(other.Violations);
+        public bool SameAs(CitationRows other) =>
+            Citation.SequenceEqual(other.Citation) && Violations.SequenceEqual(other.Violations) && Areas.SequenceEqual(other.Areas);
     }
 
     private sealed record CaseRows(IReadOnlyList<CaseFact> Case) : IFactRows<CaseRows>
@@ -934,7 +975,7 @@ internal static class ReportFactBuilder
 /// <summary>
 /// The area keys a fact row is grouped by (D6), the same for every spelling of one area: a ZIP code by its five digits
 /// ("78701-1234", "787011234" and "78701 " are "78701"), anything else trimmed and upper-cased; a city with its spaces collapsed and
-/// upper-cased ("Austin" and "AUSTIN " are "AUSTIN").
+/// upper-cased ("Austin" and "AUSTIN " are "AUSTIN"); an area of a layer by its code, upper-cased (1.12, D24).
 /// </summary>
 internal static class AreaKeys
 {
@@ -955,6 +996,8 @@ internal static class AreaKeys
         var words = city?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
         return words.Length == 0 ? null : string.Join(' ', words).ToUpperInvariant();
     }
+
+    public static string? Code(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 }
 
 /// <summary>

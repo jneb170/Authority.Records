@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Areas;
 
@@ -100,11 +101,13 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
     /// <summary>
     /// Stages and saves the reports' areas, some at a time, each of them read again once it is held, and the layer's versions with them: what
     /// was read before may have changed since. Boundaries put in force while a pass goes on would else be missed for good, since a stamp
-    /// never follows them of itself. Returns how many areas were staged.
+    /// never follows them of itself. The statistics' copy of each area (<see cref="ReportFactArea"/>) is queued with it, in the same save: no event
+    /// of the report tells them that it changed. Returns how many areas were staged.
     /// </summary>
     private async Task<int> SaveAsync(
         IReadOnlyList<(string OwnerType, Guid OwnerId)> reports,
-        Func<IReadOnlyList<StampedReport>, IReadOnlyList<AreaLayerVersion>, CancellationToken, Task<int>> stage, CancellationToken cancellationToken)
+        Func<IReadOnlyList<StampedReport>, IReadOnlyList<AreaLayerVersion>, CancellationToken, Task<IReadOnlyList<StampedReport>>> stage,
+        CancellationToken cancellationToken)
     {
         var staged = 0;
         foreach (var some in reports.Chunk(AtOnce))
@@ -113,7 +116,11 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
             await db.SaveReportAreasAsync(some, async (held, token) =>
             {
                 there = held;
-                staged += await stage(await ReportsToStamp.ReadAgainAsync(db, held, agency.TimeZone, token), await VersionsAsync(token), token);
+                var placed = await stage(await ReportsToStamp.ReadAgainAsync(db, held, agency.TimeZone, token), await VersionsAsync(token), token);
+                staged += placed.Count;
+                // A field contact is in no statistics.
+                foreach (var report in placed.Where(r => ReportFactRecordTypes.Records.Contains(r.OwnerType)))
+                    db.ReportFactsQueue.Add(new(report.JurisdictionId, report.AgencyId, report.OwnerType, report.OwnerId, nowUtc));
             }, cancellationToken);
             db.DetachAllTracked();
             if (there.Count < some.Length)

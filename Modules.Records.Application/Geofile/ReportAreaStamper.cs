@@ -63,8 +63,8 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
             .ToList();
     }
 
-    /// <summary>Stages each stamp that is due. Returns how many there were.</summary>
-    public async Task<int> StageAsync(
+    /// <summary>Stages each stamp that is due. Returns the report of each.</summary>
+    public async Task<IReadOnlyList<StampedReport>> StageAsync(
         IReadOnlyList<StampedReport> reports, IReadOnlyList<IReadOnlyList<AreaLayerVersion>> layers, CancellationToken cancellationToken)
     {
         var places = await PlacesAsync(reports, cancellationToken);
@@ -86,14 +86,14 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
             else
                 stamp.Place(report, version, locationVersion, placement, name, nowUtc);
         }
-        return due.Count;
+        return due.ConvertAll(d => d.Report);
     }
 
     /// <summary>
     /// Stages the reports' stamps in one layer by the versions for their days as they are now (D22), each that changes with what it said
-    /// before. One missing is left to the job that stamps reports. Returns how many changed.
+    /// before. One missing is left to the job that stamps reports. Returns the reports it staged.
     /// </summary>
-    public async Task<int> StageRederivedAsync(
+    public async Task<IReadOnlyList<StampedReport>> StageRederivedAsync(
         IReadOnlyList<StampedReport> reports, IReadOnlyList<AreaLayerVersion> layer, Guid runId, CancellationToken cancellationToken)
     {
         var places = await PlacesAsync(reports, cancellationToken);
@@ -102,19 +102,17 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
             .Where(r => stamps.ContainsKey((r.OwnerType, r.OwnerId, layer[0].LayerId)))
             .Select(r => new DueReport(r, stamps[(r.OwnerType, r.OwnerId, layer[0].LayerId)], AreaLayerVersion.ForReportOn(layer, r.EventDate)!))
             .ToList();
-        var changed = 0;
+        var staged = new List<StampedReport>();
         foreach (var (report, stamp, version, placement, name) in await PlaceAsync(all, places, cancellationToken))
         {
             if (!stamp!.Says(version, placement))
-            {
                 db.ReportAreaStampHistory.Add(new(stamp, runId, nowUtc));
-                changed++;
-            }
             else if (!ReportAreaStamp.IsDue(stamp, report, PlaceOf(report, places)?.ContentVersion))
                 continue;
             stamp.Place(report, version, PlaceOf(report, places)?.ContentVersion, placement, name, nowUtc);
+            staged.Add(report);
         }
-        return changed;
+        return staged;
     }
 
     private async Task<Dictionary<(string, Guid, Guid), ReportAreaStamp>> StampsAsync(
@@ -195,7 +193,7 @@ public static class SavedReportAreas
         var layers = await AgencyAreaLayers.ReadAsync(db, agencyId, nowUtc, cancellationToken);
         return layers.Layers.Count == 0
             ? 0
-            : await new ReportAreaStamper(db, nowUtc).StageAsync(
-                await ReportsToStamp.ReadAgainAsync(db, reports, layers.TimeZone, cancellationToken), layers.Layers, cancellationToken);
+            : (await new ReportAreaStamper(db, nowUtc).StageAsync(
+                await ReportsToStamp.ReadAgainAsync(db, reports, layers.TimeZone, cancellationToken), layers.Layers, cancellationToken)).Count;
     }
 }

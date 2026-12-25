@@ -376,6 +376,7 @@ public interface IApplicationDbContext
     DbSet<Reports.Facts.ViolationFact> ViolationFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ClearanceFact> ClearanceFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.CaseFact> CaseFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ReportFactArea> ReportFactAreas => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsQueueEntry> ReportFactsQueue => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsState> ReportFactsStates => throw new NotSupportedException("This context has no report facts.");
 

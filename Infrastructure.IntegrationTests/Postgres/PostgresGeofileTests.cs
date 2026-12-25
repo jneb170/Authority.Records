@@ -8,10 +8,13 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Locations;
+using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.Locations.Queries.GetLocationAreas;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -109,6 +112,12 @@ public sealed class PostgresGeofileTests : IDisposable
         }
         Assert.Equal((0, 1, 2), await PassAsync());
 
+        foreach (var location in made)
+            await RunAsync(async db =>
+            {
+                await LocationReadModelSync.SyncAsync(db, location.Id, default);
+                return await db.SaveChangesAsync();
+            });
         await using var after = Database.CreateAppContext();
         var stored = (await after.LocationAreaAssignments.AsNoTracking().ToListAsync()).ToLookup(a => a.LocationId);
         Assert.Equal([(layer.Id, "Polygon", "101"), (streets.Id, "OutsideAreas", null)], await ToldAsync(made[0].Id));
@@ -126,6 +135,10 @@ public sealed class PostgresGeofileTests : IDisposable
         {
             var told = (await RunAsync(db => new GetLocationAreasHandler(db, Tenant, Clock).Handle(new(locationId), default)))!.Select(a => (a.LayerId, a.Method, a.AreaCode)).ToList();
             Assert.Equal(told.Order(), stored[locationId].Select(a => (a.LayerId, a.Method, a.AreaCode)).Order());
+            // The Locations list finds it by each area it is in (D24).
+            foreach (var (layerId, _, code) in told.Where(a => a.AreaCode is not null))
+                Assert.Contains(locationId, (await RunAsync(db => new GetLocationsPageHandler(db, Tenant, new TestCurrentUser()).Handle(
+                    new(AreaLayerId: layerId, AreaCode: code!.ToLowerInvariant()), default))).Items.Select(l => l.Id));
             return told;
         }
     }
@@ -264,13 +277,32 @@ public sealed class PostgresGeofileTests : IDisposable
     [PostgresFact]
     public async Task The_job_can_hold_every_kind_of_report_and_holds_none_that_is_not_there()
     {
+        var place = await PlaceAsync(-96.75);
+        (string Type, Guid Id)[] there =
+        [
+            (RestrictableRecordTypes.Incident, await ReportAsync(place)),
+            .. await RunAsync(async db =>
+            {
+                var arrest = new ArrestFactory().Create(Database.TenantId, Database.AgencyId, null, new DateTime(2025, 3, 11, 9, 0, 0), "AR-1");
+                var citation = new Citation(Database.TenantId, Database.AgencyId, "Speeding", new DateTime(2025, 3, 12), "CT-1");
+                var contact = TestFieldContacts.New(
+                    Database.TenantId, Database.AgencyId, place, Guid.NewGuid(), new DateTime(2025, 3, 13, 18, 0, 0), TestFieldContacts.Unidentified(30, 40));
+                db.AddRange(arrest, citation, contact);
+                await db.SaveChangesAsync();
+                return new[]
+                {
+                    (RestrictableRecordTypes.Arrest, arrest.Id), (RestrictableRecordTypes.Citation, citation.Id), (RestrictableRecordTypes.FieldContact, contact.Id),
+                };
+            }),
+        ];
+        Assert.Equal(RestrictableRecordTypes.All.Order(), there.Select(r => r.Type).Order());
         await using var job = Database.CreateAppContext();
-        (string, Guid)[] asked = [.. RestrictableRecordTypes.All.Select(type => (type, Guid.NewGuid()))];
-        Assert.Equal(4, asked.Length);
+        // Beside each that is there, one of its kind that is not.
+        (string, Guid)[] asked = [.. there, .. RestrictableRecordTypes.All.Select(type => (type, Guid.NewGuid()))];
         var ran = false;
         await job.SaveReportAreasAsync(asked, (held, _) =>
         {
-            Assert.Empty(held);
+            Assert.Equal(there.Order(), held.Order());
             ran = true;
             return Task.CompletedTask;
         }, default);

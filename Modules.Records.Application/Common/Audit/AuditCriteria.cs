@@ -397,8 +397,9 @@ public static partial class AuditCriteria
     private static string ScrubAndCut(string typed, IAuditIdentifierTokenizer tokenizer)
     {
         // An id written as text (a user id, as Guid.ToString writes it) is kept: its last group can hold a ten-digit run
-        // that is not a phone number. Only that hyphenated form: 32 bare hex characters are scrubbed like any text.
-        if (Guid.TryParseExact(typed, "D", out _))
+        // that is not a phone number. Only that hyphenated form: 32 bare hex characters are scrubbed like any text. Kept too is a report's choice
+        // of an agency's layer, whose id says which it was (roadmap 1.12): the whole text must be one.
+        if (Guid.TryParseExact(typed, "D", out _) || Reports.Standard.ReportAreaLayer.IdOf(typed) is not null)
             return typed;
 
         // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.

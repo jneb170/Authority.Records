@@ -12,6 +12,8 @@ using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Queries.GetLocationAreas;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
@@ -107,6 +109,42 @@ public sealed class LocationAreaFlowTests : AreaFlowHarness
             await db.SaveChangesAsync();
             return item.Id;
         }
+    }
+
+    /// <summary>D24: the Locations list by an area, for the agency's own layers, and in the list's file.</summary>
+    [Fact]
+    public async Task The_list_finds_the_locations_that_are_in_an_area_today()
+    {
+        Guid west = await PlaceAsync("100", -96.75), alsoWest = await PlaceAsync("102", -96.76), east = await PlaceAsync("200", -96.65);
+        await PlaceAsync("300", null);
+        var beats = await LayerAsync();
+        await InForceAsync(beats, Past, Shapes(-96.8, "a1", "a2"));
+        var other = await LayerAsync("Districts", AreaLayerKinds.District);
+        await InForceAsync(other, Past, Shapes(-96.7, "a1"));
+        ActAs(UserB, AgencyB);
+        var theirs = await LayerAsync();
+        await InForceAsync(theirs, Past, Shapes(-96.8, "B7"));
+        ActAs(UserA, AgencyA);
+        await RunWorkerAsync();
+
+        Assert.Equal(new[] { west, alsoWest }.Order(), await InAsync(beats, " A1 "));
+        Assert.Equal([east], await InAsync(beats, "a2"));
+        Assert.Equal([east], await InAsync(other, "a1"));
+        Assert.Equal([west], (await Send(new GetLocationsPageQuery(AreaLayerId: beats, AreaCode: "a1", StreetNumberTo: 100))).Items.Select(l => l.Id));
+        // A code nobody has, and another agency's layer, though the locations are both agencies'.
+        Assert.Empty(await InAsync(beats, "a3"));
+        Assert.Empty(await InAsync(theirs, "B7"));
+        Assert.Equal(2, (await Send(new ExportLocationListCommand(new GetLocationsPageQuery(AreaLayerId: beats, AreaCode: "a1")))).RowCount);
+        await using (var db = CreateDb())
+            Assert.Equal("in area \"a1 of Patrol beats\"; sorted by num descending", (await db.RecordOutputs.SingleAsync()).FilterDescription);
+
+        // Other boundaries, and the list follows them: where a location is today, whatever its reports say.
+        await InForceAsync(beats, Later, Shapes(-96.7, "a1"));
+        await RunWorkerAsync();
+        Assert.Equal([east], await InAsync(beats, "a1"));
+
+        async Task<IEnumerable<Guid>> InAsync(Guid layer, string code) =>
+            (await Send(new GetLocationsPageQuery(AreaLayerId: layer, AreaCode: code))).Items.Select(l => l.Id).Order();
     }
 
     /// <summary>D18: a location is the jurisdiction's, so an agency's beats are never written on it.</summary>

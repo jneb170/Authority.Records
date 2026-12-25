@@ -54,7 +54,7 @@ internal static class FactRows
     {
         var query = run.Db.OffenseFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access).Where(f => !f.Unfounded);
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.IncidentId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         if (run.Codes.Count > 0)
             query = query.Where(f => run.Codes.Contains(f.OffenseCode));
         return query;
@@ -79,7 +79,7 @@ internal static class FactRows
     {
         var query = run.Db.VictimFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access).Where(f => !f.Unfounded);
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.IncidentId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         if (run.Codes.Count > 0)
             query = query.Where(f => run.Codes.Contains(f.OffenseCode));
         var rows = basis switch
@@ -109,7 +109,7 @@ internal static class FactRows
         if (status is not null)
             query = query.Where(f => f.Status == status);
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.IncidentId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         if (ranges is not null)
         {
             query = basis switch
@@ -137,7 +137,7 @@ internal static class FactRows
     {
         var query = run.Db.ArrestFacts.AsNoTracking().WhereArrestVisibleTo(run.Db, run.Access).Where(InRanges<ArrestFact>(f => f.ArrestDay, ranges));
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.ArrestId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         if (run.Codes.Count > 0)
             query = query.Where(f => f.MostSeriousNibrsCode != null && run.Codes.Contains(f.MostSeriousNibrsCode));
         return await ReadAsync(query.Select(f => new ArrestRow(f.ArrestId, f.RecordNumber, f.MostSeriousChargeId, f.MostSeriousLevel,
@@ -150,7 +150,7 @@ internal static class FactRows
     {
         var query = run.Db.ArrestChargeFacts.AsNoTracking().WhereArrestVisibleTo(run.Db, run.Access).Where(InRanges<ArrestChargeFact>(f => f.ArrestDay, ranges));
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.ArrestId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         if (run.Codes.Count > 0)
             query = query.Where(f => f.NibrsCode != null && run.Codes.Contains(f.NibrsCode));
         return await ReadAsync(query.Select(f => new ArrestRow(f.ArrestId, f.RecordNumber, f.ChargeId, f.Level, f.NibrsCode,
@@ -163,7 +163,7 @@ internal static class FactRows
     {
         var query = run.Db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(run.Db, run.Access).Where(InRanges<CitationFact>(f => f.IssueDay, ranges));
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.CitationId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         return await ReadAsync(query.Select(f => new CitationRow(f.CitationId, f.RecordNumber, f.OfficerKey, null, f.LocationId, f.AreaZip,
             f.AreaCity, f.IssueDate)), cancellationToken);
     }
@@ -174,7 +174,7 @@ internal static class FactRows
     {
         var query = run.Db.ViolationFacts.AsNoTracking().WhereCitationVisibleTo(run.Db, run.Access).Where(InRanges<ViolationFact>(f => f.IssueDay, ranges));
         query = WhereUnits(query, run, f => f.OwningUnitId);
-        query = WhereAreas(query, run, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
+        query = WhereAreas(query, run, f => f.CitationId, f => f.LocationId, f => f.AreaZip, f => f.AreaCity);
         return await ReadAsync(query.Select(f => new CitationRow(f.CitationId, f.RecordNumber, f.OfficerKey, f.ChargeId, f.LocationId, f.AreaZip,
             f.AreaCity, f.IssueDate)), cancellationToken);
     }
@@ -252,9 +252,31 @@ internal static class FactRows
     /// varying the filter would reveal what the rows hide. Such records still count in a run with no area filter.
     /// </summary>
     private static IQueryable<T> WhereAreas<T>(
-        IQueryable<T> query, ReportRunContext run,
+        IQueryable<T> query, ReportRunContext run, Expression<Func<T, Guid>> record,
         Expression<Func<T, Guid?>> location, Expression<Func<T, string?>> zip, Expression<Func<T, string?>> city) =>
-        run.Areas.Count == 0 ? query : WhereInAreas(query, run, run.Areas, location, zip, city);
+        run.Areas.Count == 0 ? query
+        : run.AreaLayerId is { } layerId ? WhereInLayer(query, run, layerId, run.Areas, record, location)
+        : WhereInAreas(query, run, run.Areas, location, zip, city);
+
+    /// <summary>
+    /// The rows whose record is in one of the areas of a layer (1.12, D24), by their codes as the facts store them; found, as those of a ZIP code are, only
+    /// through a location the reader may read now.
+    /// </summary>
+    private static IQueryable<T> WhereInLayer<T>(
+        IQueryable<T> query, ReportRunContext run, Guid layerId, IReadOnlyList<string> codes,
+        Expression<Func<T, Guid>> record, Expression<Func<T, Guid?>> location)
+    {
+        var locations = run.Db.Locations;
+        var inside = run.Db.AreasIn(run.Access, layerId).Where(a => a.AreaCode != null && codes.Contains(a.AreaCode)).Select(a => a.RecordId);
+        Expression<Func<Guid, Guid?, bool>> inArea = (id, at) => at != null && locations.Any(l => l.Id == at) && inside.Contains(id);
+        var row = record.Parameters[0];
+        var body = new Substitute(new Dictionary<ParameterExpression, Expression>
+        {
+            [inArea.Parameters[0]] = record.Body,
+            [inArea.Parameters[1]] = new Rebinder(location.Parameters[0], row).Visit(location.Body),
+        }).Visit(inArea.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, row));
+    }
 
     /// <summary>
     /// The rows in one of <paramref name="areas"/> (normalised as the facts store them), by their ZIP code or city, found

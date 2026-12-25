@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Entities;
@@ -55,6 +56,18 @@ public static class ReportFactVisibility
         return facts.Where(f => incidents.Contains(f.IncidentId)
                                 && ((f.SourceType == ReportFactRecordTypes.Arrest && arrests.Contains(f.SourceId))
                                     || (f.SourceType == ReportFactRecordTypes.Citation && citations.Contains(f.SourceId))));
+    }
+
+    /// <summary>
+    /// The areas of one of the agency's layers that records are in, to be joined by the record's id to rows one of the others has let through: an area
+    /// says where a record happened, and says nothing by itself of who may open it (roadmap 1.12, D20). None for a reader who may not read locations.
+    /// </summary>
+    public static IQueryable<ReportFactArea> AreasIn(this IApplicationDbContext db, RecordAccess access, Guid layerId)
+    {
+        var agencyId = access.AgencyId;
+        return access.CanReadLocations
+            ? db.ReportFactAreas.AsNoTracking().Where(a => a.LayerId == layerId && a.AgencyId == agencyId)
+            : db.ReportFactAreas.AsNoTracking().Where(_ => false);
     }
 
     /// <summary>

@@ -462,7 +462,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 50 }, placed),
             (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 5000, descending = true, kind = "Address", city = "a", placeName = "a", addressContains = "a" }, null),
         ];
-        foreach (var (body, found) in bodies)
+        // Roadmap 1.12 PR 6b: by a beat of the demo's. The job that places the locations may not have come to them yet.
+        var beats = (await GetOkAsync(client, "/api/v1/area-layers")).EnumerateArray().First(l => Text(l, "kind") == "Beat").GetProperty("id").GetGuid();
+        foreach (var (body, found) in bodies.Append((new { areaLayerId = beats, areaCode = "11", city = "a" }, null)))
         {
             var items = PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/locations/search", body), "locations/search"));
             if (found is { } expected)
