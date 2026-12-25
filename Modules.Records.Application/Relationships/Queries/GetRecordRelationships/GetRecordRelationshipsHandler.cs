@@ -576,7 +576,7 @@ public sealed class GetRecordRelationshipsHandler(
                 : AddressOf(location, words);
 
     private static string AddressOf(LocationReadModel location, PlaceWords words) =>
-        words.Address(location.Id, location.Address) is { } address && !string.IsNullOrWhiteSpace(address)
+        words.AddressInLine(location.Id, location.Address) is { } address && !string.IsNullOrWhiteSpace(address)
             ? address
             : $"{location.StreetAddress}, {location.City}";
 

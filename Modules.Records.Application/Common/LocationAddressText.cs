@@ -37,7 +37,7 @@ internal static class LocationAddressText
     /// <summary>What names the location in a list of records of every type: its place or its address, else its number.</summary>
     public static string Identifier(LocationReadModel location, PlaceWords words) =>
         PlaceLabel(location, words)
-        ?? Given(words.Address(location.Id, location.Address))
+        ?? Given(words.AddressInLine(location.Id, location.Address))
         ?? Given(words.FirstName(location.Id, location.CommonPlaceName))
         ?? Given(location.StreetAddress)
         ?? $"#{location.RecordNumber}";
@@ -50,14 +50,14 @@ internal static class LocationAddressText
         string? CommonPlaceName, string? PlaceDescription, string? Coordinates);
 
     private static Parts PartsOf(Location l, PlaceWords words) => new(
-        l.Kind, words.Address(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
+        l.Kind, words.AddressInLine(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
         l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
-        l.Kind == LocationKinds.DescribedPlace ? words.Text(l.Id, l.PlaceDescription) : null, l.Coordinates);
+        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, l.Coordinates);
 
     private static Parts PartsOf(LocationReadModel l, PlaceWords words) => new(
-        l.Kind, words.Address(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
+        l.Kind, words.AddressInLine(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
         l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
-        l.Kind == LocationKinds.DescribedPlace ? words.Text(l.Id, l.PlaceDescription) : null, l.Coordinates);
+        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, l.Coordinates);
 
     private static string? Format(Parts location)
     {
@@ -74,7 +74,7 @@ internal static class LocationAddressText
 
     /// <summary>What a place that is not found by its street leads with.</summary>
     private static string? Lead(Parts location) => LocationAddressFormatter.PlaceTextShown(
-        location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates);
+        location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates, Given(location.Address) ?? Street(location));
 
     /// <summary>The one-line address, else the street or streets, the city and the ZIP code.</summary>
     private static string? Where(Parts location)
@@ -82,10 +82,11 @@ internal static class LocationAddressText
         if (!string.IsNullOrWhiteSpace(location.Address))
             return location.Address;
 
-        var street = LocationAddressFormatter.Intersection(
-            Join(" ", location.StreetNumber, location.StreetAddress), location.CrossStreetName);
-        return Join(", ", street, location.City, location.Zip) is { Length: > 0 } text ? text : null;
+        return Join(", ", Street(location), location.City, location.Zip) is { Length: > 0 } text ? text : null;
     }
+
+    private static string Street(Parts location) => LocationAddressFormatter.Intersection(
+        Join(" ", location.StreetNumber, location.StreetAddress), location.CrossStreetName);
 
     private static string Join(string separator, params string?[] parts) =>
         string.Join(separator, parts.Where(value => !string.IsNullOrWhiteSpace(value)));

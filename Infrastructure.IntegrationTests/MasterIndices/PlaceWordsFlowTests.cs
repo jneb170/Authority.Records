@@ -143,10 +143,12 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, _pseudonym)));
     }
 
-    [Fact]
-    public async Task Every_screen_that_shows_the_place_leaves_her_name_out()
+    [Theory]
+    [InlineData(LocationKinds.NamedPlace)]
+    [InlineData(LocationKinds.DescribedPlace)]
+    public async Task Every_screen_that_shows_the_place_leaves_her_name_out(string kind)
     {
-        await ProtectedHomeAsync(LocationKinds.NamedPlace);
+        await ProtectedHomeAsync(kind);
         ActWith(Holder);
         // Somebody else who lives there now, on another report.
         var lodger = await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1));
@@ -205,6 +207,49 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             Assert.False(a.Value.Contains(Surname, StringComparison.OrdinalIgnoreCase), a.Key + ": " + a.Value);
             Assert.True(a.Value.Contains("Harborview", StringComparison.OrdinalIgnoreCase) || a.Value.Contains("The blue house", StringComparison.Ordinal), a.Key + ": " + a.Value);
         });
+        // A mark beside a person who lives there would say who is protected. The description itself keeps it, and so do the copies a report and a contact took of the line.
+        string[] texts = ["by id", "by number", "by jurisdiction", "list", "older search"];
+        Assert.Equal(kind == LocationKinds.DescribedPlace ? [.. texts, "report persons", "contact"] : texts,
+            (await AnswersAsync()).Where(a => a.Value.Contains(PseudonymText.Withheld, StringComparison.Ordinal)).Select(a => a.Key));
+    }
+
+    /// <summary>
+    /// The line that says where a place is stands beside a person on their own page, where a mark told the reader that this is the one who is
+    /// protected: a description that names her is left out of it, as a name of the place is.
+    /// </summary>
+    [Theory]
+    [InlineData("Behind the Quellinger barn", "4512 Harborview Ln", "Described place, Plano")]
+    [InlineData("Home of Alma Quellinger", "4512 Harborview Ln", "Described place, Plano")]
+    // Nobody is named: as recorded, a mark that somebody typed included.
+    [InlineData("Behind the [Withheld] barn", "Behind the [Withheld] barn, 4512 Harborview Ln", "Behind the [Withheld] barn, Plano")]
+    public async Task On_her_own_page_a_place_described_by_her_name_is_shown_by_its_street_and_without_a_mark(string description, string withStreet, string withNone)
+    {
+        await ProtectedHomeAsync(LocationKinds.DescribedPlace);
+        async Task RecordAsync(string? street, string? address)
+        {
+            await using var db = CreateDb();
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.PlaceDescription, description)
+                .SetProperty(l => l.StreetAddress, street ?? "").SetProperty(l => l.StreetNumber, street is null ? null : "4512").SetProperty(l => l.Address, address));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.PlaceDescription, description)
+                .SetProperty(l => l.StreetAddress, street ?? "").SetProperty(l => l.StreetNumber, street is null ? null : "4512").SetProperty(l => l.Address, address));
+        }
+        // The page's Addresses card and header give the location's line; the profile, its own.
+        async Task<(string Line, string? Profile)> ShownAsync() => (LocationAddressFormatter.ShortAddress(await OpenAsync()),
+            Assert.Single((await Send(new GetNameProfileQuery(_victim)))!.Addresses).AddressText);
+
+        await RecordAsync("Harborview Ln", null);
+        Assert.Equal((withStreet + ", Plano", withStreet + ", Plano, 75074"), await ShownAsync());
+        await RecordAsync(null, null);
+        Assert.Equal((withNone, withNone + ", 75074"), await ShownAsync());
+        // A one-line address with more than a name of the place in front keeps what it plainly says.
+        await RecordAsync("Harborview Ln", "4512 Harborview Ln, care of Quellinger, Plano, TX 75074");
+        Assert.EndsWith("4512 Harborview Ln, Plano, TX 75074", (await ShownAsync()).Profile);
+        Assert.Equal("4512 Harborview Ln, care of [Withheld], Plano, TX 75074", (await OpenAsync()).Address);
+
+        // Whoever may see her name reads what is recorded.
+        ActWith(Holder);
+        await RecordAsync("Harborview Ln", null);
+        Assert.Equal((description + ", 4512 Harborview Ln, Plano", description + ", 4512 Harborview Ln, Plano, 75074"), await ShownAsync());
     }
 
     /// <summary>A home called what a street is called, whose one-line address begins with that name, and somebody else who lives there.</summary>
@@ -516,14 +561,14 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_named_place_whose_only_name_is_hers_says_what_it_is_and_can_be_saved_without_one()
+    public async Task A_named_place_whose_only_name_is_hers_is_shown_by_its_street_and_can_be_saved_without_one()
     {
         await ProtectedHomeAsync(LocationKinds.NamedPlace, "Quellinger farm");
 
         var shown = await OpenAsync();
         Assert.Empty(shown.PlaceNames);
         Assert.Null(shown.CommonPlaceName);
-        Assert.Equal("Named place, 4512 Harborview Ln", shown.StreetLine);
+        Assert.Equal("4512 Harborview Ln", shown.StreetLine);
         await Send(Back(shown) with { City = "Allen" });
         Assert.Equal("Quellinger farm", (await RecordedAsync()).Names);
 
