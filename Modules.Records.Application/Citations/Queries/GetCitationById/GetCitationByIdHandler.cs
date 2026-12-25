@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Citations.Queries.GetCitationById;
 
@@ -30,6 +32,9 @@ public sealed class GetCitationByIdHandler : IRequestHandler<GetCitationByIdQuer
         if (rm is null)
             return null;
 
-        return (await CitationDtoMapper.ToDtosAsync([rm], _dbContext, _currentUser, cancellationToken, request.AsRecorded)).Single();
+        var citation = (await CitationDtoMapper.ToDtosAsync([rm], _dbContext, _currentUser, cancellationToken, request.AsRecorded)).Single();
+        return request.AsRecorded
+            ? citation
+            : citation with { Areas = await ReportAreaReader.OfReportAsync(_dbContext, RestrictableRecordTypes.Citation, citation.Id, cancellationToken) };
     }
 }

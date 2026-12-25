@@ -345,6 +345,21 @@ public sealed class TypedTextAuditTests
         Assert.Contains($"(2000 areas, 2000 refused). File of 20971520 bytes, SHA-256 {digest}, named \"fff", longest, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Why_the_areas_of_reports_are_worked_out_again_is_masked_in_its_row()
+    {
+        // Roadmap 1.12, D21, D22.
+        Assert.Equal(["LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(ReportsFirstStampedDomainEvent)));
+        Assert.Equal(["LayerName", "RederiveReason"], AuditLogEntryFactory.TypedTextProperties(typeof(ReportAreasRederiveRequestedDomainEvent)).Order(StringComparer.Ordinal));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency) = (Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal($"The agency's reports were given their areas of layer \"{Masked}\" for the first time.",
+            Message(new ReportsFirstStampedDomainEvent(id, id, agency, Typed)));
+        Assert.Equal($"The areas of layer \"{Masked}\" are worked out again for the reports of 2026-01-01 to 2026-06-30. Reason: {Masked}",
+            Message(new ReportAreasRederiveRequestedDomainEvent(id, id, agency, Typed, new(2026, 1, 1), new(2026, 6, 30), Typed)));
+    }
+
     [Theory]
     [InlineData(true, false, "Warning")]
     [InlineData(false, true, "Warning")]

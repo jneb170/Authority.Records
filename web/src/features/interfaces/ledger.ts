@@ -1,6 +1,7 @@
 // What left the agency through the interface engine and what was held back (GET /api/v1/interfaces/ledger, interface.audit;
 // Modules.Records.UI/Api/InterfaceReleaseApiEndpoints.cs, roadmap 1G.0 PR 14): its lines, its print, what one message said, and
-// "send again" for one record or some days, with the records that wait or failed. The server decides what each person is told: nothing
+// "send again" for one record or some days, with the records that wait or failed. The agency's monthly reports to the state stand among
+// the lines (PR 16): read from the submissions themselves, and sent by a person, so by no connection. The server decides what each person is told: nothing
 // here works out why a record is missing, for that could say that a court order is on it.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
@@ -10,6 +11,8 @@ import { recordCount, type Delivery } from './deliveries';
 export type LedgerLine = components['schemas']['InterfaceLedgerEntryDto'];
 export type LedgerOutcome = LedgerLine['outcome'];
 export type WithheldReason = LedgerLine['reasons'][number]['reason'];
+/** What a line says of a monthly report to the state; null on the line of a record. */
+export type LineStateReport = NonNullable<LedgerLine['stateReport']>;
 export type SentContent = components['schemas']['InterfaceSentContentDto'];
 export type DeliveryRecord = components['schemas']['InterfaceDeliveryRecordDto'];
 export type SentAgainstDue = components['schemas']['InterfaceSentAgainstDueDto'];
@@ -19,6 +22,8 @@ export type FailureCause = NonNullable<DeliveryRecord['cause']>;
 
 /** Which lines are asked for, by the page and by its print. */
 export interface LedgerChoices {
+  /** Only the monthly reports to the state; undefined for every line. */
+  source: 'StateReports' | undefined;
   connection: string | undefined;
   outcome: LedgerOutcome | undefined;
   reason: WithheldReason | undefined;
@@ -78,6 +83,7 @@ export const ledgerQuery = (c: LedgerChoices, page: number, size: number) =>
             query: {
               page,
               pageSize: size,
+              ...(c.source && { source: c.source }),
               ...(c.connection && { connectionId: c.connection }),
               ...(c.outcome && { outcome: c.outcome }),
               ...(c.reason && { reason: c.reason }),
@@ -97,6 +103,7 @@ export const ledgerQuery = (c: LedgerChoices, page: number, size: number) =>
 export const printLedger = (c: LedgerChoices, recipient: string | null) => () =>
   api.POST('/api/v1/interfaces/ledger/print', {
     body: {
+      source: c.source ?? null,
       connectionId: c.connection ?? null,
       outcome: c.outcome ?? null,
       reason: c.reason ?? null,

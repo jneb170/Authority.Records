@@ -80,4 +80,11 @@ public sealed record CitationDto(
 
     /// <summary>"Stop data not recorded": it came from a motor vehicle stop, the agency records stop data, and no submitted stop holds any for it.</summary>
     public bool StopDataMissing { get; init; }
+
+    /// <summary>
+    /// The areas the citation is in, a row for each of the agency's layers in use, by the boundaries of the day it happened (roadmap 1.12, D19).
+    /// Read for the citation's own view, and not for a print or a release copy; empty in a list, for whoever may
+    /// not read locations, and where the agency has no layer in use.
+    /// </summary>
+    public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
 }

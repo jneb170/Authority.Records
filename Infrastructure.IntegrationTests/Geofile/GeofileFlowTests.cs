@@ -71,9 +71,9 @@ public sealed class GeofileFlowTests : MasterIndexHarness
 
         var active = await Send(new ActivateAreaVersionCommand(layer.Id, draft.Id));
 
-        Assert.Equal((AreaVersionStatuses.Active, true, "Avery Admin"), (active.Status, active.InForceToday, active.ActivatedBy));
+        Assert.Equal((AreaVersionStatuses.Active, true, "Avery Admin", 0), (active.Status, active.InForceToday, active.ActivatedBy, active.ReportsToRederive));
         Assert.Equal((draft.Id, 1, 0), Standing(await OnlyLayerAsync()));
-        Assert.Equal(active, Assert.Single(await Send(new GetAreaVersionsQuery(layer.Id))));
+        Assert.Equal(active with { ReportsToRederive = null }, Assert.Single(await Send(new GetAreaVersionsQuery(layer.Id))));
         var listed = await Send(new GetAreasQuery(layer.Id, draft.Id));
         Assert.Equal([("101", "101", "D1"), ("102", "102", "D1")], listed.Select(a => (a.Code, a.Name, a.ParentCode!)));
         Assert.All(listed, a => Assert.True(a is { Geometry: null, Box: not null, AddressRanges: 0 }));

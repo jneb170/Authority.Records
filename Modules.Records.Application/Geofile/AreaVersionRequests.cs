@@ -45,7 +45,7 @@ public sealed record ImportAreaVersionCommand(
 
 /// <summary>
 /// Puts a draft in force from its date (D14; the owner, 22 December 2026). No report moves: what a past date changes for the reports
-/// since is a later, explicit act (D22).
+/// since is a later, explicit act (<see cref="RederiveAreaStampsCommand"/>), and the answer says for how many it would.
 /// </summary>
 /// <param name="ReplacesVersionId">The version of the same date whose place it takes; refused without it when there is one.</param>
 [RequiresPermission(Permissions.AdminGeofile)]
@@ -147,11 +147,21 @@ public sealed class ActivateAreaVersionHandler(IApplicationDbContext db, ITenant
         var version = versions.FirstOrDefault(v => v.Id == request.VersionId) ?? throw AreaStore.VersionNotFound();
 
         version.Activate(layer, versions, request.ReplacesVersionId, tenant.GetUserId(), clock.UtcNow);
+        var toRederive = await ReportAreaReader.CountVisibleAsync(db, OnOtherBoundaries(version, versions), cancellationToken);
         // Which version is in force is decided among all of the layer's, so two activations at one moment cannot both be saved.
         db.TouchConcurrencyToken(layer);
         await AreaStore.SaveAsync(db, cancellationToken);
         var shown = await AreaStore.ToDtosAsync(db, users, agencyId, versions, DateOnly.FromDateTime(clock.Now), cancellationToken);
-        return shown.First(v => v.Id == version.Id);
+        return shown.First(v => v.Id == version.Id) with { ReportsToRederive = toRederive };
+    }
+
+    /// <summary>The areas of the reports of the days the version applies to, which were given by another; before the first one's date, by the first.</summary>
+    private IQueryable<ReportAreaStamp> OnOtherBoundaries(AreaLayerVersion version, IReadOnlyCollection<AreaLayerVersion> versions)
+    {
+        var from = AreaLayerVersion.ForReportOn(versions, DateOnly.MinValue) == version ? DateOnly.MinValue : version.EffectiveOn;
+        var through = version.InForceThrough(versions) ?? DateOnly.MaxValue;
+        return db.ReportAreaStamps.Where(s =>
+            s.LayerId == version.LayerId && s.VersionId != version.Id && s.EventDate >= from && s.EventDate <= through);
     }
 }
 

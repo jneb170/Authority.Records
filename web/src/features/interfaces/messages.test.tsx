@@ -10,6 +10,7 @@ import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { MessagesSearch, TrafficSearch } from './listSearch';
 import { needsAttention, type Deliveries, type Delivery } from './deliveries';
+import type { StateReport, StateReports } from './stateReports';
 import type { Message, MessageGroup, MessageItem } from './messages';
 import { aCadConnection } from './testConnection';
 
@@ -132,6 +133,7 @@ let groups: MessageGroup[][] = [];
 let items: MessageItem[] = [];
 let opened: Message;
 let deliveries: Deliveries;
+let stateReports: StateReports;
 let recordCallsLeftOut = false;
 const get = vi.fn();
 const post = vi.fn();
@@ -146,6 +148,7 @@ vi.mock('../../api/client', async (original) => ({
       const answer = (data: unknown) => Promise.resolve({ data });
       if (path.endsWith('/groups')) return answer(groups.length > 1 ? groups.shift() : groups[0]);
       if (path.endsWith('/interfaces/deliveries')) return answer(deliveries);
+      if (path.endsWith('/interfaces/state-reports')) return answer(stateReports);
       if (path.endsWith('/content'))
         return answer({ messageId: item().id, itemCount: 1, callId: null, items: content });
       if (path.endsWith('/messages/{id}')) return answer(opened);
@@ -194,6 +197,7 @@ beforeEach(() => {
   items = [item()];
   opened = message();
   deliveries = { connections: [], courtOrdersLeftOut: false, mayListRecords: true, allHeldUpSinceUtc: null };
+  stateReports = { unfinished: [], moreUnfinished: 0, lastSent: null, pastDueMonths: [] };
   recordCallsLeftOut = false;
   vi.clearAllMocks();
 });
@@ -982,4 +986,115 @@ it('says why nothing can be sent again, and offers it to nobody who may not', as
   deliveries.connections = [delivery({ failures: [refused] })];
   monitor();
   expect(within(await sendingSection()).queryByRole('button')).toBeNull();
+});
+
+const report = (change: Partial<StateReport> = {}): StateReport => ({
+  id: '0f0f0f0f-0000-4000-8000-0000000000d1',
+  name: 'November 2026, submission 5',
+  step: 'AwaitingState',
+  sentOn: '2026-12-03',
+  fileTakenUtc: '2026-12-03T15:00:00',
+  problem: null,
+  reports: null,
+  ...change,
+});
+const stateSection = () => screen.findByRole('region', { name: 'Monthly reports to the state' });
+
+it('says nothing of the reports to the state where there are none, nor on one connection', async () => {
+  const { unmount } = monitor();
+  await waitFor(() => expect(reads('/interfaces/state-reports')).toBe(1));
+  expect(screen.queryByRole('region', { name: 'Monthly reports to the state' })).toBeNull();
+  unmount();
+
+  stateReports.lastSent = report();
+  monitor({ connection: connection.id });
+  await screen.findByRole('heading', { name: 'Needs attention' });
+  await waitFor(() => expect(reads('/interfaces/messages')).toBe(2));
+  // No connection has them.
+  expect(reads('/interfaces/state-reports')).toBe(1);
+});
+
+it('says which months are past due and what each unfinished report waits for, and leads only who may open one to it', async () => {
+  const noted = report({
+    id: '0f0f0f0f-0000-4000-8000-0000000000d2',
+    name: 'December 2026, submission 6',
+    step: 'NotRecorded',
+    sentOn: null,
+    fileTakenUtc: '2026-12-21T18:00:00',
+  });
+  stateReports = {
+    unfinished: [noted, report()],
+    moreUnfinished: 2,
+    lastSent: report(),
+    pastDueMonths: ['2026-10', '2026-09', '2026-08', '2026-07', '2026-06'],
+  };
+  user = { ...user, permissions: ['interface.read'] };
+  const { container, unmount } = monitor();
+  const told = await stateSection();
+  expect(told).toHaveTextContent('Past due: October 2026, September 2026, August 2026 and 2 earlier months.');
+  expect(told).toHaveTextContent(
+    'December 2026, submission 6: its file was taken out Dec 21, 2026, 12:00 CST, and nobody has recorded that it was sent.',
+  );
+  expect(told).toHaveTextContent(
+    'November 2026, submission 5: sent Dec 3, 2026. The state has not answered all of it yet.',
+  );
+  expect(told).toHaveTextContent('2 more are not finished either.');
+  // The last one sent is among them, so it is not told of twice.
+  expect(told).not.toHaveTextContent('The last one that was sent');
+  expect(within(told).queryAllByRole('link')).toEqual([]);
+  expect((await axe(container)).violations).toEqual([]);
+  unmount();
+
+  const reports = { new: 40, changed: 0, deleted: 0, held: 0, noAnswer: 12, rejected: 0, isZeroReport: false };
+  stateReports = { unfinished: [report({ reports })], moreUnfinished: 0, lastSent: null, pastDueMonths: [] };
+  user = { ...user, permissions: ['interface.read', 'interface.audit', 'nibrs.report'] };
+  monitor();
+  const known = await stateSection();
+  expect(known).toHaveTextContent('The state has not answered 12 of its reports yet.');
+  expect(within(known).getByRole('link', { name: 'November 2026, submission 5' })).toHaveAttribute(
+    'href',
+    `/app/nibrs/submissions/${report().id}`,
+  );
+  expect(within(known).getByRole('link', { name: 'NIBRS submissions' })).toBeInTheDocument();
+  // One that was withdrawn is no longer the last one sent, and has its line there.
+  expect(within(known).getByRole('link', { name: 'Reports that were sent' })).toBeInTheDocument();
+});
+
+it('says of a report of nothing that the state has not answered it, not how many of its reports', async () => {
+  const reports = { new: 0, changed: 0, deleted: 0, held: 0, noAnswer: 1, rejected: 0, isZeroReport: true };
+  stateReports.unfinished = [report({ reports })];
+  monitor();
+  const told = await stateSection();
+  expect(told).toHaveTextContent('The state has not answered all of it yet.');
+  expect(told).not.toHaveTextContent('of its reports');
+});
+
+it('says in one line that all is well with the reports to the state', async () => {
+  stateReports.lastSent = report({ step: 'Answered' });
+  user = { ...user, permissions: ['interface.read', 'interface.audit'] };
+  monitor();
+  const told = await stateSection();
+  expect(told).toHaveTextContent(
+    'The last one that was sent, November 2026, submission 5: sent Dec 3, 2026. The state has answered all of it.',
+  );
+  expect(
+    within(told)
+      .getAllByRole('link')
+      .map((l) => l.textContent),
+  ).toEqual(['Reports that were sent']);
+});
+
+it.each([
+  ['Preparing', 'its file is being made.'],
+  ['NotPrepared', 'its file could not be made, so a person has to make it again. The build stopped.'],
+  ['NothingToSend', 'there is nothing in it to send, so a person has to look at it.'],
+  ['ToSend', 'its file is made, and waits for a person to send it to the state.'],
+] as const)('says of a report at %s what it waits for', async (step, words) => {
+  stateReports.unfinished = [
+    report({ step, sentOn: null, fileTakenUtc: null, problem: step === 'NotPrepared' ? 'The build stopped.' : null }),
+  ];
+  monitor();
+  const told = await stateSection();
+  expect(told).toHaveTextContent(`November 2026, submission 5: ${words}`);
+  expect(told).toHaveTextContent('None is recorded as sent now.');
 });
