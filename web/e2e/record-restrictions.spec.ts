@@ -42,6 +42,8 @@ test('marks an incident Sensitive, changes who else can open it, and lifts the m
 
     await dialog.getByRole('button', { name: 'Change the list' }).click();
     const list = page.getByRole('dialog', { name: 'Who else can open this incident' });
+    // The dialog's heading takes the focus a frame after it opens: letters typed before that are lost.
+    await expect(list.getByRole('heading', { name: 'Who else can open this incident' })).toBeFocused();
     await expect(list.getByRole('listitem')).toHaveCount(1); // whoever marks a record goes on its list
     await list.getByRole('combobox', { name: 'Add a person or unit' }).pressSequentially('whitf');
     await page.getByRole('option', { name: 'Dana Whitfield' }).click();
