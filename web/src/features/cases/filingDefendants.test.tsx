@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { ApiProblem } from '../../api/problems';
 import type { CaseFiling, CaseFilings } from './api';
 import { canGoWith, defendantOptions, defendantSent, ownDefendant, shownName } from './filingDefendants';
 import { caseDetail, filings } from './fixtures';
 
 const sent: unknown[] = [];
+const refusal: { next?: ApiProblem } = {};
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
 vi.mock('../arrests/api', async (original) => ({
   ...(await original<typeof import('../arrests/api')>()),
@@ -24,7 +26,8 @@ vi.mock('./api', async (original) => {
     filingRoutes: {
       ...real.filingRoutes,
       start: (_: string, body: unknown) => Promise.resolve(sent.push(body)),
-      update: (_: string, body: unknown) => Promise.resolve(sent.push(body)),
+      update: (_: string, body: unknown) =>
+        refusal.next ? Promise.reject(refusal.next) : Promise.resolve(sent.push(body)),
     },
   };
 });
@@ -143,6 +146,31 @@ describe('a filing against somebody the user may not see by name', () => {
     expect(offered.map((o) => o.textContent)).toEqual(['A.B. (pseudonym) – named on filing 1']);
     await userEvent.keyboard('{Escape}');
     expect(await send('Save draft')).toMatchObject({ defendantNameId: null, arrestId: 'a1' });
+  });
+
+  it('says a checklist note that may not be changed on that note', async () => {
+    const item = (itemCode: string, label: string, note: string | null) => ({
+      itemCode,
+      label,
+      answer: 'Included',
+      note,
+    });
+    const answered = { ...filing, checklist: [item('REPORT', 'Report', null), item('STMT', 'Statement', 'Of [A.B.]')] };
+    mount('edit', choices(), answered as unknown as CaseFiling);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Note, Statement' }), ' today');
+    refusal.next = new ApiProblem(400, {
+      title: 'Invalid',
+      status: 400,
+      code: 'validation',
+      errors: { 'Checklist[1].Note': ['This text names a victim who has a pseudonym.'] },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    const link = await screen.findByRole('link', {
+      name: 'Note, Statement: This text names a victim who has a pseudonym.',
+    });
+    delete refusal.next;
+    await userEvent.click(link);
+    expect(screen.getByRole('textbox', { name: 'Note, Statement' })).toHaveFocus();
   });
 
   it('is refiled against them, or against somebody else on the case', () => {

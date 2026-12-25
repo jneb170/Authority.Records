@@ -135,6 +135,11 @@ const detailsFields: Record<string, FieldPath<DetailsValues>> = {
   prosecutorofficeid: 'office',
   charges: 'charges',
 };
+/** A checklist note is named by its place in the list sent (`Checklist[2].Note`), which is the form's own order. */
+function detailsField(serverName: string): FieldPath<DetailsValues> | undefined {
+  const note = /^checklist\[(\d+)\]\.note$/i.exec(serverName);
+  return note ? `checklist.${Number(note[1])}.note` : detailsFields[serverFieldKey(serverName)];
+}
 const actFields: Record<string, FieldPath<ActValues>> = {
   method: 'method',
   prosecutorcasenumber: 'caseNumber',
@@ -345,7 +350,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
       onDone(kind === 'edit' ? 'Draft saved.' : 'Filing started as a draft. Answer its checklist, then file it.');
     } catch (e) {
       setSending(false);
-      const placed = applyServerErrors(e, form, (name) => detailsFields[serverFieldKey(name)]);
+      const placed = applyServerErrors(e, form, detailsField);
       if (placed.handled) setUnplaced(placed.unplaced);
       else setProblem(e);
     }

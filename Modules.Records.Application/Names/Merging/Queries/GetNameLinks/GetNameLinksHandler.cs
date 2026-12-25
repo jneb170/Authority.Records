@@ -3,6 +3,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
@@ -40,7 +41,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         // The records a link ties the name to, where it is part of a report (roadmap 1.27): their types and ids, by link id.
         var onReport = new Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>>();
         // The person as such a link has them, where a duplicate of the victim's record is hidden by its name and date of birth.
-        var copies = new Dictionary<Guid, (string? Name, DateTime? Born)>();
+        var copies = new Dictionary<Guid, IReadOnlyList<(string? Name, DateTime? Born)>>();
 
         links.AddRange((await _db.ArrestReadModels
                 .AsNoTracking()
@@ -80,11 +81,13 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .Where(n => n.Id == request.NameId)
                 .Select(n => new { n.FirstName, n.MiddleName, n.LastOrBusinessName, n.DateOfBirth })
                 .FirstOrDefaultAsync(cancellationToken);
+            var recorded = (await CaseFilingPseudonyms.CopiesAsync(_db, incidentIds, cancellationToken))
+                .Where(c => c.NameId == request.NameId).ToLookup(c => c.IncidentId, c => (c.Name, c.Born));
             foreach (var f in filings)
             {
                 onReport[f.Id] = [(InvolvementOwnerTypes.Incident, f.IncidentId)];
-                if (defendant is not null)
-                    copies[f.Id] = (ScreenSubstitution.PrintedName(defendant.FirstName, defendant.MiddleName, defendant.LastOrBusinessName), defendant.DateOfBirth);
+                copies[f.Id] = [.. recorded[f.IncidentId], (defendant is null ? null
+                    : ScreenSubstitution.PrintedName(defendant.FirstName, defendant.MiddleName, defendant.LastOrBusinessName), defendant?.DateOfBirth)];
             }
             links.AddRange(filings
                 .Where(f => incidents.ContainsKey(f.IncidentId))
@@ -141,7 +144,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         foreach (var c in onContacts)
         {
             onReport[c.Id] = [(FieldContact.RecordType, c.ContactId)];
-            copies[c.Id] = (ScreenSubstitution.PrintedName(c.First, c.Middle, c.Last), c.Born);
+            copies[c.Id] = [(ScreenSubstitution.PrintedName(c.First, c.Middle, c.Last), c.Born)];
         }
         links.AddRange(onContacts.Select(c => new NameLinkDto(
             NameLinkRecordTypes.FieldContactPerson, c.Id,
@@ -305,7 +308,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     /// </summary>
     private async Task<IReadOnlyList<NameLinkDto>> ScreenAsync(
         Guid nameId, List<NameLinkDto> links, Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>> onReport,
-        Dictionary<Guid, (string? Name, DateTime? Born)> copies, CancellationToken cancellationToken)
+        Dictionary<Guid, IReadOnlyList<(string? Name, DateTime? Born)>> copies, CancellationToken cancellationToken)
     {
         if (onReport.Count == 0)
             return links;
@@ -317,8 +320,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             return links;
         return links.Select(link =>
             onReport.TryGetValue(link.RecordId, out var owners)
-            && copies.GetValueOrDefault(link.RecordId) is var copy
-            && owners.Any(owner => screen.For(incidentsOf[owner]).Person(nameId, copy.Name, copy.Born) is { Hide: true })
+            && (copies.GetValueOrDefault(link.RecordId) ?? [(null, null)]) is var made
+            && owners.Any(owner => screen.For(incidentsOf[owner]) is var shows && made.Any(copy => shows.Person(nameId, copy.Name, copy.Born) is { Hide: true }))
                 ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }

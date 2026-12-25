@@ -120,11 +120,12 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         // Victim pseudonyms (roadmap 1.27): a victim who was arrested too is on the filings, the arrests and the choices. One
         // the reader may not see by name is shown by the pseudonym, with no id that leads to their record, and is not offered
         // as a choice: a save keeps them, or takes them from their arrest, with none sent (CaseFilingSupport.ResolveDetailsAsync).
-        var screen = request.AsRecorded
-            ? ScreenSubstitution.Nothing
-            : await CaseFilingPseudonyms.ScreenAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+        var pseudonyms = request.AsRecorded
+            ? CaseFilingPseudonyms.Nothing
+            : await CaseFilingPseudonyms.LoadAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+        var screen = pseudonyms.Screen;
         var protectedPeople = nameIds
-            .Select(id => (Id: id, Shown: CaseFilingPseudonyms.Shown(screen, id, names.GetValueOrDefault(id),
+            .Select(id => (Id: id, Shown: pseudonyms.Shown(id, names.GetValueOrDefault(id),
                 showsTrueName: access.CanReadNames && names.TryGetValue(id, out var n) && !Hidden(n))))
             .Where(p => p.Shown is not null)
             .ToDictionary(p => p.Id, p => p.Shown!);

@@ -119,10 +119,10 @@ public static class CaseFilingSupport
         if (arrestId == Guid.Empty)
             arrestId = null;
 
-        var screen = currentUser is null
-            ? ScreenSubstitution.Nothing
-            : await CaseFilingPseudonyms.ScreenAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
-        Task<bool> IsHiddenAsync(Guid nameId) => CaseFilingPseudonyms.HidesAsync(db, screen, nameId, cancellationToken);
+        var pseudonyms = currentUser is null
+            ? CaseFilingPseudonyms.Nothing
+            : await CaseFilingPseudonyms.LoadAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+        Task<bool> IsHiddenAsync(Guid nameId) => pseudonyms.HidesAsync(db, nameId, cancellationToken);
 
         // The defendant of the draft being changed stays, hidden from this caller: none sent keeps them, and any id is refused
         // alike, the right one included, before anything is said of it.

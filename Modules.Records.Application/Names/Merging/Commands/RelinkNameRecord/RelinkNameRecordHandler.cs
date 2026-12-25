@@ -107,8 +107,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 // A defendant the filing shows this user by a pseudonym (1.27) is not theirs to move, and a right guess at
                 // their name record is answered as a wrong one.
-                if (await CaseFilingPseudonyms.HidesAsync(
-                        _db, await CaseFilingPseudonyms.ScreenAsync(_db, _currentUser, filing.IncidentId, cancellationToken), filing.DefendantNameId, cancellationToken))
+                if (await (await CaseFilingPseudonyms.LoadAsync(_db, _currentUser, filing.IncidentId, cancellationToken))
+                        .HidesAsync(_db, filing.DefendantNameId, cancellationToken))
                     throw NotFound();
                 filing.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId);
                 await _db.SaveChangesAsync(cancellationToken);

@@ -603,10 +603,20 @@ internal sealed class ScreenSubstitution
             return text;
         var masked = _substitution.Masked(text)!;
         var cut = maxLength - 1;
-        // A line break inside a victim's detail is not masked, so what stands on both its sides is looked at.
-        while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !(masked[cut - 1] == PseudonymText.MaskCharacter && masked[cut + 1] == PseudonymText.MaskCharacter)))
+        while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !IsInsideDetail(cut)))
             cut--;
         return text[..cut].TrimEnd() + "\u2026";
+
+        // Line breaks inside a victim's detail are not masked, so what stands on both sides of the white space is looked at.
+        bool IsInsideDetail(int at)
+        {
+            var (before, after) = (at, at);
+            while (before >= 0 && char.IsWhiteSpace(masked[before]))
+                before--;
+            while (after < masked.Length && char.IsWhiteSpace(masked[after]))
+                after++;
+            return before >= 0 && after < masked.Length && masked[before] == PseudonymText.MaskCharacter && masked[after] == PseudonymText.MaskCharacter;
+        }
     }
 
     /// <summary>

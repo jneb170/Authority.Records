@@ -164,6 +164,52 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.DoesNotContain(Rows(nameof(GetCaseFilingsQuery)), r => NamesPseudonym(r, s.PseudonymId));
     }
 
+    /// <summary>
+    /// A duplicate of the victim's record that was corrected after the arrest: the arrest's own copy says who it is, as it does to the
+    /// incident's people, who show the pseudonym for that arrest.
+    /// </summary>
+    [Theory]
+    [InlineData("Pseudovictim", "Rae", 17)]
+    [InlineData("Pseudovictim", null, 18)]
+    [InlineData("Marriedname", null, 17)]
+    public async Task A_duplicate_of_the_victims_record_corrected_since_the_arrest_is_hidden_by_the_arrests_copy(string last, string? middle, int bornOn)
+    {
+        var s = await DualArrestAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        await using var db = CreateDb();
+        await db.Arrests.Where(a => a.Id == s.VictimArrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, duplicate));
+        var filingId = await StartAsync(s, duplicate, s.VictimArrestId);
+        var born = new DateTime(1983, 2, bornOn);
+        await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(n => n
+            .SetProperty(x => x.LastOrBusinessName, last).SetProperty(x => x.MiddleName, middle).SetProperty(x => x.DateOfBirth, born));
+        await Send(new RebuildReadModelsCommand());
+        var incidentNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.IncidentNum).SingleAsync();
+        ActWith(NonHolder);
+
+        var shown = await FilingsAsync(s);
+        Assert.Equal(("A.B. (pseudonym)", true), (shown.Filings[0].DefendantName, shown.Filings[0].NameWithheld));
+        Assert.Equal(("A.B. (pseudonym)", true), shown.Arrests!.Where(a => a.ArrestId == s.VictimArrestId).Select(a => (a.Name, a.NameWithheld)).Single());
+        Assert.DoesNotContain(duplicate.ToString(), Json(shown));
+        Assert.DoesNotContain(last, Json(shown), StringComparison.OrdinalIgnoreCase);
+
+        // The saves and the name's own list of records decide as the screen does.
+        Assert.Equal("That arrest is of someone else. Choose the defendant's arrest, or none.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(s, duplicate, s.VictimArrestId))).Message);
+        await UpdateAsync(s, filingId, Guid.Empty, s.VictimArrestId, CaseFilings.OnBond);
+        Assert.Equal(duplicate, await DefendantOfAsync(filingId));
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(duplicate)), l => l.Description.Contains(incidentNumber, StringComparison.Ordinal));
+        var target = await CreateNameAsync("Elsewhere", "Pat", VictimBorn);
+        async Task<string> RefusedAsync(Guid from) => (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, from, target, "Wrong person.")))).Message;
+        Assert.Equal(await RefusedAsync(s.SuspectNameId), await RefusedAsync(duplicate));
+
+        // One who may see the name still does, as the record has it now, with the pseudonym beside it.
+        ActWith(Holder);
+        var seen = (await FilingsAsync(s)).Filings[0];
+        Assert.Equal((duplicate, "A.B.", false), (seen.DefendantNameId, seen.Pseudonym, seen.NameWithheld));
+        Assert.StartsWith(last, seen.DefendantName, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_duplicate_record_of_the_victim_on_the_arrest_is_hidden_too_and_where_screens_show_true_names_nobody_is()
     {
@@ -337,12 +383,22 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.Equal(s.IncidentId, (await row.SingleAsync()).RestrictedRecordId);
         await row.ExecuteUpdateAsync(r => r.SetProperty(x => x.RestrictedRecordId, (Guid?)null));
         Assert.Equal((true, string.Empty), ((await MovedAsync()).VictimPseudonymWithheld, (await MovedAsync()).Payload));
+
+        // On a report sealed since, no filter finds it (3.3 D25), nor does the list to filter by offer what it was.
+        await SealAsync(RestrictableRecordTypes.Incident, s.IncidentId);
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Permissions.Agency.Where(p => p != Permissions.RestrictedSealed).ToHashSet());
+        var sealedSince = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+            ActionType: "NameLinkMoved", FromUtc: DateTime.UtcNow.AddDays(-2), ToUtc: DateTime.UtcNow.AddDays(2), PageSize: 200)));
+        Assert.Empty(sealedSince.Items);
+        Assert.DoesNotContain("NameLinkMoved", sealedSince.AvailableActionTypes);
     }
 
     /// <param name="room">How many characters of <paramref name="ending"/> fit in the task's instructions.</param>
     [Theory]
     [InlineData(" Ms Pseudovictim must sign the statement.", 10, "a Ms…")]
     [InlineData(" Ms was born February 17, 1983, so correct the form.", 27, "a Ms was born…")]
+    [InlineData(" Ms was born February 17,\r\n1983, so correct the form.", 28, "a Ms was born…")]
     [InlineData("\nPseudovictim must sign the statement.", 10, "a…")]
     public async Task The_task_a_returned_filing_leaves_never_ends_inside_a_detail_of_the_victims(string ending, int room, string expected)
     {
