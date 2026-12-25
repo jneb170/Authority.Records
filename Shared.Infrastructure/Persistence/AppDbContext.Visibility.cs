@@ -61,21 +61,19 @@ public partial class AppDbContext
     /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
     /// ones of its type, passing the records' own Visibility test (a grant, or a unit on its access list), and, from PR 5,
     /// within their read scope for its type. An expired field contact (roadmap 1.17, D17) opens a name no more than a deleted one
-    /// does. The same test as <c>WhereVisibleTo</c> on the name read model. Off only in system mode (D19).
+    /// does, but to whoever manages retention and so is shown it. The same test as <c>WhereVisibleTo</c> on the name read model. Off
+    /// only in system mode (D19).
     /// </summary>
     private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !Held(n.Id) && (NameVisibilityOff
-            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
-            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && !j.RecordDeleted && Unexpired(j)
-                && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
             || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
-                && ((!j.RecordDeleted && Unexpired(j)) || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0)))
-            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
-                && j.AgencyId == NameVisibilityAgencyId
+                && Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
+            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && (NameVisibilityExpiredContacts || Unexpired(j)) && (
+                (!j.RecordDeleted && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
+                || (j.AgencyId == NameVisibilityAgencyId
                 && NameVisibilityTypes.Contains(j.RecordType)
                 && (!j.RecordDeleted || NameVisibilityDeletedTypes.Contains(j.RecordType))
-                && (NameVisibilityExpiredContacts || Unexpired(j))
                 && (!Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
                         && Lacks(r, VisibilityUnqualified, WithinUnits(r), WithinDivisions(r)))
                     || ((Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
@@ -88,7 +86,7 @@ public partial class AppDbContext
                 && (j.RecordType != RestrictableRecordTypes.Incident || InReadScopeById(RestrictableRecordTypes.Incident, j.RecordId))
                 && (j.RecordType != RestrictableRecordTypes.Arrest || InReadScopeById(RestrictableRecordTypes.Arrest, j.RecordId))
                 && (j.RecordType != RestrictableRecordTypes.Citation || InReadScopeById(RestrictableRecordTypes.Citation, j.RecordId))
-                && (j.RecordType != RestrictableRecordTypes.FieldContact || InReadScopeById(RestrictableRecordTypes.FieldContact, j.RecordId))))));
+                && (j.RecordType != RestrictableRecordTypes.FieldContact || InReadScopeById(RestrictableRecordTypes.FieldContact, j.RecordId))))))));
     }
 
     // ---- The parts the filters share, written once and inlined into each before EF Core sees it ----

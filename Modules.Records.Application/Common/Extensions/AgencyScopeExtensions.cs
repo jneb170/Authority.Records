@@ -991,8 +991,9 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
-    /// D15's test on a name id: a name with no row, or one with a record the user can see, or one a live record of which (or, where
-    /// none is live, each of which) carries no mark that closes its names to them. Only for an access that does not see every name
+    /// D15's test on a name id: a name none of whose records carries a mark that closes its names to them, or one with a record the user
+    /// can see, or with a live one that carries no such mark. What is asked of an expired field contact is asked once: each time more made
+    /// PostgreSQL plan and compile the statement for a second longer. Only for an access that does not see every name
     /// (<see cref="RecordAccess.SeesEveryName"/> false), whose sources are all set. The same test as the Visibility filter on names.
     /// </summary>
     private static Expression<Func<Guid, bool>> NameAllows(RecordAccess access)
@@ -1003,21 +1004,19 @@ internal static class AgencyScopeExtensions
         var deleted = access.DeletedRestrictableTypesSeen.ToList();
         var restricted = access.RestrictedRecords!;
         var closing = access.NameClosingRestrictions;
-        var expiredToo = access.ManagesFieldContactRetention;
-        Expression<Func<Guid, bool>> template = id => !names.Any(j => j.NameId == id)
-            || names.Any(j => j.NameId == id && !j.RecordDeleted && RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId)
-                              && !restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
-            || !names.Any(j => j.NameId == id
-                               && ((!j.RecordDeleted && RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId))
-                                   || restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0)))
+        // Who is shown an expired contact in the retention queue sees who is on it.
+        var unexpired = access.ManagesFieldContactRetention ? null : Unexpired(access);
+        Expression<Func<Guid, bool>> template = id =>
+            !names.Any(j => j.NameId == id && restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
             || names.Any(j => j.NameId == id
-                              && j.AgencyId == agencyId
-                              && types.Contains(j.RecordType)
-                              && (!j.RecordDeleted || deleted.Contains(j.RecordType))
-                              && (expiredToo || RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId))
-                              && RecordSeen(j.RecordId)
-                              && RecordInScope(j.RecordType, j.RecordId));
-        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access), ReadScopeExtensions.ByTypeTest(access), Unexpired(access)).Visit(template);
+                              && RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId)
+                              && ((!j.RecordDeleted && !restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
+                                  || (j.AgencyId == agencyId
+                                      && types.Contains(j.RecordType)
+                                      && (!j.RecordDeleted || deleted.Contains(j.RecordType))
+                                      && RecordSeen(j.RecordId)
+                                      && RecordInScope(j.RecordType, j.RecordId))));
+        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access), ReadScopeExtensions.ByTypeTest(access), unexpired).Visit(template);
     }
 
     /// <summary>A marker in <see cref="NameAllows"/>'s template, replaced by the records' test before EF Core sees it.</summary>

@@ -352,6 +352,9 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         async Task SeesAsync(Guid[] names, Guid user, params string[] without)
         {
             await using var db = ContextFor(PermissionScope.Agency, PermissionScope.Agency, user, without);
+            // Whether a contact is kept is a long question: asked more than once, it made the statement slow to plan and to compile.
+            foreach (var sql in new[] { db.Names.ToQueryString(), db.NameReadModels.WhereVisibleTo(db.Access).ToQueryString() })
+                Assert.True(sql.Split("FROM \"FieldContactHolds\"").Length <= 2, sql);
             Assert.Equal(names.Order(), (await db.Names.Select(n => n.Id).ToListAsync()).Order());
             Assert.Equal(names.Order(), (await db.NameReadModels.WhereVisibleTo(db.Access).Select(n => n.Id).ToListAsync()).Order());
         }

@@ -605,7 +605,7 @@ public static class DependencyInjection
 
         if (provider == DatabaseProvider.Postgres)
         {
-            options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
+            options.UseNpgsql(DatabaseProviderResolver.WithoutJit(connectionString), npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
         }
         else

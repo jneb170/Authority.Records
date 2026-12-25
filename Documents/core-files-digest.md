@@ -12,7 +12,7 @@ a screen, update the ranges here in the same PR.
 ## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,926 lines)
 
 The one EF Core context for records. **Transient**: every MediatR handler gets its own (do not make it scoped).
-A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (338 lines).
+A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (336 lines).
 
 | Lines | Member | What it is |
 |---|---|---|
@@ -35,10 +35,10 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (3
 
 `AppDbContext.Visibility.cs`: `ApplyVisibilityFilters` (24; a case's restrictions through `CaseRestrictionsAllow`, its
 incident's unit or its assigned unit), `ApplyNameVisibilityFilter` (66), the placeholder methods `InReadScope`,
-`RestrictionsAllow`, `CaseRestrictionsAllow`, `Held`, `Unexpired`, `Lacks`, `WithinUnits` (277-287: they throw, and the `InlineVisibility`
-visitor at 293 swaps them for the real expression before translation).
+`RestrictionsAllow`, `CaseRestrictionsAllow`, `Held`, `Unexpired`, `Lacks`, `WithinUnits` (275-285: they throw, and the `InlineVisibility`
+visitor at 291 swaps them for the real expression before translation).
 
-## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (1,261 lines)
+## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (1,260 lines)
 
 `internal static class`. Limits a query to what the current user may see (`RecordAccess`): the active agency,
 the record types the user can read, deleted records only for those who may see them (D30), restrictions
@@ -50,8 +50,8 @@ the record types the user can read, deleted records only for those who may see t
 | 164-473 | `WhereVisibleTo` for aggregates (protection order 164, warrant 173, incident 180, arrest 193, citation 206, field contact 220, name 364, location 374, narrative 385, NIBRS report state 399) and `WhereReadableDeletedOrNot` (incident 435, arrest 445, citation 455, field contact 465) | Aggregate overloads; `WhereReadableDeletedOrNot` is for queries that switch the SoftDelete filter off. Between them, a field contact's expiry (1.17, D19): `WhereNotExpired` (314), which both of its `WhereVisibleTo` end with, `FieldContactKept` (342: what keeps one), `ReadExpired` (241, 254), the only read of expired ones, and `ReadHeld` (269, 283), those on hold for the same queue. |
 | 475-655 | `WhereVisibleTo` for `ReleaseRequest` (475), `VictimPseudonym` (484), `DigitalEvidenceReference` (493: with the incident), `CourtOrder` (504: an order to seal, once carried out, only for a custodian of records), `EvidenceItem` (526, roadmap 1.11 D23/D24: `evidence.read`'s scope through `EvidenceInScope` (603), and a restricted report's item only for a holder of `evidence.custody` or one who qualifies for the report; a sealed report's only for the custodian of records), `WhereTagOnlyTo` (535: the sealed reports' items `evidence.custody` is told of by tag and shelf), `WhereVisibleOrTagOnlyTo` (542), `WhereReportSealedTo` (554: told of them or not), `WhereEvidenceReportAllows` (637: that report test, a sealed report never qualified for by a role; also for another user an act names) | Later modules. |
 | 663-920 | `WhereRestrictionsAllow<T>` (663, 677), `WhereCaseRestrictionsAllow<T>` (689: a case by its incident's unit or its assigned unit), `WhereSourceAllows<T>` (711) and `WhereSourceCloses<T>` (718: a row by the record it was learned from, 3.3 D18), `ClosedSourcesAsync` (731: the same for rows already read), `ClosedRecords` (753), `RecordAllows` (786, 811), `UnitOf` (792), `Lacks` (842), `InlineLacks` visitor (849) | Restriction check; `Lacks` is a placeholder the visitor replaces before EF translates. |
-| 925-1095 | `WhereNameAllows` (925), `HiddenNamesAsync` (954), `NameAllows` (998), `RecordSeen` (1024), `RecordInScope` (1030), `RecordUnexpired` (1036), `Unexpired` (1042: not an expired field contact, 1.17 D17), `InlineRecordSeen` (1057), `ReplaceParameter` (1092) | Names hidden because of the records they appear on (1.3 D15), or held for a court order (1.20 D29; `HeldNamesAsync`, 966, for whom they are held). |
-| 1109-1261 | `ReadToDecide` overloads (incident 1109, arrest 1115, citation 1121, field contact 1127, case 1136, court order 1146, name 1156, release copy 1164, pseudonym 1176, name involvement 1186, vehicle involvement 1196, property involvement 1206, vehicle 1215, location 1222, arrest and citation name snapshots 1226, 1232, warrant 1242, protection order 1251), `WhereVisibleTo` for `ReleaseCopy` (1257) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 1096-1106. |
+| 925-1094 | `WhereNameAllows` (925), `HiddenNamesAsync` (954), `NameAllows` (999), `RecordSeen` (1023), `RecordInScope` (1029), `RecordUnexpired` (1035), `Unexpired` (1041: not an expired field contact, 1.17 D17), `InlineRecordSeen` (1056), `ReplaceParameter` (1091) | Names hidden because of the records they appear on (1.3 D15), or held for a court order (1.20 D29; `HeldNamesAsync`, 966, for whom they are held). |
+| 1108-1260 | `ReadToDecide` overloads (incident 1108, arrest 1114, citation 1120, field contact 1126, case 1135, court order 1145, name 1155, release copy 1163, pseudonym 1175, name involvement 1185, vehicle involvement 1195, property involvement 1205, vehicle 1214, location 1221, arrest and citation name snapshots 1225, 1231, warrant 1241, protection order 1250), `WhereVisibleTo` for `ReleaseCopy` (1256) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 1096-1106. |
 
 ## `Modules.Records.Application/Abstractions/RecordAccess.cs` (766 lines)
 

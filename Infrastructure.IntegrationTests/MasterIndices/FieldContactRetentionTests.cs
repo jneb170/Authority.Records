@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
@@ -479,6 +480,23 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         ActWith(Without(RoleNames.Records, Permissions.RestrictedJuvenile));
         var queue = await QueueAsync();
         Assert.Equal((0, 1), (queue.Contacts.TotalCount, queue.RestrictedCount));
+    }
+
+    /// <summary>Who took over the lock on a contact and why is told to whoever lost it while the contact is on their screens, not after.</summary>
+    [Fact]
+    public async Task Who_took_the_lock_over_is_not_told_of_an_expired_contact()
+    {
+        As(Officer);
+        var contact = await CreateAsync();
+        await Send(new AcquireFieldContactLockCommand(contact.Id));
+        As(Supervisor);
+        ActInRole(RoleNames.Supervisor);
+        await Send(new TakeOverFieldContactLockCommand(contact.Id, "Shift change"));
+        As(Officer);
+        ItIs(LastDay);
+        Assert.Equal("Shift change", (await Send(new GetLockTakeoverNoticeQuery(contact.Id)))?.Reason);
+        ItIs(LastDay.AddDays(1));
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(contact.Id)));
     }
 
     // ---- The names on them (1.3 D15) ----

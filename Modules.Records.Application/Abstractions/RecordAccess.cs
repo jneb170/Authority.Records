@@ -493,7 +493,7 @@ public sealed class RecordAccess
     /// </param>
     /// <param name="fieldContactCutoffs">
     /// When the agency's field contacts pass their retention period now (<see cref="IUserOrganization.FieldContactCutoffs"/>), asked for
-    /// when contacts are first read. When null they are not known, and only what is held is read (fails closed).
+    /// when contacts are first read. When null they are not known, and only a contact that a report or a court order keeps is read (fails closed).
     /// </param>
     public static RecordAccess For(
         Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,
