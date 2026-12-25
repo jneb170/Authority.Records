@@ -143,13 +143,15 @@ vi.mock('./proposals/proposalsApi', async (original) => ({
   }),
   resolveProposal: (...args: unknown[]) => resolveProposal(...args),
 }));
-// The address pickers' chosen location (components/LocationPicker.tsx).
+// The address, as the pickers read it (components/LocationPicker.tsx) and, below, as the header does: one key for both, so
+// a header left to ask the network gives the picker its failure when the picker opens before that has come back.
+const readLocation = vi.hoisted(() => (id: string) => ({
+  queryKey: ['locations', 'detail', id],
+  queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetLine: '100 Main St', city: 'Plano', zip: '75074' }),
+}));
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
-  locationQuery: (id: string) => ({
-    queryKey: ['locations', 'detail', id],
-    queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetLine: '100 Main St', city: 'Plano', zip: '75074' }),
-  }),
+  locationQuery: readLocation,
 }));
 // The merge history (merges/, tested there): one merge that can be undone, so the edit's hold on it shows.
 let merges: unknown[] = [];
@@ -168,6 +170,7 @@ vi.mock('./api', async (original) => ({
     enabled: ids.length > 0,
   }),
   nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
+  locationQuery: readLocation,
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
   saveOrganizationDetails: (...args: unknown[]) => saveOrganizationDetails(...args) as unknown,
