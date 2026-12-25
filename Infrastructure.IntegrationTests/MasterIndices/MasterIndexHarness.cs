@@ -12,6 +12,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Organization;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -21,6 +22,7 @@ using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Audit.Integrity;
@@ -59,6 +61,12 @@ public abstract class MasterIndexHarness : IDisposable
     /// holder may still see a record, <see cref="IUserRecordAccess"/>); a user not listed sees nothing.
     /// </summary>
     protected readonly Dictionary<Guid, string> UserRoles = new();
+
+    /// <summary>
+    /// The instant by which field contacts expire and their holds end (roadmap 1.17, D19): the harness's own, so that a contact with a
+    /// fixed date does not expire with the calendar. A test of the expiry moves it.
+    /// </summary>
+    protected DateTime ContactsJudgedAtUtc { get; set; } = new(2026, 12, 1, 18, 0, 0, DateTimeKind.Utc);
 
     /// <summary>Replaces services before the provider is built; a derived class's field initializers have run by then.</summary>
     protected virtual void ConfigureServices(IServiceCollection services) { }
@@ -123,6 +131,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
         services.AddSingleton<IOptions<ApplicationMaintenanceOptions>>(Options.Create(new ApplicationMaintenanceOptions()));
         services.AddScoped<DeadLetterQueueWriter>();
+        services.AddScoped<IUserOrganization>(sp => new ContactsExpireAsOf(ActivatorUtilities.CreateInstance<UserOrganizationResolver>(sp), () => ContactsJudgedAtUtc));
         ConfigureServices(services);
 
         Provider = services.BuildServiceProvider();
@@ -580,6 +589,20 @@ public abstract class MasterIndexHarness : IDisposable
         _actor.Scopes = null;
     }
 
+    /// <summary>The agency's structure as the application reads it, with field contacts judged at the harness's instant.</summary>
+    private sealed class ContactsExpireAsOf(IUserOrganization inner, Func<DateTime> nowUtc) : IUserOrganization
+    {
+        public UserOrganization For(Guid agencyId, Guid userId) => inner.For(agencyId, userId);
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) => inner.For(agencyId, userId, on);
+        public DateOnly TodayIn(Guid agencyId) => inner.TodayIn(agencyId);
+        public bool ScopesByUnit(Guid agencyId) => inner.ScopesByUnit(agencyId);
+        public bool NondisclosureByPermissionOnly(Guid agencyId) => inner.NondisclosureByPermissionOnly(agencyId);
+        public FieldContactRetention? FieldContactRetention(Guid agencyId) => inner.FieldContactRetention(agencyId);
+        public FieldContactCutoffs FieldContactCutoffs(Guid agencyId) =>
+            inner.FieldContactRetention(agencyId)?.At(nowUtc()) ?? Modules.Records.Domain.FieldContacts.FieldContactCutoffs.Unknown;
+        public void Invalidate(Guid agencyId) => inner.Invalidate(agencyId);
+    }
+
     /// <summary>Another user's access from <see cref="UserRoles"/>, with their units from the harness's organisation, if any.</summary>
     private sealed class RoleMapRecordAccess(Dictionary<Guid, string> roles, IUserOrganization? organization) : IUserRecordAccess
     {
@@ -587,7 +610,8 @@ public abstract class MasterIndexHarness : IDisposable
             Task.FromResult(roles.TryGetValue(userId, out var role)
                 ? RecordAccess.For(agencyId, userId, RolePermissions.For(role).Contains,
                     organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
-                    nondisclosureByPermissionOnly: organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId))
+                    nondisclosureByPermissionOnly: organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId),
+                    fieldContactCutoffs: organization is null ? null : () => organization.FieldContactCutoffs(agencyId))
                 : RecordAccess.For(agencyId, userId, static _ => false));
     }
 

@@ -257,6 +257,15 @@ export function vehicleLabel(v: FieldContact['vehicles'][number]): string {
       : noVehicleWords;
 }
 
+/** A vehicle as the contact shows it: what it is, and its plate. One known by its plate or description only is told by those. */
+export function vehicleWords(v: FieldContact['vehicles'][number]): { label?: string; plate?: string } {
+  const label = vehicleLabel(v);
+  return {
+    ...(label !== noVehicleWords || (!v.plateNumber && !v.description) ? { label } : {}),
+    ...(v.plateNumber ? { plate: [v.plateNumber, v.plateStateCode].filter(Boolean).join(' ') } : {}),
+  };
+}
+
 /** The form as the contact stands. */
 export function contactValues(c: FieldContact): FieldContactValues {
   const began = localValue(c.contactedAt, c.timeZoneId);

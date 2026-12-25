@@ -5,6 +5,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Organization;
 
@@ -51,7 +52,7 @@ internal sealed class UserOrganizationResolver(
     }
 
     // The agency's zone is cached with its structure, so a permission check of a module limited to units does not read
-    // the agency's settings each time. A change of zone reaches it within the cache's lifetime.
+    // the agency's settings each time.
     public DateOnly TodayIn(Guid agencyId)
     {
         var zone = agencyId == Guid.Empty ? AgencyTimeZone.FromConfigValue(null) : cache.Get(agencyId, Load).TimeZone;
@@ -61,6 +62,12 @@ internal sealed class UserOrganizationResolver(
     public bool ScopesByUnit(Guid agencyId) => agencyId != Guid.Empty && cache.Get(agencyId, Load).ScopesByUnit;
 
     public bool NondisclosureByPermissionOnly(Guid agencyId) => agencyId == Guid.Empty || cache.Get(agencyId, Load).NondisclosureByPermissionOnly;
+
+    public FieldContactRetention? FieldContactRetention(Guid agencyId)
+        => agencyId == Guid.Empty ? null : cache.Get(agencyId, Load).FieldContactRetention;
+
+    public FieldContactCutoffs FieldContactCutoffs(Guid agencyId)
+        => FieldContactRetention(agencyId)?.At(_time.GetUtcNow().UtcDateTime) ?? Domain.FieldContacts.FieldContactCutoffs.Unknown;
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
@@ -94,7 +101,13 @@ internal sealed class UserOrganizationResolver(
         // Who sees a record under an order of nondisclosure (roadmap 1.20; 3.3 D15): everyone who could read it, by default.
         var byPermissionOnly = settings.Effective(ConfigurationKeys.NondisclosureAccess) != NondisclosureAccesses.AllReaders;
 
-        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, zone, scopesByUnit, byPermissionOnly);
+        // How long the agency keeps its field contacts (roadmap 1.17, D19).
+        var retention = new FieldContactRetention(
+            FieldContactSettings.RetentionMonths(settings.Effective(ConfigurationKeys.FieldContactRetentionMonths)),
+            FieldContactSettings.JuvenileRetentionMonths(settings.Effective(ConfigurationKeys.FieldContactJuvenileRetentionMonths)),
+            zone);
+
+        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, zone, scopesByUnit, byPermissionOnly, retention);
     }
 }
 
@@ -106,8 +119,12 @@ internal sealed class AgencyStructure(
     IReadOnlyDictionary<Guid, IReadOnlyList<UnitAssignment>> assignmentsByUser,
     TimeZoneInfo timeZone,
     bool scopesByUnit = false,
-    bool nondisclosureByPermissionOnly = false)
+    bool nondisclosureByPermissionOnly = false,
+    FieldContactRetention? fieldContactRetention = null)
 {
+    /// <summary>The agency's retention periods for field contacts (roadmap 1.17, D19).</summary>
+    public FieldContactRetention? FieldContactRetention { get; } = fieldContactRetention;
+
     /// <summary>The agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c> (roadmap 1.20; 3.3 D15).</summary>
     public bool NondisclosureByPermissionOnly { get; } = nondisclosureByPermissionOnly;
 

@@ -50,6 +50,7 @@ public sealed class UserRecordAccess(
             () => organization.ScopesByUnit(agencyId)
                 ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
                 : new ScopeUnits(false, [], []),
-            () => organization.NondisclosureByPermissionOnly(agencyId));
+            () => organization.NondisclosureByPermissionOnly(agencyId),
+            () => organization.FieldContactCutoffs(agencyId));
     }
 }

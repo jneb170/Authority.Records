@@ -1712,7 +1712,8 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
 
   it('offers no staging in read mode', async () => {
     mount();
-    expect(await screen.findByText('Running a red light')).toBeInTheDocument();
+    const charges = await screen.findByRole('region', { name: /Charges/ });
+    expect(await within(charges).findByText('Running a red light')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: '26-000111' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Remove|^Unlink/ })).toBeNull();
     expect(screen.queryByRole('combobox', { name: /Add a charge|Link an incident/ })).toBeNull();

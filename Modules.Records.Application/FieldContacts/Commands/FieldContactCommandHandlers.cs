@@ -56,6 +56,7 @@ public sealed class CreateFieldContactHandler(
         var details = await FieldContactRules.ResolveAsync(db, tenant, settings, request.Details, existing: null, cancellationToken);
 
         var contact = new FieldContactFactory().Create(tenant.GetJurisdictionId(), agencyId, details, tenant.GetUserId());
+        await FieldContactRules.EnsureNotPastRetentionAsync(db, contact, cancellationToken);
         db.FieldContacts.Add(contact);
         await officers.NameFirstAsync(db, contact, request.Details.Officers, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -77,6 +78,8 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
 
         var wasStop = contact.Kind == FieldContactKind.MotorVehicleStop;
         var changed = contact.Update(details, await services.RulesAsync(contact, settings, cancellationToken), request.Reason, services.Modification);
+        if (changed.Contains(FieldContact.TimePart))
+            await FieldContactRules.EnsureNotPastRetentionAsync(services.Db, contact, cancellationToken);
         if (!wasStop)
             await StopRecords.HoldForStopAsync(services.Db, contact, cancellationToken);
         if (request.Details.Officers is { } desired)

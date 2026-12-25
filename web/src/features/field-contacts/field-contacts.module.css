@@ -61,6 +61,10 @@
   gap: var(--space-4);
 }
 
+.returned {
+  margin-bottom: var(--space-4);
+}
+
 .card {
   padding: var(--space-4) var(--space-5) var(--space-5);
   border: var(--border-width) solid var(--color-border);

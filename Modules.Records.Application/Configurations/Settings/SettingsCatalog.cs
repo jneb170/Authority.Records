@@ -1275,11 +1275,10 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.FieldContactRetentionMonths,
             Area = SettingAreas.FieldContacts,
             Title = "How long a field contact is kept (months)",
-            Description = "Months from the date of a field contact until it expires, unless it is on hold or tied to a report. An expired " +
-                          "contact leaves every list and search, and can then be disposed of, which removes the people, vehicles and place " +
-                          "for good; it is never removed by itself. A juvenile's contact expires after the shorter of this period and the " +
-                          "juvenile one. The audit log still ties a person to a contact's number until its own retention removes the entry. " +
-                          "Not acted on yet. Needs fieldcontact.manage as well.",
+            Description = "Months from the date of a field contact until it expires, unless it is on hold or tied to a report that is not " +
+                          "deleted. An expired contact leaves every list and search at once and only the retention queue shows it, where it can be " +
+                          "put on hold; nothing is removed by itself. A juvenile's contact expires after the shorter of this period and the " +
+                          "juvenile one. A change acts on every contact at once, those already entered included. Needs fieldcontact.manage as well.",
             Kind = SettingKind.WholeNumber,
             Minimum = FieldContactSettings.MinRetentionMonths,
             Maximum = FieldContactSettings.MaxRetentionMonths,
@@ -1298,8 +1297,7 @@ public static class SettingsCatalog
             Area = SettingAreas.FieldContacts,
             Title = "How long a juvenile's field contact is kept (months)",
             Description = "Months from the date of a juvenile's field contact until it expires. The shorter of this period and the one " +
-                          "for every field contact applies, so a longer one here changes nothing. The audit log still ties a person to a " +
-                          "contact's number until its own retention removes the entry. Not acted on yet. Needs fieldcontact.manage as well.",
+                          "for every field contact applies, so a longer one here changes nothing. Needs fieldcontact.manage as well.",
             Kind = SettingKind.WholeNumber,
             Minimum = FieldContactSettings.MinJuvenileRetentionMonths,
             Maximum = FieldContactSettings.MaxJuvenileRetentionMonths,

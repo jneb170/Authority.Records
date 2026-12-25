@@ -55,11 +55,17 @@ export function FieldContactEditor({
   contact,
   settings,
   options,
+  header,
+  lead,
   view,
 }: {
   contact: FieldContact;
   settings: AgencySettings;
   options: FieldContactOptions;
+  /** The page's header, given this edit's lock and messages: they stand in it, above what the contact says (roadmap 4.13). */
+  header: (notices: ReactNode) => ReactNode;
+  /** Shown under the header, whether the form is or not. */
+  lead?: ReactNode;
   /** What the page shows whenever the form does not. */
   view: ReactNode;
 }) {
@@ -302,141 +308,148 @@ export function FieldContactEditor({
 
   return (
     <>
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={canEdit}
-        isSaving={sending}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
-      />
-      {saved && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
-          Changes saved.
-        </StatusMessage>
-      )}
-      {half && (
-        <StatusMessage kind="warning">
-          Part of your changes was saved and part refused. Correct what is named below and save again.
-        </StatusMessage>
-      )}
-      {outdated && (
-        <StatusMessage kind="warning">
-          Someone saved this field contact after your edit began, so your changes were not all saved. They are below,
-          read only, to copy.{' '}
-          <Button variant="quiet" onPress={() => void showNewest()}>
-            Show the newest version
-          </Button>
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the field contact"
-          onDismiss={() => setSaveError(undefined)}
-        />
-      )}
-      {showForm ? (
+      {header(
         <>
-          <ErrorSummary
-            formId={formId}
-            errors={
-              {
-                ...formState.errors,
-                ...lines.errors,
-                ...questions.errors,
-                ...(reasonError ? { changeReason: { message: reasonError } } : {}),
-              } as typeof formState.errors
-            }
-            labels={labels}
-            other={unplaced}
-            submitCount={failedSubmits}
-          />
-          <Form
-            id={formId}
-            label="Change the field contact"
-            className={styles.stack}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (editing && !sending) void submit();
+          <LockBanner
+            form={formId}
+            lock={lock}
+            holder={holder}
+            canEdit={canEdit}
+            isSaving={sending}
+            onRelease={() => void release()}
+            shortcuts={{
+              modify: showBinding(bindings?.modify),
+              save: showBinding(bindings?.save),
+              release: showBinding(bindings?.release),
             }}
-          >
-            {change?.needsReason && (
-              <section className={styles.card} aria-labelledby={`${formId}-reason`}>
-                <h2 id={`${formId}-reason`} className={styles.cardTitle}>
-                  Why it changes
-                </h2>
-                <TextField
-                  id={fieldId(formId, 'changeReason')}
-                  label="Reason for the change"
-                  description="This contact is reviewed: its history keeps the reason."
-                  isRequired
-                  isReadOnly={!editing}
-                  maxLength={limits.reason}
-                  value={reason}
-                  onChange={(v) => {
-                    setReason(v);
-                    touched();
-                  }}
-                  error={reasonError}
-                />
-              </section>
-            )}
-            <FieldContactFields
-              form={form}
-              formId={formId}
-              options={options}
-              settings={settings}
-              context={context}
-              isReadOnly={!editing}
-              stored={contact}
-              stopSection={
-                stopData && (
-                  <section className={styles.card} aria-labelledby={`${formId}-stop`}>
-                    <h2 id={`${formId}-stop`} className={styles.cardTitle}>
-                      Stop data
-                    </h2>
-                    <StopDataFields
-                      formId={formId}
-                      options={stopData}
-                      value={shownStop}
-                      onChange={(c) => {
-                        setStop({ ...shownStop, ...c });
-                        touched();
-                      }}
-                      errors={stopRefused}
-                      isReadOnly={!editing}
-                      withheld={{
-                        contrabandDescription: stopWithheld && storedStop.contrabandDescription !== '',
-                        offenseText: stopWithheld && storedStop.offenseText !== '',
-                      }}
-                      canReadCharges={hasPermission(user, Permissions.chargeRead)}
-                      onDay={watch('contactedAt').slice(0, 10) || undefined}
-                    />
-                  </section>
-                )
-              }
+          />
+          {saved && (
+            <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+              Changes saved.
+            </StatusMessage>
+          )}
+          {half && (
+            <StatusMessage kind="warning">
+              Part of your changes was saved and part refused. Correct what is named below and save again.
+            </StatusMessage>
+          )}
+          {outdated && (
+            <StatusMessage kind="warning">
+              Someone saved this field contact after your edit began, so your changes were not all saved. They are
+              below, read only, to copy.{' '}
+              <Button variant="quiet" onPress={() => void showNewest()}>
+                Show the newest version
+              </Button>
+            </StatusMessage>
+          )}
+          {saveError !== undefined && (
+            <ProblemMessage
+              error={saveError}
+              action="Could not save the field contact"
+              onDismiss={() => setSaveError(undefined)}
             />
-            <OfficersSection
-              officers={officers ?? officersOf(contact)}
-              editing={editing}
-              me={{ userId: user.userId, name: user.displayName ?? 'You' }}
-              onChange={(next) => {
-                setOfficers(next);
-                touched();
-              }}
-              parts={fieldContactOfficerParts(contact.steps.nameReportingOfficer ?? false)}
-            />
-          </Form>
-        </>
-      ) : (
-        view
+          )}
+        </>,
       )}
+      <div className={styles.stack}>
+        {lead}
+        {showForm ? (
+          <>
+            <ErrorSummary
+              formId={formId}
+              errors={
+                {
+                  ...formState.errors,
+                  ...lines.errors,
+                  ...questions.errors,
+                  ...(reasonError ? { changeReason: { message: reasonError } } : {}),
+                } as typeof formState.errors
+              }
+              labels={labels}
+              other={unplaced}
+              submitCount={failedSubmits}
+            />
+            <Form
+              id={formId}
+              label="Change the field contact"
+              className={styles.stack}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (editing && !sending) void submit();
+              }}
+            >
+              {change?.needsReason && (
+                <section className={styles.card} aria-labelledby={`${formId}-reason`}>
+                  <h2 id={`${formId}-reason`} className={styles.cardTitle}>
+                    Why it changes
+                  </h2>
+                  <TextField
+                    id={fieldId(formId, 'changeReason')}
+                    label="Reason for the change"
+                    description="This contact is reviewed: its history keeps the reason."
+                    isRequired
+                    isReadOnly={!editing}
+                    maxLength={limits.reason}
+                    value={reason}
+                    onChange={(v) => {
+                      setReason(v);
+                      touched();
+                    }}
+                    error={reasonError}
+                  />
+                </section>
+              )}
+              <FieldContactFields
+                form={form}
+                formId={formId}
+                options={options}
+                settings={settings}
+                context={context}
+                isReadOnly={!editing}
+                stored={contact}
+                stopSection={
+                  stopData && (
+                    <section className={styles.card} aria-labelledby={`${formId}-stop`}>
+                      <h2 id={`${formId}-stop`} className={styles.cardTitle}>
+                        Stop data
+                      </h2>
+                      <StopDataFields
+                        formId={formId}
+                        options={stopData}
+                        value={shownStop}
+                        onChange={(c) => {
+                          setStop({ ...shownStop, ...c });
+                          touched();
+                        }}
+                        errors={stopRefused}
+                        isReadOnly={!editing}
+                        withheld={{
+                          contrabandDescription: stopWithheld && storedStop.contrabandDescription !== '',
+                          offenseText: stopWithheld && storedStop.offenseText !== '',
+                        }}
+                        canReadCharges={hasPermission(user, Permissions.chargeRead)}
+                        onDay={watch('contactedAt').slice(0, 10) || undefined}
+                      />
+                    </section>
+                  )
+                }
+              />
+              <OfficersSection
+                officers={officers ?? officersOf(contact)}
+                editing={editing}
+                me={{ userId: user.userId, name: user.displayName ?? 'You' }}
+                onChange={(next) => {
+                  setOfficers(next);
+                  touched();
+                }}
+                parts={fieldContactOfficerParts(contact.steps.nameReportingOfficer ?? false)}
+              />
+            </Form>
+          </>
+        ) : (
+          view
+        )}
+      </div>
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"

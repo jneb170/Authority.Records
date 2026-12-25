@@ -80,7 +80,7 @@ Under `Modules.Records.Application/`:
 | `Nibrs/Arrestees/NibrsArresteeViews.cs` | 99-179 | `CanOpen` (102), `Redact` (137), `Neutral` (170) | An arrestee the reader may not open: sequence number only. |
 | `Abstractions/Permissions.cs` | 211-224 | `NibrsReport` (216), `NibrsSubmit` (224) | `nibrs.submit` is restricted access, agency-wide only. |
 
-Report rows are filtered by `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs:258-290` (`WhereVisibleTo`, `NibrsReportState`).
+Report rows are filtered by `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs:387-419` (`WhereVisibleTo`, `NibrsReportState`).
 
 ## Entry points
 
