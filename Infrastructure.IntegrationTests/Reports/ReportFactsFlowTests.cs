@@ -1129,6 +1129,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         await db.CitationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ViolationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.CaseFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.ReportFactAreas.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ReportFactsStates.IgnoreQueryFilters().ExecuteDeleteAsync();
     }

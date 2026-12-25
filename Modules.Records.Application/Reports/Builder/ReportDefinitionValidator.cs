@@ -179,6 +179,7 @@ public sealed class BuilderParametersValidator : AbstractValidator<ReportParamet
         RuleFor(p => p.DateBasis).Null().WithMessage(inDefinition + " Choose its date field.");
         RuleFor(p => p.Grouping).Null().WithMessage(inDefinition);
         RuleFor(p => p.Areas).Must(a => a is null || a.Count == 0).WithMessage(inDefinition + " Filter it on zip or city.");
+        RuleFor(p => p.AreaLayerId).Null().WithMessage(inDefinition);
         RuleFor(p => p.Codes).Must(c => c is null || c.Count == 0).WithMessage(inDefinition + " Filter it on a code field.");
         RuleFor(p => p.OwningUnitIds).Must(u => u is null || u.Count == 0).WithMessage(inDefinition + " Filter it on owning-unit.");
     }

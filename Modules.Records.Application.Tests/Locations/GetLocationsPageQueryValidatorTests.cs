@@ -5,6 +5,8 @@ namespace Modules.Records.Application.Tests.Locations;
 /// <summary>Roadmap 1.12, D13: a filter that makes no sense is refused with its field, not left out.</summary>
 public sealed class GetLocationsPageQueryValidatorTests
 {
+    private static readonly Guid Layer = Guid.Parse("7f3a1c52-0000-4000-8000-000000000011");
+
     private static string[] FieldsRefused(GetLocationsPageQuery query) =>
         [.. new GetLocationsPageQueryValidator().Validate(query).Errors.Select(e => e.PropertyName).Distinct().Order(StringComparer.Ordinal)];
 
@@ -25,6 +27,10 @@ public sealed class GetLocationsPageQueryValidatorTests
         { new(NearLatitude: -96.7, NearLongitude: 233, RadiusMeters: 100), ["NearLatitude", "NearLongitude"] },
         { new(NearLatitude: double.NaN, NearLongitude: -96.7, RadiusMeters: 100), ["NearLatitude"] },
         { new(SortField: LocationListSortFields.Distance), ["SortField"] },
+        { new(AreaLayerId: Layer), ["AreaCode"] },
+        { new(AreaLayerId: Layer, AreaCode: " "), ["AreaCode"] },
+        { new(AreaCode: "11"), ["AreaLayerId"] },
+        { new(AreaLayerId: Layer, AreaCode: new string('1', 21)), ["AreaCode"] },
     };
 
     [Theory]
@@ -40,6 +46,7 @@ public sealed class GetLocationsPageQueryValidatorTests
         new(StreetNumberTo: 999_999_999),
         new(NearLatitude: 0, NearLongitude: 0, RadiusMeters: 10, SortField: LocationListSortFields.Distance),
         new(NearLatitude: 90, NearLongitude: -180, RadiusMeters: 5_000),
+        new(AreaLayerId: Layer, AreaCode: new string('1', 20)),
     };
 
     [Theory]

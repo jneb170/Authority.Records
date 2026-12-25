@@ -165,10 +165,11 @@ internal static class MediaBlotter
         var agencyId = access.AgencyId;
         var day = date.DayNumber;
         var sensitive = settings.SensitiveOffenses;
+        var areas = await PublicAreas.ReadAsync(db, settings, cancellationToken);
 
         // ---- Candidates, through the preparer's own visibility (D37) ----
         var incidents = await IncidentCandidatesAsync(
-            db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access).Where(f => f.AgencyId == agencyId && f.ApprovedDay == day),
+            db, areas, db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access).Where(f => f.AgencyId == agencyId && f.ApprovedDay == day),
             cancellationToken);
         var incidentIds = incidents.Select(i => i.IncidentId).ToList();
         var offenses = await OffensesAsync(db, incidentIds, cancellationToken);
@@ -183,6 +184,7 @@ internal static class MediaBlotter
                 .ToListAsync(cancellationToken)
             : [];
         var arrestIds = arrests.Select(a => a.ArrestId).ToList();
+        var arrestArea = await areas.OfAsync(db, arrestIds, cancellationToken);
         var charges = (await db.ArrestChargeFacts.AsNoTracking()
                 .Where(f => arrestIds.Contains(f.ArrestId))
                 .Select(f => new { f.ArrestId, f.ChargeId, f.NibrsCode, f.CrimeAgainst })
@@ -330,7 +332,7 @@ internal static class MediaBlotter
                 ? new BlotterPrintedRow(ArrestType, null, DateText(a.ArrestDate, false), Groups(arrestCharges.Select(c => c.CrimeAgainst)), null, null, null)
                 : new BlotterPrintedRow(ArrestType, null, WhenText(a.ArrestDate, a.ArrestHour, false, settings.BlotterTimePrecision),
                     level is { Length: > 0 } ? $"{name}, {level}" : name,
-                    placeShown ? Masked(a.HundredBlock, a.AreaZip, settings.PublicLocationPrecision) : null,
+                    placeShown ? Masked(a.HundredBlock, arrestArea(a.ArrestId, a.AreaZip) is { } area ? areas.Label(area) : null, settings.PublicLocationPrecision) : null,
                     null,
                     linked.Select(id => fullIncidentNumbers.GetValueOrDefault(id)).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault());
             var (treatment, held) = Treat(key, ps, reduced, confirmedAges, leftOutRows);
@@ -343,24 +345,30 @@ internal static class MediaBlotter
         // time (D39(b): no time).
         var ordered = rows.OrderBy(r => r.Sort.Order).ThenBy(r => r.Sort.Date).ThenBy(r => r.Sort.Hour)
             .ThenBy(r => r.Sort.Tie, StringComparer.Ordinal).Select(r => r.Row).ToList();
-        var content = new BlotterContent(date, ordered, settings.BlotterMarking?.Trim() ?? "", Notes(date, settings));
+        var content = new BlotterContent(date, ordered, settings.BlotterMarking?.Trim() ?? "", Notes(date, settings, areas));
         return new BlotterBuild(content, leftOut, ordered.Count(r => r.Treatment == BlotterTreatment.Held));
     }
 
     /// <summary>An incident the blotter may carry, from its facts: what its row prints when it prints in full.</summary>
+    /// <param name="Area">Its area as the row prints it (<see cref="PublicAreas"/>); null for one in none.</param>
     private sealed record IncidentCandidate(
-        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? AreaZip, string? HundredBlock,
+        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? Area, string? HundredBlock,
         int ApprovedDay);
 
     /// <summary>One offense of an incident, from its facts.</summary>
     private sealed record OffenseRow(Guid IncidentId, string OffenseCode, bool Attempted, bool Unfounded, string? CrimeAgainst);
 
     /// <summary>The incidents of <paramref name="facts"/> with a Group A offense that is not unfounded: none other is on a blotter (D38).</summary>
-    private static Task<List<IncidentCandidate>> IncidentCandidatesAsync(IQueryable<IncidentFact> facts, CancellationToken cancellationToken) =>
-        facts.Where(f => f.HasGroupAOffense)
+    private static async Task<List<IncidentCandidate>> IncidentCandidatesAsync(
+        IApplicationDbContext db, PublicAreas areas, IQueryable<IncidentFact> facts, CancellationToken cancellationToken)
+    {
+        var candidates = await facts.Where(f => f.HasGroupAOffense)
             .Select(f => new IncidentCandidate(f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock,
                 f.ApprovedDay))
             .ToListAsync(cancellationToken);
+        var areaOf = await areas.OfAsync(db, candidates.ConvertAll(c => c.IncidentId), cancellationToken);
+        return candidates.ConvertAll(c => c with { Area = areaOf(c.IncidentId, c.Area) is { } area ? areas.Label(area) : null });
+    }
 
     private static async Task<ILookup<Guid, OffenseRow>> OffensesAsync(IApplicationDbContext db, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken) =>
         incidentIds.Count == 0
@@ -428,7 +436,7 @@ internal static class MediaBlotter
     /// or the area at the agency's precision or where there is no street. Null when neither is known: the row prints no place.
     /// </summary>
     private static string? IncidentPlace(IncidentCandidate i, IReadOnlyList<OffenseRow> offenses, ReportSettings settings) =>
-        offenses.Any(o => o.CrimeAgainst == "Person") ? Area(i.AreaZip) : Masked(i.HundredBlock, i.AreaZip, settings.PublicLocationPrecision);
+        offenses.Any(o => o.CrimeAgainst == "Person") ? i.Area : Masked(i.HundredBlock, i.Area, settings.PublicLocationPrecision);
 
     /// <summary>
     /// The blotter's decision for one incident: null when the public rules drop it (never shown, counted, or counted as left
@@ -484,14 +492,15 @@ internal static class MediaBlotter
     /// blotter's visibility would. Nothing here is shown.
     /// </summary>
     internal static async Task<IReadOnlySet<Guid>> PlacedIncidentsAsync(
-        IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, PublicAreas areas, IReadOnlyCollection<Guid> incidentIds,
+        CancellationToken cancellationToken)
     {
         if (incidentIds.Count == 0)
             return new HashSet<Guid>();
         var agencyId = db.Access.AgencyId;
         var ids = incidentIds.Distinct().ToList();
         var incidents = await IncidentCandidatesAsync(
-            db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
+            db, areas, db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
         var (issuedDays, placedWhenIssued) = await IssuedPlacementsAsync(db, incidents.Select(i => i.ApprovedDay).Distinct().ToList(), cancellationToken);
         var placed = incidents.Where(i => issuedDays.Contains(i.ApprovedDay) && placedWhenIssued.Contains(i.IncidentId)).Select(i => i.IncidentId).ToHashSet();
         incidents = incidents.Where(i => !issuedDays.Contains(i.ApprovedDay)).ToList();
@@ -552,7 +561,7 @@ internal static class MediaBlotter
     }
 
     /// <summary>What a blotter says about itself: what it holds and how it is masked.</summary>
-    internal static IReadOnlyList<string> Notes(DateOnly date, ReportSettings settings)
+    internal static IReadOnlyList<string> Notes(DateOnly date, ReportSettings settings, PublicAreas areas)
     {
         var notes = new List<string>();
         var byNibrs = settings.BlotterChargeWording != ReportSettingValues.CatalogDescription;
@@ -562,6 +571,9 @@ internal static class MediaBlotter
         notes.Add(settings.PublicLocationPrecision == ReportSettingValues.Area
             ? "Locations are given by area only."
             : "Locations are given to the hundred block, and only by area for a crime against a person.");
+        // A ZIP code says itself what it is.
+        if (areas.IsLayer)
+            notes.Add(areas.Explained);
         notes.Add("Some entries give only the kind of crime and the date, to protect the people involved. No entry names a person.");
         // Which categories is the spec's, not the blotter's: naming them would narrow each labelled row to a rarer few.
         notes.Add(byNibrs
@@ -750,9 +762,7 @@ internal static class MediaBlotter
         _ => null,
     };
 
-    private static string? Area(string? zip) => string.IsNullOrWhiteSpace(zip) ? null : $"ZIP code {zip}";
-
     /// <summary>The hundred block (D42), or the area where the agency gives only areas or there is no street.</summary>
-    internal static string? Masked(string? hundredBlock, string? zip, string precision) =>
-        precision == ReportSettingValues.HundredBlock && !string.IsNullOrWhiteSpace(hundredBlock) ? hundredBlock : Area(zip);
+    internal static string? Masked(string? hundredBlock, string? area, string precision) =>
+        precision == ReportSettingValues.HundredBlock && !string.IsNullOrWhiteSpace(hundredBlock) ? hundredBlock : area;
 }

@@ -342,6 +342,7 @@ public static class CourtOrderStoreCatalog
         Row("CitationFacts", CourtOrderStoreClass.Copy, Citations).GoesWith("CitationId"),
         Row("ViolationFacts", CourtOrderStoreClass.Copy, Citations).GoesWith("CitationId"),
         Row("CaseFacts", CourtOrderStoreClass.Copy, Cases).GoesWith("CaseId").GoesWith("IncidentId", Incidents),
+        Row("ReportFactAreas", CourtOrderStoreClass.Copy, "ReportAreaStamps").GoesWith("RecordId", Reports),
 
         // ---- Logs ----
         Row("OutboxMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),

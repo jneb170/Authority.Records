@@ -53,7 +53,7 @@ internal static partial class AuditLogStateReports
 
     /// <summary>
     /// The lists of a submission's reports, of those waiting for one, and of the lines the state answered that match none. Such a list has a row for each page
-    /// that was looked at, and one of the reports is filed under the first on it, and under nothing when it was empty: the rows of a long list are told from
+    /// that was looked at, filed under the first report on the page where the list is one of reports, and under nothing when the page was empty: the rows of a long list are told from
     /// those of a short one with no word of their text.
     /// </summary>
     internal static readonly string[] ListsOfReports =

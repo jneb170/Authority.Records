@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
@@ -501,11 +502,32 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal("kind \"Address\"; street number from 4000; city search; place name search; sorted by num descending",
             await LoggedAsync(new(PlaceName: "Quellinger", City: "Plano", Kind: LocationKinds.Address, StreetNumberFrom: 4000)));
 
+        // Nor the area her home is in: that and what else was searched would say where it is.
+        var layer = await HomesBeatAsync();
+        Assert.Equal("place name search; area search; sorted by num descending", await LoggedAsync(new(PlaceName: "Quellinger", AreaLayerId: layer, AreaCode: "11")));
+
         // Nobody's place: the log says what was typed, as for any list, and that a point was asked about, not which.
         await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address, PlaceNames: ["Zebra Diner"]));
         Assert.Equal("place name \"Zebra\"; sorted by num descending", await LoggedAsync(new(PlaceName: "Zebra")));
         Assert.Equal("kind \"Intersection\"; cross street \"K Ave\"; near a point, within meters 500; sorted by num descending",
             await LoggedAsync(new(Kind: LocationKinds.Intersection, CrossStreetContains: "K Ave", NearLatitude: 33.02, NearLongitude: -96.7, RadiusMeters: 500)));
+        Assert.Equal("place name \"Zebra\"; in area \"12 of Beats\"; sorted by num descending",
+            await LoggedAsync(new(PlaceName: "Zebra", AreaLayerId: layer, AreaCode: "12")));
+
+        // Beat 11 has her street and beat 12 the diner's.
+        async Task<Guid> HomesBeatAsync()
+        {
+            var beats = (await Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, "Beats", null, false))).Id;
+            var draft = await Send(new ImportAreaVersionCommand(beats, new(2025, 1, 1), AreaFileFormats.AddressRanges, "beats.csv", System.Text.Encoding.UTF8.GetBytes(
+                "StreetName,StreetType,FromNumber,ToNumber,Side,City,Zip,AreaCode\nHarborview,Ln,4500,4599,Both,Plano,,11\nOak,St,1,99,Both,Plano,,12\n")));
+            await Send(new ActivateAreaVersionCommand(beats, draft.Version.Id));
+            var (user, agency, _) = Acting;
+            ActAs(Guid.Empty, Guid.Empty);
+            await using (var db = CreateDb())
+                Assert.Empty((await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default)).Failures);
+            ActAs(user, agency);
+            return beats;
+        }
     }
 
     [Fact]

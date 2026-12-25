@@ -23,6 +23,16 @@ public static class AreaLayerKinds
 
     /// <summary>The value as stored, matched without regard to case, or null when it is not a kind.</summary>
     public static string? Find(string? value) => AreaCodeLists.Find(All, value);
+
+    /// <summary>The kind as a sentence starts with it: "Beat", "Reporting area".</summary>
+    public static string Title(string kind) => kind switch
+    {
+        ReportingArea => "Reporting area",
+        CouncilDistrict => "Council district",
+        CensusTract => "Census tract",
+        Other => "Area",
+        _ => kind,
+    };
 }
 
 /// <summary>Where a boundary version stands (roadmap 1.12, D14).</summary>

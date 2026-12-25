@@ -154,6 +154,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportWeekStartsOn)]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth)]
     [InlineData(ConfigurationKeys.PublicLocationPrecision)]
+    [InlineData(ConfigurationKeys.PublicAreaLayer)]
     [InlineData(ConfigurationKeys.BlotterTimePrecision)]
     [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
     [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords)]
@@ -187,6 +188,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.ReportWeekStartsOn => ReportSettingValues.Weekdays,
             ConfigurationKeys.ReportFiscalYearStartMonth => ReportSettingValues.Months,
             ConfigurationKeys.PublicLocationPrecision => ReportSettingValues.LocationPrecisions,
+            ConfigurationKeys.PublicAreaLayer => ReportSettingValues.PublicAreaChoices,
             ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
             ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
             ConfigurationKeys.PublicStatisticsRestrictedRecords => ReportSettingValues.RestrictedRecordChoices,
@@ -378,6 +380,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AttachmentTypeRequired, null }, { ConfigurationKeys.AttachmentTypeRequired, " off " },
         { ConfigurationKeys.AttachmentTypeRequired, "Maybe" },
         { ConfigurationKeys.PublicLocationPrecision, null }, { ConfigurationKeys.PublicLocationPrecision, " Area " }, { ConfigurationKeys.PublicLocationPrecision, "Street" },
+        { ConfigurationKeys.PublicAreaLayer, null }, { ConfigurationKeys.PublicAreaLayer, " Beat " }, { ConfigurationKeys.PublicAreaLayer, "Neighborhood" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, null }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "13b, 09a" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "none" }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "11A" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "13B,99Z" },
@@ -795,6 +798,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.AttachmentTypeRequired:
                 return (await AttachmentSettings.ReadAsync(db, agencyId, ct)).TypeRequired ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.PublicLocationPrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicLocationPrecision;
+            case ConfigurationKeys.PublicAreaLayer: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicAreaLayer;
             case ConfigurationKeys.PublicSensitiveOffensesExtra:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PublicSensitiveOffensesExtra, ReportSettingValues.None);
             case ConfigurationKeys.BlotterTimePrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterTimePrecision;

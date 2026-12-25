@@ -39,6 +39,9 @@ public sealed record StandardReportDefinition
     /// <summary>Whether the report takes an area filter (D6).</summary>
     public bool TakesAreas { get; init; }
 
+    /// <summary>The agency's layers its area filter takes beside ZIP codes and cities, once a run or the catalog has read them (1.12, D24).</summary>
+    public IReadOnlyList<ReportAreaLayer> AreaLayers { get; init; } = [];
+
     /// <summary>What the code filter means for the report, or null where it takes none.</summary>
     public string? CodesAre { get; init; }
 
@@ -60,7 +63,7 @@ public sealed record ReportChoices(
         (parameters.Columns ?? report.DefaultColumns) == ReportDimensions.Period ? parameters.Grouping ?? report.DefaultGrouping : null);
 }
 
-/// <summary>The keys of the dimensions reports offer as rows and columns.</summary>
+/// <summary>The keys of the dimensions reports offer as rows and columns; an agency's own layers have theirs (<see cref="ReportAreaLayer.Key"/>).</summary>
 public static class ReportDimensions
 {
     public const string None = "none";

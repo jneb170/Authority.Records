@@ -138,7 +138,7 @@ public sealed class PrepareMediaBlotterHandler(
         var reads = PublicOutputRules.BlotterReads(currentUser, modules, agencyId);
         if (request.Date > PublicOutputRules.Today(settings))
             throw new DomainException("public-output.date", "A media blotter is for today or a day before it.");
-        await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
+        await PublicOutputAccess.RequireReadyAsync(db, agencyId, settings, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
@@ -183,7 +183,7 @@ public sealed class PreparePublicStatisticsHandler(
         var (from, to) = PublicOutputs.CalendarPeriod(request.Period, request.Start);
         if (to >= PublicOutputRules.Today(settings))
             throw new DomainException("public-output.period", "Public statistics are issued only for a calendar period that has ended.");
-        await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
+        await PublicOutputAccess.RequireReadyAsync(db, agencyId, settings, cancellationToken);
         // The owner's ruling of 4 December: never for a period still being blottered.
         await PublicPeriods.RequireBlottersClosedAsync(db, settings, table, request.Period, from, to, cancellationToken);
 
@@ -373,7 +373,7 @@ public sealed class IssuePublicOutputHandler(
         // Checked after the retry above: issuing changed the version the issuer read, and confirming it needs no new content.
         prepared.EnsureVersion(request.ExpectedVersion);
 
-        await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
+        await PublicOutputAccess.RequireReadyAsync(db, agencyId, settings, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
@@ -544,14 +544,17 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
 [Audited(AuditKind.Reference)]
 public sealed record GetPublicTablesQuery : IRequest<IReadOnlyList<PublicTableDefinition>>;
 
-public sealed class GetPublicTablesHandler(ITenantProvider tenant, IAgencyModules modules)
+public sealed class GetPublicTablesHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyModules modules)
     : IRequestHandler<GetPublicTablesQuery, IReadOnlyList<PublicTableDefinition>>
 {
-    public Task<IReadOnlyList<PublicTableDefinition>> Handle(GetPublicTablesQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PublicTableDefinition>> Handle(GetPublicTablesQuery request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        IReadOnlyList<PublicTableDefinition> tables = PublicTables.All.Where(t => t.Reads.All(r => modules.Allows(agencyId, r))).ToList();
-        return Task.FromResult(tables);
+        var areas = await PublicAreas.ReadAsync(db, await ReportSettings.ReadAsync(db, agencyId, cancellationToken), cancellationToken);
+        return PublicTables.All
+            .Where(t => t.Reads.All(r => modules.Allows(agencyId, r)))
+            .Select(t => t with { Counting = PublicTables.CountingBy(t, areas) })
+            .ToList();
     }
 }
 
@@ -573,8 +576,7 @@ internal static class PublicOutputRules
             : throw new UnauthorizedAccessException("Outputs for the public need an agency.");
 
     /// <summary>The agency's today, in its zone.</summary>
-    public static DateOnly Today(ReportSettings settings) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, settings.TimeZone));
+    public static DateOnly Today(ReportSettings settings) => settings.Today(DateTime.UtcNow);
 
     /// <summary>A blotter's reads (D37): incidents must be on; arrests and locations are absent when their module is off.</summary>
     public static IReadOnlySet<string> BlotterReads(ICurrentUserContext user, IAgencyModules modules, Guid agencyId)

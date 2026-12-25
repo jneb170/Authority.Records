@@ -32,6 +32,8 @@ internal static class ReportLabels
     public const string NoLocation = "none";
     public const string UnreadableLocation = "unreadable";
     public const string NoArea = "unknown";
+    public const string NoLocationLabel = "No location";
+    public const string UnreadableLocationLabel = "Location not readable";
     public const string NotRecorded = "none";
 
     /// <summary>The line every internal output carries, for every reader (D10).</summary>
@@ -83,8 +85,8 @@ internal static class ReportLabels
         if (found.Contains(NoArea))
             headings.Add(new ReportHeading(NoArea, kind == ReportDimensions.City ? "No city recorded" : "No ZIP code recorded"));
         if (found.Contains(UnreadableLocation))
-            headings.Add(new ReportHeading(UnreadableLocation, "Location not readable"));
-        headings.Add(new ReportHeading(NoLocation, "No location"));
+            headings.Add(new ReportHeading(UnreadableLocation, UnreadableLocationLabel));
+        headings.Add(new ReportHeading(NoLocation, NoLocationLabel));
         return headings;
     }
 

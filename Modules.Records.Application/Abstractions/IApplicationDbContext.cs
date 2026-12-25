@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -224,6 +225,15 @@ public interface IApplicationDbContext
     DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels { get; }
     DbSet<CaseReadModel> CaseReadModels { get; }
     DbSet<AuditLogReadModel> AuditLogReadModels { get; }
+
+    /// <summary>
+    /// Each value that <paramref name="column"/> holds anywhere in the audit log, whoever may see the rows, in the database's order. To decide by,
+    /// never to show: see <c>AuditLogFilterLists</c>. <c>AppDbContext</c> reads them from the column's index, one entry a value, so the time follows
+    /// how many values there are and not how long the log is. The default reads every row.
+    /// </summary>
+    /// <param name="column">A column with an index of its own that is never null.</param>
+    Task<List<string>> AuditLogValuesAsync(Expression<Func<AuditLogReadModel, string>> column, CancellationToken cancellationToken) =>
+        AuditLogReadModels.Select(column).Distinct().OrderBy(v => v).ToListAsync(cancellationToken);
     DbSet<InvolvementReadModel> InvolvementReadModels { get; }
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }
     DbSet<NameNickname> NameNicknames { get; }
@@ -376,6 +386,7 @@ public interface IApplicationDbContext
     DbSet<Reports.Facts.ViolationFact> ViolationFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ClearanceFact> ClearanceFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.CaseFact> CaseFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ReportFactArea> ReportFactAreas => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsQueueEntry> ReportFactsQueue => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsState> ReportFactsStates => throw new NotSupportedException("This context has no report facts.");
 
