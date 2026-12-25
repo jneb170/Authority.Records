@@ -28,14 +28,16 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
     [
         ("FieldContactHolds", "FieldContactId"),
         ("FieldContactReadModels", "Id"),
-        ("ReportAreaStamps", "OwnerId"),
-        ("ReportAreaStampHistory", "OwnerId"),
         ("RestrictedRecords", "RecordId"),
         ("RecordRestrictionLedger", "RecordId"),
         ("RecordAccessGrants", "RecordId"),
         ("RecordAccessListEntries", "RecordId"),
         ("JuvenileOnlyNameRecords", "RecordId"),
+        .. Areas,
     ];
+
+    /// <summary>What the background job writes of a contact without its row: emptied last, under the job's own lock.</summary>
+    private static IReadOnlyList<(string Table, string Column)> Areas => [("ReportAreaStamps", "OwnerId"), ("ReportAreaStampHistory", "OwnerId")];
 
     /// <summary>
     /// The tables that go on naming a contact, and why: its reporting officer, whom the record of the stop keeps (the officers beside them go);
@@ -69,7 +71,9 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
 
     /// <summary>
     /// Moves the concurrency token of each contact, and of each deleted report one is tied to. The write waits for whoever has the row now, so the
-    /// caller's next read sees what they saved; whoever read it before and saves after finds that it moved.
+    /// caller's next read sees what they saved; whoever read it before and saves after finds that it moved. Then takes the lock that a contact's marks
+    /// are written under: a save that changes them without the contact's row, a birth date corrected on a person's own record, comes first or finds
+    /// nobody on the contact. After the rows, as in every other save.
     /// </summary>
     private static async Task HoldAsync(AppDbContext db, IReadOnlyCollection<Guid> contactIds, CancellationToken cancellationToken)
     {
@@ -82,6 +86,7 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
         await Hold(db.Incidents, InvolvementOwnerTypes.Incident);
         await Hold(db.Arrests, InvolvementOwnerTypes.Arrest);
         await Hold(db.Citations, InvolvementOwnerTypes.Citation);
+        await RecordRestrictionStamper.LockRecordsAsync(db, contactIds, cancellationToken);
 
         async Task Hold<T>(IQueryable<T> reports, string type) where T : AggregateRoot
         {
@@ -135,7 +140,7 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
             await db.SaveDisposedAsync(cancellationToken);
 
             var tables = new CourtOrderTables(db);
-            foreach (var (table, column) in Beside)
+            foreach (var (table, column) in Beside.Except(Areas))
                 await tables.DeleteAsync(tables[table], tables[table].Column(column), ids, cancellationToken);
             await db.OfficersOfRecord.IgnoreQueryFilters()
                 .Where(o => ids.Contains(o.OwnerId) && o.OwnerType == RestrictableRecordTypes.FieldContact && o.Role != OfficerOfRecordRoles.Reporting)
@@ -166,6 +171,11 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
                     touched.ClosedByDisposed[nameId] = by;
                 await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken);
             }
+
+            // The job that gives reports their areas saves its own before this deletes them, or comes after the commit and finds no contact.
+            await ReportAreaStamping.LockAsync(db, ids, cancellationToken);
+            foreach (var (table, column) in Areas)
+                await tables.DeleteAsync(tables[table], tables[table].Column(column), ids, cancellationToken);
 
             await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(jurisdictionId)
             {

@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
@@ -230,7 +231,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         {
             ["AuditTrailEntries"] = "emptied by IAuditTombstones",
             ["AuditEntrySubjects"] = "the same",
-            ["CourtOrderScopeLines"] = "a contact on an open order is not disposed of, and an order that is finished keeps its own account",
+            ["CourtOrderScopeLines"] = "a contact on an open order is not disposed of, and an order that is finished keeps its own account of what it decided",
             ["CourtOrderSetAsides"] = "the same",
         };
         await using var db = CreateDb();
@@ -655,6 +656,45 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
             await Send(new ConfirmFieldContactDisposalCommand(listed.Id, listed.Version));
             Assert.Equal((false, true), await SeenAsync());
         }
+    }
+
+    /// <summary>
+    /// A contact kept to some users by an order of nondisclosure closes its person's name to the others, and so does the mark it leaves, no more: a record
+    /// they may see opens it to them. The mark is not the order's own on the name, which would hide it whatever else names the person.
+    /// </summary>
+    [Fact]
+    public async Task A_name_from_a_contact_under_nondisclosure_is_opened_by_a_record_that_is_not()
+    {
+        ActInRole(RoleNames.Admin);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        As(Officer);
+        var name = await CreateNameAsync("Sample", "Kept");
+        var contact = await CreateAsync(Named(name));
+        await using (var db = CreateDb())
+        {
+            db.Add(new RestrictedRecord(contact.Id, JurisdictionId, AgencyA, RestrictableRecordTypes.FieldContact, RecordRestrictions.Nondisclosed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ItIs(LastDay.AddDays(1));
+        As(Clerk);
+        ActWith(With(RoleNames.Records, Permissions.RestrictedNondisclosure));
+        await Send(new ProposeFieldContactDisposalCommand([contact.Id], ScheduleItem, "Past its period"));
+        As(SecondClerk);
+        ActWith(With(RoleNames.Records, Permissions.RestrictedNondisclosure));
+        var listed = (await DisposalsAsync()).Single;
+        await Send(new ConfirmFieldContactDisposalCommand(listed.Id, listed.Version));
+
+        As(Colleague);
+        ActWith(Without(RoleNames.Officer, Permissions.RestrictedNondisclosure));
+        Assert.Equal((false, false, false), await NameSeenAsync(name));
+        As(Supervisor);
+        ActWith(With(RoleNames.Supervisor, Permissions.RestrictedNondisclosure));
+        await ArrestAsync(name);
+        As(Colleague);
+        ActWith(Without(RoleNames.Officer, Permissions.RestrictedNondisclosure));
+        Assert.Equal((true, true, true), await NameSeenAsync(name));
+        await using (var db = CreateDb()) // by its mark, which is still there
+            Assert.Equal(RecordRestrictions.Nondisclosed, (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleAsync(r => r.RecordId == name)).Flags);
     }
 
     /// <summary>

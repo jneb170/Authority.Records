@@ -627,6 +627,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The mark that hides a record from the user whatever their part in it (<see cref="RecordAccess.HiddenWhateverTheirPart"/>); 0 for none.</summary>
     public int VisibilityHeld => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().HiddenWhateverTheirPart;
 
+    /// <summary>Of <see cref="VisibilityHeld"/>, the one mark that hides a case or a name by itself: held for a court order (roadmap 1.20, D29).</summary>
+    public int VisibilityHeldForOrder => VisibilityHeld & (int)RecordRestrictions.HeldForCourtOrder;
+
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
 

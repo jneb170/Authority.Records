@@ -591,7 +591,9 @@ says who, when, under which schedule item, and which numbers.
 **What a disposal does not reach**, and the agency's own retention of these has to:
 - backups made before it, off-host copies and the snapshots `deploy.sh` keeps included, until they are rotated out;
 - files exported, printed or sent before it;
-- what somebody typed into a search of the audit log itself, and what a records manager typed as the disposal's reason (the API says to name nobody).
+- what somebody typed into a search of the audit log itself, and what a records manager typed as the disposal's reason (the API says to name nobody);
+- a finished court order's own account of a contact on one of its lines, or set aside: the contact's number and what was typed about that decision stay in the order's tables (`CourtOrderScopeLines`, `CourtOrderSetAsides`) for as long as the
+  order does.
 
 **After a restore from before a disposal** its contacts are back as they were: expired, on no list, and on the retention queue. The record of the disposal is gone with it, so there is nothing that
 removes them again. Compare the agency's own note of its disposals (or the list from the database that was replaced, if it can still be read) with the queue, and propose them again.

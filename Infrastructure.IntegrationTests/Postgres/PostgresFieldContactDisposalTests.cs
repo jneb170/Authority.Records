@@ -1,3 +1,4 @@
+using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -9,12 +10,15 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Audit.Integrity;
@@ -24,7 +28,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
 /// A disposal of field contacts (roadmap 1.17 PR 6b) on PostgreSQL, which production runs: the whole removal with the entries of the audit log in one
-/// transaction on the real schema, and what only a server with several connections can show, somebody who keeps a contact at the same moment.
+/// transaction on the real schema, and what only a server with several connections can show, somebody who keeps a contact or writes about it at the same moment.
 /// </summary>
 public sealed class PostgresFieldContactDisposalTests : FieldContactDisposalHarness
 {
@@ -190,6 +194,77 @@ public sealed class PostgresFieldContactDisposalTests : FieldContactDisposalHarn
             Assert.Empty(stands.ScopeLines);
             Assert.Empty(stands.SetAsides);
         }
+    }
+
+    /// <summary>
+    /// The background job that gives reports their areas reads a contact and writes beside it, without its row. It waits for a disposal, and then finds
+    /// no contact: the place and the day would stay behind.
+    /// </summary>
+    [PostgresFact]
+    public async Task The_job_that_gives_reports_their_areas_leaves_none_of_a_contact_that_is_disposed_of_meanwhile()
+    {
+        As(Officer);
+        var contact = await CreateAsync();
+        ItIs(LastDay.AddDays(1));
+        var proposed = await ProposeAsync(contact.Id);
+        As(Clerk);
+        ActInRole(RoleNames.Admin);
+        var beats = (await Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, "Beats", null, false))).Id;
+        var draft = await Send(new ImportAreaVersionCommand(beats, new(2025, 1, 1), AreaFileFormats.AddressRanges, "beats.csv",
+            Encoding.UTF8.GetBytes("StreetName,StreetType,FromNumber,ToNumber,Side,City,Zip,AreaCode\nOak,St,1,99,Both,Plano,,12\n")));
+        await Send(new ActivateAreaVersionCommand(beats, draft.Version.Id));
+
+        Task<AreaWorkPass>? job = null;
+        BeforeCommit = async () =>
+        {
+            job = Task.Run(async () =>
+            {
+                await using var db = CreateDb();
+                return await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default);
+            });
+            await Task.WhenAny(job, _database!.UntilSomebodyWaitsAsync());
+        };
+        await ConfirmAsync(proposed.Id);
+        BeforeCommit = null;
+        Assert.Empty((await job!.WaitAsync(TimeSpan.FromMinutes(1))).Failures);
+
+        Assert.NotNull((await StoredAsync(contact.Id)).DisposedAtUtc);
+        await using (var db = CreateDb())
+        {
+            Assert.False(await db.ReportAreaStamps.IgnoreQueryFilters().AnyAsync(s => s.OwnerId == contact.Id));
+            Assert.False(await db.Set<ReportAreaStampHistory>().IgnoreQueryFilters().AnyAsync(s => s.OwnerId == contact.Id));
+        }
+    }
+
+    /// <summary>
+    /// A birth date corrected on a person's own record marks the contacts they are on, without the contacts' rows. It waits for a disposal, and then
+    /// finds nobody on the contact: a mark and its entry in the audit log would say that a child had been.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_corrected_birth_date_marks_no_contact_that_is_disposed_of_meanwhile()
+    {
+        As(Officer);
+        var person = await CreateNameAsync("Sample", "Jordan");
+        var contact = await CreateAsync(Named(person));
+        ItIs(LastDay.AddDays(1));
+        var proposed = await ProposeAsync(contact.Id);
+        Task? other = null;
+        BeforeCommit = async () =>
+        {
+            other = Task.Run(() => Send(Versioned(new UpdateNameDetailsCommand(person, NameTypes.Person, "Sample", "Jordan", null, null, null,
+                new DateTime(2014, 2, 2), null, null, null, null, null, null, null, null, null, null, null, false, null))));
+            await Task.WhenAny(other, _database!.UntilSomebodyWaitsAsync());
+        };
+        await ConfirmAsync(proposed.Id);
+        BeforeCommit = null;
+        await other!.WaitAsync(TimeSpan.FromMinutes(1));
+
+        Assert.NotNull((await StoredAsync(contact.Id)).DisposedAtUtc);
+        await using var db = CreateDb();
+        Assert.Equal(new DateTime(2014, 2, 2), await db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.DateOfBirth).SingleAsync());
+        Assert.False(await db.Set<RestrictedRecord>().IgnoreQueryFilters().AnyAsync(r => r.RecordId == contact.Id));
+        Assert.DoesNotContain(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(e => e.AggregateId == contact.Id).ToListAsync(),
+            e => $"{e.EventType} {e.Message} {e.Payload}".Contains("juvenile", StringComparison.OrdinalIgnoreCase));
     }
 
     [PostgresFact]
