@@ -164,8 +164,8 @@ flowchart LR
     n1_6["1.6 Production readiness and CJIS ev…"]
     n1_23["1.23 Field-usable layout"]
     n3_9["3.9 Turnkey hosted tier"]
-    nD4["D4 AI provider and data handling"]
-    n3_5["3.5 AI drafting with provenance"]
+    nD4["D4 AI provider and data handling (decided)"]
+    n3_5["3.5 AI form filling with provenance"]
     n3_6["3.6 AI review assistant"]
     nD5["D5 Permissions model shape (decided)"]
     n1_3["1.3 Permissions and default roles"]
@@ -294,7 +294,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 3.2 Legacy import toolkit |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E | E |  |  |  |  |  |  |  |  | B |  |  |
 | 3.3 Expunction to every copy (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | E |
 | 3.4 Release and redaction workbench |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |
-| 3.5 AI drafting with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.5 AI form filling with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 3.6 AI review assistant |  |  |  | B |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | E |  |
 | 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | G | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -317,8 +317,8 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 - **Within a tier:** items that unblock the most other work (counting build and go-live
   dependencies) go first, then the best value for the effort.
 - **One item per area at a time**, so that two sessions do not edit the same code at once.
-  This is also why 3.6 follows 3.5: both are in the AI area, though 3.6 does not depend on
-  3.5.
+  This is also why 3.5 follows 3.6: both are in the AI area, and the owner ruled the narrative
+  check (3.6) first (`Documents/rulings/3.5.md`).
 - **Three items are placed early on purpose:** the API (1.25), because of decision D0;
   agency configuration (1.26), so that later features register their settings in it
   instead of adding them to the old key and value list; and the role editor (1.3R), right
@@ -344,7 +344,7 @@ sequence that does not wait on the others except where the graph says so.
 |---|---|
 | 1 | D5 Permissions model shape (decided) (decision, 0–0.5) → P180 NCIC code tables, merge permission (#180) (finish, 0.5–1.5) → P181 NIBRS offense, victim, offender segments (#181) (finish, 1.5–2.5) → #126 Wrong NIBRS codes in charge seed (S, 2.5–3.5) → #124 Citation issue checks and PDF (S, 3.5–4.5) → #129 Not-found handling (S, 4.5–5.5) → #130 List paging (S, 5.5–6.5) → #131 Demo quota (S, 6.5–7.5) |
 | 2 | D2 Database: PostgreSQL (decided) (decision, 0–0.5) → #133 Security headers and SRI (S, 0.5–1.5) → #123 Incident lifecycle integrity (S, 1.5–2.5) → D0 Technology stack (front end; keep or replace Blazor) (decision, 2.5–3) → D1 Field client: online-only or offline-capable (decision, 3–3.5) → #128 Duplicate check on name create (S, 3.5–4.5) → #135 Location chip and dashboard count (S, 4.5–5.5) |
-| 3 | D3 Hosting model (decision, 0–0.5) → #134 Time handling (S, 0.5–1.5) → D4 AI provider and data handling (decision, 1.5–2) → P183 Persons on incidents (#183) (finish, 2–3) → #132 Accessibility and phone layout (S, 3–4) → #127 Expired locks shown as held (S, 4–5) → 0.1 Always-on public demo (M, 5–7) |
+| 3 | D3 Hosting model (decision, 0–0.5) → #134 Time handling (S, 0.5–1.5) → D4 AI provider and data handling (decided) (decision, 1.5–2) → P183 Persons on incidents (#183) (finish, 2–3) → #132 Accessibility and phone layout (S, 3–4) → #127 Expired locks shown as held (S, 4–5) → 0.1 Always-on public demo (M, 5–7) |
 
 ### Phase 1 (units 5.5 to 23.5)
 
@@ -376,7 +376,10 @@ sequence that does not wait on the others except where the graph says so.
 |---|---|
 | 1 | 3.3 Expunction to every copy (stage 1) (M, 36.5–38.5) → 3.4 Release and redaction workbench (L, 38.5–42.5) → 3.8 Prosecutor portal (L, 42.5–46.5) → 4.2 Use-of-force and pursuit reports (L, 46.5–50.5) |
 | 2 | 3.1 Data portability guarantee (M, 36.5–38.5) → 3.2 Legacy import toolkit (L, 38.5–42.5) → 3.9 Turnkey hosted tier (L, 42.5–46.5) → 4.11 Agency-defined custom fields (L, 46.5–50.5) |
-| 3 | 3.7 Texas compliance pack (stage 1) (M, 37–39) → 3.5 AI drafting with provenance (L, 39–43) → 3.6 AI review assistant (L, 43–47) → 4.10 Explicit cross-agency sharing (L, 47–51) |
+| 3 | 3.7 Texas compliance pack (stage 1) (M, 37–39) → 3.6 AI review assistant (L, 39–43) → 3.5 AI form filling with provenance (L, 43–47) → 4.10 Explicit cross-agency sharing (L, 47–51) |
+
+3.5 and 3.6 also wait for 4.13 through its PR 10 and for post-MVP item 10 (`Documents/ai-features-plan.md`). The build
+order above does not hold either, and the CSV matrix has no 4.13 row.
 
 **Pilot-driven items**, started when a pilot agency commits:
 
@@ -442,7 +445,7 @@ an item mostly touches:
 | Infrastructure | Terraform, the deploy workflow's AWS jobs | 1.6I |
 | Demo | Demo deploy, seeding and reset, demo landing page | 0.1 |
 | UX | Dashboard, shortcuts, prefill | 2.1, 2.2, 2.5, 4.4 |
-| AI | AI drafting and review | 3.5, 3.6 |
+| AI | AI form filling and review | 3.5, 3.6 |
 | Citations | `Citation` aggregate and print | #124 |
 | Prosecutor | Prosecutor portal | 3.8 |
 
@@ -481,7 +484,7 @@ dependency on this one.
 | D1 | Field client: online-only or offline-capable | Decision | – | – | Platform | D0 |  |  | 3.10, 6.1 |
 | D2 | Database: PostgreSQL (decided) | Decision | – | – | Platform |  |  |  | 1.6D, 6.5 |
 | D3 | Hosting model | Decision | – | – | Platform |  |  |  | 1.6I |
-| D4 | AI provider and data handling | Decision | – | – | AI |  |  |  | 3.5, 3.6 |
+| D4 | AI provider and data handling (decided) | Decision | – | – | AI |  |  |  | 3.5, 3.6 |
 | D5 | Permissions model shape (decided) | Decision | – | – | Security |  |  |  | 1.3 |
 | P180 | NCIC code tables, merge permission (#180) | In flight | – | – | Indices |  |  |  | 1.9, 1.10, 1.16, 1G.1 |
 | P181 | NIBRS offense, victim, offender segments (#181) | In flight | – | – | NIBRS |  |  |  | 1.2 |
@@ -551,8 +554,8 @@ dependency on this one.
 | 3.2 | Legacy import toolkit | 3 | 5 | L | Data | 3.1 |  | 1.9, 1.10 |  |
 | 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Records unit | 1.20 |  | 4.10 |  |
 | 3.4 | Release and redaction workbench | 3 | 5 | L | Records unit | 1.19 |  |  |  |
-| 3.5 | AI drafting with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  |  |
-| 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, D4 |  | P181 |  |
+| 3.5 | AI form filling with provenance | 3 | 5 | L | AI | D4, 1.1, 4.13 |  |  |  |
+| 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, D4, 4.13 |  | P181 |  |
 | 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | NIBRS | 1.17 | #134 | 4.2 |  |
 | 3.8 | Prosecutor portal | 3 | 4 | L | Prosecutor | 1.3, 1.7 | 1.6 |  |  |
 | 3.9 | Turnkey hosted tier | 3 | 5 | L | Platform | 1.6, 1.26 |  |  |  |
@@ -569,7 +572,7 @@ dependency on this one.
 | 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |
 | 4.10 | Explicit cross-agency sharing | 4 | 3 | L | Security | 1.3 |  |  |  |
 | 4.11 | Agency-defined custom fields | 4 | 4 | L | Configuration | 1.26 | 1.20 |  |  |
-| 4.13 | Record screens built around common entries | 4 | 5 | L | UX | 1.23 |  | 1.12 |  |
+| 4.13 | Record screens built around common entries | 4 | 5 | L | UX | 1.23 |  | 1.12 | 3.5, 3.6 |
 | 5.1 | Recently viewed records | 5 | 2 | S | UX |  |  |  |  |
 | 5.2 | Agency logo on prints | 5 | 2 | S | Data |  |  | 1.7 |  |
 | 5.3 | Per-user hotkey overrides | 5 | 1 | S | UX |  |  |  |  |
