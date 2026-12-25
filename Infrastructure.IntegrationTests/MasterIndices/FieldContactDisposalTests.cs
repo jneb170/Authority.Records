@@ -742,6 +742,32 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         Assert.Equal((false, true), await ListedAsync());
     }
 
+    /// <summary>
+    /// The name the contact was written with is closed also where a second merge left the person's line on a name it retired, since the contact names the
+    /// one it kept on a line of its own.
+    /// </summary>
+    [Fact]
+    public async Task A_child_entered_twice_and_merged_twice_is_closed_again_when_both_merges_are_undone()
+    {
+        As(Officer);
+        var first = await CreateNameAsync("Young", "Sam", dob: new DateTime(2012, 3, 3));
+        var second = await CreateNameAsync("Young", "Sammy", dob: new DateTime(2012, 3, 3));
+        var third = await CreateNameAsync("Young", "Samuel", dob: new DateTime(2012, 3, 3));
+        var contact = await CreateAsync(Named(first), Named(third, FieldContactPersonRole.Companion));
+        As(Supervisor);
+        var one = await Send(new MergeNamesCommand(second, first, [], "Same person"));
+        var two = await Send(new MergeNamesCommand(third, second, [], "Same person"));
+        ItIs(JuvenileLastDay.AddDays(1));
+        await DisposeOfAsync(contact.Id);
+        As(Supervisor);
+        await Send(new UnmergeNameCommand(two.MergeId, "Not the same person"));
+        await Send(new UnmergeNameCommand(one.MergeId, "Not the same person"));
+
+        AsAuthorWhoSeesNoJuveniles();
+        Assert.False((await NameSeenAsync(first)).Listed);
+        Assert.True((await NameSeenAsync(second)).Listed); // never on the contact as it was written
+    }
+
     [Fact]
     public async Task An_undone_merge_passes_over_a_disposed_contact()
     {

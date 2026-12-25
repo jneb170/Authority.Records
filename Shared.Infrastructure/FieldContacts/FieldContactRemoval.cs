@@ -232,12 +232,14 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
                         (e, m) => new { Line = e.ItemId!.Value, m.RetiredNameId, m.MergedAtUtc })
                     .ToListAsync(cancellationToken))
                 .ToLookup(m => m.Line);
-            var families = await JuvenileOnlyNames.FamiliesAsync(db, closing.Select(c => c.Name), cancellationToken);
+            // By any name of it: a second merge leaves the line on a name it retires where the contact names the one it keeps on another line.
+            var familyOf = (await JuvenileOnlyNames.FamiliesAsync(db, closing.Select(c => c.Name), cancellationToken)).Values
+                .SelectMany(family => family, (family, member) => (member, family)).ToDictionary(f => f.member, f => f.family);
             foreach (var (contact, line, name) in closing)
             {
                 // The first merge moved the line from the name it was written with, unless it was given to somebody else since.
                 var was = moved[line].OrderBy(m => m.MergedAtUtc).Select(m => (Guid?)m.RetiredNameId)
-                    .FirstOrDefault(retired => families.TryGetValue(name, out var family) && family.Contains(retired!.Value)) ?? name;
+                    .FirstOrDefault(retired => familyOf[name].Contains(retired!.Value)) ?? name;
                 closed[was] = (contact.JurisdictionId, contact.AgencyId, marks[contact.Id] | (closed.TryGetValue(was, out var also) ? also.Restrictions : RecordRestrictions.None));
             }
             return closed;
