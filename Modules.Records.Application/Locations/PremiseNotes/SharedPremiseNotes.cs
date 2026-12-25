@@ -15,7 +15,8 @@ namespace Modules.Records.Application.Locations.PremiseNotes;
 /// <see cref="ConfigurationKeys.PremiseNotesSharedInJurisdiction"/> is On. Only the kind of hazard, the remarks, the review day and the
 /// agency's name leave this class, never the note's id, who wrote it or where it was learned. The viewer's own agency's are never read here. A note
 /// is shown for as long as its own agency shows it. One learned from a report that a court sealed is passed over (roadmap 1.20; 3.3 D25), whoever looks: a seal is closed to
-/// every other agency, as <see cref="Vehicles.VehicleStatusNotices"/> has it.
+/// every other agency, as <see cref="Vehicles.VehicleStatusNotices"/> has it. So is one that came from a report and names none: a court order that removes
+/// the report empties the source, and what the seal kept back must not come back with it.
 /// </summary>
 internal static class SharedPremiseNotes
 {
@@ -41,7 +42,8 @@ internal static class SharedPremiseNotes
         var notes = await db.PremiseNotes.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(n => n.LocationId == locationId && agencies.Contains(n.AgencyId) && n.RemovedAtUtc == null
-                        && (n.SourceOwnerId == null || !sealedRecords.Contains(n.SourceOwnerId.Value)))
+                        && (n.SourceType != PremiseNoteSources.Report
+                            || (n.SourceOwnerId != null && !sealedRecords.Contains(n.SourceOwnerId.Value))))
             .Select(n => new { n.AgencyId, n.CategoryCode, n.Remarks, n.ReviewOn, n.WrittenAtUtc })
             .ToListAsync(cancellationToken);
 

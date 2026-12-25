@@ -50,9 +50,10 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         return await CreateLocationAsync();
     }
 
-    private Task<Guid> WriteAsync(Guid place, string category = "Dog", string? remarks = null, Guid? incident = null) =>
-        Send(new WritePremiseNoteCommand(place, category, remarks, incident is null ? PremiseNoteSources.Officer : PremiseNoteSources.Report,
-            incident is null ? null : InvolvementOwnerTypes.Incident, incident));
+    private Task<Guid> WriteAsync(
+        Guid place, string category = "Dog", string? remarks = null, Guid? report = null, string reportType = InvolvementOwnerTypes.Incident) =>
+        Send(new WritePremiseNoteCommand(place, category, remarks, report is null ? PremiseNoteSources.Officer : PremiseNoteSources.Report,
+            report is null ? null : reportType, report));
 
     private async Task<PremiseNotesDto> ReadAsync(Guid place, bool past = false) => (await Send(new GetPremiseNotesQuery(place, past)))!;
 
@@ -148,6 +149,15 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         await SealAsync(RestrictableRecordTypes.Incident, incident, sealedNow: false);
         ActAs(UserB, AgencyB);
         Assert.Single((await ReadAsync(place)).Shared);
+
+        // A court order that removes the report empties the source: the note stays with its agency, and is not shared again for having lost it.
+        await using (var db = CreateDb())
+            await db.PremiseNotes.IgnoreQueryFilters().ExecuteUpdateAsync(n => n
+                .SetProperty(x => x.SourceOwnerType, (string?)null).SetProperty(x => x.SourceOwnerId, (Guid?)null));
+        Assert.Empty((await ReadAsync(place)).Shared);
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(null);
+        Assert.Equal((PremiseNoteSources.Report, "Large dog"), Assert.Single((await ReadAsync(place)).Notes.Select(n => (n.SourceType, n.Remarks))));
     }
 
     [Fact]
@@ -319,6 +329,49 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         Assert.Equal(("Ask Alma Quellinger to hold the dog", incident), (full.Remarks, full.SourceOwnerId));
         await ChangeAsync(place, full, remarks: "Dog in the yard");
         Assert.Equal("Dog in the yard", (await ReadAsync(place)).Notes.Single().Remarks);
+    }
+
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Arrest)]
+    [InlineData(InvolvementOwnerTypes.Citation)]
+    public async Task An_arrest_or_a_citation_that_leads_to_a_hidden_victims_report_is_not_told_as_the_source(string reportType)
+    {
+        var (place, incident) = await ProtectedHomeAsync();
+        Guid report;
+        await using (var db = CreateDb())
+        {
+            if (reportType == InvolvementOwnerTypes.Arrest)
+            {
+                var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("Dorvane", "Sam", new DateTime(1985, 2, 3)),
+                    new DateTime(2026, 11, 2, 10, 0, 0), NextIncidentNumber("AR-"), null);
+                db.Arrests.Add(arrest);
+                report = arrest.Id;
+            }
+            else
+            {
+                var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 11, 2, 10, 0, 0), "CT-26-HN1");
+                db.Citations.Add(citation);
+                report = citation.Id;
+            }
+            await db.SaveChangesAsync();
+        }
+        await WriteAsync(place, "Dog", null, report, reportType);
+
+        ActWith(NonHolder);
+        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
+        await using (var db = CreateDb())
+        {
+            if (reportType == InvolvementOwnerTypes.Arrest)
+                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident, report, UserA));
+            else
+                db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident, report, UserA));
+            await db.SaveChangesAsync();
+        }
+        var note = Assert.Single((await ReadAsync(place)).Notes);
+        Assert.Equal((PremiseNoteSources.Report, null, null), (note.SourceType, note.SourceOwnerType, note.SourceOwnerId));
+
+        ActWith(Holder);
+        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
     }
 
     [Fact]

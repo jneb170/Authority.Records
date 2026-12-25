@@ -57,12 +57,21 @@ internal sealed partial class ScreenPseudonyms
         (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
 
     /// <summary>
-    /// The reports among <paramref name="reports"/> on which a victim has a pseudonym and this caller may not see who it is. A record that says
-    /// something of a place names none of them as its source: the place can be that victim's home (roadmap 1.12, D17).
+    /// The reports among <paramref name="reports"/> that are, or are linked to, an incident on which a victim has a pseudonym and this caller may
+    /// not see who it is. A record that says something of a place names none of them as its source: the place can be that victim's home (roadmap
+    /// 1.12, D17). A citation counts, as a field contact's link to one does, though its own screens keep the true name: it leads to its incident.
     /// </summary>
     public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingAVictimAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken) =>
-        (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(r => !r.Screen.IsNothing).Select(r => r.Report).ToHashSet();
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
+    {
+        var asked = reports.Distinct().ToList();
+        if (asked.Count == 0)
+            return new HashSet<(string, Guid)>();
+        var linked = await PrintPseudonyms.IncidentsOfLinksAsync(db, asked, cancellationToken);
+        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId).Cast<Guid?>().ToList());
+        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
+        return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
+    }
 
     /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>
     private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> HidingScreensAsync(
