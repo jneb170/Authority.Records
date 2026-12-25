@@ -460,6 +460,10 @@ internal static class ReportFactBuilder
     internal static DateOnly ArrestDateOf(DateTime arrestedAt, DateTime? arrestedAtUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo agencyZone) =>
         ReportDate.Of(OwnZoneTime(arrestedAt, arrestedAtUtc, offsetMinutes, timeZoneId, timeUnknown: false, agencyZone).Local).Date;
 
+    /// <summary>The date a citation's facts count it on (D3): the one it was issued on, read as an arrest's is.</summary>
+    internal static DateOnly IssueDateOf(DateTime issueDate, DateTime? issuedAtUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo agencyZone) =>
+        ArrestDateOf(issueDate, issuedAtUtc, offsetMinutes, timeZoneId, agencyZone);
+
     // ---------------------------------------------------------------------------------------------
     // Arrests
     // ---------------------------------------------------------------------------------------------

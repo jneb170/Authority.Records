@@ -42,6 +42,8 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
     private static MultipartFormDataContent Form(string file, string? effectiveOn = "2026-01-01") => Form(Encoding.UTF8.GetBytes(file), effectiveOn);
 
+    private static object Rederive(string? fromDate = "2026-01-01", string? toDate = "2099-12-31", string? reason = "Two beats were swapped.") => new { fromDate, toDate, reason };
+
     private static Guid Id(JsonElement item) => item.GetProperty("id").GetGuid();
 
     private async Task<ApiClient> AsAsync(string role, Guid? agencyId = null, bool demoVisitor = false) =>
@@ -134,6 +136,7 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                          await reader.PostAsync($"{url}/versions", Form(Beats(Beat("101")))),
                          await reader.PostAsync($"{url}/versions/{version}/activate"),
                          await reader.DeleteAsync($"{url}/versions/{version}"),
+                         await reader.PostAsync($"{url}/rederive", Rederive()),
                      })
                 await RefusedAsync(response, HttpStatusCode.Forbidden, "forbidden");
         }
@@ -155,6 +158,7 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      await other.PostAsync($"{url}/versions", Form(Beats(Beat("101")))),
                      await other.PostAsync($"{url}/versions/{version}/activate"),
                      await other.DeleteAsync($"{url}/versions/{version}"),
+                     await other.PostAsync($"{url}/rederive", Rederive()),
                  })
             await RefusedAsync(response, HttpStatusCode.NotFound, "not-found");
         Assert.DoesNotContain((await JsonAsync(await other.GetAsync(Route))).EnumerateArray(), l => url.EndsWith(Id(l).ToString(), StringComparison.Ordinal));
@@ -198,6 +202,49 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(url)).StatusCode);
 
         bool OfLayer(JsonElement a) => a.GetProperty("layerId").GetGuid() == layer;
+    }
+
+    /// <summary>Roadmap 1.12 PR 6a: a report's areas stand when the boundaries change, until an administrator has them worked out again.</summary>
+    [Fact]
+    public async Task A_reports_areas_are_on_its_view_and_change_with_the_boundaries_only_when_asked()
+    {
+        using var admin = await AsAsync(RoleNames.Admin);
+        var layer = Id(await LayerAsync(admin));
+        var (versions, rederive) = ($"{Route}/{layer}/versions", $"{Route}/{layer}/rederive");
+        await RefusedAsync(await admin.PostAsync(rederive, Rederive()), HttpStatusCode.UnprocessableEntity, "area.rederive-none-in-force");
+        await ActivateAsync("101", "2026-01-01", 0);
+        var place = Id(await JsonAsync(await admin.PostAsync("/api/v1/locations", new
+        {
+            streetAddress = "Main St", city = "Plano", streetNumber = "100", kind = "Address", latitude = 33.05, longitude = -96.75, coordinateSource = "Gps",
+        }), HttpStatusCode.Created));
+        var made = await JsonAsync(await admin.PostAsync("/api/v1/citations", new
+        {
+            description = "Speeding", issueDate = "2026-07-14T22:40:00", locationId = place,
+        }), HttpStatusCode.Created);
+
+        using var officer = await AsAsync(RoleNames.Officer);
+        var area = await AreaAsync();
+        Assert.Equal(("Beat", "2026-01-01", "Polygon", false, "101", "101"), (area.GetProperty("layerKind").GetString(), area.GetProperty("effectiveOn").GetString(),
+            area.GetProperty("method").GetString(), area.GetProperty("retro").GetBoolean(), area.GetProperty("areaCode").GetString(), area.GetProperty("areaName").GetString()));
+        await ActivateAsync("201", "2026-02-01", 1);
+
+        foreach (var wrong in new[] { Rederive(fromDate: null), Rederive(toDate: null), Rederive(toDate: "2025-12-31"), Rederive(reason: " "), Rederive(fromDate: "2026-02-30") })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync(rederive, wrong)).StatusCode);
+        Assert.Equal(1, (await JsonAsync(await admin.PostAsync(rederive, Rederive()), HttpStatusCode.Accepted)).GetProperty("reports").GetInt32());
+        await RefusedAsync(await admin.PostAsync(rederive, Rederive()), HttpStatusCode.UnprocessableEntity, "area.rederive-waiting");
+        Assert.Equal("101", (await AreaAsync()).GetProperty("areaCode").GetString());
+        await ActivatorUtilities.CreateInstance<AreaWorker>(host.Services).RunOnceAsync(CancellationToken.None);
+        Assert.Equal("201", (await AreaAsync()).GetProperty("areaCode").GetString());
+
+        async Task ActivateAsync(string code, string on, int toRederive)
+        {
+            var draft = Id((await JsonAsync(await admin.PostAsync(versions, Form(Beats(Beat(code)), on)))).GetProperty("version"));
+            Assert.Equal(toRederive, (await JsonAsync(await admin.PostAsync($"{versions}/{draft}/activate"))).GetProperty("reportsToRederive").GetInt32());
+        }
+
+        async Task<JsonElement> AreaAsync() => Assert.Single(
+            (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{Id(made)}"))).GetProperty("areas").EnumerateArray(),
+            a => a.GetProperty("layerId").GetGuid() == layer);
     }
 
     [Fact]
@@ -264,18 +311,20 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      (HttpMethod.Post, $"{url}/versions", Form(Beats(Beat("101")))),
                      (HttpMethod.Post, $"{url}/versions/{Guid.NewGuid()}/activate", null),
                      (HttpMethod.Delete, $"{url}/versions/{Guid.NewGuid()}", null),
+                     (HttpMethod.Post, $"{url}/rederive", Rederive()),
                  })
             await RefusedAsync(await admin.SendAsync(method, address, body, withToken: false), HttpStatusCode.BadRequest, "antiforgery");
     }
 
     [Fact]
-    public async Task A_visitor_to_the_demo_loads_no_file()
+    public async Task A_visitor_to_the_demo_loads_no_file_and_moves_no_report()
     {
         using var admin = await AsAsync(RoleNames.Admin);
-        var versions = $"{Route}/{Id(await LayerAsync(admin))}/versions";
+        var layer = $"{Route}/{Id(await LayerAsync(admin))}";
         using var visitor = await AsAsync(RoleNames.Admin, demoVisitor: true);
 
-        await RefusedAsync(await visitor.PostAsync(versions, Form(Beats(Beat("101")))), HttpStatusCode.UnprocessableEntity, "area.import-demo");
+        await RefusedAsync(await visitor.PostAsync($"{layer}/versions", Form(Beats(Beat("101")))), HttpStatusCode.UnprocessableEntity, "area.import-demo");
+        await RefusedAsync(await visitor.PostAsync($"{layer}/rederive", Rederive()), HttpStatusCode.UnprocessableEntity, "area.rederive-demo");
     }
 
     /// <summary>D23: which file, by its name, size and digest; nothing it held.</summary>

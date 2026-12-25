@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
@@ -107,6 +108,7 @@ public sealed class FieldContactPresenter(
             LockedByUserId = contact.IsLocked ? contact.LockedByUserId : null,
             Version = contact.ContentVersion,
             Steps = steps,
+            Areas = await ReportAreaReader.OfReportAsync(db, FieldContact.RecordType, contact.Id, cancellationToken),
         };
     }
 

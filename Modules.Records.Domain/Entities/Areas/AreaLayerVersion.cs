@@ -182,6 +182,16 @@ public sealed class AreaLayerVersion : AggregateRoot, IMultiTenant, IAgencyOwned
         versions.Where(v => v.Counts && v.EffectiveOn <= day).MaxBy(v => v.EffectiveOn);
 
     /// <summary>
+    /// The version a report of that day is placed by: the one in force on it, or for a day before the layer's first date the first one, which
+    /// is later than the report (D21). Null only for a layer with none.
+    /// </summary>
+    public static AreaLayerVersion? ForReportOn(IEnumerable<AreaLayerVersion> versions, DateOnly eventDay)
+    {
+        var counting = versions.Where(v => v.Counts).ToList();
+        return InForceOn(counting, eventDay) ?? counting.MinBy(v => v.EffectiveOn);
+    }
+
+    /// <summary>
     /// The last day this one is in force on, by the versions of its layer; null when no later one ends it. Asked only of one that
     /// <see cref="Counts"/>.
     /// </summary>

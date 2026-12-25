@@ -61,6 +61,23 @@ public sealed class AreaRequestTests
     }
 
     [Fact]
+    public void A_rederive_says_for_which_days_and_why()
+    {
+        var validator = new RederiveAreaStampsValidator();
+        var request = new RederiveAreaStampsCommand(Guid.NewGuid(), new(2026, 1, 1), new(2026, 1, 1), "The July file had two beats the wrong way round.");
+        Assert.Empty(Refused(validator, request));
+        Assert.Equal(["LayerId"], Refused(validator, request with { LayerId = Guid.Empty }));
+        Assert.Equal(["FromDate"], Refused(validator, request with { FromDate = null }));
+        Assert.Equal(["ToDate"], Refused(validator, request with { ToDate = null }));
+        Assert.Equal(["ToDate"], Refused(validator, request with { ToDate = new DateOnly(2025, 12, 31) }));
+        Assert.Equal(["FromDate"], Refused(validator, request with { FromDate = new DateOnly(1826, 1, 1) }));
+        Assert.Equal(["ToDate"], Refused(validator, request with { ToDate = new DateOnly(2201, 1, 1) }));
+        Assert.Equal(["Reason"], Refused(validator, request with { Reason = " " }));
+        Assert.Equal(["Reason"], Refused(validator, request with { Reason = null }));
+        Assert.Equal(["Reason"], Refused(validator, request with { Reason = new string('r', AreaStampRun.ReasonMaxLength + 1) }));
+    }
+
+    [Fact]
     public void The_trail_keeps_which_file_it_was_and_nothing_it_held()
     {
         var criteria = AuditCriteria.Serialize(GeoJson, new NoAuditIdentifierTokenizer());
@@ -83,7 +100,7 @@ public sealed class AreaRequestTests
             new[]
             {
                 typeof(CreateAreaLayerCommand), typeof(UpdateAreaLayerCommand), typeof(ImportAreaVersionCommand), typeof(ActivateAreaVersionCommand),
-                typeof(DeleteAreaVersionCommand)
+                typeof(DeleteAreaVersionCommand), typeof(RederiveAreaStampsCommand)
             },
             t => Assert.Equal(Permissions.AdminGeofile, NeededBy(t)));
 
