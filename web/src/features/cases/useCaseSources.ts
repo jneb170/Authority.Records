@@ -8,11 +8,11 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import { sourceOf } from '../../components/sourceState';
 import { incidentNibrsQuery } from '../incidents/nibrs/api';
 import { incidentPersonsQuery } from '../incidents/people';
-import { caseFilingsQuery, incidentByNumberQuery, type CaseDetail } from './api';
+import { incidentByNumberQuery, type CaseDetail } from './api';
 import type { CaseSources } from './caseSummary';
 
 export function useCaseSources(detail: CaseDetail, user: CurrentUser): CaseSources {
-  const { id, incidentId, incidentRecordNumber } = detail.summary;
+  const { incidentId, incidentRecordNumber } = detail.summary;
   const may = {
     incidents: hasPermission(user, Permissions.incidentRead),
     records: hasPermission(user, Permissions.recordsRead),
@@ -28,13 +28,11 @@ export function useCaseSources(detail: CaseDetail, user: CurrentUser): CaseSourc
   const nibrs = useQuery({ ...incidentNibrsQuery(incidentId), enabled: isThere && may.records });
   const locationId = (isThere && report.data.locationId) || null;
   const location = useQuery({ ...locationQuery(locationId ?? ''), enabled: Boolean(locationId) && may.locations });
-  const filings = useQuery(caseFilingsQuery(id));
 
   return {
     report: detail.incidentHidden ? { status: 'hidden' } : sourceOf(report, may.incidents),
     persons: sourceOf(persons, may.records),
     nibrs: sourceOf(nibrs, may.records),
     location: locationId ? sourceOf(location, may.locations) : undefined,
-    filings: sourceOf(filings),
   };
 }

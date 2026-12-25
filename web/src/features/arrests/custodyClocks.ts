@@ -80,7 +80,13 @@ export function clockLines(
 /** The states from the one that presses most: what is past its limit first, what is over last. */
 const pressing: readonly ClockState[] = ['past', 'due', 'running', 'waiting', 'metLate'];
 
-/** The one line to read first, for the record's header (roadmap 4.13): within a state, the clock that is due first. */
+/** The hours a parent is told within are the agency's own, no limit of the law's (parentLine). */
+const isOwnReminder = (clock: ArrestClock) => clock.kind === 'parent-told';
+
+/**
+ * The one line to read first, for the record's header (roadmap 4.13): within a state, the clock that is due first. Past
+ * them all, the agency's own reminder comes last: its few hours always end first, and would hide a limit that has passed.
+ */
 export function mostPressingLine(
   clocks: readonly ArrestClock[],
   now: number,
@@ -89,7 +95,8 @@ export function mostPressingLine(
 ): ClockLine | undefined {
   const rank = (clock: ArrestClock) => pressing.indexOf(stateAt(clock, now));
   const due = (clock: ArrestClock) => instantOf(clock.dueAt) ?? Number.MAX_SAFE_INTEGER;
-  const sorted = [...clocks].sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
+  const reminder = (clock: ArrestClock) => Number(stateAt(clock, now) === 'past' && isOwnReminder(clock));
+  const sorted = [...clocks].sort((a, b) => rank(a) - rank(b) || reminder(a) - reminder(b) || due(a) - due(b));
   return clockLines(sorted, now, timeDisplayFormat, context)[0];
 }
 

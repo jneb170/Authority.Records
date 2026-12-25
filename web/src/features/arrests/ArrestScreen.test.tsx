@@ -445,22 +445,23 @@ describe('the arrest record', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  const reviewOf = (reviewStatus: string, canApprove: boolean) =>
+    ({
+      reviewStatus,
+      reviewStatusLabel: reviewStatus,
+      approvalRequired: true,
+      pendingReviewId: null,
+      history: [],
+      amendments: [],
+      actions: { canSubmit: false, canApproveNow: false, canApprove, canReturn: false, canWithdraw: false },
+    }) as never;
+  const isAbove = async (container: HTMLElement) => {
+    const review = await screen.findByRole('heading', { name: /^Supervisor review/ });
+    const cells = container.querySelector('[data-record-summary]') as Element;
+    return Boolean(review.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+
   it('keeps a review with something left to do above the four, and an approval with nothing left below them', async () => {
-    const reviewOf = (reviewStatus: string, canApprove: boolean) =>
-      ({
-        reviewStatus,
-        reviewStatusLabel: reviewStatus,
-        approvalRequired: true,
-        pendingReviewId: null,
-        history: [],
-        amendments: [],
-        actions: { canSubmit: false, canApproveNow: false, canApprove, canReturn: false, canWithdraw: false },
-      }) as never;
-    const isAbove = async (container: HTMLElement) => {
-      const review = await screen.findByRole('heading', { name: /^Supervisor review/ });
-      const cells = container.querySelector('[data-record-summary]') as Element;
-      return Boolean(review.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING);
-    };
     reviewAnswer = reviewOf('Pending', true);
     const waiting = mount();
     expect(await isAbove(waiting.container)).toBe(true);
@@ -469,6 +470,22 @@ describe('the arrest record', () => {
     reviewAnswer = reviewOf('Approved', false);
     const settled = mount();
     expect(await isAbove(settled.container)).toBe(false);
+  });
+
+  it('leaves a review used above the four where it is once approved, so nothing open in it closes', async () => {
+    const history = [{ reviewId: 'r1', submittedAtUtc: '2026-11-21T10:00:00', outcomeLabel: 'Waiting' }];
+    reviewAnswer = { ...(reviewOf('Pending', false) as object), history };
+    const { container } = mount();
+    const list = (await screen.findByText('Review history (1)')).closest('details') as HTMLDetailsElement;
+    await userEvent.click(within(list).getByText('Review history (1)'));
+    reviewAnswer = { ...(reviewOf('Approved', false) as object), history };
+    await act(() => client.invalidateQueries({ queryKey: ['arrests'] }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Supervisor review/ })).toHaveTextContent('Approved'),
+    );
+    expect(await isAbove(container)).toBe(true);
+    expect(list).toBeInTheDocument();
+    expect(list.open).toBe(true);
   });
 
   it('shows the arrest’s restrictions in its header', async () => {

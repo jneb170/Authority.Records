@@ -1,9 +1,9 @@
 // The words of the case's header (roadmap 4.13 PR 2): the report's part of it only for a reader who may open the report,
 // and nothing claimed of a list that may leave somebody out.
 import type { Read, Source } from '../../components/sourceState';
-import type { CaseDetail, CaseFilings } from './api';
-import { caseSummary, type CaseSources, type CaseWords } from './caseSummary';
-import { caseDetail, filings } from './fixtures';
+import type { CaseDetail } from './api';
+import { caseSummary, type CaseSources } from './caseSummary';
+import { caseDetail } from './fixtures';
 
 const read = <T>(data: T): Read<T> => ({ status: 'read', data });
 const loading: Source<never> = { status: 'loading' };
@@ -21,19 +21,25 @@ const victim = (displayName: string, over: object = {}) => ({
   ...over,
 });
 const people = (...list: object[]) => read({ people: list, arrestees: [] } as never);
-const arrest = (name: string | null, nameId: string | null = `name-${name}`) =>
-  ({ arrestId: `a-${name}`, nameId, name }) as never;
-const arrests = (list: CaseFilings['arrests']) => read(filings({ arrests: list }));
+const arrested = (displayName: string, over: object = {}) => ({
+  recordType: 'Arrest',
+  nameId: `name-${displayName}`,
+  displayName,
+  nameWithheld: false,
+  pseudonym: null,
+  ...over,
+});
+const withArrests = (...arrestees: object[]) =>
+  read({ people: [victim('Patel, Priya')], arrestees } as never) as CaseSources['persons'];
 const everything = (over: Partial<CaseSources> = {}): CaseSources => ({
   report: read({ isDeleted: false }),
   persons: people(victim('Patel, Priya')),
   nibrs: read({ victims: [], offenders: [], arrestees: [] } as never),
   location: read({ streetLine: '100 Main St', city: 'Plano', zip: '75074' } as never),
-  filings: arrests([]),
   ...over,
 });
-const say = (over: Partial<CaseSources> = {}, detail: CaseDetail = caseDetail(), words: Partial<CaseWords> = {}) =>
-  caseSummary(detail, everything(over), { readsNames: true, zone: 'America/Chicago', clock: '24h', ...words });
+const say = (over: Partial<CaseSources> = {}, detail: CaseDetail = caseDetail()) =>
+  caseSummary(detail, everything(over), { zone: 'America/Chicago', clock: '24h' });
 const cell = (label: string, ...args: Parameters<typeof say>) => say(...args).cells.find((c) => c.label === label);
 const hidden = { report: { status: 'hidden' }, persons: notRead, nibrs: notRead, location: undefined } as const;
 
@@ -49,8 +55,14 @@ describe('the case’s header', () => {
   });
 
   it('names the report’s victims and who was arrested', () => {
-    const filed = arrests([arrest('Doyle, Kevin'), arrest('Doyle, Kevin'), arrest('Roe, Rick')]);
-    expect(cell('Who', { filings: filed })).toMatchObject({
+    // Somebody arrested twice on one report is one person, and a linked citation's defendant was not arrested.
+    const persons = withArrests(
+      arrested('Doyle, Kevin'),
+      arrested('Doyle, Kevin'),
+      arrested('Roe, Rick'),
+      arrested('Cole, Ann', { recordType: 'Citation' }),
+    );
+    expect(cell('Who', { persons })).toMatchObject({
       lines: ['Patel, Priya'],
       notes: ['Victim', 'Arrested: Doyle, Kevin + 1 more'],
     });
@@ -65,28 +77,26 @@ describe('the case’s header', () => {
     expect(cell('Who', { persons: people(shown) })).toMatchObject({ notes: ['Victim', 'Pseudonym on file'] });
   });
 
-  it('says nothing of arrests that are none or not this reader’s to read', () => {
+  it('names a protected victim who was also arrested as the report does, never in full', () => {
+    const dual = arrested('A.B.', { nameId: null, nameWithheld: true, pseudonym: 'A.B.' });
+    expect(cell('Who', { persons: withArrests(dual) })).toMatchObject({ notes: ['Victim', 'Arrested: A.B.'] });
+    // One who may see the name is told there is a pseudonym to use.
+    const shown = arrested('Doyle, Kevin', { pseudonym: 'A.B.' });
+    expect(cell('Who', { persons: withArrests(shown) })).toMatchObject({
+      notes: ['Victim', 'Pseudonym on file', 'Arrested: Doyle, Kevin'],
+    });
+  });
+
+  it('says nothing of arrests when nobody is listed, since one may have been left out', () => {
     expect(cell('Who')).toMatchObject({ notes: ['Victim'] });
-    expect(cell('Who', { filings: arrests(null) })).toMatchObject({ notes: ['Victim'] });
-    expect(cell('Who', { filings: failed })).toMatchObject({ notes: ['Victim', 'Arrests could not be read'] });
   });
 
-  it('says a name it may not read is that, never "unidentified"', () => {
-    const unnamed = { filings: arrests([arrest(null, 'n1')]) };
-    expect(cell('Who', unnamed, caseDetail(), { readsNames: false })).toMatchObject({
-      notes: ['Victim', 'Arrested: Your role cannot read names'],
-    });
-    expect(cell('Who', { filings: arrests([arrest(null, null)]) })).toMatchObject({
-      notes: ['Victim', 'Arrested: no linked name'],
-    });
-  });
-
-  it('says a hidden report is not shown, and still names the arrested the page lists', () => {
-    expect(cell('Who', { ...hidden, filings: arrests([arrest('Doyle, Kevin')]) })).toEqual({
+  it('says a hidden report is not shown, and names nobody on it, even with answers from before', () => {
+    const persons = withArrests(arrested('Doyle, Kevin'));
+    expect(cell('Who', { ...hidden, persons })).toEqual({
       label: 'Who',
       lines: ['The report is not shown to you'],
       muted: true,
-      notes: ['Arrested: Doyle, Kevin'],
     });
     expect(cell('Where', hidden)).toMatchObject({ lines: ['The report is not shown to you'], muted: true });
   });
@@ -95,12 +105,7 @@ describe('the case’s header', () => {
     const role = { report: notAllowed, persons: notRead, nibrs: notRead, location: undefined };
     expect(cell('Who', role)).toMatchObject({ lines: ['Your role cannot read incidents'] });
     expect(cell('Where', role)).toMatchObject({ lines: ['Your role cannot read incidents'] });
-    const noRecords = { persons: notAllowed, nibrs: notAllowed };
-    expect(cell('Who', noRecords)).toBeUndefined();
-    expect(cell('Who', { ...noRecords, filings: arrests([arrest('Doyle, Kevin')]) })).toEqual({
-      label: 'Who',
-      lines: ['Arrested: Doyle, Kevin'],
-    });
+    expect(cell('Who', { persons: notAllowed, nibrs: notAllowed })).toBeUndefined();
   });
 
   it('says nothing of a deleted report’s people or place, even with answers from before', () => {
@@ -118,7 +123,6 @@ describe('the case’s header', () => {
     const busy = { label: 'Who', loading: true };
     expect(cell('Who', { nibrs: loading })).toEqual(busy);
     expect(cell('Who', { persons: loading })).toEqual(busy);
-    expect(cell('Who', { filings: loading })).toEqual(busy);
     expect(cell('Who', { report: loading, persons: notRead, nibrs: notRead })).toEqual(busy);
     expect(cell('Who', { persons: failed })).toMatchObject({ lines: ['Could not be read'] });
     expect(cell('Who', { report: failed, persons: notRead, nibrs: notRead })).toMatchObject({
@@ -150,6 +154,14 @@ describe('the case’s header', () => {
     expect(cell('When', {}, caseDetail({}, { assignedAtUtc: '2026-11-22T03:00:00' }))).toMatchObject({
       notes: ['Case opened', 'Assigned Nov 21, 2026'],
     });
+    const occurred = (over: object) => cell('When', { report: read({ isDeleted: false, ...over }) });
+    expect(occurred({ occurredOn: '2026-11-19T04:30:00' })).toMatchObject({
+      notes: ['Case opened', 'Occurred Nov 18, 2026, 22:30 CST'],
+    });
+    expect(occurred({ occurredOn: '2026-11-19T04:30:00', occurredTo: '2026-11-19T13:00:00' })).toMatchObject({
+      notes: ['Case opened', 'Occurred Nov 18, 22:30 to Nov 19, 2026, 07:00 CST'],
+    });
+    expect(occurred({ occurredOn: '2026-11-19T04:30:00', isDeleted: true })).toMatchObject({ notes: ['Case opened'] });
     expect(cell('Where')).toMatchObject({ lines: ['100 Main St'], notes: ['Plano 75074'] });
     expect(cell('Where', { location: undefined })).toMatchObject({ lines: ['No location yet'] });
     expect(cell('Where', { location: notAllowed })).toMatchObject({ lines: ['Your role cannot read locations'] });

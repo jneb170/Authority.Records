@@ -83,10 +83,13 @@ function custodyNotes(custody: ArrestSources['custody'], { clock, timeDisplayFor
     notes.push(
       `${custodyLabels(record.answer ?? '').releasedAt} ${formatWallClock(released.at, released.zone, timeDisplayFormat)}`,
     );
-  if (clock)
+  if (clock) {
     notes.push(
       clock.flag ? { flag: clock.flag, text: clock.text, tone: clock.state === 'past' ? 'past' : 'due' } : clock.text,
     );
+    // What the line rests on, as the Custody part says under it: a juvenile counted as if they were at the office.
+    if (clock.note) notes.push(clock.note);
+  }
   return notes;
 }
 

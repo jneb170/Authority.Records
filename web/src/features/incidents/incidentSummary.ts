@@ -193,7 +193,7 @@ function suspectsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefined): S
 }
 
 /** "Patel, Priya + 2 more". */
-const firstOf = (people: Somebody[]) =>
+export const firstOf = (people: Somebody[]) =>
   `${people[0]?.name ?? ''}${people.length > 1 ? ` + ${people.length - 1} more` : ''}`;
 
 /** Two names, then how many more: a report with twenty victims keeps its header. */

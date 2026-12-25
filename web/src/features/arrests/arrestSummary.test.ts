@@ -11,6 +11,7 @@ import {
   juvenileRecord,
   magistrateClock,
   parentClock,
+  processingClock,
   releaseClock,
 } from './custodyFixtures';
 
@@ -128,6 +129,18 @@ describe('the arrest’s header', () => {
     expect(said).toEqual([
       'Where the person went is not recorded',
       { flag: 'Not told yet', text: clock?.text, tone: 'past' },
+      'Your agency points this out after 2 hours.',
+    ]);
+  });
+
+  it('says what a juvenile’s time at the office is counted from where nobody recorded that they are there', () => {
+    const clock = mostPressingLine([processingClock()], instant('2026-11-20T11:00'), '24h', {
+      officeFrom: 'unanswered',
+    });
+    expect(notes(cell('What', { custody: read(juvenileRecord()) }, arrest(), { clock }))).toEqual([
+      'Where the person went is not recorded',
+      clock?.text,
+      expect.stringContaining('counts from the arrest as if they were at the processing office'),
     ]);
   });
 
@@ -160,6 +173,14 @@ describe('the clock to read first', () => {
     expect(first(late, waiting, running)).toBe('c');
     expect(first(late, waiting)).toBe('d');
     expect(first(late)).toBe('e');
+  });
+
+  it('puts a passed limit before the agency’s own reminder that a parent is told, which always ends first', () => {
+    const late = instant('2026-11-20T15:00');
+    const pick = (now: number) => mostPressingLine([parentClock(), processingClock()], now, '24h')?.kind;
+    expect(pick(late)).toBe('processing');
+    // While the office's hours still run, the reminder that has passed is the one to read.
+    expect(pick(instant('2026-11-20T11:00'))).toBe('parent-told');
   });
 
   it('within a state takes the one due first, one with no limit last, and none that was met', () => {

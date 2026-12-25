@@ -81,8 +81,8 @@ export function FieldContactScreen({ id }: { id: string }) {
     </div>
   );
 
-  // Returned by its reviewer: read before what the contact says. Otherwise where it stands is under the header, which has
-  // it in a word (owner, 24 December 2026: a review with something left to do stands on top).
+  // Returned by its reviewer: read before what the contact says. Otherwise, waiting for review included, where it stands is
+  // under the header, which has it in a word: this box holds no step, and the steps are right below it.
   const isReturned = Boolean(contact.returnReason) && contact.status === 'Draft';
   const status = <Standing contact={contact} />;
   const header = (notices: ReactNode) => (

@@ -156,7 +156,6 @@ function CaseView({
         pin={{ recordType: 'Case', recordId: s.id }}
         title={number}
         summary={caseSummary(detail, sources, {
-          readsNames: hasPermission(user, Permissions.nameRead),
           zone: settings.timeZoneId,
           clock: settings.timeDisplayFormat,
         })}
