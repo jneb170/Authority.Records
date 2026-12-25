@@ -549,14 +549,15 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
     public async Task What_the_log_can_be_filtered_by_does_not_say_whether_the_queue_listed_a_location()
     {
         await ReportAsync(await PlaceAsync("100", -96.75));
-        Assert.Equal(0, (await QueueAsync(LocationReviewReasons.NoteDue)).TotalCount);
-        var before = await LogAsync(new() { Category = AuditCategories.Of(AuditKind.List) });
+        // First one that lists a place, then one that lists none.
         Assert.Equal(1, (await QueueAsync(LocationReviewReasons.Unverified)).TotalCount);
+        var before = await LogAsync(new() { Category = AuditCategories.Of(AuditKind.List) });
+        Assert.Equal(0, (await QueueAsync(LocationReviewReasons.NoteDue)).TotalCount);
         var after = await LogAsync(new() { Category = AuditCategories.Of(AuditKind.List) });
 
         Assert.Equal((1, 2), (before.TotalCount, after.TotalCount));
-        Assert.DoesNotContain(AuditSubjects.Location, after.AvailableRecordTypes);
-        Assert.Equal(before.AvailableRecordTypes, after.AvailableRecordTypes);
+        Assert.Empty(before.AvailableRecordTypes);
+        Assert.Empty(after.AvailableRecordTypes);
         Assert.Equal(before.AvailableActionTypes, after.AvailableActionTypes);
         Assert.Equal(before.AvailableSeverities, after.AvailableSeverities);
     }

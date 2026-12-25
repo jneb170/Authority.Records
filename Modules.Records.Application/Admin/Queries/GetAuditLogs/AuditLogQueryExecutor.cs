@@ -141,7 +141,8 @@ internal static class AuditLogQueryExecutor
             pageNumber,
             pageSize,
             lists.Severities,
-            lists.RecordTypes,
+            // Not the blank of the rows that have none, which filters nothing, and which only a read of the location review queue that listed nothing may have.
+            lists.RecordTypes.Where(type => type.Length > 0).ToList(),
             lists.ActionTypes);
     }
 
