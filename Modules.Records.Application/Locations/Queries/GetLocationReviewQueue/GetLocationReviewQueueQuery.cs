@@ -35,7 +35,7 @@ public static class LocationReviewReasons
     /// <summary>Its coordinate text is not a point (<see cref="LocationDto.CoordinatesUnreadable"/>).</summary>
     public const string CoordinatesUnreadable = "CoordinatesUnreadable";
 
-    /// <summary>Recorded as a street address with no number, on what reads as two streets: older data had no other way to enter an intersection.</summary>
+    /// <summary>Nobody verified it and it is recorded as a street address with no number, on what reads as two streets: older data had no other way to enter an intersection.</summary>
     public const string PossibleIntersection = "PossibleIntersection";
 
     /// <summary>A report used it, and the beat or other area it is in is not known, because it has no coordinates.</summary>

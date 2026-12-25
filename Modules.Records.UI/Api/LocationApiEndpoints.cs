@@ -65,7 +65,7 @@ public static class LocationApiEndpoints
             .WithDescription("Roadmap 1.12. The places with a hazard note that is out of date first, then the newest location. reasons keeps the locations with one of: "
                 + "NoteLapsed (your agency's hazard note there was not reviewed in time and is out of view), NoteDue (it is past its review day), "
                 + $"Unverified (nobody verified it, your agency's address ranges do not have it, and a report entered in the last {LocationReviewReasons.RecentDays} days used it), "
-                + "CoordinatesUnreadable, PossibleIntersection (a street address with no number that reads as two streets), NoCoordinates (a report used it, "
+                + "CoordinatesUnreadable, PossibleIntersection (nobody verified it, and it is a street address with no number that reads as two streets), NoCoordinates (a report used it, "
                 + "and its beat or other area is not known without a point) or OutsideAreas (a report used it, nobody verified it, and its point is in none of your agency's areas). "
                 + "Left out, all of them. Only reports you may open count, and no answer names one. "
                 + $"page is 1-based; pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Nothing is changed.");

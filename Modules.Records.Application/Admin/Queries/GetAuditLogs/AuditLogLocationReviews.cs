@@ -23,8 +23,10 @@ internal static class AuditLogLocationReviews
     /// </summary>
     public const string ShownRecordType = AuditSubjects.Location;
 
-    private static readonly Expression<Func<AuditLogReadModel, bool>> Lists = x =>
-        x.EventType == nameof(GetLocationReviewQueueQuery) && x.Outcome == AuditOutcomes.Succeeded;
+    /// <summary>The request such a row is of. <see cref="AuditLogFilterLists"/> offers no record type for one that succeeded.</summary>
+    public const string Request = nameof(GetLocationReviewQueueQuery);
+
+    private static readonly Expression<Func<AuditLogReadModel, bool>> Lists = x => x.EventType == Request && x.Outcome == AuditOutcomes.Succeeded;
 
     private static readonly Func<AuditLogReadModel, bool> IsAList = Lists.Compile();
 

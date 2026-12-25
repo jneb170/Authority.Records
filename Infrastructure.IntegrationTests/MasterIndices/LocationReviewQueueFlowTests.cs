@@ -120,7 +120,7 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         var person = await CreateNameAsync("Sample", "Jordan", new DateTime(1988, 2, 2));
         await Send(new CreateArrestCommand(person, new DateTime(2025, 3, 11, 9, 0, 0), [], LocationId: arrested));
         await Send(new CreateCitationCommand("Speeding", new DateTime(2025, 3, 12, 9, 0, 0), [], LocationId: cited));
-        await Send(new CreateFieldContactCommand(new FieldContactEntry
+        var contact = await Send(new CreateFieldContactCommand(new FieldContactEntry
         {
             Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
             ContactedAt = new DateTimeOffset(ReportedAt), LocationId = contacted,
@@ -137,6 +137,11 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         Assert.DoesNotContain(cited, (await QueueAsync()).Items.Select(i => i.Location.Id));
         ActWith(Without(Permissions.FieldContactRead));
         Assert.DoesNotContain(contacted, (await QueueAsync()).Items.Select(i => i.Location.Id));
+
+        // Nor one that was deleted, not even for who may read a deleted one.
+        ActWith(Holder);
+        await Send(new SoftDeleteFieldContactCommand(contact.Id, "Entered twice"));
+        Assert.Equal(new[] { cited, arrested }, (await QueueAsync()).Items.Select(i => i.Location.Id));
     }
 
     [Fact]
@@ -289,7 +294,7 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
     }
 
     [Fact]
-    public async Task A_note_from_a_report_a_court_sealed_brings_its_place_to_the_custodian_alone()
+    public async Task A_note_from_a_report_a_court_sealed_or_removed_brings_its_place_to_the_custodian_alone()
     {
         await DogsAsync(AgencyA);
         Guid place = await OnStreetAsync("First", "1"), elsewhere = await PlaceAsync("5", -96.75);
@@ -297,9 +302,23 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         await NoteAsync(place, 1, report);
         Assert.Equal([LocationReviewReasons.NoteDue], await WhyAsync(place));
 
-        await SealAsync(RestrictableRecordTypes.Incident, report);
-        Assert.Empty(await WhyAsync(place));
-        Assert.Empty((await Send(new GetPremiseNotesQuery(place)))!.Notes);
+        // The same once an order removes the report, which empties the note's source.
+        foreach (var close in new Func<Task>[] { () => SealAsync(RestrictableRecordTypes.Incident, report), SourceRemovedAsync })
+        {
+            await close();
+            ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+            Assert.Empty(await WhyAsync(place));
+            Assert.Empty((await Send(new GetPremiseNotesQuery(place)))!.Notes);
+            ActWith(Permissions.All.ToHashSet()); // the custodian of records
+            Assert.Equal([LocationReviewReasons.NoteDue], await WhyAsync(place));
+        }
+
+        async Task SourceRemovedAsync()
+        {
+            await using var db = CreateDb();
+            await db.PremiseNotes.IgnoreQueryFilters().ExecuteUpdateAsync(n => n
+                .SetProperty(x => x.SourceOwnerType, (string?)null).SetProperty(x => x.SourceOwnerId, (Guid?)null));
+        }
     }
 
     // ---- Who learns what ----
@@ -498,5 +517,22 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
             new() { SearchText = stored.Message }, new() { RecordType = AuditSubjects.Location }, new() { SortField = AuditLogSortFields.RecordType },
         })
             Assert.DoesNotContain((await LogAsync(search)).Items, r => r.Id == read.Id || r.Id == empty.Id);
+    }
+
+    /// <summary>Among reads of lists alone, where no change to a location offers the type.</summary>
+    [Fact]
+    public async Task What_the_log_can_be_filtered_by_does_not_say_whether_the_queue_listed_a_location()
+    {
+        await ReportAsync(await PlaceAsync("100", -96.75));
+        Assert.Equal(0, (await QueueAsync(LocationReviewReasons.NoteDue)).TotalCount);
+        var before = await LogAsync(new() { Category = AuditCategories.Of(AuditKind.List) });
+        Assert.Equal(1, (await QueueAsync(LocationReviewReasons.Unverified)).TotalCount);
+        var after = await LogAsync(new() { Category = AuditCategories.Of(AuditKind.List) });
+
+        Assert.Equal((1, 2), (before.TotalCount, after.TotalCount));
+        Assert.DoesNotContain(AuditSubjects.Location, after.AvailableRecordTypes);
+        Assert.Equal(before.AvailableRecordTypes, after.AvailableRecordTypes);
+        Assert.Equal(before.AvailableActionTypes, after.AvailableActionTypes);
+        Assert.Equal(before.AvailableSeverities, after.AvailableSeverities);
     }
 }
