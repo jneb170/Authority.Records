@@ -2384,13 +2384,30 @@ public static class SettingsCatalog
             Area = SettingAreas.Reports,
             Title = "Locations in public outputs",
             Description = "HundredBlock gives a location on the media blotter and in public statistics as its hundred block (\"1200 block " +
-                          "of N Main St\"). Area gives only its area (its ZIP code, until beats are set up), for an agency where a " +
-                          "block may hold a single house.",
+                          "of N Main St\"). Area gives only its area (its ZIP code, or the beat or other area chosen below), for an agency " +
+                          "where a block may hold a single house.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportSettingValues.HundredBlock, "The hundred block"), (ReportSettingValues.Area, "The area only")),
             DefaultFor = _ => ReportSettingValues.HundredBlock,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.LocationPrecisions),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicAreaLayer,
+            Area = SettingAreas.Reports,
+            Title = "Areas in public outputs",
+            Description = "What the media blotter and public statistics give as a location's area. Zip gives its ZIP code. Any other choice " +
+                          "gives the area of your own boundaries of that kind (\"Beat 11\"), once one area layer of that kind is marked as " +
+                          "usable in public outputs and its boundaries are in force; until then, and while two such layers are in force, the ZIP " +
+                          "code is given.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices([
+                (ReportSettingValues.ZipArea, "ZIP code"),
+                .. AreaLayerKinds.All.Select(k => (k, k == AreaLayerKinds.Other ? "Another kind of area" : AreaLayerKinds.Title(k)))]),
+            DefaultFor = _ => ReportSettingValues.ZipArea,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PublicAreaLayer, ReportSettingValues.PublicAreaChoices),
         },
         new()
         {

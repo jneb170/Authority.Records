@@ -12,7 +12,8 @@ publishes.
 
 - *Incident rows:* reports approved that day with at least one NIBRS Group A offense that is not unfounded. A full row
   prints the incident number, when it occurred (at `BlotterTimePrecision`), each offense by its FBI name, the location
-  cut to the hundred block (only the area, the ZIP code, for a crime against a person), and Open or Closed.
+  cut to the hundred block (only the area, for a crime against a person: the ZIP code, or the beat or other area that
+  `PublicAreaLayer` names), and Open or Closed.
 - *Arrest rows:* custodial arrests made that day. A full row prints when the arrest was made (at `BlotterTimePrecision`),
   the most serious charge with its level, the number of a linked incident that has a full row on the same blotter, and,
   where every charge is against property or society, the arrest location cut to the hundred block. The charge prints by its
@@ -95,6 +96,7 @@ All are on the agency's settings page, area Reports, with their defaults:
 | Setting | Default | What it decides |
 |---|---|---|
 | `PublicLocationPrecision` | `HundredBlock` | Hundred block, or the area only |
+| `PublicAreaLayer` | `Zip` | What an area is, on the blotter and in the table by place: the ZIP code, or the agency's own beat, district or other area, printed by its code ("Beat 11"). The ZIP code stands until exactly one layer of that kind is both marked usable in public outputs and in force, and has been matched to the agency's reports |
 | `BlotterTimePrecision` | `Hour` | To the hour, a four-hour block, or the date only |
 | `PublicSensitiveOffensesExtra` | `370` | Offenses reduced on the blotter and given only agency-wide, besides the fixed sexual and trafficking offenses |
 | `BlotterChargeWording` | `NibrsOffense` | A charge by its NIBRS offense name, or by the catalog's description |
@@ -109,3 +111,14 @@ All are on the agency's settings page, area Reports, with their defaults:
 pornography or obscene material report's blotter row then prints with its place, number and offense. Add 370 to the
 list on the settings page to have such rows reduced, as an agency that never set it gets by default (the owner's ruling
 of 6 December).
+
+**Before you change `PublicAreaLayer`,** four things:
+
+- An area should hold enough homes that naming it says nothing about one of them. A beat of a few streets does not.
+- An area is printed by its code, as the boundary file has it but in capitals. Read the codes before you mark a layer usable in
+  public outputs: a ranch's or a family's name is not a code to print.
+- Outputs already issued by ZIP code stay issued. A reader who has both can place an old row where the ZIP code and the
+  beat overlap, or, where the table by place counts it under "No beat recorded", in the part of the ZIP code that no beat
+  covers, unless its place has no coordinates. An output prepared but not issued before the change has to be prepared again.
+- A report outside every area of the layer prints no place where only an area may be given, and is then not in the table by
+  place, unless a blotter issued before gave its place: what an issued blotter placed is always counted. So a table issued again after the change can have another total for the same reports.

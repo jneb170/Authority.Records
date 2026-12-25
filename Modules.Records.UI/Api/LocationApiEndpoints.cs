@@ -46,7 +46,8 @@ public static class LocationApiEndpoints
                 + "\"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. "
                 + $"nearLatitude, nearLongitude and radiusMeters ({GetLocationsPageQueryValidator.MinRadiusMeters} to "
                 + $"{GetLocationsPageQueryValidator.MaxRadiusMeters}), given together, find the locations with a point that near, nearest first unless sort says "
-                + "otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
+                + "otherwise. areaLayerId and areaCode, given together, find the locations that are in that area of the agency's own layer today (a "
+                + "beat, a district); one saved a moment ago may take some seconds to appear. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
         locations.MapPost("/matches", (FindLocationMatchesQuery query, ISender sender, CancellationToken ct) => sender.Send(query, ct))
             .WithSummary("Search before create: the locations that may be the one described, best first, with what matched")
             .WithDescription("The parts of a location as far as they are typed, at least a street, a place name or coordinates. At most 20. A strong match has the "

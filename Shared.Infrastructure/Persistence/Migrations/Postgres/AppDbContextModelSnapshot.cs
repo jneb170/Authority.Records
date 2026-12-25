@@ -2825,6 +2825,44 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("OffenseFacts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ReportFactArea", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("Retro")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("RecordId", "LayerId");
+
+                    b.HasIndex("LayerId", "AreaCode");
+
+                    b.ToTable("ReportFactAreas", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ReportFactsQueueEntry", b =>
                 {
                     b.Property<Guid>("Id")

@@ -76,11 +76,14 @@ internal static class PublicOutputAccess
 
     /// <summary>
     /// Refuses while the agency's figures are not all built (D34): a public output is never prepared or issued while records
-    /// are queued, so what leaves the agency is never built from rows a refresh is about to replace.
+    /// are queued, so what leaves the agency is never built from rows a refresh is about to replace. Nor while the areas it would print are being
+    /// worked out again (1.12, D24).
     /// </summary>
-    public static async Task RequireReadyAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    public static async Task RequireReadyAsync(IApplicationDbContext db, Guid agencyId, ReportSettings settings, CancellationToken cancellationToken)
     {
-        if (await ReportFactsReadiness.ReadAsync(db, agencyId, cancellationToken) != ReportFactsStatus.Ready)
+        var areas = await PublicAreas.ReadAsync(db, settings, cancellationToken);
+        if (!await areas.AreSettledAsync(db, cancellationToken)
+            || await ReportFactsReadiness.ReadAsync(db, agencyId, cancellationToken) != ReportFactsStatus.Ready)
             throw new ReportFactsBuildingException();
     }
 }

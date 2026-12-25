@@ -24,7 +24,7 @@ public sealed class ReportSettingsTests
         ConfigurationKeys.PublicMinimumCellCount, ConfigurationKeys.PublicLocationPrecision, ConfigurationKeys.PublicSensitiveOffensesExtra,
         ConfigurationKeys.BlotterTimePrecision, ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.BlotterMarking,
         ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords, ConfigurationKeys.BlotterNeutralChargeLabel,
-        ConfigurationKeys.BlotterChargeWording,
+        ConfigurationKeys.BlotterChargeWording, ConfigurationKeys.PublicAreaLayer,
     ];
 
     /// <summary>The settings that decide what leaves the agency or who prepares and issues it: changed only with reports.public too.</summary>
@@ -32,7 +32,7 @@ public sealed class ReportSettingsTests
         [ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords];
 
     [Fact]
-    public void The_thirteen_settings_make_up_the_Reports_area()
+    public void The_fourteen_settings_make_up_the_Reports_area()
         => Assert.Equal(Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => d.Area == SettingAreas.Reports).Select(d => d.Key).Order(StringComparer.Ordinal));
 
@@ -49,6 +49,7 @@ public sealed class ReportSettingsTests
         Assert.Equal(DayOfWeek.Sunday, settings.PeriodAnchorDate.DayOfWeek);
         Assert.Equal(5, settings.PublicMinimumCellCount);
         Assert.Equal(ReportSettingValues.HundredBlock, settings.PublicLocationPrecision);
+        Assert.Equal(ReportSettingValues.ZipArea, settings.PublicAreaLayer);
         // The owner's ruling of 6 December: pornography (370) is sensitive by default, so its rows print no place.
         Assert.Equal(["370"], settings.PublicSensitiveOffensesExtra);
         Assert.Contains("370", settings.SensitiveOffenses);

@@ -54,7 +54,7 @@ public sealed record MeasureDefinition
     /// <summary>Which records are reportable for it (D2).</summary>
     public required string StatusRule { get; init; }
 
-    public string Geography { get; init; } = "The ZIP code or city of the location on the record, with a row for no location (D6).";
+    public string Geography { get; init; } = "The ZIP code, the city or an area of the agency's own layers of the location on the record, with a row for no location (D6; 1.12, D24).";
 
     /// <summary>The figure's comparisons (D4), or that it has none.</summary>
     public string Comparison { get; init; } = "The prior period of the same length and the same period last year.";

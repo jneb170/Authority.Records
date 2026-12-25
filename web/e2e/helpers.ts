@@ -307,7 +307,6 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
 export async function focusInView(field: Locator): Promise<void> {
   await expect(field).toBeVisible();
   await field.evaluate(async (el) => {
-    const { top, left } = el.getBoundingClientRect();
     // `scrollend` follows the scroll event, whichever element scrolled. Two frames also do (a scroll's event is
     // dispatched in the next frame's rendering step, before its animation callbacks), so a missing `scrollend`
     // cannot hang the test.
@@ -315,10 +314,10 @@ export async function focusInView(field: Locator): Promise<void> {
       addEventListener('scrollend', () => resolve(), { once: true, capture: true }),
     );
     const frames = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    // Instant, so the position has moved when it is read back below, whatever the page's scroll-behavior.
     el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const now = el.getBoundingClientRect();
-    if (now.top !== top || now.left !== left) await Promise.race([ended, frames]);
+    // Also when nothing moved: a page that puts the focus in the field itself has scrolled to it already, and that
+    // scroll's event may still be on its way.
+    await Promise.race([ended, frames]);
   });
   await field.focus();
 }

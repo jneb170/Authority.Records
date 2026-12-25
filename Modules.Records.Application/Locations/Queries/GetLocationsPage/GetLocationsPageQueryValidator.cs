@@ -1,6 +1,8 @@
 using FluentValidation;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Areas;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 
@@ -34,6 +36,14 @@ public sealed class GetLocationsPageQueryValidator : AbstractValidator<GetLocati
             .WithMessage("The highest street number must not be below the lowest.");
         RuleFor(x => x.PlaceName).MaximumLength(200);
         RuleFor(x => x.CrossStreetContains).MaximumLength(200);
+
+        // An area's code says nothing without its layer: beat 11 and district 11 are two places.
+        RuleFor(x => x.AreaCode).MaximumLength(Area.CodeMaxLength);
+        When(x => x.AreaLayerId is not null || x.AreaCode is not null, () =>
+        {
+            RuleFor(x => x.AreaLayerId).NotNull().WithMessage("Choose the area layer the code is of.");
+            RuleFor(x => x.AreaCode).NotEmpty().WithMessage("Give the area's code.");
+        });
 
         // A point without a distance, or a distance from nowhere, is a mistake to say so of, not a filter to leave out.
         RuleFor(x => x.NearLatitude).InclusiveBetween(-90, 90);
