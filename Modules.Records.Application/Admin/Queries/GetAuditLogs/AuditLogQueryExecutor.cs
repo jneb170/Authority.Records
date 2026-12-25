@@ -450,9 +450,12 @@ internal static class AuditLogQueryExecutor
                 var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
                 query = query.Where(x => !filedUnderAFind.Contains(x.EventType));
             }
-            // A vehicle's number, a property item's or a protection order's finds no row of another record that lists it, whichever it is. Nor does it ever in the
-            // super-user's log (no access given): the row found can be a restricted report's or a hidden name's, and being found would say what it is about.
-            var ownRowsOnly = pseudonyms.WithholdsNameRows || access is null ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
+            // In the super-user's log (no access given) a vehicle's number, a property item's or a protection order's finds no row that only lists it, whichever it is:
+            // the row can be a restricted report's, a hidden name's, or that of a list asked for by one, and being found would say that the record has to do with them.
+            if (access is null)
+                seen.RemoveAll(r => AuditLogNameRows.FoundOnlyByTheirOwnRows.Contains(r.Type));
+            // Nor, where names are withheld, does it find the row of any other kind of record that lists it.
+            var ownRowsOnly = pseudonyms.WithholdsNameRows ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
             var ofOthers = seen.Where(r => !ownRowsOnly.Contains(r.Type)).ToList();
             var ofTheirOwn = seen.Where(r => ownRowsOnly.Contains(r.Type)).ToList();
             var ofAnyRow = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofOthers)).Select(s => s.AuditEntryId);

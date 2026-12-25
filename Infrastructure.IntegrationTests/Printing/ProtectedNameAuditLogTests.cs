@@ -922,6 +922,19 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         ActWith(Holder);
         Assert.Contains(await FoundAsync(theirs.Number), r => r.RecordType == "Incident" && r.AggregateId == protectedReport);
 
+        // One nobody could identify is its agency's alone, and a Super user finds it all the same.
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        var unidentified = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+        long unidentifiedNumber;
+        await using (var db = CreateDb())
+            unidentifiedNumber = await db.Vehicles.Where(v => v.Id == unidentified && !v.IsIdentified).Select(v => v.RecordNumber).SingleAsync();
+        foreach (var rows in await FoundByCommandAndSuperAsync(unidentifiedNumber, AuditSubjects.Vehicle))
+            Assert.Contains(rows, r => r.AggregateId == unidentified && r.ActionType == "Created");
+
         var ofTheirs = await FoundByCommandAndSuperAsync(theirs.Number, AuditSubjects.Vehicle);
         var ofOther = await FoundByCommandAndSuperAsync(other.Number, AuditSubjects.Vehicle);
         foreach (var (found, foundOther) in ofTheirs.Zip(ofOther))

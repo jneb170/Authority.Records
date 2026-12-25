@@ -734,24 +734,37 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     public async Task An_orders_number_finds_for_a_super_user_no_row_of_the_hidden_name_that_lists_it()
     {
         var people = await ReportAsync();
-        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        // Two, so that a list of the juvenile's orders, filed under the first it found, lists another.
+        Guid[] orders = [(await OrderRestrainingTheJuvenileAsync(people)).OrderId, (await OrderRestrainingTheJuvenileAsync(people)).OrderId];
         ActAsReader(Reader.Holder);
-        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(people.Juvenile)) ?? []);
+        Assert.Equal(2, (await Send(new GetProtectionOrdersForNameQuery(people.Juvenile)))!.Count);
+        var first = (await Send(new GetProtectionOrdersPageQuery(NameId: people.Juvenile))).Items[0].Id;
+        var orderId = orders.Single(o => o != first);
         long number;
         await using (var db = CreateDb())
             number = await db.ProtectionOrders.Where(o => o.Id == orderId).Select(o => o.RecordNumber).SingleAsync();
 
-        ActAs(Holder, Guid.Empty);
-        ActInRole(RoleNames.Super);
-        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked) => (await Send(new GetSuperAuditLogsQuery(asked))).Items;
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked)
+        {
+            ActAs(Holder, Guid.Empty);
+            ActInRole(RoleNames.Super);
+            return (await Send(new GetSuperAuditLogsQuery(asked))).Items;
+        }
         Assert.Contains(await RowsAsync(new(RecordType: "Name", PageSize: 200)),
             r => r.AggregateId == people.Juvenile && r.EventType == nameof(GetProtectionOrdersForNameQuery) && r.RecordRestricted);
         foreach (var type in new[] { "ProtectionOrder", null })
         {
             var found = await RowsAsync(new(RecordNumber: number, SubjectRecordType: type, PageSize: 200));
             Assert.NotEmpty(found);
-            Assert.All(found, r => Assert.Equal(("ProtectionOrder", orderId), (r.RecordType, r.AggregateId)));
+            Assert.All(found, r => Assert.Equal(("ProtectionOrder", orderId, false), (r.RecordType, r.AggregateId, r.RecordRestricted)));
         }
+
+        // A deleted order's number is no record's (D30): its rows are still found by type.
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Send(new SoftDeleteProtectionOrderCommand(orderId, "Entered twice"));
+        Assert.Contains(await RowsAsync(new(RecordType: "ProtectionOrder", PageSize: 200)), r => r.AggregateId == orderId && r.ActionType == "Created");
+        Assert.DoesNotContain(await RowsAsync(new(RecordNumber: number, PageSize: 200)), r => r.AggregateId == orderId);
     }
 
     /// <summary>An active warrant on <paramref name="subject"/>, entered by records staff who qualify for Juvenile.</summary>
