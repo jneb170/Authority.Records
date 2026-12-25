@@ -201,7 +201,10 @@ public sealed class PseudonymRelinkTests : MasterIndexHarness
         var record = report.Records[recordType].OfSuspect;
 
         foreach (var (from, to) in new[] { (report.Suspect, report.Victim), (report.Suspect, stranger), (stranger, report.Victim) })
-            Assert.Equal("name.link.not-found", (await Assert.ThrowsAsync<DomainException>(() => MoveAsync(recordType, record, from, to))).Code);
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => MoveAsync(recordType, record, from, to));
+            Assert.Equal((RelinkNameRecordHandler.WithheldCode, RelinkNameRecordHandler.WithheldMessage), (refused.Code, refused.Message));
+        }
         Assert.Equal(report.Suspect, await NameOfAsync(recordType, record));
     }
 }

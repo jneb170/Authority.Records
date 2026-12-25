@@ -631,9 +631,9 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [Row(incidentId), Row(other)], [], [], null, null, [], [], []),
             CancellationToken.None)).Incidents!.Select(i => i.Address).ToList();
         Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Trailer behind Alma Pseudovictim's shop, Austin"], await FileAsync());
-        // Who may not see the name reads it there no more than on the screen (roadmap 1.12).
+        // Who may not see the name reads it there no more than on the screen (roadmap 1.12), whose line leaves such a description out.
         ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym)));
-        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Trailer behind [Withheld] shop, Austin"], await FileAsync());
+        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Described place, Austin"], await FileAsync());
     }
 
     /// <summary>Roadmap 1.12: in the street and the city behind a place's name, a word that is also the victim's name is the street's or the city's.</summary>

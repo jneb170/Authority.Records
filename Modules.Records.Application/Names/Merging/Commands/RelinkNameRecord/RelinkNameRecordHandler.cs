@@ -35,6 +35,16 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     public const string HeldMessage =
         "A victim on this incident has a pseudonym. Only a user who may see the victim's name can move a record on it to another name.";
 
+    /// <summary>The code of <see cref="WithheldMessage"/>.</summary>
+    public const string WithheldCode = "name.link.withheld";
+
+    /// <summary>
+    /// The same for an arrest or a citation whose incident the user cannot open. That the incident has a victim to protect is not theirs to learn, so
+    /// it speaks of neither.
+    /// </summary>
+    public const string WithheldMessage =
+        "Something recorded with this is kept from you. Only a user who may see it can move this to another name.";
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
@@ -392,7 +402,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
 
     /// <summary>
     /// Refuses the move of anything on an incident with a victim whose name is hidden from the user, an arrest's or a citation's incidents
-    /// included, before the names sent are compared with what is recorded: every guess gets this one answer (<see cref="HeldMessage"/>).
+    /// included, before the names sent are compared with what is recorded: every guess gets the one answer (<see cref="HeldMessage"/>, <see cref="WithheldMessage"/>).
     /// </summary>
     private async Task EnsureNobodyIsHiddenAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
     {
@@ -405,8 +415,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     {
         if (screen.IsNothing || screen.SeesTrueName)
             return;
-        // On an arrest or a citation whose incident the user cannot open, it is not said that the incident has a victim to protect (1.27, D26).
-        throw screen.ShowsPseudonym ? new DomainException(HeldCode, HeldMessage) : NotFound();
+        throw screen.ShowsPseudonym ? new DomainException(HeldCode, HeldMessage) : new DomainException(WithheldCode, WithheldMessage);
     }
 
     private static DomainException NotFound() =>
