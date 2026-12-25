@@ -40,6 +40,17 @@ import {
   type CodeLabel,
 } from './caseCodes';
 import { afterCaseChange, type StepContext } from './CaseSteps';
+import {
+  arrested,
+  arrestLabel,
+  canGoWith,
+  defendantOf,
+  defendantOptions,
+  defendantSent,
+  onlyKnownBy,
+  ownDefendant,
+  shownName,
+} from './filingDefendants';
 import { addDays } from './performedAt';
 import styles from './caseScreen.module.css';
 
@@ -149,9 +160,10 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
   if (!filing) {
     // A new filing starts from the likely defendant and their arrest, with its charges (CaseFilingsSection.StartNew).
     const likely = data.defendants?.find((d) => d.isLikelyDefendant);
-    const arrest = likely ? data.arrests?.find((a) => a.nameId === likely.nameId) : undefined;
+    // With nobody else likely, from an arrestee the user may not see by name, who is offered by their arrest only.
+    const arrest = data.arrests?.find((a) => (likely ? a.nameId === likely.nameId : a.nameWithheld));
     return {
-      defendant: likely?.nameId ?? '',
+      defendant: likely?.nameId ?? (arrest && arrested(arrest)) ?? '',
       arrest: arrest?.arrestId ?? '',
       custody: arrest ? 'InCustody' : 'AtLargeNoWarrant',
       office: data.offices.length === 1 ? (data.offices[0]?.id ?? '') : '',
@@ -164,7 +176,7 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
     };
   }
   return {
-    defendant: filing.defendantNameId,
+    defendant: defendantOf(filing),
     arrest: filing.arrestId ?? '',
     custody: filing.custodyStatus,
     office: filing.prosecutorOfficeId,
@@ -277,21 +289,29 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
   const asks = formState.isDirty && !sending;
   const guard = useUnsavedGuard(formState.isDirty, { shouldBlock: () => asks, beforeUnload: () => asks });
   // The arrests of the chosen defendant, and those of no one on the list (CaseFilingsSection.DetailsForm).
-  const arrests = data.arrests?.filter((a) => !a.nameId || !defendant || a.nameId === defendant);
+  const arrests = data.arrests?.filter((a) => canGoWith(a, defendant));
+  const defendants = defendantOptions(data, filing, kind === 'edit');
 
-  const chooseDefendant = (nameId: string) => {
-    setValue('defendant', nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  const chooseDefendant = (chosenDefendant: string) => {
+    const known = onlyKnownBy(chosenDefendant);
+    if (known) {
+      chooseArrest(known);
+      return;
+    }
+    setValue('defendant', chosenDefendant, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     // An arrest of someone else no longer fits (CaseFilingsSection.DefendantChanged).
     const arrest = data.arrests?.find((a) => a.arrestId === form.getValues('arrest'));
-    if (arrest?.nameId && arrest.nameId !== nameId) setValue('arrest', '', { shouldDirty: true });
+    if (arrest && !canGoWith(arrest, chosenDefendant)) setValue('arrest', '', { shouldDirty: true });
   };
   const chooseArrest = (id: string) => {
     setValue('arrest', id, { shouldDirty: true });
     // Choosing an arrest names its arrestee and, when no charge is listed yet, starts from its charges.
     const arrest = data.arrests?.find((a) => a.arrestId === id);
     if (!arrest) return;
-    if (arrest.nameId)
-      setValue('defendant', arrest.nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    const person = arrested(arrest);
+    // The filing's own defendant, not shown by name, stays: the server says whether the arrest is theirs.
+    if (person && !(arrest.nameWithheld && form.getValues('defendant') === ownDefendant))
+      setValue('defendant', person, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     if (form.getValues('charges').length === 0 && arrest.charges.length > 0)
       setValue(
         'charges',
@@ -305,7 +325,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     setUnplaced([]);
     setSending(true);
     const body = {
-      defendantNameId: v.defendant,
+      defendantNameId: defendantSent(v.defendant),
       arrestId: v.arrest || null,
       prosecutorOfficeId: v.office,
       custodyStatus: v.custody,
@@ -363,14 +383,13 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           label="Defendant"
           isRequired
           onChoose={chooseDefendant}
-          options={(data.defendants ?? []).map((d) => ({
-            id: d.nameId,
-            label: `${d.name}${d.dateOfBirth ? ` (${d.dateOfBirth})` : ''} – ${d.roles}`,
-          }))}
+          options={defendants}
           description={
-            data.defendants?.length === 0
-              ? "Add the suspect to the incident's people, or link the arrest, to name the defendant."
-              : undefined
+            kind === 'edit' && filing?.nameWithheld
+              ? 'This person is a victim who has a pseudonym. Only a user who may see their name can choose another defendant.'
+              : data.defendants && defendants.length === 0
+                ? "Add the suspect to the incident's people, or link the arrest, to name the defendant."
+                : undefined
           }
         />
         {/* Null for a reader who cannot read arrests: no field, never an empty one. */}
@@ -379,10 +398,11 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
             id={fieldId(formId, 'arrest')}
             label="Arrest (optional)"
             options={[
-              { id: '', label: 'None' },
+              // Someone known only by their arrest is named by it, so it stays.
+              ...(onlyKnownBy(defendant) ? [] : [{ id: '', label: 'None' }]),
               ...arrests.map((a) => ({
                 id: a.arrestId,
-                label: `${a.arrestNum || `#${a.recordNumber}`}${a.name ? ` – ${a.name}` : ''}`,
+                label: `${arrestLabel(a)}${a.name ? ` – ${shownName(a.name, a.pseudonym, a.nameWithheld)}` : ''}`,
               })),
             ]}
             selectedKey={arrestId}

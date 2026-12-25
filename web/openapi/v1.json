@@ -6314,6 +6314,9 @@
               "string"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
           "namesHiddenArrest": {
             "default": false,
             "type": "boolean"
@@ -6334,6 +6337,12 @@
           "prosecutorOfficeId": {
             "format": "uuid",
             "type": "string"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "refiledByNumber": {
             "format": "int32",
@@ -19218,6 +19227,15 @@
               "string"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "recordNumber": {
             "format": "int64",
             "type": "integer"
@@ -19345,6 +19363,12 @@
           "nameId": {
             "format": "uuid",
             "type": "string"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "roles": {
             "type": "string"

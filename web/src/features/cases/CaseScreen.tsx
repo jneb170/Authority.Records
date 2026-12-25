@@ -48,6 +48,7 @@ import { supplementOwner } from './supplements';
 import { showsSupplementReview, SupplementReviewPanel } from './SupplementReview';
 import type { Narrative } from '../../api/narratives';
 import { FilingsSection } from './FilingsSection';
+import { shownName } from './filingDefendants';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import styles from './caseScreen.module.css';
 
@@ -252,7 +253,7 @@ function CaseView({
                     <Link to="/arrests/$arrestId" params={{ arrestId: a.arrestId }}>
                       Arrest {a.arrestNum || `#${a.recordNumber}`}
                     </Link>
-                    {a.name && <> · {a.name}</>}
+                    {a.name && <> · {shownName(a.name, a.pseudonym, a.nameWithheld)}</>}
                     <span className={styles.muted}>
                       {' '}
                       · arrested{' '}

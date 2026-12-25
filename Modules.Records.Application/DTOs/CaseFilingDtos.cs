@@ -27,11 +27,17 @@ public sealed record FilingOptionDto(Guid Id, string Code, string Label);
 
 /// <summary>A person who can be named as the defendant: on the report, or the subject of a linked arrest.</summary>
 /// <param name="Roles">How they appear on the report, e.g. "Suspect 1, Arrestee 1".</param>
-public sealed record FilingDefendantOptionDto(Guid NameId, string Name, string? DateOfBirth, string Roles, bool IsLikelyDefendant);
+/// <remarks>A person with a pseudonym on the incident (roadmap 1.27) is offered only to a reader who may see their name.</remarks>
+public sealed record FilingDefendantOptionDto(Guid NameId, string Name, string? DateOfBirth, string Roles, bool IsLikelyDefendant)
+{
+    /// <summary>The person's pseudonym on the incident, shown beside the name (roadmap 1.27); null for anyone else.</summary>
+    public string? Pseudonym { get; init; }
+}
 
 /// <summary>An arrest linked to the incident, with its charges to start a filing from.</summary>
 /// <param name="Name">The arrestee from the name index; null when the arrest names no one, or for a reader who cannot
-/// read names (the id is kept, as a filing's defendant id is).</param>
+/// read names (the id is kept, as a filing's defendant id is). A victim who has a pseudonym and was arrested too (roadmap
+/// 1.27) is named by it, with no id, to a reader who may not see their name: <see cref="NameWithheld"/>.</param>
 public sealed record FilingArrestOptionDto(
     Guid ArrestId,
     long RecordNumber,
@@ -39,13 +45,25 @@ public sealed record FilingArrestOptionDto(
     DateTime ArrestedAtUtc,
     Guid? NameId,
     string? Name,
-    IReadOnlyList<FilingChargeOptionDto> Charges);
+    IReadOnlyList<FilingChargeOptionDto> Charges)
+{
+    /// <summary>The arrestee's pseudonym on the incident, when they are a victim who has one (roadmap 1.27).</summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// <see cref="Name"/> is the pseudonym and <see cref="NameId"/> is left out: the arrest is of someone the reader may not see
+    /// by name, not of no one. A filing against them is started from this arrest with no defendant sent.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+}
 
 /// <summary>A catalog charge, as a filing form shows it.</summary>
 /// <param name="Counts">How many counts the arrest has of it, over every line it stands on: what a filing of it should start from.</param>
 public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, string? Statute, string? Level, string? DpsOffenseCode, int Counts = 1);
 
 /// <summary>One filing on a case.</summary>
+/// <param name="DefendantNameId">The defendant's name record; the empty id when <see cref="NameWithheld"/>.</param>
+/// <param name="DefendantName">The defendant from the name index; null for a reader who cannot read names. The pseudonym when <see cref="NameWithheld"/>.</param>
 /// <param name="DaysInCustody">For a draft with the defendant in custody and an arrest: whole days since the arrest.</param>
 /// <param name="IsInCustodyOverdue">Those days are past the agency's in-custody filing deadline.</param>
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
@@ -90,6 +108,15 @@ public sealed record CaseFilingDto(
     IReadOnlyList<UndisclosedItemDto> Undisclosed,
     bool NamesHiddenArrest = false)
 {
+    /// <summary>The defendant's pseudonym on the case's incident, when they are a victim who has one (roadmap 1.27).</summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The defendant is a victim the reader may not see by name (roadmap 1.27): <see cref="DefendantName"/> is the pseudonym and
+    /// <see cref="DefendantNameId"/> is empty. An update of the draft keeps them with no defendant sent, and refuses any other.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+
     public bool IsDraft => Status == Domain.Common.CaseFilings.Draft;
     public bool IsAwaitingDecision => Status == Domain.Common.CaseFilings.Filed;
     public bool TakesDisclosures => Status is Domain.Common.CaseFilings.Filed or Domain.Common.CaseFilings.Accepted;

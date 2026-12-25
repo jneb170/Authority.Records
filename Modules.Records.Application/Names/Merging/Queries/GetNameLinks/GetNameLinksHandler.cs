@@ -39,6 +39,8 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var links = new List<NameLinkDto>();
         // The records a link ties the name to, where it is part of a report (roadmap 1.27): their types and ids, by link id.
         var onReport = new Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>>();
+        // The person as such a link has them, where a duplicate of the victim's record is hidden by its name and date of birth.
+        var copies = new Dictionary<Guid, (string? Name, DateTime? Born)>();
 
         links.AddRange((await _db.ArrestReadModels
                 .AsNoTracking()
@@ -72,6 +74,18 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .WhereVisibleTo(access)
                 .Where(i => incidentIds.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, i => new { i.RecordNumber, i.IncidentNum }, cancellationToken);
+            // A filing against a victim who was arrested too says which incident they are on: withheld as the filing itself
+            // names them by the pseudonym (CaseFilingPseudonyms).
+            var defendant = await _db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(n => n.Id == request.NameId)
+                .Select(n => new { n.FirstName, n.MiddleName, n.LastOrBusinessName, n.DateOfBirth })
+                .FirstOrDefaultAsync(cancellationToken);
+            foreach (var f in filings)
+            {
+                onReport[f.Id] = [(InvolvementOwnerTypes.Incident, f.IncidentId)];
+                if (defendant is not null)
+                    copies[f.Id] = (ScreenSubstitution.PrintedName(defendant.FirstName, defendant.MiddleName, defendant.LastOrBusinessName), defendant.DateOfBirth);
+            }
             links.AddRange(filings
                 .Where(f => incidents.ContainsKey(f.IncidentId))
                 .Select(f => new NameLinkDto(
@@ -124,7 +138,6 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .Where(x => x.NameId == request.NameId)
             .ToListAsync(cancellationToken);
         // By the copy the contact keeps of them too, as the contact's view asks: a duplicate of the victim's record is hidden there.
-        var copies = new Dictionary<Guid, (string? Name, DateTime? Born)>();
         foreach (var c in onContacts)
         {
             onReport[c.Id] = [(FieldContact.RecordType, c.ContactId)];

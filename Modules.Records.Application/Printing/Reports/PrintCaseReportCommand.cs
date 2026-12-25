@@ -184,7 +184,7 @@ internal sealed class CaseReportBuilder(
         var juvenile = false;
         if (sections.Contains(PrintSections.Filings))
         {
-            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id), cancellationToken);
+            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken);
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
             // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
             // to decide: the list leaves out one the printer may not see.

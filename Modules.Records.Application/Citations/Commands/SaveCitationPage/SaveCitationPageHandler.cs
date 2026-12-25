@@ -409,9 +409,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         {
             var stored = await _dbContext.CitationOfficerProfiles.AsNoTracking()
                 .Where(p => p.CitationId == citation.Id).Select(p => new { p.SourceNameId, p.SourceNameRecordNumber }).FirstOrDefaultAsync(cancellationToken);
-            if (stored is null || stored.SourceNameId != officer.SourceNameId || stored.SourceNameRecordNumber != officer.SourceNameRecordNumber)
+            var recordNumber = CitationSupplementalDataWriter.OfficerRecordNumber(_dbContext, officer, stored?.SourceNameId, stored?.SourceNameRecordNumber);
+            if (stored is null || stored.SourceNameId != officer.SourceNameId || stored.SourceNameRecordNumber != recordNumber)
             {
-                var recordNumber = officer.SourceNameRecordNumber;
                 if (officer.SourceNameId is not null && stored?.SourceNameId != officer.SourceNameId && !_dbContext.Access.CanReadNames)
                     throw new InvalidOperationException("The officer's name record was not found.");
                 if (officer.SourceNameId is not { } officerNameId)

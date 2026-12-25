@@ -25,6 +25,7 @@ import { caseRoles } from './caseActions';
 import type { StepContext } from './CaseSteps';
 import { useDoneMessage } from './CaseWorkItems';
 import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
+import { shownName } from './filingDefendants';
 import { ageText } from './caseCodes';
 import { formatInstantDate } from './caseTime';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -223,8 +224,10 @@ export function FilingsSection({
                 )}
               </h3>
               <p>
-                <span className={styles.strong}>{f.defendantName ?? 'Defendant (you cannot read names)'}</span> ·{' '}
-                {f.prosecutorOffice} · {f.custodyLabel}
+                <span className={styles.strong}>
+                  {shownName(f.defendantName ?? 'Defendant (you cannot read names)', f.pseudonym, f.nameWithheld)}
+                </span>{' '}
+                · {f.prosecutorOffice} · {f.custodyLabel}
                 {f.arrestNum && ` · arrest ${f.arrestNum}`}
                 {typeof f.refilesNumber === 'number' && ` · refiles filing ${f.refilesNumber}`}
                 {typeof f.refiledByNumber === 'number' && ` · refiled as filing ${f.refiledByNumber}`}

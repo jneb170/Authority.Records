@@ -16,6 +16,10 @@ namespace Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 /// item not answered here keeps its earlier answer. For the case's primary investigator, or a
 /// supervisor or admin.
 /// </summary>
+/// <param name="DefendantNameId">
+/// A person on the report or the subject of an arrest linked to it. Empty for a victim whose name the caller may not see
+/// (roadmap 1.27): the draft keeps them, or takes them from <paramref name="ArrestId"/>.
+/// </param>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record UpdateCaseFilingCommand(
@@ -36,7 +40,7 @@ public sealed class UpdateCaseFilingValidator : AbstractValidator<UpdateCaseFili
     public UpdateCaseFilingValidator()
     {
         RuleFor(x => x.FilingId).NotEmpty();
-        RuleFor(x => x.DefendantNameId).NotEmpty().WithMessage("Choose the defendant.");
+        // None is sent for a defendant the caller is not shown by name (roadmap 1.27), so the handler asks for one.
         RuleFor(x => x.ProsecutorOfficeId).NotEmpty().WithMessage("Choose the prosecutor's office.");
         RuleFor(x => x.CustodyStatus).Must(CaseFilings.IsCustodyStatus).WithMessage("Say whether the defendant is in custody.");
         RuleFor(x => x.Charges).NotEmpty().WithMessage("Add at least one charge from the charge catalog.")
@@ -71,7 +75,7 @@ public sealed class UpdateCaseFilingHandler(
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,
-            request.CustodyStatus, request.Charges, cancellationToken,
+            request.CustodyStatus, request.Charges, currentUser, cancellationToken,
             alreadyOnFiling: filing.Charges.Select(c => c.ChargeId).ToHashSet(),
             filingDefendantNameId: filing.DefendantNameId);
 
@@ -79,7 +83,8 @@ public sealed class UpdateCaseFilingHandler(
         filing.UpdateDraft(details, userId, now);
 
         var items = await CaseFilingSupport.ChecklistItemsAsync(db, caseRecord.AgencyId, cancellationToken);
-        var merged = CaseFilingSupport.MergeChecklist(items, filing, request.Checklist);
+        var answers = await CaseFilingSupport.NotesToSaveAsync(db, currentUser, caseRecord, filing, request.Checklist, cancellationToken);
+        var merged = CaseFilingSupport.MergeChecklist(items, filing, answers);
         if (merged.Count > 0 || filing.Checklist.Count > 0)
             filing.AnswerChecklist(merged, userId, now);
 

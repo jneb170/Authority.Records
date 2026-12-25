@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
@@ -104,6 +105,11 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var filing = await NameMergeLinkView.FilingsOnVisibleCases(_db, access).AsTracking()
                     .FirstOrDefaultAsync(f => f.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
+                // A defendant the filing shows this user by a pseudonym (1.27) is not theirs to move, and a right guess at
+                // their name record is answered as a wrong one.
+                if (await CaseFilingPseudonyms.HidesAsync(
+                        _db, await CaseFilingPseudonyms.ScreenAsync(_db, _currentUser, filing.IncidentId, cancellationToken), filing.DefendantNameId, cancellationToken))
+                    throw NotFound();
                 filing.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;

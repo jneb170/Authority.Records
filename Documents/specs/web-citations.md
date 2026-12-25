@@ -516,7 +516,7 @@ switched off for this agency" when the agency has switched the module off.
 |---|---|---|
 | Description search in the URL | Kept out; in history state, sent by POST | The API keeps typed text out of addresses (API PR 15); Back still restores it |
 | Editing an issued citation | A separate "Correct issued citation…" action with a warning, never the plain Modify, asking for a reason; the reason is required by default (the owner, 30 November 2026: the `CitationCorrectionReason` setting); who may correct is still `citation.write` | The server allows it under the lock and the screen must not hide what the server allows, but the domain skill says an issued citation is corrected through the court or a formal amendment; each correction is kept in the citation's history and the audit trail with its reason |
-| Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now; the citation is about the person as cited |
+| Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now (for a reader without `name.read`, the snapshot's); the citation is about the person as cited |
 | Issue requirements | Shown only from `issue-check` and the 422's `problems` | They are the state's and the agency's; the client must not restate or loosen them |
 | Issue with unsaved changes | Saves first, then issues | As the classic page; an issue over unsaved edits would issue what the officer did not mean |
 | Delete | Pending only, offered outside other users' locks | Draft-only delete is the owner's rule and the server's (`citation.delete.not-draft`) |

@@ -680,8 +680,8 @@ internal sealed class ScreenSubstitution
     public bool MatchesText(string? text) => text is not null && !string.Equals(_substitution.Text(text), text, StringComparison.Ordinal);
 
     /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
-    public Shown? PersonWithoutReveal(Guid? nameId) =>
-        _substitution.VictimOf(nameId) is { } victim ? ShownAs(victim) : null;
+    public Shown? PersonWithoutReveal(Guid? nameId, string? printedName = null, DateTime? dateOfBirth = null) =>
+        _substitution.VictimOf(nameId, printedName, dateOfBirth) is { } victim ? ShownAs(victim) : null;
 
     private Shown ShownAs(PrintPseudonyms.Victim victim) => new(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell, victim.ShowsPseudonym);
 

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -15,12 +16,22 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseFilings;
 /// <summary>
 /// The filings on a case, what each prosecutor has not received yet, and the choices the filing
 /// forms offer. Null when the case is not found or belongs to another agency.
+/// A person with a pseudonym in force on the case's incident is shown by it to a reader who may not see their name (roadmap
+/// 1.27: a victim who was arrested too), and what somebody typed is shown with a victim's details replaced; the packet the
+/// prosecutor is sent keeps the true name (the owner's ruling of 6 December 2026).
 /// </summary>
 [RequiresPermission(Permissions.CaseRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?>;
+public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?>
+{
+    /// <summary>
+    /// The names and the text as recorded, whoever asks: for the prints, which show a victim's pseudonym themselves
+    /// (roadmap 1.27), so a view that shows no true name is not recorded as one. Never settable over the API.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
-public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users)
+public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser)
     : IRequestHandler<GetCaseFilingsQuery, CaseFilingsDto?>
 {
     /// <summary>How a deleted name record is named to a reader who may not see it (D30).</summary>
@@ -106,16 +117,35 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             ? Hidden(n) ? DeletedNameLabel : FilingPacketBuilder.FormatName(n)
             : "Unknown person";
 
+        // Victim pseudonyms (roadmap 1.27): a victim who was arrested too is on the filings, the arrests and the choices. One
+        // the reader may not see by name is shown by the pseudonym, with no id that leads to their record, and is not offered
+        // as a choice: a save keeps them, or takes them from their arrest, with none sent (CaseFilingSupport.ResolveDetailsAsync).
+        var screen = request.AsRecorded
+            ? ScreenSubstitution.Nothing
+            : await CaseFilingPseudonyms.ScreenAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+        var protectedPeople = nameIds
+            .Select(id => (Id: id, Shown: CaseFilingPseudonyms.Shown(screen, id, names.GetValueOrDefault(id),
+                showsTrueName: access.CanReadNames && names.TryGetValue(id, out var n) && !Hidden(n))))
+            .Where(p => p.Shown is not null)
+            .ToDictionary(p => p.Id, p => p.Shown!);
+        ScreenSubstitution.Shown? Protected(Guid? id) => id is { } x ? protectedPeople.GetValueOrDefault(x) : null;
+
         // Defendant choices: suspects and arrestees first, then everyone else on the report.
         var defendants = new List<FilingDefendantOptionDto>();
-        foreach (var group in involvements.GroupBy(i => i.NameId))
+        foreach (var group in involvements.GroupBy(i => i.NameId).Where(g => Protected(g.Key) is not { Hide: true }))
         {
             var roles = group.Select(i => (Value: picklists.FirstOrDefault(p => p.Id == i.RoleId)?.Value, Text: $"{Label(i.RoleId) ?? "Involved"} {i.SequenceNumber}")).ToList();
             var likely = roles.Any(r => r.Value is "Suspect" or "Arrestee") || arrests.Any(a => a.NameId == group.Key);
-            defendants.Add(new FilingDefendantOptionDto(group.Key, NameOf(group.Key), DobOf(group.Key), string.Join(", ", roles.Select(r => r.Text)), likely));
+            defendants.Add(new FilingDefendantOptionDto(group.Key, NameOf(group.Key), DobOf(group.Key), string.Join(", ", roles.Select(r => r.Text)), likely)
+            {
+                Pseudonym = Protected(group.Key)?.PseudonymShown,
+            });
         }
-        foreach (var arrest in arrests.Where(a => a.NameId is { } id && defendants.All(d => d.NameId != id)))
-            defendants.Add(new FilingDefendantOptionDto(arrest.NameId!.Value, NameOf(arrest.NameId.Value), DobOf(arrest.NameId.Value), $"Arrest {arrest.ArrestNum}", true));
+        foreach (var arrest in arrests.Where(a => a.NameId is { } id && Protected(id) is not { Hide: true } && defendants.All(d => d.NameId != id)))
+            defendants.Add(new FilingDefendantOptionDto(arrest.NameId!.Value, NameOf(arrest.NameId.Value), DobOf(arrest.NameId.Value), $"Arrest {arrest.ArrestNum}", true)
+            {
+                Pseudonym = Protected(arrest.NameId)?.PseudonymShown,
+            });
 
         string? DobOf(Guid id) => names.TryGetValue(id, out var n) && !Hidden(n) ? n.DateOfBirth?.ToString("MM/dd/yyyy") : null;
 
@@ -123,9 +153,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         var arrestOptions = arrests
             .OrderBy(a => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone))
             .Select(a => new FilingArrestOptionDto(
-                a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
+                a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone),
+                Protected(a.NameId) is { Hide: true } ? null : a.NameId,
                 // The arrestee's name is the name index's, so it is withheld without name.read, as the defendant's is.
-                a.NameId is { } id && access.CanReadNames ? NameOf(id) : null,
+                Protected(a.NameId) is { Hide: true } hidden ? hidden.NameCell : a.NameId is { } id && access.CanReadNames ? NameOf(id) : null,
                 // A filing lists each charge once, with its counts, whatever lines the arrest has it on (post-MVP item 5).
                 arrestCharges.Where(c => c.ArrestId == a.Id).GroupBy(c => c.Id)
                     .Select(lines => (Charge: lines.First(), Counts: Math.Min(lines.Sum(l => l.Counts), CaseFiling.MaxCounts)))
@@ -134,7 +165,11 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                         ChargeLabels.Statute(c.Charge.StatuteCode, c.Charge.StatuteCitation),
                         ChargeLabels.Level(c.Charge.OffenseLevel, c.Charge.ChargeLevel, c.Charge.StateClass),
                         c.Charge.DpsOffenseCode, c.Counts))
-                    .ToList()))
+                    .ToList())
+            {
+                Pseudonym = Protected(a.NameId)?.PseudonymShown,
+                NameWithheld = Protected(a.NameId) is { Hide: true },
+            })
             .ToList();
 
         // The arrests the filings name that the reader may not see (restricted, or outside their arrest scope, roadmap 1.3
@@ -146,6 +181,13 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         var hiddenArrests = unseen.Count == 0 || !access.CanReadArrests ? [] : (await db.Arrests.AsNoTracking().ReadToDecide(access)
             .Where(a => unseen.Contains(a.Id) && !a.IsDeleted).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
 
+        // What each prosecutor has not received. A narrative's title is shown as its own list shows it, under the pseudonyms of
+        // every record it is on; only the titles shown are read, so a true name that is not shown is not recorded as shown.
+        var pending = filings.Where(f => f.TakesDisclosures).ToDictionary(f => f.Id, disclosable.NotYetDisclosedTo);
+        IReadOnlyDictionary<Guid, string> titles = pending.Values.SelectMany(x => x.Narratives).DistinctBy(n => n.Id).ToDictionary(n => n.Id, n => n.Title);
+        if (!request.AsRecorded)
+            titles = await ScreenPseudonyms.TitlesAsync(db, currentUser, titles, cancellationToken);
+
         var nowUtc = DateTime.UtcNow;
         var filingDtos = filings.Select(f =>
         {
@@ -153,15 +195,18 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             int? daysInCustody = f.IsDraft && f.CustodyStatus == CaseFilings.InCustody && arrest is not null
                 ? Math.Max(0, (int)(nowUtc - RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone)).TotalDays)
                 : null;
-            var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
+            var undisclosed = pending.TryGetValue(f.Id, out var items) ? Undisclosed(items, f, titles, screen) : [];
+            var defendant = Protected(f.DefendantNameId);
             // Withheld from a reader who cannot read arrests, or this arrest (restricted, or outside their arrest scope, PR 5).
             var hiddenArrest = f.ArrestId is { } named && (!access.CanReadArrests || hiddenArrests.Contains(named));
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
                 // The filing keeps naming its defendant by id, so a draft's update keeps it; the name itself is withheld
-                // from a reader who cannot read names (the rule book, after #248).
-                f.DefendantNameId, access.CanReadNames ? NameOf(f.DefendantNameId) : null,
+                // from a reader who cannot read names (the rule book, after #248). One shown by a pseudonym has no id
+                // here, and a draft's update keeps them with none sent.
+                defendant is { Hide: true } ? Guid.Empty : f.DefendantNameId,
+                defendant is { Hide: true } ? defendant.NameCell : access.CanReadNames ? NameOf(f.DefendantNameId) : null,
                 hiddenArrest ? null : f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
@@ -175,17 +220,21 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 f.ProsecutorCaseNumber,
                 f.DecidedAtUtc, UserName(f.DecidedByUserId),
                 f.DeclineReason, f.DeclineReason is { } r ? CaseFilings.DeclineReasonLabel(r) : null,
-                f.DecisionNote,
+                screen.Text(f.DecisionNote),
                 f.FiledCharges.Select(Charge).ToList(),
                 f.AcceptedCharges.Select(Charge).ToList(),
                 f.Checklist.OrderBy(c => c.Sequence)
-                    .Select(c => new CaseFilingChecklistDto(c.ItemCode, c.Label, c.Answer, CaseFilings.ChecklistAnswerLabel(c.Answer), c.Note))
+                    .Select(c => new CaseFilingChecklistDto(c.ItemCode, c.Label, c.Answer, CaseFilings.ChecklistAnswerLabel(c.Answer), screen.Text(c.Note)))
                     .ToList(),
                 f.Disclosures.OrderBy(d => d.Number)
                     .Select(d => new CaseFilingDisclosureDto(d.Number, d.DisclosedAtUtc, UserName(d.CertifiedByUserId), d.ItemCount, d.IsSupplemental))
                     .ToList(),
                 undisclosed,
-                hiddenArrest);
+                hiddenArrest)
+            {
+                Pseudonym = defendant?.PseudonymShown,
+                NameWithheld = defendant is { Hide: true },
+            };
         }).ToList();
 
         return new CaseFilingsDto(
@@ -212,7 +261,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
     private static CaseFilingChargeDto Charge(CaseFilingCharge c)
         => new(c.Sequence, c.ChargeId, c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts);
 
-    private static IReadOnlyList<UndisclosedItemDto> Undisclosed(CaseDisclosableSet items, CaseFiling filing)
+    private static IReadOnlyList<UndisclosedItemDto> Undisclosed(
+        CaseDisclosableSet items, CaseFiling filing, IReadOnlyDictionary<Guid, string> titles, ScreenSubstitution screen)
     {
         int? Earlier(string type, Guid id) => filing.DisclosedItems
             .Where(i => i.ItemType == type && i.ItemId == id)
@@ -222,12 +272,14 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         return items.Narratives
             .Select(n => new UndisclosedItemDto(
                 CaseFilings.NarrativeItem, n.Id,
-                $"Narrative #{n.RecordNumber}: {(string.IsNullOrWhiteSpace(n.Title) ? "untitled" : n.Title)}",
+                $"Narrative #{n.RecordNumber}: {(string.IsNullOrWhiteSpace(titles[n.Id]) ? "untitled" : titles[n.Id])}",
                 n.LastChangedAtUtc ?? n.WrittenAtUtc,
                 Earlier(CaseFilings.NarrativeItem, n.Id)))
             .Concat(items.Activities.Select(a => new UndisclosedItemDto(
                 CaseFilings.ActivityItem, a.Entry.Id,
-                (a.Entry.IsStruck ? "Struck log entry: " : "Log entry: ") + Shorten(a.Entry.Summary),
+                (a.Entry.IsStruck ? "Struck log entry: " : "Log entry: ") +
+                // Replaced before it is cut: part of a name is not found.
+                Shorten(screen.Text(a.Entry.Summary) ?? a.Entry.Summary),
                 a.Entry.StruckOnUtc ?? a.Entry.LoggedOnUtc,
                 Earlier(CaseFilings.ActivityItem, a.Entry.Id))))
             .OrderBy(i => i.AtUtc)
