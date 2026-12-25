@@ -346,6 +346,22 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
             await NarrativeAsync(report.IncidentId));
     }
 
+    /// <summary>
+    /// Nobody recorded when the victim was born, so nothing tells her from a witness who can be her second record; and not the date of birth of a stranger
+    /// whose arrest was corrected to her either.
+    /// </summary>
+    [Fact]
+    public async Task A_victim_with_no_date_of_birth_takes_none_from_a_corrected_copy()
+    {
+        var report = await ReportAsync("Rosa Maidenly is Alma Pseudovictim now; Walt Elsewhere left.", await CreateNameAsync("Pseudovictim", "Alma"));
+        var second = await CreateNameAsync("Maidenly", "Rosa", new DateTime(1979, 3, 9));
+        await OnReportAsync(report.IncidentId, second, "Witness");
+        await CorrectedAsync(report, await CreateNameAsync("Elsewhere", "Walt", OtherBorn));
+        await CorrectedAsync(report, second, NameLinkRecordTypes.Citation);
+
+        Assert.Equal("[A.B.] is [A.B.] now; [A.B.] left.", await NarrativeAsync(report.IncidentId));
+    }
+
     /// <summary>He was arrested in her place on two reports, and both arrests were corrected: what the one copied of him says nothing of her on the other.</summary>
     [Fact]
     public async Task Somebody_arrested_by_mistake_on_two_reports_is_shown_on_both()

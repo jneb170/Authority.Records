@@ -38,8 +38,8 @@ internal sealed class CorrectedCopies
 
     /// <summary>What a report, a field contact, an arrest or a citation says of the person it names.</summary>
     /// <param name="RecordId">
-    /// The arrest or citation whose copy it is. Null for an entry on a report or a contact, which never says what record it was made from, and for the
-    /// state's numbers of an arrest, which came with the fingerprints and so are of whoever the arrest names now, not of whoever it was made of.
+    /// The arrest or citation whose copy it is. Null for an entry on a report or a contact, which counts as the person's it names, whatever record it was
+    /// made from, and for the state's numbers of an arrest, which came with the fingerprints and so are of whoever the arrest names now, not of whoever it was made of.
     /// </param>
     private sealed record Said(Guid? RecordId, Guid Person, Guid? MadeFrom, string? Last, string? First, string? Middle, DateTime? Born, IReadOnlyList<string> Numbers);
 
@@ -113,7 +113,7 @@ internal sealed class CorrectedCopies
         var others = sources.Select(Person).ToHashSet();
         var nicknames = await NicknameLookup.LoadForAsync(db, jurisdictionId,
             others.Where(names.ContainsKey).SelectMany(o => NamesOf(names[o]))
-                .Concat(said.Where(s => others.Contains(s.MadeFrom ?? s.Person)).Select(s => (s.Last, s.First, s.Middle))).SelectMany(GivenWords), cancellationToken);
+                .Concat(said.Where(s => others.Contains(s.Person) || (s.MadeFrom is { } madeFrom && others.Contains(madeFrom))).Select(s => (s.Last, s.First, s.Middle))).SelectMany(GivenWords), cancellationToken);
         return new CorrectedCopies(names, survivorOf, said, nicknames);
     }
 
@@ -169,11 +169,12 @@ internal sealed class CorrectedCopies
 
     /// <summary>
     /// True unless everything tells whoever a copy was made of from the protected person: they share nothing (<see cref="ShareAnything"/>), and somebody with a
-    /// pseudonym is identified, with a first name and a date of birth on some record.
+    /// pseudonym is identified, with a first name and a date of birth on their own name record. One that only another record gives them can be a stranger's,
+    /// copied onto an arrest that was corrected to them, and would tell nothing of them.
     /// </summary>
     private bool CanBe(ProtectedPerson person, Facts ofPerson, Facts ofOther) =>
         ShareAnything(ofPerson, ofOther)
-        || (person.HasPseudonym && (_names.GetValueOrDefault(person.Person) is not { IsUnidentified: false } || ofPerson.Given.Count == 0 || ofPerson.Births.Count == 0));
+        || (person.HasPseudonym && !(_names.GetValueOrDefault(person.Person) is { IsUnidentified: false } name && BirthsOf(name).Any() && NamesOf(name).SelectMany(GivenWords).Any()));
 
     /// <summary>
     /// True when anything known of two people can be of one: a given name of the one is, sounds like, is within or is short for a given name of the other,
