@@ -94,10 +94,11 @@ internal static class AuditLogNameRows
     internal static readonly string[] VehicleLists = [nameof(GetFieldContactsForVehicleQuery)];
 
     /// <summary>
-    /// The shared index records whose number finds the rows about them, and none of another record that lists them, for a reader from whom a
-    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two.
+    /// The records whose number finds the rows about them, and none of another record that lists them, for a reader from whom a protected victim
+    /// is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two. So would the row of whoever read
+    /// the orders on the person whom a protection order protects, beside the order's own row, which says that a victim on its report has a pseudonym.
     /// </summary>
-    internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
+    internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem, AuditSubjects.ProtectionOrder];
 
     /// <summary>
     /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's or a

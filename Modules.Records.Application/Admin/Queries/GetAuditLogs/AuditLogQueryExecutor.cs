@@ -450,7 +450,7 @@ internal static class AuditLogQueryExecutor
                 var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
                 query = query.Where(x => !filedUnderAFind.Contains(x.EventType));
             }
-            // A vehicle's number, or a property item's, finds no row of another record that lists it, whichever vehicle it is.
+            // A vehicle's number, a property item's or a protection order's finds no row of another record that lists it, whichever it is.
             var ownRowsOnly = pseudonyms.WithholdsNameRows ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
             var ofOthers = seen.Where(r => !ownRowsOnly.Contains(r.Type)).ToList();
             var ofTheirOwn = seen.Where(r => ownRowsOnly.Contains(r.Type)).ToList();

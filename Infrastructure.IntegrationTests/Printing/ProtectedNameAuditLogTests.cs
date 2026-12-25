@@ -52,6 +52,9 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders.Commands;
+using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
@@ -59,6 +62,8 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ProtectionOrders;
 using Shared.Infrastructure.Attachments;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -897,6 +902,54 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             var list = Assert.Single(rows, r => r.EventType == nameof(GetFieldContactsForVehicleQuery));
             Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, true), (list.Message, list.Payload, list.NameDetailsWithheld));
             Assert.Contains(rows, r => r.ActionType == "Created" && !r.NameDetailsWithheld);
+        }
+    }
+
+    [Fact]
+    public async Task A_protection_orders_number_finds_its_own_rows_and_not_the_person_it_protects()
+    {
+        // The order's own row says that a victim on its report has a pseudonym, and the person it protects is that victim.
+        var (victim, protectedReport, _) = await VictimAsync();
+        var restrained = await CreateNameAsync("Restrainedman", "Rob", Adult);
+        var options = await Send(new GetProtectionOrderOptionsQuery());
+        // A day back: for some hours after UTC midnight the agency is still on the day before, and a received date after its today is refused.
+        var received = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        var details = new ProtectionOrderDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.EmergencyProtection).Id,
+            IssuingCourtName = "Magistrate, Precinct 2",
+            CourtCaseNumber = "MAG-2026-0100",
+            IssuedOn = received.AddDays(-1),
+            ReceivedOn = received,
+            ReceivedFrom = ProtectionOrderSource.Magistrate,
+            Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, victim)],
+            Conditions = [new(options.Conditions.Single(c => c.Value == NcicProtectionOrderConditions.StayAway).Id, ConditionAppliesTo.RestrainedPerson, "500 feet")],
+            Places = [],
+        };
+        var order = (await Send(new CreateProtectionOrderCommand(details, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))))).Id;
+        await Send(new LinkProtectionOrderRecordsCommand(order, protectedReport, null));
+        foreach (var nameId in new[] { victim, restrained })
+            Assert.Single(await Send(new GetProtectionOrdersForNameQuery(nameId)) ?? []);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.ProtectionOrders.Where(o => o.Id == order).Select(o => o.RecordNumber).SingleAsync();
+
+        var inFull = (await RowsAsync(Search(number: number, type: AuditSubjects.ProtectionOrder))).Values;
+        Assert.Equal(new[] { restrained, victim }.Order(), inFull.Where(r => r.RecordType == "Name").Select(r => r.AggregateId).Order());
+
+        void AssertItsOwn(IReadOnlyCollection<AuditLogEntryDto> found)
+        {
+            Assert.Contains(found, r => r.VictimPseudonymWithheld);
+            Assert.All(found, r => Assert.Equal((AuditSubjects.ProtectionOrder, order), (r.RecordType, r.AggregateId)));
+        }
+        // Asked for as an order's number, and as any record's.
+        foreach (var type in new[] { AuditSubjects.ProtectionOrder, null })
+        {
+            AsCommand();
+            AssertItsOwn((await RowsAsync(Search(number: number, type: type))).Values);
+            ActAs(UserB, Guid.Empty);
+            ActInRole(RoleNames.Super);
+            AssertItsOwn((await Send(new GetSuperAuditLogsQuery(Search(number: number, type: type)))).Items);
         }
     }
 }
