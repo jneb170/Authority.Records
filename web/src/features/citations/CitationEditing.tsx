@@ -118,8 +118,10 @@ export interface CitationEditing {
   showFields: boolean;
   /** The location on screen in the form (the typed one while `showFields`), for the Place section's read-only view. */
   locationId: string;
-  /** Messages, the lock banner and the error summary, under the issue checklist. */
+  /** Messages and the lock banner, for the record's header. */
   top: ReactNode;
+  /** What a refused save asks to correct, with links to the fields. */
+  errors: ReactNode;
   /** The Citation section's fields while editing. */
   details: ReactNode;
   /** The Place section's picker while editing. */
@@ -716,14 +718,16 @@ export function useCitationEditing(
           release: showBinding(bindings?.release),
         }}
       />
-      <ErrorSummary
-        formId={citationFormId}
-        errors={formState.errors}
-        labels={citationLabels}
-        other={unplaced}
-        submitCount={failedSubmits}
-      />
     </>
+  );
+  const errors = (
+    <ErrorSummary
+      formId={citationFormId}
+      errors={formState.errors}
+      labels={citationLabels}
+      other={unplaced}
+      submitCount={failedSubmits}
+    />
   );
 
   const details = (
@@ -1025,6 +1029,7 @@ export function useCitationEditing(
     showFields,
     locationId: location.value,
     top,
+    errors,
     details,
     place,
     defendant,

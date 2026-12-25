@@ -85,13 +85,27 @@
   overflow: hidden;
 }
 
+/* Several long actions (a citation's prints) go under each other beside the name, and under it on a phone. */
+.record .text {
+  flex: 1 1 auto;
+}
+
 .record .actions {
-  flex: none;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  max-width: 60%;
 }
 
 @media (max-width: 40rem) {
   .record .header {
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .record .text,
+  .record .actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    max-width: none;
   }
 }
