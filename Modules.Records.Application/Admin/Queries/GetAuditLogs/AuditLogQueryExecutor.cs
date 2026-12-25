@@ -87,7 +87,7 @@ internal static class AuditLogQueryExecutor
 
         // What the page withholds is found by no search of the text.
         if (!toldHowMany && (identifierTokens is not null || !string.IsNullOrWhiteSpace(request.SearchText)))
-            query = AuditLogStateReports.WithoutThoseSayingHowMany(query);
+            query = AuditLogStateReports.WithoutThoseWithheld(query, ofThePayload: identifierTokens is not null);
 
         query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, closed, toldHowMany, identifierTokens, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
@@ -111,17 +111,19 @@ internal static class AuditLogQueryExecutor
                 var filedUnderAFind = aboutName && AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType);
                 var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
                 var notWhy = !toldHowMany && AuditLogStateReports.SaysWhyRefused(x);
+                // Under none either: a report's number beside the request would say that the record is in the month's file.
+                var underNone = filedUnderAFind || (!toldHowMany && AuditLogStateReports.FiledUnderAReport(x));
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
                     x.Severity,
                     x.RecordType,
-                    withheld || filedUnderAFind ? null : linked ? link!.RecordNumber : x.RecordNumber,
-                    withheld || filedUnderAFind || restricted || !linked ? null : link!.NavigationUrl,
+                    withheld || underNone ? null : linked ? link!.RecordNumber : x.RecordNumber,
+                    withheld || underNone || restricted || !linked ? null : link!.NavigationUrl,
                     x.ActionType,
                     AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                     x.JurisdictionId,
-                    filedUnderAFind ? Guid.Empty : x.AggregateId,
+                    underNone ? Guid.Empty : x.AggregateId,
                     notHowMany is null ? x.AggregateVersion : 0,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
@@ -425,6 +427,9 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
+            // Nor does a number find a row that does not show it.
+            if (!toldHowMany)
+                query = AuditLogStateReports.WithoutThoseFiledUnderAReport(query);
             var recordNumber = request.RecordNumber.Value;
             var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
             var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);

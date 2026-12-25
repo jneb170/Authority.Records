@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -307,9 +308,116 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         AsReaderWhoWorksOnThem(RoleNames.Command);
         var opened = Assert.Single((await ReadAsync()).Items, x => x.EventType == IRestrictedRecordAccessLog.Opened);
         Assert.Matches(new Regex("^Opened restricted incident \\d+ and 1 more "), opened.Message);
-        AsReader(RoleNames.Command);
-        var shown = Assert.Single((await ReadAsync()).Items, x => x.Id == opened.Id);
-        Assert.Equal((AuditLogStateReports.WithheldMessage, string.Empty), (shown.Message, shown.Payload));
-        Assert.Equal((opened.UserId, opened.OccurredOnUtc, opened.EventType, opened.RecordNumber), (shown.UserId, shown.OccurredOnUtc, shown.EventType, shown.RecordNumber));
+        List<long> numbers;
+        await using (var db = CreateDb())
+            numbers = await db.Incidents.Select(i => i.RecordNumber).ToListAsync();
+        Assert.Equal(2, numbers.Count);
+        Assert.Contains(opened.RecordNumber!.Value, numbers);
+        foreach (var number in numbers)
+            Assert.Contains((await ReadAsync(new(RecordNumber: number))).Items, x => x.Id == opened.Id);
+
+        // Nor which one it is filed under: the entry of the file is beside it, with the same request.
+        foreach (var role in new[] { RoleNames.Command, RoleNames.Auditor })
+        {
+            AsReader(role);
+            var shown = Assert.Single((await ReadAsync()).Items, x => x.Id == opened.Id);
+            Assert.Equal(string.Empty, shown.Payload);
+            Assert.DoesNotContain("1 more", shown.Message, StringComparison.Ordinal);
+            Assert.Equal((null, null, Guid.Empty), (shown.RecordNumber, shown.NavigationUrl, shown.AggregateId));
+            Assert.Equal((opened.UserId, opened.OccurredOnUtc, opened.EventType, opened.CorrelationId), (shown.UserId, shown.OccurredOnUtc, shown.EventType, shown.CorrelationId));
+            foreach (var number in numbers)
+            {
+                foreach (var type in new[] { AuditSubjects.Incident, null })
+                    Assert.DoesNotContain((await ReadAsync(new(RecordNumber: number, SubjectRecordType: type))).Items, x => x.Id == opened.Id);
+            }
+        }
+    }
+
+    /// <summary>A month asked for with a report added by name, and refused, has an entry filed under that report.</summary>
+    [Fact]
+    public async Task Which_report_was_added_by_name_to_a_month_is_neither_shown_nor_found()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(3)), "26-0001");
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.Where(i => i.Id == robbery).Select(i => i.RecordNumber).SingleAsync();
+        AsClerk();
+        var beforeTheFirst = Month.AddMonths(-2);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new PrepareNibrsSubmissionCommand(
+            beforeTheFirst.Year, beforeTheFirst.Month, Include: [new NibrsReportSource(NibrsReportSourceKind.Incident, robbery)])));
+
+        const string request = nameof(PrepareNibrsSubmissionCommand);
+        AsReaderWhoWorksOnThem(RoleNames.Command);
+        var whole = Assert.Single((await ReadAsync()).Items, x => x.EventType == request);
+        Assert.Equal((AuditOutcomes.Rejected, robbery), (whole.Outcome, whole.AggregateId));
+        Assert.Contains((await ReadAsync(new(RecordNumber: number))).Items, x => x.Id == whole.Id);
+
+        foreach (var role in new[] { RoleNames.Command, RoleNames.Auditor })
+        {
+            AsReader(role);
+            var shown = Assert.Single((await ReadAsync()).Items, x => x.EventType == request);
+            Assert.Equal((null, null, Guid.Empty), (shown.RecordNumber, shown.NavigationUrl, shown.AggregateId));
+            Assert.Equal((AuditLogStateReports.WithheldMessage, string.Empty, (Guid?)Clerk), (shown.Message, shown.Payload, shown.UserId));
+            Assert.DoesNotContain((await ReadAsync(new(RecordNumber: number))).Items, x => x.Id == whole.Id);
+        }
+    }
+
+    /// <summary>An attempt that showed no report counts none: who was refused a list of them, or the file, is told with what was tried.</summary>
+    [Fact]
+    public async Task A_refused_look_at_the_reports_or_the_file_is_listed_and_says_what_was_tried()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        await RobberyAsync(At(Day(3)), "26-0001");
+        var submission = await PrepareAsync();
+        ActAs(Clerk, AgencyA);
+        ActInRole(RoleNames.Officer);
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetNibrsSubmissionItemsQuery(submission.Id, NibrsSubmissionItemFilter.Written)));
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetNibrsSubmissionFileQuery(submission.Id)));
+
+        AsReader();
+        var all = (await ReadAsync()).Items;
+        var found = (await ReadAsync(new(SearchText: "Refused"))).Items;
+        foreach (var request in new[] { nameof(GetNibrsSubmissionItemsQuery), nameof(GetNibrsSubmissionFileQuery) })
+        {
+            var refused = Assert.Single(all, x => x.EventType == request);
+            Assert.Equal((AuditOutcomes.Denied, (Guid?)Clerk, string.Empty), (refused.Outcome, refused.UserId, refused.Payload));
+            Assert.StartsWith("Refused (no permission): ", refused.Message, StringComparison.Ordinal);
+            Assert.Contains(found, x => x.Id == refused.Id);
+        }
+    }
+
+    /// <summary>An identifier is looked up in the message and the payload, so it finds no entry whose are withheld.</summary>
+    [Fact]
+    public async Task No_identifier_finds_an_entry_whose_text_is_withheld()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var submission = await RequestAsync();
+        await using (var db = CreateDb())
+        {
+            (await db.NibrsSubmissions.SingleAsync(s => s.Id == submission)).MarkFailed($"A report names [SSN:{OneToken.Token}].", DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        var asked = new AuditLogSearchRequest(IdentifierKind: nameof(AuditIdentifier.SocialSecurityNumber), Identifier: "123-45-6789");
+        AsReaderWhoWorksOnThem();
+        Assert.Equal("Failed", Assert.Single((await ReadAsync(asked)).Items).ActionType);
+        AsReader();
+        Assert.Empty((await ReadAsync(asked)).Items);
+    }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IAuditIdentifierTokenLookup, OneToken>();
+    }
+
+    /// <summary>The one token every identifier has here.</summary>
+    private sealed class OneToken : IAuditIdentifierTokenLookup
+    {
+        public const string Token = "idt-bbbbbbbb-cccccccccccccccccccccccc";
+
+        public Task<IReadOnlyList<string>> TokensForAsync(AuditIdentifier identifier, string value, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>([Token]);
     }
 }

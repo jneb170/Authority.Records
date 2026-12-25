@@ -49,7 +49,8 @@ internal static partial class AuditLogStateReports
     /// <summary>
     /// The requests whose row says how many reports there were: <see cref="ListsOfReports"/>, a submission's file and the state's answers, and a month asked for
     /// with reports added by name (<c>StateReportRowTests</c> holds them to those there are). Such a request's second row, of the restricted records it opened,
-    /// says how many of those there were. No number of a record in it finds such a request's row either: trying every number would count them.
+    /// says how many of those there were and is filed under one of them (<see cref="FiledUnderAReport"/>). No number of a record in it finds such a request's
+    /// rows either: trying every number would count them.
     /// </summary>
     internal static readonly string[] OfManyReports =
         [.. ListsOfReports, nameof(GetNibrsSubmissionFileQuery), nameof(GetNibrsSubmissionResponseQuery), nameof(PrepareNibrsSubmissionCommand)];
@@ -59,11 +60,22 @@ internal static partial class AuditLogStateReports
 
     /// <summary>
     /// A row whose text says how many reports there were, or why a submission could not be made: every change of a submission but <see cref="Discarded"/>, a
-    /// month asked for among them (with a zero report, it has none), and every row of <see cref="OfManyReports"/>.
+    /// month asked for among them (with a zero report, it has none), and the rows of <see cref="OfManyReports"/>. One that was refused showed no report and
+    /// counts none, but for a month asked for, which counts the reports that were named in asking.
     /// </summary>
     public static readonly Expression<Func<AuditLogReadModel, bool>> SaysHowMany = x =>
         (x.RecordType == AuditSubjects.NibrsSubmission && x.Category == AuditCategories.Change && x.EventType != Discarded)
-        || (x.RequestName != null && OfManyReports.Contains(x.RequestName));
+        || (x.RequestName != null && OfManyReports.Contains(x.RequestName)
+            && (x.Outcome == AuditOutcomes.Succeeded || x.RequestName == nameof(PrepareNibrsSubmissionCommand)));
+
+    /// <summary>
+    /// A row of <see cref="OfManyReports"/> that is filed under one of the reports, not under the submission: of the restricted records that a file taken out
+    /// opened, or of a month asked for with reports added by name. The record it names is a report, and the rows beside it say of which month's submission.
+    /// </summary>
+    private static readonly Expression<Func<AuditLogReadModel, bool>> UnderAReport = x =>
+        x.RequestName != null && OfManyReports.Contains(x.RequestName) && x.RecordType != AuditSubjects.NibrsSubmission;
+
+    private static readonly Func<AuditLogReadModel, bool> IsUnderAReport = UnderAReport.Compile();
 
     private static readonly Func<AuditLogReadModel, bool> SaysHowManyOf = SaysHowMany.Compile();
 
@@ -77,9 +89,24 @@ internal static partial class AuditLogStateReports
         query.Where(x => !OneForEachReport.Contains(x.EventType)
                          && !(NotListed.Contains(x.EventType) && x.Outcome == AuditOutcomes.Succeeded));
 
-    /// <summary><paramref name="query"/> without the rows whose text is withheld (<see cref="SaysHowMany"/>), for a search of the text.</summary>
-    public static IQueryable<AuditLogReadModel> WithoutThoseSayingHowMany(IQueryable<AuditLogReadModel> query) =>
-        query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(Expression.Not(SaysHowMany.Body), SaysHowMany.Parameters));
+    /// <summary>
+    /// <paramref name="query"/> without the rows whose text is withheld (<see cref="SaysHowMany"/>), for a search of the text; with
+    /// <paramref name="ofThePayload"/>, for one of the payload too, without those whose payload alone is (<see cref="SaysWhyRefused"/>).
+    /// </summary>
+    public static IQueryable<AuditLogReadModel> WithoutThoseWithheld(IQueryable<AuditLogReadModel> query, bool ofThePayload)
+    {
+        query = query.Where(Not(SaysHowMany));
+        return ofThePayload ? query.Where(Not(WhyRefused)) : query;
+    }
+
+    /// <summary><paramref name="query"/> without the rows filed under one of the reports (<see cref="FiledUnderAReport"/>), for a search by a record's number.</summary>
+    public static IQueryable<AuditLogReadModel> WithoutThoseFiledUnderAReport(IQueryable<AuditLogReadModel> query) => query.Where(Not(UnderAReport));
+
+    /// <summary>Whether <paramref name="row"/> is filed under one of the reports, whose number is not shown: it would say that the record is in the month's file.</summary>
+    public static bool FiledUnderAReport(AuditLogReadModel row) => IsUnderAReport(row);
+
+    private static Expression<Func<AuditLogReadModel, bool>> Not(Expression<Func<AuditLogReadModel, bool>> rows) =>
+        Expression.Lambda<Func<AuditLogReadModel, bool>>(Expression.Not(rows.Body), rows.Parameters);
 
     /// <summary>
     /// What stands for the text of <paramref name="row"/>, null when it may be shown: of a change, the submission's number and its month, and no more. Such a
@@ -95,11 +122,16 @@ internal static partial class AuditLogStateReports
     }
 
     /// <summary>
-    /// Whether <paramref name="row"/> is of something refused to a submission, whose payload may say why by its code: that every report in it is held, that one
-    /// is held for a court order, or that the state's answer has errors in it. That it was refused is told, as the row's outcome.
+    /// Whether <paramref name="row"/> is of something refused to a submission, or of a refused look at its reports, whose payload may say why by its code: that
+    /// every report in it is held, that one is held for a court order, or that the state's answer has errors in it. That it was refused is told, as the row's outcome.
     /// </summary>
-    public static bool SaysWhyRefused(AuditLogReadModel row) =>
-        row.RecordType == AuditSubjects.NibrsSubmission && row.Category != AuditCategories.Change && row.Outcome != AuditOutcomes.Succeeded;
+    public static bool SaysWhyRefused(AuditLogReadModel row) => IsWhyRefused(row);
+
+    private static readonly Expression<Func<AuditLogReadModel, bool>> WhyRefused = x =>
+        x.Category != AuditCategories.Change && x.Outcome != AuditOutcomes.Succeeded
+        && (x.RecordType == AuditSubjects.NibrsSubmission || (x.RequestName != null && OfManyReports.Contains(x.RequestName)));
+
+    private static readonly Func<AuditLogReadModel, bool> IsWhyRefused = WhyRefused.Compile();
 
     /// <summary>The text shown instead of such a row's own, after which submission it is about.</summary>
     public const string WithheldMessage =
