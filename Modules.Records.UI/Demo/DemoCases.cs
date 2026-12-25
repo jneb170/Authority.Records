@@ -276,7 +276,7 @@ internal static class DemoCases
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, arrest.NameId, arrest.Id, office.Value, story.Custody,
-            chargeIds.Select(id => new FilingChargeInput(id)).ToList(), CancellationToken.None);
+            chargeIds.Select(id => new FilingChargeInput(id)).ToList(), currentUser: null, CancellationToken.None);
 
         var draftedAt = Ago(story.DraftedDaysAgo);
         var filing = caseRecord.StartFiling(1, details, investigator, draftedAt);

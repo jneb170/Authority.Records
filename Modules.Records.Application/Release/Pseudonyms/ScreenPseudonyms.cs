@@ -593,6 +593,36 @@ internal sealed class ScreenSubstitution
     }
 
     /// <summary>
+    /// The text cut to <paramref name="maxLength"/> to be stored (a task made from a longer note): between words, and never inside a
+    /// victim's name, phone, street line or date of birth, whoever stores it, since part of one is not found, and so not replaced,
+    /// where the text is shown. A word with none of these in it that is most of the text is cut through instead of left out.
+    /// Nothing is recorded.
+    /// </summary>
+    public string CutToStore(string text, int maxLength)
+    {
+        if (text.Length <= maxLength)
+            return text;
+        var masked = _substitution.Masked(text)!;
+        var cut = maxLength - 1;
+        while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !IsInsideDetail(cut)))
+            cut--;
+        if (cut < maxLength / 2 && !masked[cut..maxLength].Contains(PseudonymText.MaskCharacter))
+            cut = char.IsHighSurrogate(text[maxLength - 2]) ? maxLength - 2 : maxLength - 1;
+        return text[..cut].TrimEnd() + "\u2026";
+
+        // Line breaks inside a victim's detail are not masked, so what stands on both sides of the white space is looked at.
+        bool IsInsideDetail(int at)
+        {
+            var (before, after) = (at, at);
+            while (before >= 0 && char.IsWhiteSpace(masked[before]))
+                before--;
+            while (after < masked.Length && char.IsWhiteSpace(masked[after]))
+                after++;
+            return before >= 0 && after < masked.Length && masked[before] == PseudonymText.MaskCharacter && masked[after] == PseudonymText.MaskCharacter;
+        }
+    }
+
+    /// <summary>
     /// As <see cref="Text"/>, but what it replaces is masked character for character (<see cref="PseudonymText.Mask"/>), so
     /// every offset into the text stays an offset into the record's own (the release workbench's spans). A user who sees the
     /// true name gets the text as written, recorded as <see cref="Text"/> records it.
@@ -680,8 +710,8 @@ internal sealed class ScreenSubstitution
     public bool MatchesText(string? text) => text is not null && !string.Equals(_substitution.Text(text), text, StringComparison.Ordinal);
 
     /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
-    public Shown? PersonWithoutReveal(Guid? nameId) =>
-        _substitution.VictimOf(nameId) is { } victim ? ShownAs(victim) : null;
+    public Shown? PersonWithoutReveal(Guid? nameId, string? printedName = null, DateTime? dateOfBirth = null) =>
+        _substitution.VictimOf(nameId, printedName, dateOfBirth) is { } victim ? ShownAs(victim) : null;
 
     private Shown ShownAs(PrintPseudonyms.Victim victim) => new(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell, victim.ShowsPseudonym);
 
