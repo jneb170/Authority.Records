@@ -650,6 +650,9 @@ public abstract class MasterIndexHarness : IDisposable
         /// <summary>No user and no agency: a background service of the host at work.</summary>
         public bool IsNobody => UserId == Guid.Empty && AgencyId == Guid.Empty;
 
+        /// <summary>A Super user (<c>ActInRole(RoleNames.Super)</c>, in no agency), whose sign-in names no jurisdiction.</summary>
+        public bool IsSuper => AgencyId == Guid.Empty && Roles?.Contains(RoleNames.Super) == true;
+
         /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
         public IReadOnlySet<string>? Permissions { get; set; }
 
@@ -779,10 +782,14 @@ public abstract class MasterIndexHarness : IDisposable
         public bool IsDemoUser => isDemoUser;
     }
 
-    /// <summary>One jurisdiction's, whatever a worker sets. With nobody signed in it fails when asked for the user or the agency, as the host's does.</summary>
+    /// <summary>
+    /// One jurisdiction's, whatever a worker sets. With nobody signed in it fails when asked for the user or the agency, as the host's does;
+    /// for a Super user it fails when asked for the jurisdiction, as an API request's does (<c>HttpTenantProvider</c>), so a query that still
+    /// applies a jurisdiction filter fails here too.
+    /// </summary>
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
     {
-        public Guid GetJurisdictionId() => jurisdictionId;
+        public Guid GetJurisdictionId() => actor.IsSuper ? throw new InvalidOperationException("Missing required claim: jurisdiction") : jurisdictionId;
         public Guid GetAgencyId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.AgencyId;
         public Guid GetUserId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }

@@ -250,7 +250,7 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
             await AgencysAsync([.. auditor, Permissions.CourtOrderRead, Permissions.CourtOrderCarryOut]));
 
         ActAs(Guid.NewGuid(), Guid.Empty);
-        ActWith(RolePermissions.For(RoleNames.Super));
+        ActInRole(RoleNames.Super);
         Assert.Equal(waits, Of((await Send(new GetSuperAuditLogsQuery(asked))).Items));
     }
 
