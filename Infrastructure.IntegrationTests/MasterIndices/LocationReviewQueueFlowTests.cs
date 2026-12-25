@@ -472,14 +472,17 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         await ReportAsync(first);
         await ReportAsync(second);
         Assert.Equal(2, (await QueueAsync(LocationReviewReasons.Unverified)).TotalCount);
+        Assert.Equal(0, (await QueueAsync(LocationReviewReasons.NoteDue)).TotalCount);
         ActWith(Without(Permissions.LocationWrite));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => QueueAsync());
         ActWith(Holder);
 
         var rows = (await LogAsync(new())).Items.Where(r => r.EventType == nameof(GetLocationReviewQueueQuery)).ToList();
-        var read = Assert.Single(rows, r => r.Outcome == AuditOutcomes.Succeeded);
+        var read = Assert.Single(rows, r => r.Outcome == AuditOutcomes.Succeeded && r.Payload.Contains(LocationReviewReasons.Unverified));
         Assert.Equal((null, Guid.Empty, null, AuditLogLocationReviews.WithheldMessage), (read.RecordNumber, read.AggregateId, read.NavigationUrl, read.Message));
-        Assert.Contains(LocationReviewReasons.Unverified, read.Payload);
+        // One that listed nothing reads alike, but for what was asked and when.
+        var empty = Assert.Single(rows, r => r.Outcome == AuditOutcomes.Succeeded && r.Payload.Contains(LocationReviewReasons.NoteDue));
+        Assert.Equal(read with { Id = empty.Id, OccurredOnUtc = empty.OccurredOnUtc, Payload = empty.Payload, CorrelationId = empty.CorrelationId }, empty);
         // One that was refused listed nothing, and says that it was refused.
         Assert.NotEqual(AuditLogLocationReviews.WithheldMessage, Assert.Single(rows, r => r.Outcome != AuditOutcomes.Succeeded).Message);
 
@@ -490,6 +493,10 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         // Nor does either's number, or the text the row has in the table, find it.
         foreach (var number in stored.Subjects.Select(s => s.RecordNumber))
             Assert.DoesNotContain(read.Id, (await LogAsync(new() { RecordNumber = number })).Items.Select(r => r.Id));
-        Assert.DoesNotContain(read.Id, (await LogAsync(new() { SearchText = stored.Message })).Items.Select(r => r.Id));
+        foreach (var search in new AuditLogSearchRequest[]
+        {
+            new() { SearchText = stored.Message }, new() { RecordType = AuditSubjects.Location }, new() { SortField = AuditLogSortFields.RecordType },
+        })
+            Assert.DoesNotContain((await LogAsync(search)).Items, r => r.Id == read.Id || r.Id == empty.Id);
     }
 }

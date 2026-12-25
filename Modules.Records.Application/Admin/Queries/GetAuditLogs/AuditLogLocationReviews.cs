@@ -17,6 +17,12 @@ internal static class AuditLogLocationReviews
     public const string WithheldMessage =
         "Listed locations to review. Which ones is not shown: a location can be listed because of a report that not every reader of this log may open.";
 
+    /// <summary>
+    /// The type shown for each such row. The table has one only where a location was listed, and that the queue of somebody who may open more reports held
+    /// any, where the reader's own holds none, would say that there is a report they may not open.
+    /// </summary>
+    public const string ShownRecordType = AuditSubjects.Location;
+
     private static readonly Expression<Func<AuditLogReadModel, bool>> Lists = x =>
         x.EventType == nameof(GetLocationReviewQueueQuery) && x.Outcome == AuditOutcomes.Succeeded;
 
@@ -25,7 +31,9 @@ internal static class AuditLogLocationReviews
     /// <summary>Whether <paramref name="row"/> lists locations of the queue; one that was refused lists none.</summary>
     public static bool ListsPlaces(AuditLogReadModel row) => IsAList(row);
 
-    /// <summary><paramref name="query"/> without such rows: neither a location's number nor their own text finds one.</summary>
+    /// <summary>
+    /// <paramref name="query"/> without such rows: neither a location's number, their own text nor their type finds one, and they are not put in order by the last.
+    /// </summary>
     public static IQueryable<AuditLogReadModel> WithoutThoseThatListPlaces(IQueryable<AuditLogReadModel> query) =>
         query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(Expression.Not(Lists.Body), Lists.Parameters));
 }

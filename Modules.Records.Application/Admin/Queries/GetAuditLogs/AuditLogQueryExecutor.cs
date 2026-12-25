@@ -105,11 +105,11 @@ internal static class AuditLogQueryExecutor
                     x.Id,
                     x.OccurredOnUtc,
                     x.Severity,
-                    x.RecordType,
+                    notWhichPlaces ? AuditLogLocationReviews.ShownRecordType : x.RecordType,
                     withheld || underNone ? null : linked ? link!.RecordNumber : x.RecordNumber,
                     withheld || underNone || restricted || !linked ? null : link!.NavigationUrl,
                     x.ActionType,
-                    AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
+                    AuditEventTypeFormatter.Format(x.EventType, notWhichPlaces ? AuditLogLocationReviews.ShownRecordType : x.RecordType),
                     x.JurisdictionId,
                     underNone ? Guid.Empty : x.AggregateId,
                     notHowMany is null ? x.AggregateVersion : 0,
@@ -408,6 +408,8 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.Severity == request.Severity);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.RecordType) || request.SortField is AuditLogSortFields.RecordType)
+            query = AuditLogLocationReviews.WithoutThoseThatListPlaces(query);
         if (!string.IsNullOrWhiteSpace(request.RecordType))
         {
             query = query.Where(x => x.RecordType == request.RecordType);
