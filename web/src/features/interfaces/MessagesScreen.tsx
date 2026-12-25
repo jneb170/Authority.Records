@@ -1,6 +1,6 @@
 // The message monitor (roadmap 1G.0 PR 9): what other systems sent that needs a person, by cause, however many messages one
 // cause holds up, with the way to put it right and to have the messages processed again; how sending stands on each connection
-// (PR 12b, DeliveriesSection.tsx); then the messages that came in themselves, and the one that is open beside them. For holders of interface.read; processing again takes interface.replay. Codes, a day,
+// (PR 12b, DeliveriesSection.tsx) and the monthly reports to the state (PR 16, StateReportsSection.tsx); then the messages that came in themselves, and the one that is open beside them. For holders of interface.read; processing again takes interface.replay. Codes, a day,
 // the page and the open one are in the URL. Nothing a message carries is on the page or in the URL.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -53,6 +53,7 @@ import {
   type MessageView,
 } from './messages';
 import { ReadProblem } from './ReadProblem';
+import { StateReportsSection } from './StateReportsSection';
 import shared from './interfaces.module.css';
 import styles from './messages.module.css';
 
@@ -413,6 +414,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         mayAudit={hasPermission(user, Permissions.interfaceAudit)}
         when={when}
       />
+
+      {!search.connection && <StateReportsSection when={when} />}
 
       <section ref={listSection} tabIndex={-1} aria-labelledby="list-title" className={styles.listSection}>
         <h2 id="list-title">The messages</h2>
