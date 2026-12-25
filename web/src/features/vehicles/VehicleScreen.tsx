@@ -25,6 +25,7 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
@@ -38,6 +39,7 @@ import {
   vehicleLockRoutes,
   vehicleQuery,
   vehicleReportsQuery,
+  vehicleStatusQuery,
   type Vehicle,
   type VehicleMatchCandidate,
 } from './api';
@@ -63,6 +65,7 @@ import {
   type DuplicateReview,
   type VehicleFormValues,
 } from './vehicleForm';
+import { vehicleSummary } from './vehicleSummary';
 import { normalizeVin } from './vin';
 import styles from './vehicles.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
@@ -366,6 +369,8 @@ function VehicleEditor({
     document.title = `${title} — Authority Records`;
   }, [title]);
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
+  // The Status part's own read, by the same key: asked for once.
+  const status = useQuery(vehicleStatusQuery(vehicle.id));
   const notices = noticesText(vehicle.statusNotices ?? []);
   const vinNow = normalizeVin(watch('vin'));
   const checked = JSON.stringify(matchRequest(watch(), vehicle.id) ?? null);
@@ -387,9 +392,10 @@ function VehicleEditor({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`Vehicle · No. ${vehicle.recordNumber}`}
+        eyebrow="Vehicle"
         pin={{ recordType: 'Vehicle', recordId: vehicle.id }}
-        title={title}
+        title={`No. ${vehicle.recordNumber}`}
+        summary={vehicleSummary(vehicle, { status: sourceOf(status), when })}
         meta={
           <span className={styles.headerMeta}>
             <span className={styles.badge}>{vehicle.isIdentified ? 'Shared index' : 'Your agency only'}</span>
@@ -405,111 +411,116 @@ function VehicleEditor({
             </Link>
           ) : undefined
         }
-      />
+        // Above the cells, at full size: another agency's stolen notice and a lock are read before what the vehicle is.
+        notices={
+          <>
+            {refreshError !== null && refreshError !== undefined && (
+              <ProblemMessage
+                error={refreshError}
+                action={
+                  isProblem(refreshError, ProblemCodes.notFound)
+                    ? 'This vehicle is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
+                    : 'Could not refresh the vehicle. What is on screen is the last copy read'
+                }
+              />
+            )}
+            {notices && (
+              <StatusMessage kind="warning" title="Status reported by another agency">
+                {notices}. Contact {(vehicle.statusNotices ?? []).length === 1 ? 'that agency' : 'those agencies'}{' '}
+                before you act on it; the authoritative stolen check is the NCIC and state files.
+              </StatusMessage>
+            )}
+            <div ref={noticeRef} tabIndex={-1}>
+              {notice?.kind === 'created' && !saved && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Vehicle No. {vehicle.recordNumber} added.
+                  {notice.crossReferences.length > 0 &&
+                    ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`}
+                </StatusMessage>
+              )}
+              {notice?.kind === 'restored' && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Restored. While it was deleted the same vehicle may have been entered again: check the
+                  cross-references.
+                </StatusMessage>
+              )}
+            </div>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.
+                {saved.crossReferences && saved.crossReferences.length > 0
+                  ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`
+                  : ''}
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the vehicle"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {deleteError !== undefined && (
+              <ProblemMessage
+                error={deleteError}
+                action="Could not delete the vehicle"
+                onDismiss={() => setDeleteError(undefined)}
+              />
+            )}
+            {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
 
-      {refreshError !== null && refreshError !== undefined && (
-        <ProblemMessage
-          error={refreshError}
-          action={
-            isProblem(refreshError, ProblemCodes.notFound)
-              ? 'This vehicle is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
-              : 'Could not refresh the vehicle. What is on screen is the last copy read'
-          }
-        />
-      )}
-      {notices && (
-        <StatusMessage kind="warning" title="Status reported by another agency">
-          {notices}. Contact {(vehicle.statusNotices ?? []).length === 1 ? 'that agency' : 'those agencies'} before you
-          act on it; the authoritative stolen check is the NCIC and state files.
-        </StatusMessage>
-      )}
-      <div ref={noticeRef} tabIndex={-1}>
-        {notice?.kind === 'created' && !saved && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Vehicle No. {vehicle.recordNumber} added.
-            {notice.crossReferences.length > 0 &&
-              ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`}
-          </StatusMessage>
-        )}
-        {notice?.kind === 'restored' && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Restored. While it was deleted the same vehicle may have been entered again: check the cross-references.
-          </StatusMessage>
-        )}
-      </div>
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.
-          {saved.crossReferences && saved.crossReferences.length > 0
-            ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`
-            : ''}
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the vehicle"
-          onDismiss={() => setSaveError(undefined)}
-        />
-      )}
-      {deleteError !== undefined && (
-        <ProblemMessage
-          error={deleteError}
-          action="Could not delete the vehicle"
-          onDismiss={() => setDeleteError(undefined)}
-        />
-      )}
-      {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
+            <div ref={staleRef} tabIndex={-1}>
+              {stale && (
+                <StatusMessage
+                  kind="warning"
+                  title="Someone saved this vehicle meanwhile"
+                  actions={<Button onPress={() => setConfirmNewest(true)}>Show the newest version</Button>}
+                >
+                  Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the
+                  newest version discards them.
+                </StatusMessage>
+              )}
+            </div>
+            {newestError !== undefined && (
+              <ProblemMessage
+                error={newestError}
+                action="Could not read the newest version. Your changes are still on screen"
+                onDismiss={() => setNewestError(undefined)}
+              />
+            )}
+            <div ref={newestRef} tabIndex={-1}>
+              {newestShown && !stale && (
+                <StatusMessage kind="info" dismissible onDismiss={() => setNewestShown(false)}>
+                  The newest version of this vehicle is shown.
+                </StatusMessage>
+              )}
+            </div>
+            {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+            {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+              <StatusMessage
+                kind="warning"
+                title="Your changes are not saved"
+                actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+              >
+                They stay on screen, read only, until you take the lock again and save them, or discard them.
+              </StatusMessage>
+            )}
 
-      <div ref={staleRef} tabIndex={-1}>
-        {stale && (
-          <StatusMessage
-            kind="warning"
-            title="Someone saved this vehicle meanwhile"
-            actions={<Button onPress={() => setConfirmNewest(true)}>Show the newest version</Button>}
-          >
-            Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the newest
-            version discards them.
-          </StatusMessage>
-        )}
-      </div>
-      {newestError !== undefined && (
-        <ProblemMessage
-          error={newestError}
-          action="Could not read the newest version. Your changes are still on screen"
-          onDismiss={() => setNewestError(undefined)}
-        />
-      )}
-      <div ref={newestRef} tabIndex={-1}>
-        {newestShown && !stale && (
-          <StatusMessage kind="info" dismissible onDismiss={() => setNewestShown(false)}>
-            The newest version of this vehicle is shown.
-          </StatusMessage>
-        )}
-      </div>
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
-        <StatusMessage
-          kind="warning"
-          title="Your changes are not saved"
-          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
-        >
-          They stay on screen, read only, until you take the lock again and save them, or discard them.
-        </StatusMessage>
-      )}
-
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={canEdit && !stale}
-        isSaving={saving || formState.isSubmitting}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={canEdit && !stale}
+              isSaving={saving || formState.isSubmitting}
+              onRelease={() => void release()}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
       />
 
       <ErrorSummary

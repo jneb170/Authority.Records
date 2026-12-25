@@ -22,12 +22,13 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
-import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDate, utcInstant } from '../../time/zonedTime';
 import {
   crossReferencesQuery,
   deleteProperty,
@@ -51,6 +52,7 @@ import {
   valuesOf,
   type PropertyFormValues,
 } from './propertyForm';
+import { propertySummary } from './propertySummary';
 import { calendarDate } from './reportFacts';
 import styles from './property.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
@@ -282,6 +284,8 @@ function PropertyEditor({
   }, [title]);
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const stolenBy = item.reportedStolenBy ?? [];
+  // The reports part's own read, by the same key and under the same permission: asked for once.
+  const reports = useQuery({ ...propertyReportsQuery(item.id), enabled: canReadNames });
 
   return (
     <>
@@ -296,9 +300,14 @@ function PropertyEditor({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`Property item · No. ${item.recordNumber}`}
+        eyebrow="Property item"
         pin={{ recordType: 'PropertyItem', recordId: item.id }}
-        title={title}
+        title={`No. ${item.recordNumber}`}
+        summary={propertySummary(item, {
+          reports: sourceOf(reports, canReadNames),
+          when,
+          dateOf: (utc) => formatInstantDate(utcInstant(utc), zone),
+        })}
         meta={
           <span className={styles.headerMeta}>
             <span className={styles.badge}>{item.isIdentifiable ? 'Shared index' : 'Your agency only'}</span>
@@ -314,81 +323,89 @@ function PropertyEditor({
             </Link>
           ) : undefined
         }
-      />
+        // Above the cells, at full size: a stolen notice and a lock are read before what the item is.
+        notices={
+          <>
+            {refreshError !== null && refreshError !== undefined && (
+              <ProblemMessage
+                error={refreshError}
+                action={
+                  isProblem(refreshError, ProblemCodes.notFound)
+                    ? 'This item is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
+                    : 'Could not refresh the item. What is on screen is the last copy read'
+                }
+              />
+            )}
+            {stolenBy.length > 0 && (
+              <StatusMessage kind="warning" title="Reported stolen">
+                {stolenBy.join(', ')} {stolenBy.length === 1 ? 'reports' : 'report'} this item stolen. Contact{' '}
+                {stolenBy.length === 1 ? 'that agency' : 'those agencies'} before you act on it.
+              </StatusMessage>
+            )}
+            <div ref={noticeRef} tabIndex={-1}>
+              {notice?.kind === 'created' && !saved && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Property item No. {item.recordNumber} added.
+                  {notice.crossReferences.length > 0 &&
+                    ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'item' : 'items'} in the index may be the same item: see the cross-references.`}
+                </StatusMessage>
+              )}
+              {notice?.kind === 'restored' && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Restored. While it was deleted the same item may have been entered again: check the cross-references.
+                </StatusMessage>
+              )}
+            </div>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.
+                {saved.crossReferences && saved.crossReferences.length > 0
+                  ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'item' : 'items'} in the index may be the same item: see the cross-references.`
+                  : ''}
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the item"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {deleteError !== undefined && (
+              <ProblemMessage
+                error={deleteError}
+                action="Could not delete the item"
+                onDismiss={() => setDeleteError(undefined)}
+              />
+            )}
+            {!canEdit && <StatusMessage kind="info">You can read this item but not change it.</StatusMessage>}
 
-      {refreshError !== null && refreshError !== undefined && (
-        <ProblemMessage
-          error={refreshError}
-          action={
-            isProblem(refreshError, ProblemCodes.notFound)
-              ? 'This item is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
-              : 'Could not refresh the item. What is on screen is the last copy read'
-          }
-        />
-      )}
-      {stolenBy.length > 0 && (
-        <StatusMessage kind="warning" title="Reported stolen">
-          {stolenBy.join(', ')} {stolenBy.length === 1 ? 'reports' : 'report'} this item stolen. Contact{' '}
-          {stolenBy.length === 1 ? 'that agency' : 'those agencies'} before you act on it.
-        </StatusMessage>
-      )}
-      <div ref={noticeRef} tabIndex={-1}>
-        {notice?.kind === 'created' && !saved && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Property item No. {item.recordNumber} added.
-            {notice.crossReferences.length > 0 &&
-              ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'item' : 'items'} in the index may be the same item: see the cross-references.`}
-          </StatusMessage>
-        )}
-        {notice?.kind === 'restored' && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Restored. While it was deleted the same item may have been entered again: check the cross-references.
-          </StatusMessage>
-        )}
-      </div>
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.
-          {saved.crossReferences && saved.crossReferences.length > 0
-            ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'item' : 'items'} in the index may be the same item: see the cross-references.`
-            : ''}
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage error={saveError} action="Could not save the item" onDismiss={() => setSaveError(undefined)} />
-      )}
-      {deleteError !== undefined && (
-        <ProblemMessage
-          error={deleteError}
-          action="Could not delete the item"
-          onDismiss={() => setDeleteError(undefined)}
-        />
-      )}
-      {!canEdit && <StatusMessage kind="info">You can read this item but not change it.</StatusMessage>}
+            {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+            {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+              <StatusMessage
+                kind="warning"
+                title="Your changes are not saved"
+                actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+              >
+                They stay on screen, read only, until you take the lock again and save them, or discard them.
+              </StatusMessage>
+            )}
 
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
-        <StatusMessage
-          kind="warning"
-          title="Your changes are not saved"
-          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
-        >
-          They stay on screen, read only, until you take the lock again and save them, or discard them.
-        </StatusMessage>
-      )}
-
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={canEdit}
-        isSaving={saving || formState.isSubmitting}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={canEdit}
+              isSaving={saving || formState.isSubmitting}
+              onRelease={() => void release()}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
       />
 
       <ErrorSummary

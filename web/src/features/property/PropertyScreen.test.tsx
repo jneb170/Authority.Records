@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
 import type { LockMode } from '../../locks/useRecordLock';
 import type { PropertyItem, PropertyReports } from './api';
@@ -61,6 +62,8 @@ const base = {
 let record: PropertyItem = base;
 const noReports: PropertyReports = { involvements: [], withheldReportTypes: [] };
 let reports: PropertyReports = noReports;
+/** How many times the item's reports were read. */
+let reportReads = 0;
 
 const saveProperty = vi.fn();
 const readsOfRecord = vi.fn(() => Promise.resolve(record));
@@ -128,7 +131,10 @@ vi.mock('./api', async (original) => ({
   }),
   propertyReportsQuery: (id: string) => ({
     queryKey: ['property', 'reports', id],
-    queryFn: () => Promise.resolve(reports),
+    queryFn: () => {
+      reportReads += 1;
+      return Promise.resolve(reports);
+    },
   }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   saveProperty: (...args: unknown[]) => saveProperty(...args) as unknown,
@@ -150,10 +156,56 @@ describe('PropertyScreen', () => {
   beforeEach(() => {
     record = base;
     reports = noReports;
+    reportReads = 0;
     user.switchedOffModules = [];
     saveProperty.mockReset();
     releases.mockReset();
     readsOfRecord.mockImplementation(() => Promise.resolve(record));
+  });
+
+  it('says what and when in its header, asking for the reports once, with the stolen notice above it (roadmap 4.13)', async () => {
+    record = { ...base, reportedStolenBy: ['Arlington PD'] };
+    reports = {
+      involvements: [
+        {
+          id: 'i',
+          ownerType: 'Incident',
+          ownerId: 'o',
+          ownerNumber: '26-004583',
+          roleLabel: 'Stolen',
+          involvedOn: '2026-11-20T00:00:00',
+        } as never,
+      ],
+      withheldReportTypes: ['Arrest'],
+    };
+    show();
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Property item No. 42 Dell Latitude (Computer hardware/software)',
+      }),
+    ).toBeInTheDocument();
+    const cells = document.querySelector('[data-record-summary]') as HTMLElement;
+    expect(await within(cells).findByText('Stolen, Nov 20, 2026')).toBeInTheDocument();
+    expect(within(cells).getByText('Newest report you can open: Incident 26-004583')).toBeInTheDocument();
+    expect(within(cells).getByText('Arlington PD')).toBeInTheDocument();
+    const notice = screen.getByText(/^Arlington PD reports this item stolen/);
+    expect(notice.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reportReads).toBe(1);
+    expect((await axe(document.body.firstElementChild as Element)).violations).toEqual([]);
+  });
+
+  it('does not ask for the reports without records.read', async () => {
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      show();
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelector('[data-record-summary]')).toHaveTextContent('Entered by your agency');
+      expect(reportReads).toBe(0);
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {

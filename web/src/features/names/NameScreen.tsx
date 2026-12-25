@@ -30,6 +30,7 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -39,12 +40,14 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   deleteName,
   displayNamesQuery,
+  locationQuery,
   nameKeys,
   nameLockRoutes,
   nameMugshotsQuery,
   nameQuery,
   printNameReport,
   NamePicklists,
+  organizationTypesQuery,
   markNameDeleted,
   readName,
   saveName,
@@ -53,12 +56,13 @@ import {
 } from './api';
 import './notice';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
-import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
+import { calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
 import { OrganizationPanel } from './organizations/OrganizationPanel';
 import { OrganizationPeople } from './organizations/OrganizationPeople';
 import { PriorNameDialog } from './organizations/PriorNameDialog';
 import { renamesOrganization, type PriorNameAnswer } from './organizations/priorName';
+import { labelOfType } from './organizations/organizationTypes';
 import { formId } from './nameFields';
 import {
   nameFormLabels,
@@ -69,6 +73,7 @@ import {
   type DuplicateReview,
   type NameFormValues,
 } from './nameForm';
+import { nameSummary } from './nameSummary';
 import { lastNameSearch, typedNameList } from './listSearch';
 import { typedSearchState } from '../../components/typedSearch';
 import { RecordPhotos } from '../photos/RecordPhotos';
@@ -534,9 +539,17 @@ function NameProfile({
   const title = displayName(name, suffix && suffix !== '…' ? suffix : undefined);
   const dob = calendarDate(name.dateOfBirth);
   const deceased = calendarDate(name.deceasedDate);
-  // As the Blazor page: the age from the date of birth, and Deceased beside it.
-  const age = ageOn(dob, today);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
+  // What the header says, by the reads the cards below make, each asked for once: an organization's type, the photos
+  // (withheld without records.read, as their card is) and the primary address.
+  const { data: organizationTypes } = useQuery({ ...organizationTypesQuery, enabled: name.nameType === 'Business' });
+  const { data: photos } = useQuery({ ...nameMugshotsQuery(name.id), enabled: canReadNames });
+  const canReadLocations = hasPermission(user, Permissions.locationRead);
+  const readable = unlessDeleted(queryClient, name.id);
+  const address = useQuery({
+    ...locationQuery(name.primaryLocationId ?? ''),
+    enabled: name.primaryLocationId && canReadLocations ? readable : false,
+  });
 
   useEffect(() => {
     document.title = `${title} — Authority Records`;
@@ -559,19 +572,27 @@ function NameProfile({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`${name.nameType === 'Business' ? 'Organization' : 'Person'} · Name No. ${name.recordNumber}`}
+        eyebrow={name.nameType === 'Business' ? 'Organization' : 'Person'}
         // A name merged away cannot be pinned (PinnableRecords leaves it out, and its pin state answers 404).
         pin={merged ? undefined : { recordType: 'Name', recordId: name.id }}
-        title={title}
+        title={`No. ${name.recordNumber}`}
+        summary={nameSummary(name, {
+          title,
+          label,
+          organizationType: labelOfType(organizationTypes ?? [], name.organizationType),
+          today,
+          when,
+          photo: (photos?.find((p) => p.isPrimary) ?? photos?.[0])?.publicUrl,
+          address: name.primaryLocationId ? sourceOf(address, canReadLocations) : undefined,
+        })}
         meta={
-          <span className={styles.headerMeta}>
-            <span className={styles.typeBadge}>{name.nameType === 'Business' ? 'Organization' : 'Person'}</span>
-            {age !== undefined && <span>Age {age}</span>}
-            {deceased && <span>Deceased {formatDate(deceased)}</span>}
-            {name.isUnidentified && <span>Unidentified person</span>}
-            {/* A merged name has no lock banner; its lock still shows here. */}
-            {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
-          </span>
+          (name.isUnidentified || (merged && name.isLocked)) && (
+            <>
+              {name.isUnidentified && <span className={styles.typeBadge}>Unidentified person</span>}
+              {/* A merged name has no lock banner; its lock still shows here. */}
+              {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
+            </>
+          )
         }
         actions={
           <>
@@ -595,120 +616,128 @@ function NameProfile({
             )}
           </>
         }
+        // Above the four cells, at full size: that the record was merged away and its lock are read before what it says.
+        notices={
+          <>
+            {merged && (
+              <StatusMessage kind="warning" title="This record was merged away">
+                It was merged into{' '}
+                {name.mergedIntoNameId ? (
+                  <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
+                    {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
+                  </Link>
+                ) : (
+                  'another name'
+                )}
+                {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and
+                it cannot be changed.
+              </StatusMessage>
+            )}
+            <div ref={noticeRef} tabIndex={-1}>
+              {notice?.kind === 'created' && !saved && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Created.
+                </StatusMessage>
+              )}
+              {notice?.kind === 'linked' && (
+                <StatusMessage
+                  kind="info"
+                  title="This one was already in the index"
+                  dismissible
+                  onDismiss={() => setNotice(undefined)}
+                >
+                  Your agency links a new entry to an existing record when they clearly match, so this record was used
+                  instead of a new one.
+                  {notice.detailsProposed.length > 0 &&
+                    ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them under Proposed updates.`}
+                </StatusMessage>
+              )}
+            </div>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.{proposalApplied && ' The proposed update was applied to the record.'}
+              </StatusMessage>
+            )}
+            {proposalError !== undefined && (
+              <ProblemMessage
+                error={proposalError}
+                action="The name was saved, but the proposed update could not be marked applied"
+                onDismiss={() => setProposalError(undefined)}
+              />
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the name"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {deleteError !== undefined && (
+              <ProblemMessage
+                error={deleteError}
+                action="Could not delete the name"
+                onDismiss={() => setDeleteError(undefined)}
+              />
+            )}
+            {!canEdit && !merged && !name.isLocked && (
+              <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
+            )}
+
+            {stale && (
+              <div ref={staleRef} tabIndex={-1}>
+                <StatusMessage
+                  kind="error"
+                  title="Someone saved a newer version of this name"
+                  actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
+                >
+                  Your changes are not saved: the name changed after you began, and saving them would undo that change.
+                  They stay on screen, read only, so you can copy them.
+                </StatusMessage>
+              </div>
+            )}
+            {newestError !== undefined && (
+              <ProblemMessage
+                error={newestError}
+                action="Could not read the newest version"
+                onDismiss={() => setNewestError(undefined)}
+              />
+            )}
+            {showingNewest && (
+              <div ref={showingNewestRef} tabIndex={-1}>
+                <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
+                  The newest version of this name is shown.
+                </StatusMessage>
+              </div>
+            )}
+            {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+            {unsaved && lock.mode === 'view' && !stale && (
+              <StatusMessage
+                kind="warning"
+                title="Your changes are not saved"
+                actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+              >
+                They stay on screen, read only, until you take the lock again and save them, or discard them.
+              </StatusMessage>
+            )}
+
+            {!merged && (
+              <LockBanner
+                form={formId}
+                lock={lock}
+                holder={holder}
+                canEdit={canEdit && !stale}
+                isSaving={formState.isSubmitting || sending}
+                onRelease={() => void release()}
+                shortcuts={{
+                  modify: showBinding(bindings?.modify),
+                  save: showBinding(bindings?.save),
+                  release: showBinding(bindings?.release),
+                }}
+              />
+            )}
+          </>
+        }
       />
-
-      {merged && (
-        <StatusMessage kind="warning" title="This record was merged away">
-          It was merged into{' '}
-          {name.mergedIntoNameId ? (
-            <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
-              {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
-            </Link>
-          ) : (
-            'another name'
-          )}
-          {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and it
-          cannot be changed.
-        </StatusMessage>
-      )}
-      <div ref={noticeRef} tabIndex={-1}>
-        {notice?.kind === 'created' && !saved && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Created.
-          </StatusMessage>
-        )}
-        {notice?.kind === 'linked' && (
-          <StatusMessage
-            kind="info"
-            title="This one was already in the index"
-            dismissible
-            onDismiss={() => setNotice(undefined)}
-          >
-            Your agency links a new entry to an existing record when they clearly match, so this record was used instead
-            of a new one.
-            {notice.detailsProposed.length > 0 &&
-              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them under Proposed updates.`}
-          </StatusMessage>
-        )}
-      </div>
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.{proposalApplied && ' The proposed update was applied to the record.'}
-        </StatusMessage>
-      )}
-      {proposalError !== undefined && (
-        <ProblemMessage
-          error={proposalError}
-          action="The name was saved, but the proposed update could not be marked applied"
-          onDismiss={() => setProposalError(undefined)}
-        />
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage error={saveError} action="Could not save the name" onDismiss={() => setSaveError(undefined)} />
-      )}
-      {deleteError !== undefined && (
-        <ProblemMessage
-          error={deleteError}
-          action="Could not delete the name"
-          onDismiss={() => setDeleteError(undefined)}
-        />
-      )}
-      {!canEdit && !merged && !name.isLocked && (
-        <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
-      )}
-
-      {stale && (
-        <div ref={staleRef} tabIndex={-1}>
-          <StatusMessage
-            kind="error"
-            title="Someone saved a newer version of this name"
-            actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
-          >
-            Your changes are not saved: the name changed after you began, and saving them would undo that change. They
-            stay on screen, read only, so you can copy them.
-          </StatusMessage>
-        </div>
-      )}
-      {newestError !== undefined && (
-        <ProblemMessage
-          error={newestError}
-          action="Could not read the newest version"
-          onDismiss={() => setNewestError(undefined)}
-        />
-      )}
-      {showingNewest && (
-        <div ref={showingNewestRef} tabIndex={-1}>
-          <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
-            The newest version of this name is shown.
-          </StatusMessage>
-        </div>
-      )}
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && lock.mode === 'view' && !stale && (
-        <StatusMessage
-          kind="warning"
-          title="Your changes are not saved"
-          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
-        >
-          They stay on screen, read only, until you take the lock again and save them, or discard them.
-        </StatusMessage>
-      )}
-
-      {!merged && (
-        <LockBanner
-          form={formId}
-          lock={lock}
-          holder={holder}
-          canEdit={canEdit && !stale}
-          isSaving={formState.isSubmitting || sending}
-          onRelease={() => void release()}
-          shortcuts={{
-            modify: showBinding(bindings?.modify),
-            save: showBinding(bindings?.save),
-            release: showBinding(bindings?.release),
-          }}
-        />
-      )}
 
       <ErrorSummary
         formId={formId}

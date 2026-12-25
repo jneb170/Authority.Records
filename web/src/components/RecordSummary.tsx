@@ -28,7 +28,7 @@ export type SummaryCell = { label: string } & (
 
 export function RecordSummary({ cells }: { cells: readonly SummaryCell[] }) {
   return (
-    <dl className={styles.cells} data-record-summary="">
+    <dl className={styles.cells} data-record-summary="" data-cells={cells.length}>
       {cells.map((cell) => (
         <div key={cell.label} className={styles.cell}>
           <dt>{cell.label}</dt>

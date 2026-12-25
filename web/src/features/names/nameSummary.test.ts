@@ -1,0 +1,146 @@
+// The words of a name's header (roadmap 4.13 PR 3): each cell for what the server gave, and for what it did not.
+import type { Location } from '../../api/lookups';
+import type { Read, Source } from '../../components/sourceState';
+import type { Name } from './api';
+import { nameSummary, type NameWords } from './nameSummary';
+
+const read = <T>(data: T): Read<T> => ({ status: 'read', data });
+const home = read({ streetLine: '100 Main St', city: 'Plano', zip: '75074' } as Location);
+const labels: Record<string, string> = { m: 'Male', w: 'White', br: 'Brown', bl: 'Blue' };
+
+const person = (over: object = {}) =>
+  ({
+    nameType: 'Person',
+    lastOrBusinessName: 'Carter',
+    firstName: 'Marcus',
+    recordNumber: 10000,
+    dateOfBirth: '1994-03-12T00:00:00',
+    sexId: 'm',
+    raceId: 'w',
+    heightInches: 71,
+    weightLbs: 180,
+    hairColorId: 'br',
+    eyeColorId: 'bl',
+    createdAtUtc: '2026-01-01T12:00:00',
+    updatedAtUtc: '2026-01-02T12:00:00',
+    socialSecurityNumber: '***-**-6789',
+    fbiNumber: 'FBI-55555',
+    localNumber: 'LOC-44444',
+    driversLicenseNumber: 'TX-33333',
+    ...over,
+  }) as unknown as Name;
+const organization = (over: object = {}) =>
+  person({ nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null, dateOfBirth: null, ...over });
+
+const say = (name = person(), over: Partial<NameWords> = {}) =>
+  nameSummary(name, {
+    title: 'Carter, Marcus',
+    label: (_type, id) => (id ? labels[id] : undefined),
+    organizationType: undefined,
+    today: '2026-12-24',
+    when: (utc) => `at ${utc.slice(0, 10)}`,
+    photo: undefined,
+    address: home,
+    ...over,
+  });
+const cell = (label: string, name = person(), over: Partial<NameWords> = {}) =>
+  say(name, over).cells.find((c) => c.label === label);
+
+describe('a name’s header', () => {
+  it('is headed by the name as the page has it', () => {
+    expect(say(person(), { title: 'Carter Jr, Marcus' }).headline).toBe('Carter Jr, Marcus');
+  });
+
+  it('says when a person was born, their age today, sex and race', () => {
+    expect(cell('Who')).toMatchObject({
+      lines: ['Born 03/12/1994'],
+      muted: false,
+      notes: ['Age 32, Male, White'],
+      image: undefined,
+    });
+    expect(cell('Who', person({ dateOfBirth: null, sexId: null, raceId: null }))).toMatchObject({
+      lines: ['Date of birth not recorded'],
+      muted: true,
+      notes: ['Sex not recorded, Race not recorded'],
+    });
+  });
+
+  it('counts a deceased person’s age to the day they died', () => {
+    expect(cell('Who', person({ deceasedDate: '2020-03-11T00:00:00' }))).toMatchObject({
+      lines: ['Born 03/12/1994', 'Deceased 03/11/2020'],
+      muted: false,
+      notes: ['Age 25 at death, Male, White'],
+    });
+    expect(cell('Who', person({ dateOfBirth: null, deceasedDate: '2020-03-11T00:00:00' }))).toMatchObject({
+      lines: ['Date of birth not recorded', 'Deceased 03/11/2020'],
+      muted: false,
+    });
+  });
+
+  it('shows the photo it is given, and only that one', () => {
+    expect(cell('Who', person({ primaryMugshotUrl: '/mugshots/1' }))).toMatchObject({ image: undefined });
+    expect(cell('Who', person(), { photo: '/mugshots/1' })).toMatchObject({
+      image: { src: '/mugshots/1', alt: 'Primary photo of Carter, Marcus' },
+    });
+  });
+
+  it('describes a person by what is recorded', () => {
+    expect(cell('What')).toMatchObject({ lines: ['5′ 11″, 180 lb'], notes: ['Hair: Brown, Eyes: Blue'] });
+    expect(cell('What', person({ heightInches: null, weightLbs: null, eyeColorId: null }))).toMatchObject({
+      lines: ['Hair: Brown'],
+      notes: [],
+    });
+    const nothing = { heightInches: null, weightLbs: null, hairColorId: null, eyeColorId: null };
+    expect(cell('What', person(nothing))).toEqual({
+      label: 'What',
+      lines: ['No physical description recorded'],
+      muted: true,
+    });
+  });
+
+  it('says an organization’s type, when it closed, and its first phone', () => {
+    expect(cell('Who', organization(), { organizationType: 'Store' })).toMatchObject({ lines: ['Store'], notes: [] });
+    expect(cell('Who', organization({ closedOn: '2026-05-01' }))).toMatchObject({
+      lines: ['Type not recorded'],
+      muted: true,
+      notes: ['Closed on 05/01/2026'],
+    });
+    expect(cell('What', organization({ workPhone: '972-555-0100', workPhoneExtension: '4' }))).toMatchObject({
+      lines: ['972-555-0100 ext. 4'],
+    });
+    expect(cell('What', organization())).toMatchObject({ lines: ['No phone number recorded'], muted: true });
+  });
+
+  it('says when the name was first recorded, and last changed if it was', () => {
+    expect(cell('When')).toMatchObject({
+      lines: ['at 2026-01-01'],
+      notes: ['First recorded in the index', 'Last changed at 2026-01-02'],
+    });
+    expect(cell('When', person({ updatedAtUtc: '2026-01-01T12:00:00' }))).toMatchObject({
+      notes: ['First recorded in the index'],
+    });
+  });
+
+  it('says where, or why it cannot', () => {
+    expect(cell('Where')).toMatchObject({ lines: ['100 Main St'], notes: ['Plano 75074', 'Primary address'] });
+    expect(cell('Where', person(), { address: undefined })).toMatchObject({
+      lines: ['No primary address'],
+      muted: true,
+    });
+    const state = (status: string) => cell('Where', person(), { address: { status } as Source<Location> });
+    expect(state('notAllowed')).toMatchObject({ lines: ['Your role cannot read locations'], muted: true });
+    expect(state('loading')).toEqual({ label: 'Where', loading: true });
+    expect(state('failed')).toMatchObject({ lines: ['Could not be read'], muted: true });
+    expect(state('notRead')).toBeUndefined();
+  });
+
+  it('holds no identifier, and nothing of warrants or protection orders', () => {
+    const all = JSON.stringify([say(), say(organization())]);
+    for (const secret of ['6789', '55555', '44444', '33333']) expect(all).not.toContain(secret);
+    expect(all).not.toMatch(/warrant|protect/i);
+  });
+
+  it('says of a merged name what its record still holds', () => {
+    expect(say(person({ mergedIntoNameId: 'n2', isRetired: true }))).toEqual(say());
+  });
+});

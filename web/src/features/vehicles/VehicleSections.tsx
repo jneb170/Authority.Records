@@ -37,7 +37,16 @@ import {
   type VehiclePlate,
   type VehicleStatusEntry,
 } from './api';
-import { calendarDate, dateRange, noticesText, personBases, personName, personRoles, plateText } from './display';
+import {
+  byHistory,
+  calendarDate,
+  dateRange,
+  noticesText,
+  personBases,
+  personName,
+  personRoles,
+  plateText,
+} from './display';
 import { useCodeList } from './VehicleFields';
 import { MatchCard } from './VehicleMatches';
 import { NamePicker, type ChosenName } from './NamePicker';
@@ -100,12 +109,6 @@ function recordedText(
 
 const stateOf = (item: { isRemoved: boolean; isCurrent: boolean }) =>
   item.isRemoved ? 'Removed: entered in error' : item.isCurrent ? 'Current' : 'Ended';
-
-/** Current first, then ended (latest first), then removed. */
-function byHistory<T extends { isRemoved: boolean; isCurrent: boolean; fromDate?: string | null }>(items: T[]) {
-  const rank = (i: T) => (i.isRemoved ? 2 : i.isCurrent ? 0 : 1);
-  return [...items].sort((a, b) => rank(a) - rank(b) || (b.fromDate ?? '').localeCompare(a.fromDate ?? ''));
-}
 
 /** "Press Modify to …", said where a change needs the lock the user does not hold. */
 function LockHint({ what }: { what: string }) {

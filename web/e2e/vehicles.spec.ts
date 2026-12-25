@@ -45,7 +45,7 @@ test('a new vehicle: the VIN warning and its reason, then a plate under the lock
   await page.getByRole('textbox', { name: /^Why the VIN is right/ }).fill('Read twice off the frame');
   await page.getByRole('button', { name: /^Add vehicle/ }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: '1998 Test hauler' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Vehicle No\. \d+ 1998 Test hauler$/ })).toBeVisible();
   await expect(page.getByText(/Vehicle No\. \d+ added\./)).toBeVisible();
   await expect(page.getByText(/Accepted by override/)).toBeVisible();
   // The VIN never reaches the address.

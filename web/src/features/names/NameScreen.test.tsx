@@ -127,6 +127,9 @@ vi.mock('./merges/mergesApi', async (original) => ({
     },
   }),
 }));
+// The photos and what was read, for the header (roadmap 4.13): each is asked for once, whoever shows it.
+let photos: unknown[] = [];
+let reads: string[] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
@@ -136,11 +139,20 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
     enabled: ids.length > 0,
   }),
-  nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
+  nameMugshotsQuery: (id: string) => ({
+    queryKey: ['names', 'mugshots', id],
+    queryFn: () => {
+      reads.push('photos');
+      return Promise.resolve(photos);
+    },
+  }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   locationQuery: (id: string) => ({
     queryKey: ['locations', 'detail', id],
-    queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetAddress: 'Main', city: 'Plano', zip: '75074' }),
+    queryFn: () => {
+      reads.push('address');
+      return Promise.resolve({ id, recordNumber: 20000, streetAddress: 'Main', city: 'Plano', zip: '75074' });
+    },
   }),
 }));
 
@@ -175,6 +187,67 @@ function show(name: Name) {
   );
 }
 
+describe('the header (roadmap 4.13)', () => {
+  const home = '22222222-2222-4222-8222-222222222222';
+  const allPermissions = user.permissions;
+  beforeEach(() => {
+    reads = [];
+    photos = [];
+  });
+  afterEach(() => {
+    user.permissions = allPermissions;
+    photos = [];
+  });
+  const cells = (container: HTMLElement) => container.querySelector('[data-record-summary]') as HTMLElement;
+
+  it('says who, what, when and where, from the reads of the cards below, and passes axe', async () => {
+    user.permissions = [...allPermissions, 'location.read'];
+    photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
+    const { container } = show({ ...base, primaryLocationId: home, heightInches: 71 } as Name);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Person No. 10000 Carter, Marcus' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(within(cells(container)).getByText('Main')).toBeInTheDocument());
+    expect(
+      within(cells(container))
+        .getAllByRole('term')
+        .map((t) => t.textContent),
+    ).toEqual(['Who', 'What', 'When', 'Where']);
+    expect(cells(container)).toHaveTextContent(/Born 03\/12\/1994\s*Age \d+/);
+    expect(cells(container)).toHaveTextContent('5′ 11″');
+    expect(cells(container)).not.toHaveTextContent('6789');
+    expect(
+      await within(cells(container)).findByRole('img', { name: 'Primary photo of Carter, Marcus' }),
+    ).toHaveAttribute('src', '/mugshots/p');
+    expect([...reads].sort()).toEqual(['address', 'photos']);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says that a role cannot read locations, and shows no photo the Photos card withholds', async () => {
+    user.permissions = allPermissions.filter((p) => p !== 'records.read');
+    photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
+    const { container } = show({ ...base, primaryLocationId: home, primaryMugshotUrl: '/mugshots/p' } as Name);
+    await screen.findByRole('heading', { level: 1 });
+    expect(cells(container)).toHaveTextContent('Your role cannot read locations');
+    expect(within(cells(container)).queryByRole('img')).toBeNull();
+    expect(reads).not.toContain('photos');
+  });
+
+  it('keeps that a name was merged away above the cells, and says nothing of warrants or protection orders', async () => {
+    const { container } = show({
+      ...base,
+      isRetired: true,
+      isUnidentified: true,
+      mergedIntoNameId: '33333333-3333-4333-8333-333333333333',
+      mergedIntoRecordNumber: 10007,
+    } as Name);
+    const merged = await screen.findByText('This record was merged away');
+    expect(merged.compareDocumentPosition(cells(container)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Unidentified person')).toBeInTheDocument();
+    expect(cells(container)).not.toHaveTextContent(/warrant|protection/i);
+  });
+});
+
 describe('NameScreen', () => {
   it('shows the photo card to a reader and not to a user without records.read', async () => {
     const { unmount } = show(base);
@@ -184,7 +257,7 @@ describe('NameScreen', () => {
     user.permissions = saved.filter((p) => p !== 'records.read');
     try {
       show(base);
-      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
       expect(screen.queryByRole('heading', { name: 'Photos' })).toBeNull();
     } finally {
       user.permissions = saved;
@@ -200,7 +273,7 @@ describe('NameScreen', () => {
 
   it('shows the SSN exactly as the API returns it', async () => {
     const { container } = show(base);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeInTheDocument();
     expect(screen.getByText('***-**-6789')).toBeInTheDocument();
     expect(screen.queryByText(/6789/, { selector: ':not(dd)' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
@@ -256,7 +329,7 @@ describe('NameScreen', () => {
     );
     unmount();
     show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
-    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+    await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
     // The holder is named, where the user may read display names.
     expect(await screen.findByText(/Read only while D\. Reyes edits it/)).toBeInTheDocument();
@@ -265,7 +338,7 @@ describe('NameScreen', () => {
   it('offers Print report only with records.print, and no classic print link', async () => {
     // The classic print page went in classic retirement B10: the name record prints as a PDF here.
     const { unmount } = show(base);
-    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+    await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
     expect(screen.queryByRole('button', { name: 'Print report' })).toBeNull();
     expect(screen.queryByRole('link', { name: /Print/ })).toBeNull();
     unmount();
@@ -281,7 +354,7 @@ describe('NameScreen', () => {
 
   it('shows a business without the person-only cards', async () => {
     show({ ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null } as Name);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Quick Stop, LLC$/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Physical description' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Identification' })).toBeNull();
     expect(screen.getByText('Secondary')).toBeInTheDocument();
@@ -389,7 +462,7 @@ describe('NameScreen', () => {
     user.permissions = saved.filter((p) => p !== 'name.merge');
     try {
       show(base);
-      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
       expect(screen.queryByRole('region', { name: 'Linked records' })).toBeNull();
       expect(linkReads).toBe(1);
     } finally {

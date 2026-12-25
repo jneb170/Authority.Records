@@ -86,6 +86,8 @@ let record: Vehicle = base;
 let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
 let statusEntries: unknown[] = [];
 let failReads = false;
+/** How many times the status history was read. */
+let statusReads = 0;
 
 const saveVehicle = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
@@ -158,13 +160,15 @@ vi.mock('./api', async (original) => ({
   }),
   vehicleStatusQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'status'],
-    queryFn: () =>
-      Promise.resolve({
+    queryFn: () => {
+      statusReads += 1;
+      return Promise.resolve({
         vehicleId: id,
         recordNumber: 42,
         entries: statusEntries,
         notices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Arlington PD' }],
-      }),
+      });
+    },
   }),
   saveVehicle: (...args: unknown[]) => saveVehicle(...args) as unknown,
 }));
@@ -187,6 +191,7 @@ describe('VehicleScreen', () => {
     reports = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
     statusEntries = [];
     failReads = false;
+    statusReads = 0;
     user.permissions = [
       'vehicle.read',
       'vehicle.write',
@@ -200,10 +205,43 @@ describe('VehicleScreen', () => {
 
   it('shows the vehicle, its plate, and another agency’s status notice, and passes axe', async () => {
     const { container } = show();
-    expect(await screen.findByRole('heading', { level: 1, name: '2003 Honda Accord' })).toBeInTheDocument();
-    expect(screen.getByText('ABC1234 (Texas)')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /2003 Honda Accord$/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'ABC1234 (Texas)' })).toBeInTheDocument();
     expect(await screen.findByText(/Stolen, Arlington PD/)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says who, what and when in its header, asking for the status once, with a stolen notice above it (roadmap 4.13)', async () => {
+    record = { ...base, statusNotices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Plano PD' }] };
+    statusEntries = [
+      {
+        id: 's',
+        statusId: 't',
+        statusLabel: 'Impounded',
+        effectiveDate: '2026-11-20T00:00:00',
+        recordedAtUtc: '2026-11-20T12:00:00',
+        isRemoved: false,
+      },
+    ];
+    const { container } = show();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Vehicle No. 42 2003 Honda Accord' }),
+    ).toBeInTheDocument();
+    const cells = container.querySelector('[data-record-summary]') as HTMLElement;
+    expect(await within(cells).findByText('Impounded, Nov 20, 2026')).toBeInTheDocument();
+    expect(within(cells).getByText('ABC1234 (Texas)')).toBeInTheDocument();
+    expect(within(cells).getByText('No owner listed')).toBeInTheDocument();
+    expect(cells).not.toHaveTextContent(/stolen/i);
+    const notice = screen.getByText(/^Stolen, Plano PD\. Contact that agency before you act on it/);
+    expect(notice.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(statusReads).toBe(1);
+  });
+
+  it('says in its header that a role cannot read names, not that there is no owner', async () => {
+    record = { ...base, personLinks: null } as Vehicle;
+    const { container } = show();
+    await screen.findByRole('heading', { level: 1 });
+    expect(container.querySelector('[data-record-summary]')).toHaveTextContent('Your role cannot read names');
   });
 
   it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
