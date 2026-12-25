@@ -85,57 +85,103 @@ def validate_classes(classes: list[str]) -> None:
                 )
 
 
-# The balanced strategy weighs a class by its listed test count times the first multiplier whose
-# prefix matches (default 1). Test count is a poor stand-in for time where a class starts real
-# PostgreSQL databases or builds a volume fixture, so those have rows. A multiplier is roughly the class's
-# seconds a test over an ordinary test's (about 0.8 s on 4 cores). Measured 22 and 24 Dec 2026 with a trx logger,
-# AUTHORITY_TEST_POSTGRES set; time the classes again if a shard climbs towards the job's timeout-minutes.
-# Rows are for the classes that move the balance: the slow-to-start and the long-running ones.
-# NIBRS submission on PostgreSQL turns parallel running off, so its minutes add to a shard's wall time on
-# top of everything else there: its weight is four times its own time (one per thread it holds idle).
-# The first matching prefix wins, so a class's own row stays above its namespace's.
-WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
-    ("Infrastructure.IntegrationTests.Postgres.PostgresNibrsSubmissionTests", 500),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderCarryOutTests", 60),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresFamilyViolenceTests", 24),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresStandardReportTests", 40),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresReportBuilderTests", 28),
-    ("Infrastructure.IntegrationTests.Postgres.AgencyRolesAsDataTests", 21),
-    ("Infrastructure.IntegrationTests.Postgres.RestrictedJuvenileGrantTests", 20),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresAuditIntegrityTests", 13),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderExecutorTests", 12),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresEvidenceHoldTests", 10),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresUserSettingTests", 9),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresRoleSettingTests", 10),
-    ("Infrastructure.IntegrationTests.Postgres.RetiredVehicleRolesOffTests", 8),
-    ("Infrastructure.IntegrationTests.Postgres.PostgresDatabaseStartupTests", 7),
-    ("Infrastructure.IntegrationTests.Postgres.", 4),
-    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidenceInventoryTests", 12),
-    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidenceAppendOnlyTests", 10),
-    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidence", 7),
-    ("Infrastructure.IntegrationTests.Search.SearchAllTests", 9),
-    ("Infrastructure.IntegrationTests.Printing.PseudonymWithdrawalTests", 7),
-    ("Infrastructure.IntegrationTests.Reports.StandardReportTests", 5),
-    ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 5),
-    ("Infrastructure.IntegrationTests.Calls.CallImportTests", 4),
-    ("Infrastructure.IntegrationTests.MasterIndices.NameMatchingFlowTests", 4),
-    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderReIdentifyRestoreTests", 6),
-    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderReIdentifyCarryOutTests", 3),
-    ("Infrastructure.IntegrationTests.Interfaces.OutboundDeliveryWorkerTests", 2),
-    ("Infrastructure.IntegrationTests.Reports.PublicOutputTests", 3),
-    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderRestoreCheckTests", 3),
-    ("Infrastructure.IntegrationTests.Evidence.EvidenceHoldFlowTests", 2),
-    ("Infrastructure.IntegrationTests.Cases.CaseManagementFlowTests", 2),
-    ("Infrastructure.IntegrationTests.Restrictions.RestrictedRecordSurfaceTests", 2),
-    ("Infrastructure.IntegrationTests.Restrictions.JuvenileOnlyNameTests", 2),
-)
+# The balanced strategy weighs a class in seconds: its measured time below where it has one, else its listed
+# test count times the seconds an ordinary test takes. Test count alone is a poor stand-in where a class starts
+# real PostgreSQL databases or builds a volume fixture, so every class that took 40 seconds or more has a row
+# (names without the assembly's namespace). Measured 25 Dec 2026 on 4 cores with a trx logger and
+# AUTHORITY_TEST_POSTGRES set (a class's figure is the sum of its tests' durations). Measure all of them in one
+# go when a shard climbs towards the job's timeout-minutes: only their sizes relative to each other matter.
+NAMESPACE = "Infrastructure.IntegrationTests."
+SECONDS_PER_TEST = 0.8
+# For a PostgreSQL class with no row, a new one most of all: each starts databases of its own.
+SECONDS_PER_POSTGRES_TEST = 3.3
+# This class turns parallel running off, so its time adds to its shard's wall time on top of everything else
+# there, where the other classes run four at a time: it weighs four times its own time.
+SERIAL_CLASSES = {"Postgres.PostgresNibrsSubmissionTests": 4}
+CLASS_SECONDS: dict[str, int] = {
+    "Postgres.PostgresCourtOrderExecutorTests": 413,
+    "Evidence.EvidenceHoldFlowTests": 394,
+    "Release.ReleaseCopyFlowTests": 331,
+    "Projections.ProjectionReplayTests": 323,
+    "Postgres.PostgresNibrsSubmissionTests": 307,
+    "Evidence.PostgresEvidenceInventoryTests": 277,
+    "Evidence.PostgresEvidenceAppendOnlyTests": 218,
+    "Postgres.PostgresEvidenceHoldTests": 199,
+    "Reports.StandardReportTests": 186,
+    "MasterIndices.FieldContactLinkedRecordPseudonymTests": 181,
+    "Cases.CaseManagementFlowTests": 178,
+    "CourtOrderRegister.CourtOrderRestoreCheckTests": 144,
+    "Reports.PublicOutputTests": 139,
+    "CourtOrderRegister.CourtOrderReIdentifyCarryOutTests": 138,
+    "Review.IncidentReviewFlowTests": 131,
+    "Reports.ReportBuilderTests": 112,
+    "CourtOrderRegister.CourtOrderObliterateTests": 112,
+    "Postgres.PostgresGeofileTests": 110,
+    "CourtOrderRegister.CourtOrderReIdentifyRestoreTests": 103,
+    "Interfaces.OutboundDeliveryWorkerTests": 100,
+    "Printing.PseudonymPrintTests": 100,
+    "Postgres.PostgresInterfaceDeliveryTests": 95,
+    "Postgres.PostgresDatabaseStartupTests": 92,
+    "Restrictions.RestrictedRecordSurfaceTests": 91,
+    "Postgres.PostgresUserSettingTests": 89,
+    "Postgres.PostgresCourtOrderCarryOutTests": 88,
+    "Search.SearchAllTests": 80,
+    "Restrictions.JuvenileOnlyNameTests": 78,
+    "CourtOrderRegister.CourtOrderExecutorRefusalTests": 76,
+    "Postgres.DefaultRoleSetStepsTests": 73,
+    "CourtOrderRegister.CourtOrderTextReviewTests": 71,
+    "Restrictions.SealedRecordTests": 71,
+    "Postgres.RetiredVehicleRolesOffTests": 69,
+    "Printing.ProtectedNameAuditLogTests": 68,
+    "MasterIndices.VictimVehicleTests": 67,
+    "Calls.CallImportTests": 66,
+    "Organization.RestrictedScopeTests": 66,
+    "CourtOrderRegister.CourtOrderReturnPackageContentTests": 66,
+    "Evidence.EvidenceCustodyFlowTests": 63,
+    "Reports.ReportFactsFlowTests": 63,
+    "Postgres.PostgresDigitalEvidenceTests": 63,
+    "Cases.CaseFilingPseudonymTests": 62,
+    "CourtOrderRegister.CourtOrderReIdentifyTests": 62,
+    "Postgres.PostgresAuditIntegrityTests": 61,
+    "Postgres.PostgresSuggestionTests": 60,
+    "Interfaces.InterfaceMessageMonitorTests": 59,
+    "CourtOrderRegister.CourtOrderObliterateRestoreTests": 58,
+    "Interfaces.JailAnswersTests": 57,
+    "Restrictions.OwnSealedRecordAuditLogTests": 56,
+    "CourtOrderRegister.CourtOrderHiddenReportTests": 56,
+    "Postgres.PostgresFamilyViolenceTests": 55,
+    "Postgres.PostgresRoleSettingTests": 55,
+    "Printing.PseudonymRecordTextTests": 52,
+    "Suggestions.CallDraftTests": 51,
+    "Postgres.PostgresNarrativeTemplateLayerTests": 51,
+    "MasterIndices.FieldContactSearchTests": 51,
+    "CourtOrderRegister.CourtOrderRestrictRestoreTests": 50,
+    "Nibrs.NibrsSubmissionPreparationTests": 49,
+    "MasterIndices.NameMatchingFlowTests": 48,
+    "Postgres.PostgresFieldContactQueriesTests": 48,
+    "Postgres.PostgresSearchAllTests": 47,
+    "Arrests.ArrestCustodyFlowTests": 47,
+    "Postgres.PostgresAddedFieldTests": 45,
+    "Arrests.ArrestReviewPseudonymTests": 45,
+    "Postgres.PostgresBehaviorTests": 44,
+    "MasterIndices.ProtectionOrderFlowTests": 44,
+    "MasterIndices.WarrantFlowTests": 43,
+    "CourtOrderRegister.CourtOrderExecutorScenarioTests": 43,
+    "Printing.RecordPrintFlowTests": 43,
+    "Nibrs.NibrsSubmissionResponseTests": 43,
+    "Evidence.PostgresEvidenceLocationConcurrencyTests": 42,
+    "MasterIndices.FieldContactStopDataTests": 40,
+    "Postgres.PostgresRegionPicklistTests": 40,
+    "MasterIndices.FieldContactReadTests": 40,
+}
 
 
-def class_weight(cls: str, count: int) -> int:
-    for prefix, multiplier in WEIGHT_MULTIPLIERS:
-        if cls.startswith(prefix):
-            return count * multiplier
-    return count
+def class_weight(cls: str, count: int) -> float:
+    name = cls.removeprefix(NAMESPACE)
+    seconds = CLASS_SECONDS.get(name)
+    if seconds is None:
+        seconds = count * (SECONDS_PER_POSTGRES_TEST if ".Postgres" in cls else SECONDS_PER_TEST)
+    return seconds * SERIAL_CLASSES.get(name, 1)
 
 
 def partition_classes(
@@ -147,7 +193,7 @@ def partition_classes(
         for idx, cls in enumerate(sorted(counts)):
             buckets[idx % total].append(cls)
     elif strategy == "balanced":
-        weights = [0] * total
+        weights = [0.0] * total
         weighted = {cls: class_weight(cls, cnt) for cls, cnt in counts.items()}
         for cls, weight in sorted(weighted.items(), key=lambda kv: (-kv[1], kv[0])):
             target = min(range(total), key=lambda i: (weights[i], i))
