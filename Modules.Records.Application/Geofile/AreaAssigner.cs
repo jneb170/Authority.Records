@@ -12,12 +12,14 @@ namespace Modules.Records.Application.Geofile;
 /// </summary>
 /// <param name="StreetKey">The street's match key, as an address range has it; so is <paramref name="CityKey"/>.</param>
 /// <param name="StateId">The state's picklist item, of whichever agency recorded it (<see cref="AreaPlacer"/> reads its code).</param>
+/// <param name="ContentVersion">Which save of the location this is, which a report placed by it keeps (<see cref="ReportAreaStamp"/>).</param>
 public sealed record AreaPlace(
-    Guid LocationId, string? StreetKey, int? StreetNumber, string? CityKey, string? Zip, double? Latitude, double? Longitude, Guid? StateId = null)
+    Guid LocationId, string? StreetKey, int? StreetNumber, string? CityKey, string? Zip, double? Latitude, double? Longitude, Guid? StateId = null,
+    Guid ContentVersion = default)
 {
     /// <summary>Read from the location's row.</summary>
     public static readonly Expression<Func<Location, AreaPlace>> OfLocation = l =>
-        new AreaPlace(l.Id, l.StreetKey, l.StreetNumberValue, l.CityKey, l.Zip, l.Latitude, l.Longitude, l.StateId);
+        new AreaPlace(l.Id, l.StreetKey, l.StreetNumberValue, l.CityKey, l.Zip, l.Latitude, l.Longitude, l.StateId, l.ContentVersion);
 }
 
 /// <summary>The numbers of a street that are in an area, as <see cref="AreaAddressRange"/> holds them.</summary>

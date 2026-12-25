@@ -9,7 +9,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { Deliveries, Delivery } from './deliveries';
-import type { DeliveryRecord, LedgerLine } from './ledger';
+import type { DeliveryRecord, LedgerLine, LineStateReport } from './ledger';
 import type { DeliveryRecordsSearch, LedgerSearch } from './listSearch';
 import { aCadConnection } from './testConnection';
 
@@ -79,8 +79,35 @@ const line = (change: Partial<LedgerLine> = {}): LedgerLine => ({
   releaseTable: '2026-12',
   sentBefore: false,
   contentKeptUntilUtc: '2027-01-21T18:00:00',
+  stateReport: null,
   ...change,
 });
+/** A monthly report to the state (PR 16), as the server gives its line to who may not open the submission. */
+const stateReport = (change: Partial<LineStateReport> = {}): LedgerLine =>
+  line({
+    id: '0f0f0f0f-0000-4000-8000-0000000000b3',
+    connectionId: null,
+    connectionName: null,
+    party: 'The state’s crime reporting program',
+    partyOri: null,
+    destinationKind: 'StateCrimeReporting',
+    destinationKindLabel: 'State crime reporting',
+    messageType: 'Monthly report to the state (NIBRS)',
+    recordType: 'NibrsSubmission',
+    recordId: null,
+    recordNumber: null,
+    fields: [],
+    releaseTable: null,
+    contentKeptUntilUtc: null,
+    stateReport: {
+      name: 'November 2026, submission 5',
+      sentOn: '2026-12-03',
+      standing: 'The state has answered all of it',
+      reports: null,
+      ...change,
+    },
+  });
+const counts = { new: 41, changed: 3, deleted: 1, held: 2, noAnswer: 0, rejected: 4, isZeroReport: false };
 const held = line({
   id: '0f0f0f0f-0000-4000-8000-0000000000b2',
   atUtc: '2026-12-21T17:00:00',
@@ -295,7 +322,8 @@ it('shows an auditor who may not read the connections the list, with nothing tha
   expect(dialog).toHaveTextContent('TX0430000');
   expect(dialog).toHaveTextContent('These fields: Name, Date of birth, Charges.');
   expect(within(dialog).queryByRole('button', { name: /Send again|Show/ })).toBeNull();
-  expect(screen.queryByLabelText(/^Connection/)).toBeNull();
+  // No connection is offered to them by name; the reports to the state, which no connection has, are.
+  expect(screen.queryByText('County jail link', { ignore: 'dd' })).toBeNull();
   expect(asked('/interfaces/connections')).toEqual([]);
   expect(asked('/interfaces/deliveries')).toEqual([]);
 });
@@ -312,6 +340,7 @@ it('prints the list as it is narrowed, for whom the copy is', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Print (PDF)' }));
   await waitFor(() => expect(download).toHaveBeenCalled());
   expect(post).toHaveBeenCalledWith('/api/v1/interfaces/ledger/print', {
+    source: null,
     connectionId: null,
     outcome: 'Withheld',
     reason: null,
@@ -320,6 +349,90 @@ it('prints the list as it is narrowed, for whom the copy is', async () => {
     sentBefore: false,
     recipient: 'City auditor',
   });
+});
+
+it('lists a monthly report to the state by its month, and says how many reports it holds only as the server does', async () => {
+  lines = [line(), stateReport()];
+  const { container, unmount } = ledger();
+  const row = await rowOf('November 2026, submission 5');
+  expect(row).toHaveTextContent('Sent on Dec 3, 2026. The state has answered all of it');
+  // It can stand under another day than the one that was asked for, so the list says why.
+  expect(screen.getByText(/From and To go by the day it was sent on/)).toBeInTheDocument();
+  expect(row).toHaveTextContent('The state’s crime reporting program');
+  // Its page answers nobody without nibrs.report, whom the server gives no counts.
+  expect(within(row).queryByRole('link', { name: /November/ })).toBeNull();
+  await userEvent.click(within(row).getByRole('link'));
+  let dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Which report, and to whom');
+  expect(dialog).toHaveTextContent('None: a person sends it');
+  expect(dialog).toHaveTextContent('How many reports it holds is told only to who works on the reports to the state.');
+  expect(within(dialog).queryByRole('button', { name: /Send again|Show/ })).toBeNull();
+  expect(dialog).not.toHaveTextContent(/No field is named|The other system said/);
+  expect((await axe(container)).violations).toEqual([]);
+  unmount();
+
+  lines = [stateReport({ reports: counts })];
+  ledger({ item: stateReport().id });
+  dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('link', { name: 'November 2026, submission 5' })).toHaveAttribute(
+    'href',
+    `/app/nibrs/submissions/${stateReport().id}`,
+  );
+  expect(within(dialog).getByText('New reports').nextSibling).toHaveTextContent('41');
+  expect(within(dialog).getByText('Kept out of the file').nextSibling).toHaveTextContent('2');
+  // None waits for an answer, so there is no line that says 0.
+  expect(within(dialog).queryByText('Not answered yet')).toBeNull();
+});
+
+it('says of a report that nobody recorded as sent when its file was taken out, and of an empty one that there was nothing to report', async () => {
+  const standing = 'Its file was taken out to be sent, and nobody has recorded that it was. The state may have it';
+  lines = [stateReport({ sentOn: null, standing, reports: { ...counts, new: 0, noAnswer: 2, isZeroReport: true } })];
+  ledger({ item: stateReport().id });
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent(`${standing}.`);
+  expect(within(dialog).getByText('File first taken out').nextSibling).toHaveTextContent('Dec 21, 2026, 12:00 CST');
+  expect(within(dialog).queryByText('Sent on')).toBeNull();
+  expect(dialog).toHaveTextContent('It says that there was nothing to report for its month.');
+  // It can delete a report of another month beside that.
+  expect(within(dialog).queryByText('New reports')).toBeNull();
+  expect(within(dialog).getByText('Reports to delete').nextSibling).toHaveTextContent('1');
+});
+
+it('shows the reports to the state alone, and asks of them nothing that only a record can be asked for', async () => {
+  leftOut = true;
+  lines = [stateReport()];
+  // As an address can be typed: the choices that are not theirs are let go.
+  ledger({
+    source: 'StateReports',
+    connection: connection.id,
+    outcome: 'Withheld',
+    reason: 'AboutAChild',
+    before: true,
+  });
+  await rowOf('November 2026, submission 5');
+  expect(asked('/interfaces/ledger').at(-1)?.query).toEqual({ page: 1, pageSize: 50, source: 'StateReports' });
+  expect(screen.queryByLabelText(/Why it was held back/)).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  // None of them is about a court order, so there is nothing to say of those.
+  expect(screen.queryByText(/court orders/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Print the list' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('with what was recorded of each and never how many reports it holds.');
+  expect(dialog).not.toHaveTextContent(/court order|names of the fields/);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Print (PDF)' }));
+  await waitFor(() => expect(post).toHaveBeenCalled());
+  expect(post.mock.calls[0]?.[1]).toMatchObject({ source: 'StateReports', connectionId: null, reason: null });
+});
+
+it('chooses the reports to the state among the connections, and lets go of what is not theirs', async () => {
+  ledger({ connection: connection.id, outcome: 'Withheld', reason: 'AboutAChild', from: '2026-12-01', before: true });
+  await rowOf('A-26-0007');
+  await userEvent.click(screen.getByRole('button', { name: /Connection/ }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Monthly reports to the state' }));
+  await waitFor(() => expect(ledgerSearch.parse(current)).toEqual({ source: 'StateReports', from: '2026-12-01' }));
+  await userEvent.click(screen.getByRole('button', { name: /Connection/ }));
+  await userEvent.click(await screen.findByRole('option', { name: 'County jail link' }));
+  await waitFor(() => expect(ledgerSearch.parse(current)).toEqual({ connection: connection.id, from: '2026-12-01' }));
 });
 
 it('reads what a message said only when asked, and again each time', async () => {

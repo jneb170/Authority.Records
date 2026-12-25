@@ -14,7 +14,11 @@ using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Release;
 
-/// <summary>One line of the ledger: a record that left through a connection, or was held back, and why. Nothing of what it says.</summary>
+/// <summary>
+/// One line of the ledger: a record that left through a connection, or was held back, and why; or a monthly report to the state
+/// (<paramref name="StateReport"/>). Nothing of what it says.
+/// </summary>
+/// <param name="ConnectionId">The connection it went through; null for a monthly report to the state, which a person sends.</param>
 /// <param name="Party">To whom, as it was called then.</param>
 /// <param name="RecordId">The record, when the reader may see it; otherwise null, and <paramref name="RecordNotShown"/> says so.</param>
 /// <param name="RecordVoided">The record is shown and was voided, so it has no page to open.</param>
@@ -27,11 +31,12 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// For a message about a record that is shown, told only to who holds <c>interface.content</c>: until when what it said is kept (<see cref="GetInterfaceSentContentQuery"/>).
 /// Null when it is not kept, or not any more. An order that changed the record can have taken it early.
 /// </param>
+/// <param name="StateReport">What it says of a monthly report to the state, which names no record; null for a record.</param>
 public sealed record InterfaceLedgerEntryDto(
     Guid Id,
     DateTime AtUtc,
-    Guid ConnectionId,
-    string ConnectionName,
+    Guid? ConnectionId,
+    string? ConnectionName,
     string Party,
     string? PartyOri,
     InterfaceDestinationKind DestinationKind,
@@ -48,14 +53,16 @@ public sealed record InterfaceLedgerEntryDto(
     IReadOnlyList<string> Fields,
     string? ReleaseTable,
     bool SentBefore,
-    DateTime? ContentKeptUntilUtc) : IAuditSubjects
+    DateTime? ContentKeptUntilUtc,
+    InterfaceLedgerStateReportDto? StateReport = null) : IAuditSubjects
 {
     /// <summary>
-    /// For the audit row of what showed it: the record, when it is shown. Never one held back for a court order: beside the reason
+    /// For the audit row of what showed it: the submission, as the list of submissions names it; or the record, when it is shown. Never one held back for a court order: beside the reason
     /// asked for, which the row keeps, it would tell the audit log's readers which records the register names (3.3, D21).
     /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        RecordId is { } id && !Reasons.Any(r => r.Reason is InterfaceWithheldReason.HeldForCourtOrder or InterfaceWithheldReason.UnderNondisclosure)
+        StateReport is not null ? [AuditSubject.ById(AuditSubjects.NibrsSubmission, Id)]
+        : RecordId is { } id && !Reasons.Any(r => r.Reason is InterfaceWithheldReason.HeldForCourtOrder or InterfaceWithheldReason.UnderNondisclosure)
             ? [AuditSubject.ById(RecordType, id)]
             : [];
 }
@@ -77,9 +84,22 @@ public sealed record InterfaceLedgerPageDto(
     public IEnumerable<AuditSubject> GetAuditSubjects() => Items.SelectMany(i => i.GetAuditSubjects());
 }
 
+/// <summary>Which store a line of the ledger is read from: each keeps its own, and nothing is copied from one into another (D38).</summary>
+public enum InterfaceLedgerSource
+{
+    /// <summary>What went through a connection, or was held back from one.</summary>
+    Connections = 0,
+
+    /// <summary>The monthly reports to the state (NIBRS submissions), which a person sends.</summary>
+    StateReports,
+}
+
 /// <summary>Which lines of the ledger are asked for: by the page, and by its print.</summary>
 public interface IInterfaceLedgerFilter
 {
+    /// <summary>One store only; null for all.</summary>
+    InterfaceLedgerSource? Source { get; }
+
     Guid? ConnectionId { get; }
     InterfaceLedgerOutcome? Outcome { get; }
     InterfaceWithheldReason? Reason { get; }
@@ -94,8 +114,8 @@ public interface IInterfaceLedgerFilter
 }
 
 /// <summary>
-/// What the interface engine sent to other systems and what it held back, the latest first (roadmap 1G.0, D33, D38). The filings and
-/// the state crime reports are read from their own stores by the "what left" screen (PRs 14, 16 and 17).
+/// What the interface engine sent to other systems and what it held back, and the monthly reports to the state, the latest first (roadmap 1G.0, D33, D38).
+/// The reports are read from their own store (PR 16), as the filings will be (PR 17).
 /// </summary>
 /// <param name="From">The first day, on the agency's calendar; null for the first there is.</param>
 /// <param name="SentBefore">Only records held back after something about them went (D23): what somebody may have to tell the other system.</param>
@@ -109,7 +129,8 @@ public sealed record GetInterfaceLedgerPageQuery(
     DateOnly? To = null,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
-    bool SentBefore = false) : IRequest<InterfaceLedgerPageDto>, IInterfaceLedgerFilter;
+    bool SentBefore = false,
+    InterfaceLedgerSource? Source = null) : IRequest<InterfaceLedgerPageDto>, IInterfaceLedgerFilter;
 
 public sealed class GetInterfaceLedgerPageValidator : AbstractValidator<GetInterfaceLedgerPageQuery>
 {
@@ -124,6 +145,7 @@ internal static class InterfaceLedgerFilterRules
 {
     public static void AddLedgerFilterRules<T>(this AbstractValidator<T> validator) where T : IInterfaceLedgerFilter
     {
+        validator.RuleFor(x => x.Source).IsInEnum().When(x => x.Source is not null);
         validator.RuleFor(x => x.Outcome).IsInEnum().When(x => x.Outcome is not null);
         validator.RuleFor(x => x.Reason).IsInEnum().When(x => x.Reason is not null);
         validator.RuleFor(x => x.From).Must(d => d is null || d.Value.Year is >= 1900 and <= 9000).WithMessage("Choose a date from 1900 on.");
@@ -139,12 +161,20 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var (rows, total, page) = await InterfaceLedgerReading.Asked(db, agencyId, settings, request)
+        var (keys, total, page) = await InterfaceLedgerReading.Asked(db, agencyId, settings, request)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new InterfaceLedgerPageDto(
-            await InterfaceLedgerReading.LinesAsync(db, currentUser, agencyId, settings, rows, cancellationToken),
+            await InterfaceLedgerReading.LinesAsync(db, currentUser, agencyId, settings, keys, cancellationToken),
             total, page, request.PageSize, InterfaceReleaseReading.LeavesOutCourtOrders(db.Access), db.Access.CanReadCourtOrders);
     }
+}
+
+/// <summary>A line of the ledger by where it is kept, so that lines of more than one store stand, and are paged, in one order of time.</summary>
+internal sealed class InterfaceLedgerKey
+{
+    public Guid Id { get; init; }
+    public DateTime AtUtc { get; init; }
+    public bool OfStateReport { get; init; }
 }
 
 /// <summary>Which lines of the ledger a reader is shown, and as what: the ledger itself, its print (PR 14b), and what a line's message said (PR 12b).</summary>
@@ -156,9 +186,19 @@ internal static class InterfaceLedgerReading
     public const string Sealed = nameof(InterfaceWithheldReason.SealedByOrder);
 
     /// <summary>The lines the reader may be shown of those asked for, the latest first.</summary>
-    public static IQueryable<InterfaceLedgerEntry> Asked(IApplicationDbContext db, Guid agencyId, AgencySettings settings, IInterfaceLedgerFilter filter)
+    public static IQueryable<InterfaceLedgerKey> Asked(IApplicationDbContext db, Guid agencyId, AgencySettings settings, IInterfaceLedgerFilter filter)
     {
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        var entries = EntriesAsked(db, agencyId, zone, filter).Select(e => new InterfaceLedgerKey { Id = e.Id, AtUtc = e.AtUtc, OfStateReport = false });
+        var stateReports = StateReportReading.Asked(db, agencyId, zone, filter);
+        var asked = filter.Source != InterfaceLedgerSource.StateReports
+            ? stateReports is null ? entries : entries.Concat(stateReports)
+            : stateReports ?? entries.Where(_ => false);
+        return asked.OrderByDescending(k => k.AtUtc).ThenByDescending(k => k.Id);
+    }
+
+    private static IQueryable<InterfaceLedgerEntry> EntriesAsked(IApplicationDbContext db, Guid agencyId, TimeZoneInfo zone, IInterfaceLedgerFilter filter)
+    {
         var entries = ShownTo(db.Access, db.InterfaceLedgerEntries.AsNoTracking().Where(e => e.AgencyId == agencyId));
         if (filter.ConnectionId is { } connectionId)
             entries = entries.Where(e => e.ConnectionId == connectionId);
@@ -185,14 +225,29 @@ internal static class InterfaceLedgerReading
             var end = AgencyTimeZone.DayStartUtc(to.AddDays(1), zone);
             entries = entries.Where(e => e.AtUtc < end);
         }
-        return entries.OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id);
+        return entries;
     }
 
-    /// <summary>The entries as the reader is told of them, in the order given: a record's number only where they may see the record.</summary>
+    /// <summary>The lines as the reader is told of them, in the order given: a record's number only where they may see the record.</summary>
     public static async Task<IReadOnlyList<InterfaceLedgerEntryDto>> LinesAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId, AgencySettings settings, IReadOnlyList<InterfaceLedgerKey> keys,
+        CancellationToken cancellationToken)
+    {
+        var entryIds = keys.Where(k => !k.OfStateReport).Select(k => k.Id).ToList();
+        // Asked again whether they may be shown: a record can have been marked since the lines were chosen.
+        var rows = entryIds.Count == 0 ? [] : await ShownTo(db.Access, db.InterfaceLedgerEntries.AsNoTracking().Where(e => e.AgencyId == agencyId && entryIds.Contains(e.Id)))
+            .ToListAsync(cancellationToken);
+        var entries = (await EntryLinesAsync(db, currentUser, agencyId, settings, rows, cancellationToken)).ToDictionary(l => l.Id);
+        var stateReports = await StateReportReading.LinesAsync(db, currentUser, agencyId, keys.Where(k => k.OfStateReport).Select(k => k.Id).ToList(), cancellationToken);
+        return keys.Select(k => (k.OfStateReport ? stateReports : entries).GetValueOrDefault(k.Id)).OfType<InterfaceLedgerEntryDto>().ToList();
+    }
+
+    private static async Task<IReadOnlyList<InterfaceLedgerEntryDto>> EntryLinesAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId, AgencySettings settings, IReadOnlyList<InterfaceLedgerEntry> rows,
         CancellationToken cancellationToken)
     {
+        if (rows.Count == 0)
+            return [];
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
         var arrestIds = rows.Where(r => r.RecordType == RestrictableRecordTypes.Arrest).Select(r => r.RecordId).Distinct().ToList();
         // A voided one's number too, for who may see those: a line of a cancel message is always about one (PR 13b).
