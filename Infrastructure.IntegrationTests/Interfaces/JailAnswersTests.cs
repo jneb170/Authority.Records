@@ -4,6 +4,8 @@ using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Tracking;
@@ -13,6 +15,8 @@ using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -197,6 +201,57 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
     {
         await using var db = CreateDb();
         return await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync() + await db.OutboxMessages.IgnoreQueryFilters().CountAsync();
+    }
+
+    /// <summary>
+    /// The audit log's row of a jail's call, which <c>SystemsMessageTests</c> has the real host write, to the platform's own reader: no agency's court
+    /// orders are theirs to be told of. Nor to an agency's, whoever's rows they are looking at.
+    /// </summary>
+    [Fact]
+    public async Task What_the_jail_calls_in_is_in_nobodys_audit_log_who_is_not_told_of_court_orders()
+    {
+        var (connection, arrest) = await SentAsync("26-J77");
+        var used = await CallsInAsync(connection, Says(arrest), "J-1");
+        var held = await CallsInAsync(connection, "SECRET", "J-2");
+        await using (var db = CreateDb())
+        {
+            void Row(string category, string request, string message, params Guid[] about) => db.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = category, ActionType = category, EventType = request, Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, Source = AuditSources.Interface,
+                SessionId = "a-key", Message = message, Payload = "{}", Subjects = [.. about.Select(id => AuditSubject.ById(AuditSubjects.InterfaceMessage, id))],
+            }, null));
+            Row(AuditCategories.Command, nameof(ReceiveInterfaceMessageCommand), "Received a message.", used.Id);
+            Row(AuditCategories.Command, nameof(ReceiveInterfaceMessageCommand), "Received a message.", held.Id);
+            // A list says how many it showed, whichever stands first in it.
+            Row(AuditCategories.List, nameof(GetInterfaceMessagesPageQuery), "Listed 1.", used.Id);
+            Row(AuditCategories.List, nameof(GetInterfaceMessagesPageQuery), "Listed 2.", held.Id, used.Id);
+            Row(AuditCategories.List, nameof(GetInterfaceMessagesPageQuery), "Listed what waits.", held.Id);
+            await db.SaveChangesAsync();
+        }
+        var asked = new AuditLogSearchRequest(RecordType: AuditSubjects.InterfaceMessage, FromUtc: DateTime.UtcNow.AddDays(-1), ToUtc: DateTime.UtcNow.AddDays(1), PageSize: 200);
+        static List<string> Of(IEnumerable<AuditLogEntryDto> rows) =>
+            [.. rows.Where(r => r.EventType is nameof(ReceiveInterfaceMessageCommand) or nameof(GetInterfaceMessagesPageQuery)).Select(r => $"{r.AggregateId} {r.Message}").Order(StringComparer.Ordinal)];
+        async Task<List<string>> AgencysAsync(IEnumerable<string> permissions)
+        {
+            ActAs(UserB, AgencyA);
+            ActWith(permissions.ToHashSet(StringComparer.Ordinal));
+            return Of((await Send(new GetJurisdictionAuditLogsQuery(asked))).Items);
+        }
+        string[] waits = [$"{held.Id} Listed what waits.", $"{held.Id} Received a message."];
+
+        var auditor = RolePermissions.For(RoleNames.Auditor);
+        Assert.Equal(waits, await AgencysAsync(auditor));
+        // Either right alone does not tell of every order.
+        Assert.Equal(waits, await AgencysAsync(auditor.Append(Permissions.CourtOrderRead)));
+        Assert.Equal(waits, await AgencysAsync(auditor.Append(Permissions.CourtOrderCarryOut)));
+        Assert.Equal(
+            waits.Concat([$"{held.Id} Listed 2.", $"{used.Id} Listed 1.", $"{used.Id} Received a message."]).Order(StringComparer.Ordinal),
+            await AgencysAsync([.. auditor, Permissions.CourtOrderRead, Permissions.CourtOrderCarryOut]));
+
+        ActAs(Guid.NewGuid(), Guid.Empty);
+        ActWith(RolePermissions.For(RoleNames.Super));
+        Assert.Equal(waits, Of((await Send(new GetSuperAuditLogsQuery(asked))).Items));
     }
 
     [Theory]

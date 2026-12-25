@@ -217,9 +217,18 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal((0, 1, 10), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("pageNumber").GetInt32(), ledger.GetProperty("pageSize").GetInt32()));
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/ledger")).StatusCode);
 
+        // The monthly reports to the state are a source of it, and the monitor tells who reads the connections how they stand (PR 16).
+        Assert.Equal(0, (await JsonAsync(await auditor.GetAsync("/api/v1/interfaces/ledger?source=StateReports"))).GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await auditor.GetAsync("/api/v1/interfaces/ledger?source=Filings")).StatusCode);
+        const string stateReports = "/api/v1/interfaces/state-reports";
+        var stands = await JsonAsync(await auditor.GetAsync(stateReports));
+        Assert.Equal((0, 0, JsonValueKind.Null, 0), (stands.GetProperty("unfinished").GetArrayLength(), stands.GetProperty("moreUnfinished").GetInt32(),
+            stands.GetProperty("lastSent").ValueKind, stands.GetProperty("pastDueMonths").GetArrayLength()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(stateReports)).StatusCode);
+
         // Its print is the auditor's too, who holds no records.print.
         const string print = "/api/v1/interfaces/ledger/print";
-        using var printed = await auditor.PostAsync(print, new { connectionId = id, outcome = "Withheld", reason = "SealedByOrder", from = "2026-12-01", recipient = "County auditor" });
+        using var printed = await auditor.PostAsync(print, new { connectionId = id, outcome = "Withheld", reason = "SealedByOrder", from = "2026-12-01", recipient = "County auditor", source = "Connections" });
         Assert.Equal((HttpStatusCode.OK, "application/pdf"), (printed.StatusCode, printed.Content.Headers.ContentType?.MediaType));
         Assert.StartsWith("Interface-ledger-P-", printed.Content.Headers.ContentDisposition?.FileName, StringComparison.Ordinal);
         Assert.Equal("%PDF"u8.ToArray(), (await printed.Content.ReadAsByteArrayAsync())[..4]);

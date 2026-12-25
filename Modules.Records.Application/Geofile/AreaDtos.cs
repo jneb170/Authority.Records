@@ -24,10 +24,15 @@ public sealed record AreaLayerDto(
 /// one, which are in force on no day.
 /// </param>
 /// <param name="ReplacedByVersionId">The version of the same date that took its place.</param>
+/// <param name="ReportsToRederive">
+/// Given where a version is put in force, else null: how many reports of the days it applies to have an area by other boundaries, among those
+/// the caller may see. They keep it until a re-derive is asked for.
+/// </param>
 public sealed record AreaVersionDto(
     Guid Id, Guid LayerId, DateOnly EffectiveOn, string Status, string Format, string FileName, long FileBytes, string FileSha256,
     int AreaCount, int AddressRangeCount, int RefusedCount, AreaBox? Box, bool FarFromAgency, bool InForceToday, DateOnly? InForceThrough,
-    Guid? ReplacedByVersionId, DateTime LoadedAtUtc, string? LoadedBy, DateTime? ActivatedAtUtc, string? ActivatedBy);
+    Guid? ReplacedByVersionId, DateTime LoadedAtUtc, string? LoadedBy, DateTime? ActivatedAtUtc, string? ActivatedBy,
+    int? ReportsToRederive = null);
 
 /// <summary>An area of a version, by code.</summary>
 /// <param name="AddressRanges">How many address ranges it has.</param>

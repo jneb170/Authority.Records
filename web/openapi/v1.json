@@ -1952,6 +1952,18 @@
         ],
         "type": "object"
       },
+      "AreaRederiveDto": {
+        "properties": {
+          "reports": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reports"
+        ],
+        "type": "object"
+      },
       "AreaVersionDto": {
         "properties": {
           "activatedAtUtc": {
@@ -2042,6 +2054,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "reportsToRederive": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "status": {
@@ -2828,6 +2847,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "arrestNum": {
             "default": "",
@@ -7861,6 +7886,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "atTimeOfName": {
             "oneOf": [
@@ -13400,6 +13431,16 @@
       },
       "EffectiveAccessDto": {
         "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          },
           "displayName": {
             "type": "string"
           },
@@ -13457,7 +13498,8 @@
           "units",
           "scopesByUnit",
           "permissions",
-          "jurisdictionPowers"
+          "jurisdictionPowers",
+          "affiliation"
         ],
         "type": "object"
       },
@@ -17717,6 +17759,12 @@
             },
             "type": "array"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
+          },
           "awaitsReview": {
             "type": "boolean"
           },
@@ -21124,6 +21172,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
+          },
           "arrestCount": {
             "format": "int32",
             "type": [
@@ -23899,10 +23953,16 @@
           },
           "connectionId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "connectionName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "contentKeptUntilUtc": {
             "format": "date-time",
@@ -23978,6 +24038,16 @@
           },
           "sentBefore": {
             "type": "boolean"
+          },
+          "stateReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerStateReportDto"
+              }
+            ]
           }
         },
         "required": [
@@ -24047,6 +24117,47 @@
           "pageSize",
           "courtOrdersLeftOut",
           "tellsOfCourtOrders"
+        ],
+        "type": "object"
+      },
+      "InterfaceLedgerSource": {
+        "enum": [
+          "Connections",
+          "StateReports",
+          null
+        ]
+      },
+      "InterfaceLedgerStateReportDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sentOn",
+          "standing",
+          "reports"
         ],
         "type": "object"
       },
@@ -38729,6 +38840,16 @@
               "boolean"
             ]
           },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerSource"
+              }
+            ]
+          },
           "to": {
             "format": "date",
             "type": [
@@ -43148,6 +43269,36 @@
         ],
         "type": "object"
       },
+      "RederiveAreasRequest": {
+        "properties": {
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "fromDate",
+          "toDate",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegionAgencyDto": {
         "properties": {
           "agencyId": {
@@ -44968,6 +45119,58 @@
         },
         "required": [
           "networks"
+        ],
+        "type": "object"
+      },
+      "ReportAreaDto": {
+        "properties": {
+          "areaCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "areaName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layerKind": {
+            "type": "string"
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "retro": {
+            "type": "boolean"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "layerKind",
+          "layerName",
+          "versionId",
+          "effectiveOn",
+          "method",
+          "retro",
+          "areaCode",
+          "areaName"
         ],
         "type": "object"
       },
@@ -50295,6 +50498,24 @@
         ],
         "type": "object"
       },
+      "SetUserAffiliationRequest": {
+        "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          }
+        },
+        "required": [
+          "affiliation"
+        ],
+        "type": "object"
+      },
       "SetUserRolesRequest": {
         "properties": {
           "roles": {
@@ -50795,6 +51016,149 @@
           "prosecutorOfficeId",
           "custodyStatus",
           "charges"
+        ],
+        "type": "object"
+      },
+      "StateReportCountsDto": {
+        "properties": {
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deleted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "isZeroReport": {
+            "type": "boolean"
+          },
+          "new": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "noAnswer": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "changed",
+          "deleted",
+          "held",
+          "noAnswer",
+          "rejected",
+          "isZeroReport"
+        ],
+        "type": "object"
+      },
+      "StateReportStandingDto": {
+        "properties": {
+          "fileTakenUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "$ref": "#/components/schemas/StateReportStep"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "step",
+          "sentOn",
+          "fileTakenUtc",
+          "problem",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "StateReportStep": {
+        "enum": [
+          "Preparing",
+          "NotPrepared",
+          "NothingToSend",
+          "ToSend",
+          "NotRecorded",
+          "AwaitingState",
+          "Answered"
+        ]
+      },
+      "StateReportsDto": {
+        "properties": {
+          "lastSent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportStandingDto"
+              }
+            ]
+          },
+          "moreUnfinished": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pastDueMonths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unfinished": {
+            "items": {
+              "$ref": "#/components/schemas/StateReportStandingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "unfinished",
+          "moreUnfinished",
+          "lastSent",
+          "pastDueMonths"
         ],
         "type": "object"
       },
@@ -54382,6 +54746,13 @@
         ],
         "type": "object"
       },
+      "UserAffiliation": {
+        "enum": [
+          "Agency",
+          "NonAgency",
+          null
+        ]
+      },
       "UserAgencyOptionDto": {
         "properties": {
           "canGrant": {
@@ -54427,6 +54798,16 @@
       },
       "UserRoleAssignmentsDto": {
         "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          },
           "assignments": {
             "items": {
               "$ref": "#/components/schemas/RoleAssignmentDto"
@@ -54452,7 +54833,8 @@
           "userId",
           "today",
           "standingRoles",
-          "assignments"
+          "assignments",
+          "affiliation"
         ],
         "type": "object"
       },
@@ -59789,6 +60171,48 @@
         ]
       }
     },
+    "/api/v1/area-layers/{id}/rederive": {
+      "post": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. For a mistake in a boundary file, put right by putting another version in force from a past date: that alone moves no report. fromDate and toDate are the first and last day the reports happened, and reason, required, is up to 500 characters. 202: it is done in the background, within seconds for a few thousand reports, and what each report said before is kept. reports is how many of them you can see; those you cannot are gone over too and not counted. One at a time for a layer (422 area.rederive-waiting); 422 area.rederive-none-in-force when the layer has no boundaries in force yet. Refused in the demo (422 area.rederive-demo). Audited, with the reason.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RederiveAreasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaRederiveDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "summary": "Work out again which area the reports of some days are in, by the boundaries as they are now",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
     "/api/v1/area-layers/{id}/versions": {
       "get": {
         "description": "Needs location.read. Another agency's layer is a 404. The version in force on a day is the latest one put in force whose effectiveOn is not after that day. status is Draft, Active (the one put in force with the latest date) or Superseded; one replaced by another of the same date (replacedByVersionId) is in force on no day. farFromAgency says that its areas lie more than 100 km from the map start the agency has set; false when it has set none.",
@@ -59960,7 +60384,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have: reportsToRederive says how many of those you can see a re-derive would place by this version. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -63065,7 +63489,7 @@
     },
     "/api/v1/audit/entries/search": {
       "post": {
-        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. An entry of a search is withheld for any record the search found, not only for the one it names (recordRestricted). An entry about a sealed record, of a search that found one, or of somebody else's list or export that held one that was sealed by then (with every other entry of that request) or read of this log by the number of one, says to anybody but a custodian of records only who, when, from where and the kind of act: its recordType is \"Sealed record\", its actionType the category, it has no number, link or correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, possible duplicate or proposed update of it, protected or not), every change to a location, its lock's and the refused ones filed under one included (a home can be named for who lives there), and every search or list of names or locations with nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of names or locations shows no record and is found by no recordNumber. Entries only a protected name or its place gets are not listed to that caller. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or action that only a sealed record's rows have.",
+        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. An entry of a search is withheld for any record the search found, not only for the one it names (recordRestricted). An entry about a sealed record, of a search that found one, or of somebody else's list or export that held one that was sealed by then (with every other entry of that request) or read of this log by the number of one, says to anybody but a custodian of records only who, when, from where and the kind of act: its recordType is \"Sealed record\", its actionType the category, it has no number, link or correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, possible duplicate or proposed update of it, protected or not), every change to a location, its lock's and the refused ones filed under one included (a home can be named for who lives there), and every search or list of names or locations with nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of names or locations shows no record and is found by no recordNumber. Entries only a protected name or its place gets are not listed to that caller. Who marked a record Sensitive or Internal, when, and who is on its access list are not listed to a caller who took part in the record and whose role does not open such records, but for a mark they applied or lifted themselves, and what those entries say is withheld from one who opens it only by its access list, its case or a task on the case (recordRestricted). What an outside system says of the agency's own records (a jail, of an arrest) is not listed to a caller who is not told of court orders, unless it waits for a person, is a test, or was refused as of a type the connection does not take. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or action that only a sealed record's rows have.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -78272,7 +78696,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why; and one per monthly report to the state (a NIBRS submission), which names no record. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out. source=Connections or StateReports keeps the lines of one store. A line of a monthly report to the state has stateReport, and neither connectionId nor a record: its id is the submission's, atUtc is when it was recorded as sent (or its file taken out, while nobody has recorded that), and from and to find it by the day it was sent on. outcome is NotConfirmed until the state answers anything of it, then Sent, or Refused once it is withdrawn. stateReport.reports, how many reports it holds, is null unless the caller holds nibrs.report.",
         "parameters": [
           {
             "in": "query",
@@ -78333,6 +78757,13 @@
             "name": "sentBefore",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceLedgerSource"
             }
           }
         ],
@@ -78712,6 +79143,27 @@
           }
         },
         "summary": "Process one held or failed message again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/state-reports": {
+      "get": {
+        "description": "Needs interface.read. The agency's NIBRS submissions, which a person sends and no connection does, read from their own store and naming no record. unfinished: those being prepared, that could not be, that have nothing in them to send, that wait to be sent, and that the state has not answered all of; what waits for the state after the others, each the newest first, at most 5 (moreUnfinished counts the rest). lastSent: the one sent last, by the day recorded. pastDueMonths: the months (YYYY-MM) whose due day has passed with none recorded as sent. reports and problem are null unless the caller holds nibrs.report, who may open the submissions themselves at /nibrs/submissions.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateReportsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How the monthly reports to the state stand",
         "tags": [
           "Interfaces"
         ]
@@ -84496,6 +84948,41 @@
         ]
       }
     },
+    "/api/v1/personnel/{userId}/affiliation": {
+      "put": {
+        "description": "Agency, NonAgency (a contractor, a vendor's technician, another agency's officer), or null to take back what was said. In this agency alone, and read with GET /personnel/{userId}/roles and a person's access. It gives and takes no access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without one. 404 for a person you don't manage or who is not of this agency. Of two changes at once the later one stands; 422, refused, when other changes to the agency's people or roles kept it waiting too long.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserAffiliationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Say whether a person is agency personnel",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
     "/api/v1/personnel/{userId}/assignments": {
       "get": {
         "description": "version is the same on each: that of all the user's assignments together. Send it back as expectedVersion to end or cancel one.",
@@ -84608,7 +85095,7 @@
     },
     "/api/v1/personnel/{userId}/roles": {
       "get": {
-        "description": "standingRoles are held for good in every agency of theirs (PUT /users/{id}/roles changes them); assignments are the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an assignment. 404 for a person you don't manage or who is not of this agency.",
+        "description": "standingRoles are held for good in every agency of theirs (PUT /users/{id}/roles changes them); assignments are the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). 404 for a person you don't manage or who is not of this agency.",
         "parameters": [
           {
             "in": "path",
@@ -90637,7 +91124,7 @@
     },
     "/api/v1/users/{id}/access": {
       "get": {
-        "description": "heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
+        "description": "heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them; affiliation whether they are agency personnel (Agency or NonAgency, null while nobody has said), which gives no access. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
         "parameters": [
           {
             "in": "path",

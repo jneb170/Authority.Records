@@ -121,10 +121,16 @@ public sealed class RecordVisibilityCoverageTests
         // are applied by WhereVisibleTo, so a read that does not apply it decides (a rule's check, answering with a code) or
         // is listed below.
         "EvidenceItems",
+        // Roadmap 1.12 PR 6a (D20): the areas a report is in, and what they were before a re-derive, carry only the Agency filter. They say
+        // where the report happened, so they are read by the id of a report the caller was found to see, or counted among those.
+        "ReportAreaStamps", "ReportAreaStampHistory",
     ];
 
-    /// <summary>A use of one of the sets; not the constants class of the same name (<c>Domain.Common.CaseFilings.Draft</c>).</summary>
-    private static readonly Regex SetUse = new(@"(?<!\bCommon)\.(" + string.Join('|', RestrictableSets) + @")\b", RegexOptions.Compiled);
+    /// <summary>
+    /// A use of one of the sets; not the constants class of the same name (<c>Domain.Common.CaseFilings.Draft</c>), nor the entity
+    /// (<c>Domain.Entities.Areas.ReportAreaStampHistory</c>).
+    /// </summary>
+    private static readonly Regex SetUse = new(@"(?<!\b(?:Common|Entities\.Areas))\.(" + string.Join('|', RestrictableSets) + @")\b", RegexOptions.Compiled);
 
     private static readonly Regex Applies = new(@"\b(WhereVisibleTo|WhereRestrictionsAllow|WhereReadableDeletedOrNot|ReadExpired|ReadHeld)\s*\(", RegexOptions.Compiled);
 
@@ -263,6 +269,14 @@ public sealed class RecordVisibilityCoverageTests
         // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
         // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
+        // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
+        ["Geofile/ReportAreaStamper.cs"] = 3,
+        ["Geofile/ReportStampWork.cs"] = 4,
+        // By the id of a report its own handler read through its visibility filter; the counts apply WhereVisibleTo.
+        ["Geofile/ReportAreaReader.cs"] = 1,
+        // How many reports other boundaries would move, and how many a re-derive goes over: counted by ReportAreaReader.CountVisibleAsync.
+        ["Geofile/AreaVersionRequests.cs"] = 1,
+        ["Geofile/AreaStampRequests.cs"] = 1,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>

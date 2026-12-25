@@ -126,7 +126,9 @@ const DEFAULT_PAGES = [
     { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
     { route: '/app/incidents' },
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], as: 'incident' },
+    // Its empty parts are folded into "Not on this report" (roadmap 4.13); then with one opened from the Sections menu.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
@@ -288,10 +290,11 @@ const DEFAULT_PAGES = [
     // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
     { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
     { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
-    // What was sent to other systems (roadmap 1G.0 PRs 14 and 15), a line of each kind opened, and its print. The demo's
+    // What was sent to other systems (roadmap 1G.0 PRs 14 to 16), a line of each kind opened, a monthly report to the state among them, and its print. The demo's
     // arrests for the simulated jail (Demo/DemoCountyJail.cs) are sent and held back half a minute after the start.
-    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="rowheader"] a' },
-    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("Sent") [role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What was sent")', as: 'line of one sent' },
+    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="row"]:has-text("Arrest for booking") [role="rowheader"] a' },
+    { route: '/app/admin/interfaces/ledger?source=StateReports', clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What it holds")', as: 'line of a report to the state' },
+    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("Arrest for booking"):has-text("Sent") [role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What was sent")', as: 'line of one sent' },
     { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("No date of birth") [role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'line of one held back' },
     { route: '/app/admin/interfaces/ledger', admin: true, clicks: ['button:has-text("Print the list")'], waitFor: '[role="dialog"]', as: 'ledger print dialog' },
     // The simulated jail's connection (roadmap 1G.0 PR 15), and the rule that says what it is sent.

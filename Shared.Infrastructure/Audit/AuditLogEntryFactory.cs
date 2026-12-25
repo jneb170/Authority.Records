@@ -743,6 +743,13 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata(
                     areas.Change == AreaVersionChanges.Activated ? "Warning" : "Information", AreaLayerRecordType, "Version" + areas.Change,
                     Truncate(DescribeAreaVersion(areas, tokenizer), AuditMessageMaxLength));
+            case ReportsFirstStampedDomainEvent stamped:
+                return new AuditLogMetadata("Information", AreaLayerRecordType, "ReportsStamped", Truncate(
+                    $"The agency's reports were given their areas of layer \"{Scrubbed(stamped.LayerName, tokenizer)}\" for the first time.",
+                    AuditMessageMaxLength));
+            case ReportAreasRederiveRequestedDomainEvent rederive:
+                // Figures by area that were given out before may read otherwise after it.
+                return new AuditLogMetadata("Warning", AreaLayerRecordType, "ReportAreasRederived", Truncate(DescribeRederive(rederive, tokenizer), AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
@@ -1865,6 +1872,12 @@ internal static partial class AuditLogEntryFactory
             // The name last: of the row's text, only the end of a long one is ever cut off.
             + $"File of {areas.FileBytes.ToString(CultureInfo.InvariantCulture)} bytes, SHA-256 {areas.FileSha256}, named \"{Scrubbed(areas.FileName, tokenizer)}\".";
     }
+
+    /// <summary>The reason last, since only the end of a long row is ever cut off.</summary>
+    private static string DescribeRederive(ReportAreasRederiveRequestedDomainEvent rederive, IAuditIdentifierTokenizer tokenizer) =>
+        $"The areas of layer \"{Scrubbed(rederive.LayerName, tokenizer)}\" are worked out again for the reports of "
+        + $"{rederive.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} to {rederive.ToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}. "
+        + $"Reason: {Scrubbed(rederive.RederiveReason, tokenizer)}";
 
     /// <summary>Whether a change moved who can change or see the field's answers.</summary>
     private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>

@@ -192,7 +192,8 @@ async function checkVisitorFlow() {
         throw new Error(`the list of what was sent did not open${await reactProblem(t.page)}`);
       });
       await settleReact(t.page);
-      const line = t.page.locator('[role="rowheader"] a').first();
+      // The jail's lines: the monthly reports to the state stand in the same list, and are there from the seed.
+      const line = t.page.locator('[role="row"]:has-text("Arrest for booking") [role="rowheader"] a').first();
       let shown = await line.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
       for (let i = 0; i < 8 && !shown; i++) {
         await t.page.reload({ waitUntil: 'load' });

@@ -1,16 +1,19 @@
+using System.Text.Json.Serialization;
 using MediatR;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles.Commands.AssignRole;
 using Modules.Records.Application.Roles.Commands.CancelRoleAssignment;
 using Modules.Records.Application.Roles.Commands.EndRoleAssignment;
 using Modules.Records.Application.Roles.Commands.RevokeRoleAssignment;
 using Modules.Records.Application.Roles.Queries.GetUserRoleAssignments;
+using Modules.Records.Application.Users.Commands.SetUserAffiliation;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The roles given to the agency's people for dates (roadmap 1.3R PR 5b): a person's roles in the agency, giving one from a day to a
-/// day, and ending, revoking or cancelling it. Every route needs <c>admin.users</c>; the requests decide everything, and these routes
-/// add no rule of their own. Who holds a role is <c>GET /roles/{role}/holders</c> (<see cref="RoleApiEndpoints"/>).
+/// day, and ending, revoking or cancelling it; and whether the person is agency personnel (PR 5c). Every route needs <c>admin.users</c>;
+/// the requests decide everything, and these routes add no rule of their own. Who holds a role is <c>GET /roles/{role}/holders</c> (<see cref="RoleApiEndpoints"/>).
 /// </summary>
 public static class RoleAssignmentApiEndpoints
 {
@@ -34,7 +37,8 @@ public static class RoleAssignmentApiEndpoints
                 + "the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is "
                 + "Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for "
                 + "good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an "
-                + "assignment. 404 for a person you don't manage or who is not of this agency.");
+                + "assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). 404 for a "
+                + "person you don't manage or who is not of this agency.");
 
         personnel.MapPost("/{userId:guid}/roles", async (Guid userId, AssignRoleRequest body, ISender sender, CancellationToken ct) =>
                 TypedResults.Created((string?)null, await sender.Send(
@@ -48,6 +52,18 @@ public static class RoleAssignmentApiEndpoints
                 + " 400 for a key that is not one of the agency's roles; 422, role-retired, for a retired one; 422 for days that can't be "
                 + "given (role-assignment.past-start) or on which they already have the role by an assignment (role-assignment.overlap). "
                 + "404 for a person you don't manage or who is not of this agency.");
+
+        personnel.MapPut("/{userId:guid}/affiliation", async (Guid userId, SetUserAffiliationRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new SetUserAffiliationCommand(userId, body.Affiliation), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Say whether a person is agency personnel")
+            .WithDescription("Agency, NonAgency (a contractor, a vendor's technician, another agency's officer), or null to take back what was "
+                + "said. In this agency alone, and read with GET /personnel/{userId}/roles and a person's access. It gives and takes no "
+                + "access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without "
+                + "one. 404 for a person you don't manage or who is not of this agency. Of two changes at once the later one stands; 422, refused, "
+                + "when other changes to the agency's people or roles kept it waiting too long.");
 
         var assignments = api.MapGroup("/role-assignments").WithTags("Role assignments");
 
@@ -79,6 +95,12 @@ public static class RoleAssignmentApiEndpoints
 /// <summary>Body of <c>POST /api/v1/personnel/{userId}/roles</c>: the role's key and its days; <c>endsOn</c>, the last one, left out for good.</summary>
 /// <param name="ConfirmRestrictedAccess">Confirms the restricted access the role holds (roadmap 1.3R, R10).</param>
 public sealed record AssignRoleRequest(string? Role, DateOnly? StartsOn, DateOnly? EndsOn = null, bool ConfirmRestrictedAccess = false);
+
+/// <summary>
+/// Body of <c>PUT /api/v1/personnel/{userId}/affiliation</c>: null takes back what was said, so an empty body, which would read as null,
+/// is refused.
+/// </summary>
+public sealed record SetUserAffiliationRequest([property: JsonRequired] UserAffiliation? Affiliation);
 
 /// <summary>Body of <c>POST /api/v1/role-assignments/{id}/end</c>: the last day, and the version the list returned.</summary>
 public sealed record EndRoleAssignmentRequest(DateOnly? EndsOn, long ExpectedVersion);

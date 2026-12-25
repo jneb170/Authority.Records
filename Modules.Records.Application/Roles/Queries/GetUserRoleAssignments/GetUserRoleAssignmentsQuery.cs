@@ -10,8 +10,9 @@ namespace Modules.Records.Application.Roles.Queries.GetUserRoleAssignments;
 
 /// <summary>
 /// The roles of one of the agency's people there (roadmap 1.3R PR 5b): their standing roles, held in every agency of theirs on every
-/// day, and every role assigned to them in this agency for dates, what is over, revoked or cancelled included. A user the caller does
-/// not manage, or who is not of the agency, is "User not found.".
+/// day, and every role assigned to them in this agency for dates, what is over, revoked or cancelled included; and whether they are
+/// agency personnel (PR 5c), which whoever manages them sets. A user the caller does not manage, or who is not of the agency, is "User
+/// not found.".
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -20,11 +21,13 @@ public sealed record GetUserRoleAssignmentsQuery(Guid UserId) : IRequest<UserRol
 /// <summary>A person's roles in the agency.</summary>
 /// <param name="Today">Today in the agency's time zone, which each <see cref="RoleAssignmentDto.State"/> is told by.</param>
 /// <param name="Assignments">Latest start first.</param>
+/// <param name="Affiliation">Whether they are agency personnel (R27, CJIS IA-4(4)); null while nobody has said.</param>
 public sealed record UserRoleAssignmentsDto(
     Guid UserId,
     DateOnly Today,
     IReadOnlyList<StandingRoleDto> StandingRoles,
-    IReadOnlyList<RoleAssignmentDto> Assignments);
+    IReadOnlyList<RoleAssignmentDto> Assignments,
+    UserAffiliation? Affiliation);
 
 /// <summary>A role held for good, in every agency of the person's.</summary>
 /// <param name="IsRetired">The agency retired it: it grants nothing there.</param>
@@ -95,6 +98,7 @@ public sealed class UserRoleReading(
     IRoleAssignments assignments,
     IAgencyRolePermissions roles,
     IUserOrganization organization,
+    IUserAffiliations affiliations,
     IUserLookupService names)
 {
     public async Task<UserRoleAssignmentsDto> ReadAsync(Guid agencyId, UserRoleAccount user, CancellationToken cancellationToken)
@@ -116,7 +120,8 @@ public sealed class UserRoleReading(
                 return new RoleAssignmentDto(a.Id, a.Role, roles.NameOf(agencyId, a.Role), !active.Contains(a.Role), a.StartsOn, a.EndsOn,
                     StateOf(a, today), people.GetValueOrDefault(a.AssignedByUserId), a.AssignedAtUtc,
                     changedBy is { } by ? people.GetValueOrDefault(by) : null, changedAt, a.Version);
-            }).ToList());
+            }).ToList(),
+            await affiliations.GetAsync(agencyId, user.UserId, cancellationToken));
     }
 
     private static (Guid? By, DateTime? AtUtc) ChangeOf(RoleAssignmentDetails a) =>

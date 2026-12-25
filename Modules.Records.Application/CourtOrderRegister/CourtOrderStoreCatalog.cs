@@ -286,6 +286,9 @@ public static class CourtOrderStoreCatalog
         Row("CallIncidentLinks", CourtOrderStoreClass.Link).GoesWith("IncidentId", Incidents).GoesWith("CallId", "CallsForService"),
         Row("NameInvolvements", CourtOrderStoreClass.Link, null, "DescriptionAtTime").GoesWith("OwnerId", Reports).RefersTo("NameId"),
         Row("LocationInvolvements", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
+        // The area each report is in, and what that was before a re-derive (roadmap 1.12, D30): the report's place and day, so they go with it.
+        Row("ReportAreaStamps", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
+        Row("ReportAreaStampHistory", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
         Row("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description").GoesWith("OwnerId", Reports).RefersTo("OwnerNameId"),
         Row("PropertyInvolvementDrugs", CourtOrderStoreClass.Link).GoesWith("PropertyInvolvementId", "PropertyInvolvements"),
         Row("PropertyReportItemNumbers", CourtOrderStoreClass.Link).GoesWith("OwnerId", Reports),
@@ -554,6 +557,8 @@ public static class CourtOrderStoreCatalog
         // agency drew, never a record or who lives there; which location is in which is a table of its own, classed as the location's.
         new("AreaLayers", CourtOrderStoreClass.NoPersonData),
         new("AreaLayerVersions", CourtOrderStoreClass.NoPersonData),
+        // That reports were given their areas of a layer, and of which days (D21, D22): no report, and why it was asked for is in the audit log alone.
+        new("AreaStampRuns", CourtOrderStoreClass.NoPersonData),
         new("Areas", CourtOrderStoreClass.NoPersonData),
         new("AreaAddressRanges", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.

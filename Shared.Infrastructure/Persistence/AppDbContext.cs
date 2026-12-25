@@ -168,6 +168,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>();
     public DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue
         => Set<Modules.Records.Application.Geofile.AreaWorkQueueEntry>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStamp> ReportAreaStamps => Set<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory> ReportAreaStampHistory
+        => Set<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaStampRun> AreaStampRuns => Set<Modules.Records.Domain.Entities.Areas.AreaStampRun>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
@@ -276,6 +280,18 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <inheritdoc />
     public void DetachAllTracked() => ChangeTracker.Clear();
+
+    /// <inheritdoc />
+    public async Task SaveReportAreasAsync(
+        IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports,
+        Func<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>, CancellationToken, Task> stage, CancellationToken cancellationToken)
+    {
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        await ReportAreaStamping.LockAsync(this, reports.Select(r => r.OwnerId), cancellationToken);
+        await stage(Database.IsNpgsql() ? await ReportRowLock.HoldThoseThereAsync(this, reports, cancellationToken) : reports, cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
 
     /// <inheritdoc />
     public void SetCommandTimeout(TimeSpan timeout) => Database.SetCommandTimeout(timeout);
@@ -821,6 +837,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
         // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
         await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
+        // Roadmap 1.12 (D19): the reports this save creates or moves, which are given their areas once they are written (below).
+        var reportsToStamp = await ReportAreaStamping.CollectAsync(this, TryGetCurrentTenantId(), cancellationToken);
         // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work"; a new row is
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
@@ -923,7 +941,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         var restrictionsTouched = RecordRestrictionStamper.Collect(this, TryGetCurrentUserId() is not null);
         // Roadmap 1.20 (D31): what is added about evidence holds the report it names, in the same transaction.
         var evidenceReports = EvidenceReportLock.Collect(this);
-        var ownTransaction = (restrictionsTouched.Any || evidenceReports.Count > 0) && Database.CurrentTransaction is null
+        var ownTransaction = (restrictionsTouched.Any || evidenceReports.Count > 0 || reportsToStamp.Count > 0) && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken)
             : null;
         int result;
@@ -939,6 +957,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await RecordRestrictionStamper.ApplyAsync(
                     this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), WriteAsync, CancellationToken.None);
             }
+            if (reportsToStamp.Count > 0)
+                await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
         }
@@ -1846,6 +1866,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Agency, a => !IsAgencyScoped || a.AgencyId == CurrentAgencyId);
         modelBuilder.Entity<Modules.Records.Application.Geofile.AreaWorkQueueEntry>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, q => q.JurisdictionId == CurrentTenantId);
+        // The areas each report is in and what they were before a re-derive (D19, D22). Who may see the report is asked of the report (D20).
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>()
+            .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.

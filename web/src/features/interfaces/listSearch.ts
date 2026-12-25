@@ -74,6 +74,8 @@ const keysOf = <K extends string>(labels: Record<K, unknown>) => Object.keys(lab
 
 /** What was sent and held back (PR 14): codes, ids and days, never a record's number. `item`: the line that is open. */
 export const ledgerSearch = z.object({
+  /** Only the monthly reports to the state (PR 16): no connection, no reason and nothing held back is theirs. */
+  source: z.literal('StateReports').optional().catch(undefined),
   connection: z.guid().optional().catch(undefined),
   outcome: z.enum(keysOf<LedgerOutcome>(outcomeLabels)).optional().catch(undefined),
   reason: z.enum(keysOf<WithheldReason>(reasonLabels)).optional().catch(undefined),

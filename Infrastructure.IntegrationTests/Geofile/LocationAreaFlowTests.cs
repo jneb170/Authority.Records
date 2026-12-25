@@ -1,6 +1,4 @@
-using System.Text;
 using Infrastructure.IntegrationTests.Common;
-using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -10,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
-using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
@@ -28,68 +25,9 @@ namespace Infrastructure.IntegrationTests.Geofile;
 /// Which areas each location is in (roadmap 1.12 PR 5b, D18) through the real pipeline: what the worker stores is what the location's page
 /// is told, per agency, on a shared location that is never written; again after the location or the version in force changes.
 /// </summary>
-public sealed class LocationAreaFlowTests : MasterIndexHarness
+public sealed class LocationAreaFlowTests : AreaFlowHarness
 {
     private static readonly DateOnly Past = new(2025, 1, 1), Later = new(2025, 7, 1), Ahead = new(2099, 1, 1);
-
-    private AreaWorkMemory _memory = new();
-
-    public LocationAreaFlowTests()
-    {
-        UserNames[UserA] = "Avery Admin";
-        ActAs(UserA, AgencyA);
-    }
-
-    /// <summary>Beats side by side, a tenth of a degree wide, from <paramref name="west"/> and from latitude 33.</summary>
-    private static byte[] Shapes(double west, params string[] codes) => Encoding.UTF8.GetBytes(
-        "{\"type\":\"FeatureCollection\",\"features\":[" + string.Join(',', codes.Select((code, n) =>
-        {
-            var (w, e) = (Math.Round(west + n * 0.1, 1), Math.Round(west + n * 0.1 + 0.1, 1));
-            return FormattableString.Invariant(
-                $"{{\"type\":\"Feature\",\"properties\":{{\"BEAT\":\"{code}\",\"NAME\":\"Beat {code}\",\"DIST\":\"D1\"}},\"geometry\":{{\"type\":\"Polygon\",\"coordinates\":[[[{w},33],[{e},33],[{e},33.1],[{w},33.1],[{w},33]]]}}}}");
-        })) + "]}");
-
-    private const string Streets = "StreetName,StreetType,FromNumber,ToNumber,Side,City,Zip,AreaCode\n";
-
-    private async Task<Guid> LayerAsync(string name = "Patrol beats", string kind = AreaLayerKinds.Beat) =>
-        (await Send(new CreateAreaLayerCommand(kind, name, null, false))).Id;
-
-    private async Task<Guid> InForceAsync(Guid layerId, DateOnly on, byte[] file)
-    {
-        var draft = await Send(new ImportAreaVersionCommand(layerId, on, "GeoJson", "beats.geojson", file, "BEAT", "NAME", "DIST"));
-        return (await Send(new ActivateAreaVersionCommand(layerId, draft.Version.Id))).Id;
-    }
-
-    private async Task<Guid> InForceAsync(Guid layerId, DateOnly on, string lines)
-    {
-        var draft = await Send(new ImportAreaVersionCommand(layerId, on, "AddressRanges", "ranges.csv", Encoding.UTF8.GetBytes(Streets + lines)));
-        return (await Send(new ActivateAreaVersionCommand(layerId, draft.Version.Id))).Id;
-    }
-
-    private async Task<Guid> PlaceAsync(string number, double? longitude, string? zip = "75074", Guid? stateId = null)
-    {
-        var recordNumber = await Send(new CreateLocationCommand(
-            "Main St", "Plano", number, StateId: stateId, Zip: zip, Kind: LocationKinds.Address,
-            Latitude: longitude is null ? null : 33.05, Longitude: longitude, CoordinateSource: longitude is null ? null : "Gps"));
-        await using var db = CreateDb();
-        return await db.Locations.Where(l => l.RecordNumber == recordNumber).Select(l => l.Id).SingleAsync();
-    }
-
-    /// <summary>One pass of the worker, as the host runs it: with no signed-in user.</summary>
-    private async Task<AreaWorkPass> RunWorkerAsync(DateTime? nowUtc = null)
-    {
-        var (user, agency, _) = Acting;
-        ActAs(Guid.Empty, Guid.Empty);
-        try
-        {
-            await using var db = CreateDb();
-            return await AreaWork.RunAsync(db, JurisdictionId, nowUtc ?? DateTime.UtcNow, _memory, default);
-        }
-        finally
-        {
-            ActAs(user, agency);
-        }
-    }
 
     private static (int Layers, int Queued, int Written, int Failed) Counts(AreaWorkPass pass) => (pass.LayersPlaced, pass.Queued, pass.Written, pass.Failures.Count);
 
@@ -205,7 +143,8 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         async Task<int> ChangeRowsAsync()
         {
             await using var db = CreateDb();
-            return await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync();
+            // But the layers' own: each says once that the agency's reports have their areas of it.
+            return await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync(r => r.RecordType != "AreaLayer");
         }
     }
 
@@ -368,7 +307,7 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         Assert.Equal(0, await db.AreaWorkQueue.CountAsync());
 
         await db.LocationAreaAssignments.ExecuteDeleteAsync();
-        _memory = new();
+        Memory = new();
         Assert.Equal((1, 0, count, 0), Counts(await RunWorkerAsync()));
         Assert.Equal(count, await db.LocationAreaAssignments.CountAsync(a => a.AreaCode == "101"));
     }

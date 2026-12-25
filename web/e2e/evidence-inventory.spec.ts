@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { choose, locationId, newVisitor, post, seizedBicycle, storedBicycle, tabTo } from './evidenceHelpers';
-import { fillDateTime, watchForErrors } from './helpers';
+import { fillDateTime, watchForErrors, openPart } from './helpers';
 
 /** Cancels a count of the location a failed run left open: only one can be open there at a time. */
 async function cancelOpenCounts(page: Page, code: string) {
@@ -109,7 +109,7 @@ test('a body camera recording is named on the report, and withdrawn with a reaso
   const noErrors = watchForErrors(officer);
   const { incidentId } = await seizedBicycle(officer);
   await officer.goto(`/app/incidents/${incidentId}`);
-  const card = officer.getByRole('region', { name: 'Digital evidence' });
+  const card = await openPart(officer, 'Digital evidence');
   await card.getByRole('button', { name: 'Add a recording' }).click();
   const form = card.getByRole('form', { name: 'Add a recording' });
   await choose(officer, /Choose the system that holds it/, 'Body-worn camera', true);

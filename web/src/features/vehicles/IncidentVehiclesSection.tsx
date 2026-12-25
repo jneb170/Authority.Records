@@ -23,6 +23,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { textWithheldHint, vehicleRoleHeldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
@@ -67,14 +68,24 @@ export interface IncidentVehiclesSectionProps {
   headingId: string;
   /** On an approved report: whether the user's amendment is open, and whether they may open one. */
   approval?: ApprovalState | undefined;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
 }
 
-export function IncidentVehiclesSection({ incident, settings, headingId, approval }: IncidentVehiclesSectionProps) {
+export function IncidentVehiclesSection({
+  incident,
+  settings,
+  headingId,
+  approval,
+  startAdding = false,
+}: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data, error } = useQuery(incidentVehiclesQuery(incident.id));
   const rules = vehicleReportRules(incident, user, approval);
-  const [adding, setAdding] = useState<'vehicle' | 'property'>();
+  const [adding, setAdding] = useState<'vehicle' | 'property' | undefined>(
+    !startAdding ? undefined : rules.canLink ? 'vehicle' : rules.canAddAsProperty ? 'property' : undefined,
+  );
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const incidentDate = incident.occurredOn
@@ -82,6 +93,12 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
     : undefined;
   const today = todayIn(settings.timeZoneId);
   const dates = { today, incidentDate };
+
+  // The button that opened the dialog is gone when it stood on the card of what is not on the report.
+  const close = () => {
+    setAdding(undefined);
+    focusIfDialogLostIt(() => document.getElementById(headingId));
+  };
 
   const refresh = async () => {
     // The incident's vehicles and property, and the vehicles' own report lists, which name this incident.
@@ -145,9 +162,9 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
         <LinkDialog
           incidentId={incident.id}
           dates={dates}
-          onCancel={() => setAdding(undefined)}
+          onCancel={close}
           onLinked={async (linkedToExisting, title) => {
-            setAdding(undefined);
+            close();
             await refresh();
             setDone(
               linkedToExisting
@@ -166,9 +183,9 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
           recoveredOnly={rules.propertyRecoveredOnly}
           dates={dates}
           onReport={data?.propertyVehicles ?? []}
-          onCancel={() => setAdding(undefined)}
+          onCancel={close}
           onDone={async (text, kind) => {
-            setAdding(undefined);
+            close();
             await refresh();
             await queryClient.invalidateQueries({ queryKey: ['property'] });
             setDone({ kind, text });

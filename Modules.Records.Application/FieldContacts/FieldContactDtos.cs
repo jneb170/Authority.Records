@@ -282,6 +282,9 @@ public sealed record FieldContactDto
 
     /// <summary>Without who or what is on it, as <see cref="FieldContactEntry.ToString"/>.</summary>
     public override string ToString() => $"{nameof(FieldContactDto)} {{ RecordNumber = {RecordNumber} }}";
+
+    /// <summary>The areas the contact is in, a row for each of the agency's layers in use, by the boundaries of its day (roadmap 1.12, D19); empty where <see cref="LocationHidden"/> is for want of location.read.</summary>
+    public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
 }
 
 /// <summary>A person on a contact as its own view shows them; no other answer names more than one (D9).</summary>

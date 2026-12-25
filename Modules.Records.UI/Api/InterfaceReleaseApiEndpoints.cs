@@ -46,25 +46,29 @@ public static class InterfaceReleaseApiEndpoints
 
         interfaces.MapGet("/ledger", (
                 Guid? connectionId, InterfaceLedgerOutcome? outcome, InterfaceWithheldReason? reason, DateOnly? from, DateOnly? to,
-                int? page, int? pageSize, bool? sentBefore, ISender sender, CancellationToken ct) =>
+                int? page, int? pageSize, bool? sentBefore, InterfaceLedgerSource? source, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceLedgerPageQuery(connectionId, outcome, reason, from, to, page ?? 1, pageSize ?? ListPaging.DefaultPageSize,
-                    sentBefore ?? false), ct))
+                    sentBefore ?? false, source), ct))
             .Produces<InterfaceLedgerPageDto>()
             .ProducesValidationProblem()
             .WithSummary("What was sent to other systems and what was held back, newest first")
-            .WithDescription("Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. "
+            .WithDescription("Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why; and one per monthly report to the "
+                + "state (a NIBRS submission), which names no record. "
                 + "Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or "
                 + "Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or "
                 + "that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court "
                 + "orders are not among them, because the caller does not both carry orders out and read the register: for them "
                 + "a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. "
                 + "tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register "
-                + "and carries no order out.");
+                + "and carries no order out. source=Connections or StateReports keeps the lines of one store. A line of a monthly report to the state has stateReport, and neither "
+                + "connectionId nor a record: its id is the submission's, atUtc is when it was recorded as sent (or its file taken out, while nobody has recorded that), and from and to "
+                + "find it by the day it was sent on. outcome is NotConfirmed until the state answers anything of it, then Sent, or Refused once it is withdrawn. stateReport.reports, how many "
+                + "reports it holds, is null unless the caller holds nibrs.report.");
 
         interfaces.MapPost("/ledger/print", async (PrintLedgerRequest? body, ISender sender, CancellationToken ct) =>
             {
                 var report = await sender.Send(new PrintInterfaceLedgerCommand(
-                    body?.ConnectionId, body?.Outcome, body?.Reason, body?.From, body?.To, body?.SentBefore ?? false, body?.Recipient), ct);
+                    body?.ConnectionId, body?.Outcome, body?.Reason, body?.From, body?.To, body?.SentBefore ?? false, body?.Recipient, body?.Source), ct);
                 return TypedResults.File(new RecordReportPdfDocument(report).GeneratePdf(), Pdf, report.FileName);
             })
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
@@ -79,5 +83,5 @@ public static class InterfaceReleaseApiEndpoints
 
     /// <summary>The body of <c>POST /interfaces/ledger/print</c>: the choices of <c>GET /interfaces/ledger</c>.</summary>
     public sealed record PrintLedgerRequest(
-        Guid? ConnectionId, InterfaceLedgerOutcome? Outcome, InterfaceWithheldReason? Reason, DateOnly? From, DateOnly? To, bool? SentBefore, string? Recipient);
+        Guid? ConnectionId, InterfaceLedgerOutcome? Outcome, InterfaceWithheldReason? Reason, DateOnly? From, DateOnly? To, bool? SentBefore, string? Recipient, InterfaceLedgerSource? Source = null);
 }

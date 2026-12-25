@@ -270,6 +270,7 @@ Modules.Records.Application.Geofile.GetAreaLayersQuery	Admin,Analyst,Command,Dis
 Modules.Records.Application.Geofile.GetAreaVersionsQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
 Modules.Records.Application.Geofile.GetAreasQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
 Modules.Records.Application.Geofile.ImportAreaVersionCommand	Admin	administration
+Modules.Records.Application.Geofile.RederiveAreaStampsCommand	Admin	administration
 Modules.Records.Application.Geofile.UpdateAreaLayerCommand	Admin	administration
 Modules.Records.Application.Hotkeys.GetAgencyHotkeysQuery	Admin	administration
 Modules.Records.Application.Hotkeys.UpdateAgencyHotkeysCommand	Admin	administration
@@ -649,6 +650,7 @@ Modules.Records.Application.Users.Commands.CreateUserAccount.CreateUserAccountCo
 Modules.Records.Application.Users.Commands.DeleteUserAccount.DeleteUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.ResetUserAuthenticator.ResetUserAuthenticatorCommand	Admin	administration
 Modules.Records.Application.Users.Commands.ResetUserPassword.ResetUserPasswordCommand	Admin	administration
+Modules.Records.Application.Users.Commands.SetUserAffiliation.SetUserAffiliationCommand	Admin	administration
 Modules.Records.Application.Users.Commands.UnlockUserAccount.UnlockUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.UpdateUserAccount.UpdateUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Queries.GetManageableUsers.GetManageableUsersQuery	Admin	administration
@@ -843,6 +845,7 @@ Modules.Records.Application.Interfaces.Release.PutInterfaceRuleLiveCommand	Admin
 Modules.Records.Application.Interfaces.Release.SaveInterfaceRuleDraftCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.TurnOffInterfaceRuleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveriesQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.GetStateReportsQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveryRecordsPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceSentContentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.SendInterfaceFailuresAgainCommand	Admin	interfaces

@@ -185,6 +185,11 @@ cancelled before it starts; a role given or taken today also ends the person's s
 day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Through the API until
 the person screen (PR 7). Not yet: standing roles are not per agency (PR 8a).
 
+**Agency or non-agency personnel (1.3R PR 5c, CJIS IA-4(4)).** Each agency marks each of its people as its own personnel or not
+(`IUserAffiliations`, `UserAgencyAttributes` in the accounts database; unset until somebody says). `admin.users` sets it through the API,
+never one's own; it shows with a person's roles and effective access. It decides nothing about access: do not read it in a check. It
+goes when the person leaves the agency.
+
 **The last administrator, over time (1.3R PR 5b).** An agency that has an administrator on a day, today or later, keeps one on it
 (`LastAdministratorRule`): whatever takes away a standing role, an assignment, an account, a membership or what a role grants asks it,
 a Super user's changes and the configuration import included, and is refused with the first day that would have none. Such changes take

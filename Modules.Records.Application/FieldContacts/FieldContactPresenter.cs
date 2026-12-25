@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
@@ -110,6 +111,7 @@ public sealed partial class FieldContactPresenter(
             Version = contact.ContentVersion,
             Steps = steps,
             Retention = await RetentionOfAsync(contact, queue == FieldContactRetentionView.Expired, settings, screen, cancellationToken),
+            Areas = await ReportAreaReader.OfReportAsync(db, FieldContact.RecordType, contact.Id, cancellationToken),
         };
     }
 
