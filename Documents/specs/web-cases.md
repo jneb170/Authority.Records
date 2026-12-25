@@ -355,7 +355,8 @@ the unsaved-changes guard while a form has input.
 - A filing with `namesHiddenArrest` shows the classic sentence and no action.
 - **A defendant the user may not see by name** (`nameWithheld`, roadmap 1.27; `filingDefendants.ts`) is shown by the pseudonym. The form offers them by
   their arrest, which then goes with them, or as the filing's own defendant, and sends `defendantNameId: null`. On a draft against them nobody else
-  is offered, and the form says why. Who may see the name sees the pseudonym beside it, there and on the case's arrests.
+  is offered, and the form says why. On a refiling only the returned filing's own arrest goes with them:
+  another protected person's arrest names that person. Who may see the name sees the pseudonym beside it, there and on the case's arrests.
 
 ### Module switched off
 

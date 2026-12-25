@@ -42,12 +42,13 @@ export const defendantOf = (filing: CaseFiling): string =>
   filing.nameWithheld ? ownDefendant : filing.defendantNameId;
 
 /**
- * The arrest can go with the chosen defendant: theirs, or of no one named. Whether an arrest of someone the user may not
- * see by name is of the filing's own defendant, only the server knows.
+ * The arrest can go with the chosen defendant: theirs, or of no one named. Only the server knows whether an arrest of someone the
+ * user may not see by name is of the filing's own defendant: it says so of a draft's. A refiling goes against whoever is
+ * arrested, so there only the arrest the returned filing has fits its defendant, and any other is chosen as its own person.
  */
-export function canGoWith(a: FilingArrest, defendant: string): boolean {
+export function canGoWith(a: FilingArrest, defendant: string, filing?: CaseFiling, isEdit = false): boolean {
   if (onlyKnownBy(defendant) !== undefined) return a.arrestId === onlyKnownBy(defendant);
-  if (defendant === ownDefendant) return a.nameWithheld === true || !a.nameId;
+  if (defendant === ownDefendant) return a.nameWithheld ? isEdit || a.arrestId === filing?.arrestId : !a.nameId;
   return a.nameWithheld ? !defendant : !a.nameId || !defendant || a.nameId === defendant;
 }
 

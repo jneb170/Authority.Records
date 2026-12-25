@@ -763,7 +763,8 @@ internal static class AuditLogQueryExecutor
         List<Guid> PartIds(string type) => parts.Where(r => r.RecordType == type).Select(r => r.AggregateId).Distinct().ToList();
         var caseIds = PartIds(AuditSubjects.Case);
         var taskOrActivityIds = PartIds(AuditSubjects.CaseTask).Concat(PartIds(AuditSubjects.CaseActivity)).ToList();
-        var filingIds = PartIds(AuditSubjects.CaseFiling);
+        // A filing's change row is typed Case too, and that of one moved to another name (NameLinkMovedDomainEvent) has no incident in it.
+        var filingIds = PartIds(AuditSubjects.CaseFiling).Concat(caseIds).ToList();
         var narrativeIds = PartIds(AuditSubjects.Narrative);
         var involvementIds = PartIds(AuditSubjects.Involvement);
         var mugshotIds = PartIds(AuditSubjects.Mugshot);

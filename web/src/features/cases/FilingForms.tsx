@@ -289,7 +289,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
   const asks = formState.isDirty && !sending;
   const guard = useUnsavedGuard(formState.isDirty, { shouldBlock: () => asks, beforeUnload: () => asks });
   // The arrests of the chosen defendant, and those of no one on the list (CaseFilingsSection.DetailsForm).
-  const arrests = data.arrests?.filter((a) => canGoWith(a, defendant));
+  const arrests = data.arrests?.filter((a) => canGoWith(a, defendant, filing, kind === 'edit'));
   const defendants = defendantOptions(data, filing, kind === 'edit');
 
   const chooseDefendant = (chosenDefendant: string) => {
@@ -301,7 +301,8 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     setValue('defendant', chosenDefendant, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     // An arrest of someone else no longer fits (CaseFilingsSection.DefendantChanged).
     const arrest = data.arrests?.find((a) => a.arrestId === form.getValues('arrest'));
-    if (arrest && !canGoWith(arrest, chosenDefendant)) setValue('arrest', '', { shouldDirty: true });
+    if (arrest && !canGoWith(arrest, chosenDefendant, filing, kind === 'edit'))
+      setValue('arrest', '', { shouldDirty: true });
   };
   const chooseArrest = (id: string) => {
     setValue('arrest', id, { shouldDirty: true });
@@ -309,9 +310,10 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     const arrest = data.arrests?.find((a) => a.arrestId === id);
     if (!arrest) return;
     const person = arrested(arrest);
-    // The filing's own defendant, not shown by name, stays: the server says whether the arrest is theirs.
-    if (person && !(arrest.nameWithheld && form.getValues('defendant') === ownDefendant))
-      setValue('defendant', person, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    // The filing's own defendant, not shown by name, stays with an arrest that can be theirs.
+    const stays =
+      form.getValues('defendant') === ownDefendant && canGoWith(arrest, ownDefendant, filing, kind === 'edit');
+    if (person && !stays) setValue('defendant', person, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     if (form.getValues('charges').length === 0 && arrest.charges.length > 0)
       setValue(
         'charges',

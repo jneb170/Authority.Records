@@ -164,7 +164,39 @@ describe('a filing against somebody the user may not see by name', () => {
     expect(fitting('')).toEqual(['a1', 'a2', 'a3']);
     expect(fitting('n2')).toEqual(['a2', 'a3']);
     expect(fitting('withheld:a1')).toEqual(['a1']);
-    expect(fitting(ownDefendant)).toEqual(['a1', 'a3']);
+    expect(fitting(ownDefendant)).toEqual(['a3']);
+  });
+
+  it('is never refiled against another protected person under the name of the first', async () => {
+    const second = {
+      ...hiddenArrest,
+      arrestId: 'a4',
+      arrestNum: 'AR-4',
+      name: 'C.D. (pseudonym)',
+      pseudonym: 'C.D.',
+    };
+    const data = choices({ arrests: [hiddenArrest, second, unnamedArrest] });
+    const fitting = (isEdit: boolean) =>
+      (data.arrests ?? []).filter((a) => canGoWith(a, ownDefendant, filing, isEdit)).map((a) => a.arrestId);
+    // A draft keeps its defendant whichever arrest is sent, and the server refuses one of somebody else.
+    expect([fitting(true), fitting(false)]).toEqual([
+      ['a1', 'a4', 'a3'],
+      ['a1', 'a3'],
+    ]);
+
+    mount('refile', data, filing);
+    const arrestsOffered = await options('Arrest \\(optional\\)');
+    expect(arrestsOffered.map((o) => o.textContent)).toEqual(['None', 'AR-1 – A.B. (pseudonym)', 'AR-3']);
+    await userEvent.keyboard('{Escape}');
+    // Chosen as the defendant, the second is named as such, and going back to the first drops their arrest.
+    await options('Defendant');
+    await userEvent.click(screen.getByRole('option', { name: /^C\.D\./ }));
+    expect(field('Defendant')).toHaveTextContent('C.D. (pseudonym) – Arrest AR-4');
+    expect(field('Arrest \\(optional\\)')).toHaveTextContent('AR-4 – C.D. (pseudonym)');
+    await options('Defendant');
+    await userEvent.click(screen.getByRole('option', { name: /named on filing 1$/ }));
+    expect(field('Arrest \\(optional\\)')).not.toHaveTextContent('AR-4');
+    expect(await send('Start filing')).toMatchObject({ defendantNameId: null, arrestId: null });
   });
 
   it('is named with the pseudonym beside the name only for a user who sees both', () => {

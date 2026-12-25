@@ -268,7 +268,8 @@ internal static class AuditRecordStamp
         if (idsOf(AuditSubjects.Case) is { Count: > 0 } cases)
             owners.AddRange((await db.Set<Case>().IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
                 .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.IncidentId)));
-        if (idsOf(AuditSubjects.CaseFiling) is { Count: > 0 } filings)
+        // A filing's change row is typed Case, with the filing's id (one moved to another name says no incident of its own).
+        if (idsOf(AuditSubjects.CaseFiling).Concat(idsOf(AuditSubjects.Case)).ToList() is { Count: > 0 } filings)
             owners.AddRange((await db.Set<CaseFiling>().IgnoreQueryFilters().AsNoTracking().Where(f => filings.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId }).ToListAsync(cancellationToken)).Select(f => (f.Id, f.IncidentId)));
         // A case's task or activity entry carries its incident, as its change rows do.

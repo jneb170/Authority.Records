@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.FileCase;
@@ -309,6 +310,51 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.Contains(await Send(new GetNameLinksQuery(s.VictimNameId)), l => l.Description == $"Filing 1 on incident {incidentNumber}");
         await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, s.VictimNameId, target, "Wrong person."));
         Assert.Equal(target, await DefendantOfAsync(filingId));
+    }
+
+    /// <summary>
+    /// The change row of a filing moved to another name is the filing's, though typed as a case's, and says no incident: it named
+    /// both name records to a reader of the log who may not see the victim's.
+    /// </summary>
+    [Fact]
+    public async Task The_audit_log_withholds_a_filing_against_the_victim_moved_from_one_name_record_to_another()
+    {
+        var s = await DualArrestAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        var filingId = await StartAsync(s, s.VictimNameId, s.VictimArrestId);
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, s.VictimNameId, duplicate, "A second record."));
+        async Task<AuditLogEntryDto> MovedAsync() => Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+            FromUtc: DateTime.UtcNow.AddDays(-2), ToUtc: DateTime.UtcNow.AddDays(2), PageSize: 200)))).Items, r => r.AggregateId == filingId && r.ActionType == "NameLinkMoved");
+
+        Assert.Contains(duplicate.ToString(), (await MovedAsync()).Payload, StringComparison.OrdinalIgnoreCase);
+        ActWith(NonHolder);
+        var withheld = await MovedAsync();
+        Assert.Equal((true, string.Empty), (withheld.VictimPseudonymWithheld, withheld.Payload));
+
+        // It is stamped with the incident now; one written before is withheld as well.
+        await using var db = CreateDb();
+        var row = db.AuditLogReadModels.Where(r => r.Id == withheld.Id);
+        Assert.Equal(s.IncidentId, (await row.SingleAsync()).RestrictedRecordId);
+        await row.ExecuteUpdateAsync(r => r.SetProperty(x => x.RestrictedRecordId, (Guid?)null));
+        Assert.Equal((true, string.Empty), ((await MovedAsync()).VictimPseudonymWithheld, (await MovedAsync()).Payload));
+    }
+
+    [Fact]
+    public async Task The_task_a_returned_filing_leaves_never_ends_inside_the_victims_name()
+    {
+        var s = await DualArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, s.IncidentId, "Original report", "Text."));
+        var filingId = await StartAsync(s, s.VictimNameId, s.VictimArrestId);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+        const string lead = "Prosecutor returned filing 1: ";
+        var note = new string('a', CaseTask.MaxInstructionsLength - lead.Length - 10) + " Ms Pseudovictim must sign the statement.";
+
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Returned, Note: note, TaskTypeCode: "WitnessInterview",
+            TaskDueOn: DateOnly.FromDateTime(TestAgencyTime.Now).AddDays(7)));
+
+        await using var db = CreateDb();
+        var instructions = await db.CaseTasks.Where(t => t.CaseId == s.CaseId).Select(t => t.Instructions).SingleAsync();
+        Assert.EndsWith("a Ms…", instructions);
     }
 
     [Fact]
