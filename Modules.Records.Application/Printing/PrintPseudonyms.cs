@@ -695,9 +695,14 @@ internal sealed class PrintPseudonyms
 /// </param>
 internal readonly record struct PrintedPlace(string Text, string? Typed = null, string? OneLine = null)
 {
-    public static PrintedPlace Of(LocationDto location) =>
-        new(LocationAddressFormatter.ShortAddress(location), TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription),
+    public static PrintedPlace Of(LocationDto location)
+    {
+        var text = LocationAddressFormatter.ShortAddress(location);
+        var typed = TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription);
+        // A description with a name replaced is left out of the line (PlaceWords.InLine), which then leads with nothing that was typed.
+        return new(text, location.HidesWords && typed is not null && !text.StartsWith(typed, StringComparison.Ordinal) ? null : typed,
             OneLineOf(location.Kind, location.Address));
+    }
 
     private static string? TypedOf(string kind, string? placeName, string? description) =>
         LocationAddressFormatter.PlaceText(kind, placeName, description, coordinates: null);
@@ -869,6 +874,30 @@ internal sealed class PseudonymSubstitution
     /// <summary>The text with the victims' names, phones, street lines, dates of birth and vehicles' numbers replaced; null stays null.</summary>
     public string? Text(string? text) =>
         text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
+
+    /// <summary>
+    /// The same for text that is, or may quote, an id another system gave: one that holds a victim's details, a name run together included, is
+    /// withheld whole (<see cref="PseudonymCodes"/>).
+    /// </summary>
+    /// <param name="calledAfter">
+    /// The surname, or the business name, of somebody else, shown beside the text, whom the text is called after, as a case is after its defendant ("State v. Harlowe").
+    /// It stays where it is a victim's too: a mark where the reader expects it would say so. A victim's whole name never does.
+    /// </param>
+    public string? TextWithCodes(string? text, string? calledAfter = null)
+    {
+        if (text is null || _terms.Count == 0)
+            return text;
+        var terms = TermsBeside(_terms, FullNames(), calledAfter);
+        return PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, (IReadOnlyCollection<string>)_kept);
+    }
+
+    /// <summary>The terms without the parts of a name, a whole one never, that have no word but those of <paramref name="surname"/>.</summary>
+    internal static IReadOnlyCollection<ProtectedTerm> TermsBeside(IReadOnlyCollection<ProtectedTerm> terms, IReadOnlySet<string> fullNames, string? surname)
+    {
+        var words = PrintPseudonyms.Words(surname).ToHashSet(StringComparer.Ordinal);
+        return words.Count == 0 ? terms : terms
+            .Where(t => !t.IsExact || fullNames.Contains(PrintPseudonyms.NameKey(t.Text)) || !PrintPseudonyms.Words(t.Text).All(words.Contains)).ToList();
+    }
 
     /// <summary>
     /// An incident summary cut short at <paramref name="maxLength"/> when it was stored, as an output prints it: substituted

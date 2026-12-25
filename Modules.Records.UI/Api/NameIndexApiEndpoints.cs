@@ -70,7 +70,8 @@ internal static class NameIndexApiEndpoints
                 + "ethnicity become the new person's. A business, financial institution, government, religious organization or other "
                 + "NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an "
                 + "individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name "
-                + "(422 name.merged).");
+                + "(422 name.merged), nor anything on an incident with a victim whose name is hidden from you by a pseudonym (422 name.link.pseudonym), "
+                + "nor an arrest or a citation that something kept from you is recorded with (422 name.link.withheld).");
 
         names.MapGet("/duplicates", DuplicatesAsync).Produces<NameDuplicatePageDto>()
             .WithSummary("A page of the possible duplicate queue, strongest first, with when the scan last ran")

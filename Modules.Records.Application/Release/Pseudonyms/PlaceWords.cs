@@ -52,7 +52,9 @@ internal readonly record struct PlaceTyped(
 /// <item>a name the place has for them is left out, without a mark: the index of locations is open to many, and a mark there would point out the
 /// home. The place's next name is shown first;</item>
 /// <item>in its description, its comments and what is typed of its one-line address, their name is replaced by <see cref="PseudonymText.Withheld"/>, as in any
-/// other text. The street, the unit, the city and the point are always shown (the owner's ruling of 7 December 2026).</item>
+/// other text. The street, the unit, the city and the point are always shown (the owner's ruling of 7 December 2026);</item>
+/// <item>in the one line that says where the place is, which stands beside whoever lives there, nothing is marked (<see cref="TextInLine"/>,
+/// <see cref="AddressInLine"/>).</item>
 /// </list>
 /// For a caller who may see the name, everything is as recorded, and each protected person it names is recorded on the audit row.
 /// <para>A save from a copy so shown goes through <see cref="SaveOf"/>, which loses nothing that was not shown.</para>
@@ -114,6 +116,17 @@ internal sealed partial class PlaceWords
     /// <summary>A description or comment with the names in it replaced.</summary>
     public string? Text(Guid id, string? text) => Recorded(id, TextShown(id, text));
 
+    /// <summary>
+    /// The description as the line that says where the place is leads with it. That line stands beside people, on the page of whoever lives there first
+    /// of all, where a mark would say that this is who is protected: a description with something replaced is left out, as a name of the place is.
+    /// </summary>
+    public string? TextInLine(Guid id, string? text) => InLine(text, Text(id, text));
+
+    /// <inheritdoc cref="TextInLine"/>
+    /// <param name="recorded">The description as recorded: one with nothing replaced is given whole, a mark that somebody typed included.</param>
+    /// <param name="shown">The same as <see cref="Text"/> shows it.</param>
+    internal static string? InLine(string? recorded, string? shown) => string.Equals(recorded, shown, StringComparison.Ordinal) ? shown : null;
+
     private string? TextShown(Guid id, string? text) =>
         string.IsNullOrWhiteSpace(text) ? text
         : _showsNone ? PseudonymText.Withheld
@@ -131,6 +144,19 @@ internal sealed partial class PlaceWords
             foreach (var part in TypedIn(shown, place))
                 Recorded(id, shown[part.Start..part.End]);
         return shown;
+    }
+
+    /// <summary>
+    /// The one-line address in the line that says where the place is, which has no mark either (<see cref="TextInLine"/>): without a hidden name it begins
+    /// with, and what it plainly says (<see cref="PlainAddress"/>) where something behind that names somebody. Null where that is neither a street nor a point,
+    /// a city alone: the line then gives the street recorded for the place.
+    /// </summary>
+    public string? AddressInLine(Guid id, string? address)
+    {
+        var (shown, leftOut) = AddressShown(id, address);
+        return string.Equals(shown, leftOut.Length == 0 ? address : address![leftOut.Length..].Trim(), StringComparison.Ordinal)
+            ? Address(id, address)
+            : PlainAddress(id, address) is { } plain && AddressLines.HasStreetOrPoint(plain) ? plain : null;
     }
 
     /// <summary>The address as shown, and the hidden names it began with ("Rhea's place, "). Records nothing on the audit row: for a save.</summary>
@@ -172,6 +198,13 @@ internal sealed partial class PlaceWords
         var plain = AddressLines.Parts(address).Except(typed).Select(p => address[p.Start..p.End].Trim()).Where(p => p.Length > 0).ToList();
         return plain.Count == 0 ? null : string.Join(", ", plain);
     }
+
+    /// <summary>
+    /// The street of a one-line address, from what it says plainly (<see cref="PlainAddress"/>); null when that has none with a house number. One without can be
+    /// what the home is called ("Rhea Place").
+    /// </summary>
+    public string? StreetInAddress(Guid id, string? address) => PlainAddress(id, address) is { } plain
+        && AddressLines.Parts(plain).FirstOrDefault(p => p is { IsStreet: true, HasHouseNumber: true }) is { } street ? plain[street.Start..street.End].Trim() : null;
 
     /// <summary>A text in the form a match key has, whole: a key is cut to what its column holds.</summary>
     private static string KeyOf(string? text) => string.Join(' ', LocationMatchKeyBuilder.Words(text));

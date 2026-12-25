@@ -218,7 +218,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 f.DraftedAtUtc, UserName(f.DraftedByUserId),
                 f.FiledAtUtc, UserName(f.FiledByUserId),
                 f.FilingMethod is { } m ? CaseFilings.MethodLabel(m) : null,
-                f.ProsecutorCaseNumber,
+                pseudonyms.CaseNumber(f.ProsecutorCaseNumber, f.DefendantNameId, names.GetValueOrDefault(f.DefendantNameId)),
                 f.DecidedAtUtc, UserName(f.DecidedByUserId),
                 f.DeclineReason, f.DeclineReason is { } r ? CaseFilings.DeclineReasonLabel(r) : null,
                 screen.Text(f.DecisionNote),

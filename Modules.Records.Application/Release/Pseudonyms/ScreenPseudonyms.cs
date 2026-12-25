@@ -55,6 +55,10 @@ public static class PseudonymScreens
     public const string TextOutdatedMessage =
         $"This text holds {PseudonymText.Withheld} in place of something the record may now show. Load the record again, or take it out if you typed it.";
 
+    /// <summary>As <see cref="TextOutdatedMessage"/>, for a pseudonym that has been withdrawn since the form was opened (<c>[A.B.]</c>).</summary>
+    public const string PseudonymOutdatedMessage =
+        "This text holds a pseudonym that was withdrawn, in place of a name the record now shows. Load the record again, or take it out if you typed it.";
+
     /// <summary>
     /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
     /// (roadmap 1.27): the same answer whoever is named, so a guess at the hidden person is never confirmed.
@@ -414,13 +418,14 @@ internal sealed partial class ScreenPseudonyms
     /// <summary><see cref="TextToSaveAsync"/> under a screen already loaded, for a record with several texts.</summary>
     /// <param name="refusal">Why a change is refused, where the record's readers may not be told of a pseudonym.</param>
     /// <param name="code"><see cref="PseudonymScreens.TextWithheldCode"/> where the audit log shows the record's own rows as they are.</param>
+    /// <param name="shownAs">How the screen shows the text, where that is not <see cref="ScreenSubstitution.Text"/>.</param>
     public static string? TextToSave(
         ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage,
-        string? code = null)
+        string? code = null, Func<string, string?>? shownAs = null)
     {
         if (string.IsNullOrEmpty(stored) || screen.SeesTrueName)
             return submitted;
-        var shown = screen.Text(stored);
+        var shown = shownAs is null ? screen.Text(stored) : shownAs(stored);
         if (string.Equals(shown, stored, StringComparison.Ordinal))
         {
             // Nothing is replaced now, but something was when the form was opened: what tied the vehicle to the victim (a driver, an
@@ -548,6 +553,9 @@ internal sealed class ScreenSubstitution
     /// <summary>No victim with a pseudonym here: nothing to replace or audit.</summary>
     public bool IsNothing => _substitution.IsNothing;
 
+    /// <summary>One of the pseudonyms is on an incident the caller can open, so it may be said that there is one.</summary>
+    public bool ShowsPseudonym => _substitution.ShowsPseudonym;
+
     /// <summary>
     /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a printed full name
     /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row shown
@@ -667,7 +675,8 @@ internal sealed class ScreenSubstitution
     /// withholds, is withheld in it however it is written, and so is any other word of it that <see cref="PseudonymCodes.Substitute"/>
     /// takes for one.
     /// </summary>
-    public string? TextWithCodes(string? text, IEnumerable<string> hiddenCodes)
+    /// <param name="calledAfter"><inheritdoc cref="PseudonymSubstitution.TextWithCodes" path="/param[@name='calledAfter']"/></param>
+    public string? TextWithCodes(string? text, IEnumerable<string> hiddenCodes, string? calledAfter = null)
     {
         if (text is null || _substitution.IsNothing)
             return text;
@@ -675,12 +684,15 @@ internal sealed class ScreenSubstitution
         {
             foreach (var code in hiddenCodes.OrderByDescending(c => c.Length))
                 text = text.Replace(code, PseudonymText.Withheld, StringComparison.OrdinalIgnoreCase);
-            return _substitution.Text(PseudonymCodes.Substitute(text, _substitution.Victims.SelectMany(v => v.Terms).ToList()));
+            return _substitution.TextWithCodes(text, calledAfter);
         }
         foreach (var victim in _substitution.Victims)
-            if (!string.Equals(PseudonymCodes.Substitute(text, victim.Terms), text, StringComparison.Ordinal))
+        {
+            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.FullNames, calledAfter);
+            if (!string.Equals(PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, victim.Kept), text, StringComparison.Ordinal))
                 Record(victim);
-        return Text(text);
+        }
+        return text;
     }
 
     /// <summary>

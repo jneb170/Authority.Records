@@ -2,6 +2,7 @@ using System.Text.Json;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.Printing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -14,6 +15,7 @@ using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.RecordFilingDecision;
+using Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 using Modules.Records.Application.Cases.Filing;
@@ -446,6 +448,224 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.Equal((stored, CaseFilings.ChecklistIncluded), (saved.Note, saved.Answer));
     }
 
+    /// <summary>A filing against the suspect, gone to the prosecutor under this number.</summary>
+    private async Task<Guid> FiledAsync(Setup s, string? number)
+    {
+        var filingId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, s.IncidentId, "Original report", "Text."));
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, number));
+        return filingId;
+    }
+
+    private async Task<string?> StoredNumberAsync(Guid filingId)
+    {
+        await using var db = CreateDb();
+        return await db.CaseFilings.Where(f => f.Id == filingId).Select(f => f.ProsecutorCaseNumber).SingleAsync();
+    }
+
+    [Theory]
+    [InlineData("State v. Pseudovictim", "State v. [A.B.]")]
+    [InlineData("CR-26-PSEUDOVICTIM-0412", "[Withheld]")]
+    public async Task The_prosecutors_case_number_is_shown_with_the_victims_name_replaced_and_kept_when_it_comes_back(string stored, string replaced)
+    {
+        var s = await DualArrestAsync();
+        var filingId = await FiledAsync(s, stored);
+        _audit.Clear();
+        Assert.Equal(stored, Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber);
+        Assert.Contains(Rows(nameof(GetCaseFilingsQuery)), r => NamesPseudonym(r, s.PseudonymId));
+
+        ActWith(NonHolder);
+        var shown = Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber;
+        Assert.Equal(replaced, shown);
+
+        // The form sends back what it was shown: the number stays as recorded. Changed or cleared, it is refused on its field.
+        await Send(new SetFilingCaseNumberCommand(filingId, shown));
+        Assert.Equal(stored, await StoredNumberAsync(filingId));
+        foreach (var sent in new[] { shown + "1", stored, null, "CR-26-0412" })
+            foreach (var save in new IRequest[] { new SetFilingCaseNumberCommand(filingId, sent), new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, ProsecutorCaseNumber: sent) })
+            {
+                if (sent is null && save is RecordFilingDecisionCommand)
+                    continue; // none sent with a decision leaves the number as it is
+                var refused = Assert.Single((await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(save))).Errors);
+                Assert.Equal(("ProsecutorCaseNumber", PseudonymScreens.TextWithheldMessage), (refused.PropertyName, refused.ErrorMessage));
+            }
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, ProsecutorCaseNumber: shown));
+        Assert.Equal(stored, await StoredNumberAsync(filingId));
+
+        ActWith(Holder);
+        await Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0412"));
+        Assert.Equal("CR-26-0412", await StoredNumberAsync(filingId));
+    }
+
+    /// <summary>
+    /// A case is called after its defendant, whom the filing names beside it. Where the victim has the same surname, a mark there would say so. What is the
+    /// victim's alone is still replaced.
+    /// </summary>
+    /// <param name="middle">The defendant's middle name.</param>
+    [Theory]
+    [InlineData("Suspectson", null, "State v. Suspectson", null)]
+    [InlineData("Suspectson", null, "State v. Dale Suspectson", null)]
+    [InlineData("Suspectson", null, "SUSPECTSON-26-0412", null)]
+    [InlineData("McSuspect", null, "State v. Dale McSuspect", null)]
+    [InlineData("Suspectson", null, "State v. Suspectson (Alma)", "State v. Suspectson ([A.B.])")]
+    [InlineData("Suspectson", null, "In re Alma Suspectson", "In re [A.B.]")]
+    [InlineData("Suspectson", null, "SUSPECTSON-ALMA-26", "[Withheld]")]
+    // The victim is called by the defendant's middle name, and has a surname with both their first name and their surname in it.
+    [InlineData("Suspectson", "Alma", "In re Alma Suspectson", "In re [A.B.]")]
+    [InlineData("Suspectson", "Alma", "In re Suspectson, Alma", "In re [A.B.]")]
+    [InlineData("Alma Suspectson", null, "In re Alma Alma Suspectson", "In re [A.B.]")]
+    public async Task A_case_number_called_after_the_defendant_does_not_tell_that_the_victim_has_their_surname(
+        string surname, string? middle, string number, string? replaced)
+    {
+        var s = await DualArrestAsync();
+        await using (var db = CreateDb())
+        {
+            await db.Names.Where(n => n.Id == s.VictimNameId || n.Id == s.SuspectNameId).ExecuteUpdateAsync(x => x.SetProperty(n => n.LastOrBusinessName, surname));
+            await db.Names.Where(n => n.Id == s.SuspectNameId).ExecuteUpdateAsync(x => x.SetProperty(n => n.MiddleName, middle));
+        }
+        var filingId = await FiledAsync(s, number);
+        _audit.Clear();
+        Assert.Equal(number, Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber);
+        ActWith(NonHolder);
+
+        var filing = Assert.Single((await FilingsAsync(s)).Filings);
+        Assert.Equal((false, $"{surname}, Dale{(middle is null ? "" : $" {middle}")}", replaced ?? number), (filing.NameWithheld, filing.DefendantName, filing.ProsecutorCaseNumber));
+
+        // The save goes by what was shown: one shown whole is corrected as any other is.
+        if (replaced is null)
+        {
+            await Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0413"));
+            Assert.Equal("CR-26-0413", await StoredNumberAsync(filingId));
+            return;
+        }
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0413")));
+        await Send(new SetFilingCaseNumberCommand(filingId, filing.ProsecutorCaseNumber));
+        Assert.Equal(number, await StoredNumberAsync(filingId));
+    }
+
+    /// <summary>The victim is the defendant of this one, and the filing shows them by the pseudonym: the number does not name them either.</summary>
+    [Fact]
+    public async Task A_case_number_called_after_a_defendant_who_is_the_victim_is_replaced()
+    {
+        var s = await DualArrestAsync();
+        var filingId = await StartAsync(s, s.VictimNameId, s.VictimArrestId);
+        await using (var db = CreateDb())
+            await db.CaseFilings.Where(f => f.Id == filingId).ExecuteUpdateAsync(x => x.SetProperty(f => f.ProsecutorCaseNumber, "State v. Pseudovictim"));
+        ActWith(NonHolder);
+
+        var filing = Assert.Single((await FilingsAsync(s)).Filings);
+
+        Assert.Equal((true, "State v. [A.B.]"), (filing.NameWithheld, filing.ProsecutorCaseNumber));
+    }
+
+    [Fact]
+    public async Task A_prosecutors_case_number_that_names_nobody_is_shown_and_corrected_as_before()
+    {
+        var s = await DualArrestAsync();
+        var filingId = await FiledAsync(s, "CR-26-0412");
+        ActWith(NonHolder);
+        Assert.Equal("CR-26-0412", Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber);
+        await Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0413"));
+        Assert.Equal("CR-26-0413", await StoredNumberAsync(filingId));
+        await Send(new SetFilingCaseNumberCommand(filingId, null));
+        Assert.Null(await StoredNumberAsync(filingId));
+        await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Accepted, ProsecutorCaseNumber: "M-26-1182"));
+        Assert.Equal("M-26-1182", await StoredNumberAsync(filingId));
+    }
+
+    /// <summary>
+    /// A filing has no version, so a form opened while the victim had a pseudonym is not stale once it is withdrawn, and nothing is replaced any
+    /// more: what the form was shown in place of the victim's details would be saved over them.
+    /// </summary>
+    [Theory]
+    [InlineData("Statement of Alma Pseudovictim to follow.", "Statement of [A.B.] to follow.")]
+    [InlineData("Call 512-555-0147 for the statement.", "Call [Withheld] for the statement.")]
+    public async Task A_filing_form_opened_before_the_pseudonym_was_withdrawn_does_not_save_what_stood_for_the_victim(string stored, string replaced)
+    {
+        var s = await DualArrestAsync();
+        var draftId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        var item = Assert.Single((await FilingsAsync(s)).Filings).Checklist[0].ItemCode;
+        Task SaveAsync(string? note) => UpdateAsync(s, draftId, s.SuspectNameId, s.SuspectArrestId, CaseFilings.InCustody,
+            [new FilingChecklistInput(item, CaseFilings.ChecklistPending, note)]);
+        async Task<string?> NoteAsync() => (await FilingsAsync(s)).Filings.Single(f => f.Id == draftId).Checklist.Single(c => c.ItemCode == item).Note;
+        await SaveAsync(stored);
+        var filedId = await FiledAsync(s, stored);
+        ActWith(NonHolder);
+        Assert.Equal(replaced, await NoteAsync());
+        Assert.Equal(replaced, (await FilingsAsync(s)).Filings.Single(f => f.Id == filedId).ProsecutorCaseNumber);
+
+        ActWith(Holder);
+        await Send(new WithdrawVictimPseudonymCommand(s.PseudonymId, null, "Recorded in error."));
+
+        // Whoever sends it: a form of a holder's shows the text whole, so what stands for it can only be somebody else's copy, or typed.
+        foreach (var permissions in new[] { NonHolder, Holder })
+        {
+            ActWith(permissions);
+            foreach (var sent in new[] { replaced, replaced + " Soon." })
+            {
+                async Task<(string, string)> RefusedAsync(Func<Task> save)
+                {
+                    var refused = Assert.Single((await Assert.ThrowsAsync<FluentValidation.ValidationException>(save)).Errors);
+                    return (refused.PropertyName, refused.ErrorMessage);
+                }
+                var message = replaced.Contains(PseudonymText.Withheld) ? PseudonymScreens.TextOutdatedMessage : PseudonymScreens.PseudonymOutdatedMessage;
+                Assert.Equal(("Checklist[0].Note", message), await RefusedAsync(() => SaveAsync(sent)));
+                Assert.Equal(("ProsecutorCaseNumber", message), await RefusedAsync(() => Send(new SetFilingCaseNumberCommand(filedId, sent))));
+                Assert.Equal(("ProsecutorCaseNumber", message), await RefusedAsync(
+                    () => Send(new RecordFilingDecisionCommand(filedId, CaseFilings.Accepted, ProsecutorCaseNumber: sent))));
+            }
+            Assert.Equal(stored, await NoteAsync());
+            Assert.Equal(stored, await StoredNumberAsync(filedId));
+        }
+
+        // Read again, the text is whole, and is changed as any other is.
+        ActWith(NonHolder);
+        await SaveAsync(await NoteAsync() + " Soon.");
+        Assert.Equal(stored + " Soon.", await NoteAsync());
+    }
+
+    /// <summary>A pseudonym typed where nothing was recorded, or that the note already held, is no copy of anything.</summary>
+    [Fact]
+    public async Task After_a_withdrawal_a_note_that_held_no_details_or_the_pseudonym_itself_saves_as_before()
+    {
+        var s = await DualArrestAsync();
+        var draftId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        var items = Assert.Single((await FilingsAsync(s)).Filings).Checklist.Select(c => c.ItemCode).ToList();
+        Task SaveAsync(string? first, string? second) => UpdateAsync(s, draftId, s.SuspectNameId, s.SuspectArrestId, CaseFilings.InCustody,
+            [new FilingChecklistInput(items[0], CaseFilings.ChecklistPending, first), new FilingChecklistInput(items[1], CaseFilings.ChecklistPending, second)]);
+        await SaveAsync("Interview of [A.B.] on Friday.", null);
+        await Send(new WithdrawVictimPseudonymCommand(s.PseudonymId, null, "Recorded in error."));
+        ActWith(NonHolder);
+
+        await SaveAsync("Interview of [A.B.] on Monday.", "Ask [A.B.] about it.");
+
+        var checklist = Assert.Single((await FilingsAsync(s)).Filings).Checklist;
+        Assert.Equal(("Interview of [A.B.] on Monday.", "Ask [A.B.] about it."),
+            (checklist.Single(c => c.ItemCode == items[0]).Note, checklist.Single(c => c.ItemCode == items[1]).Note));
+    }
+
+    /// <summary>A pseudonym withdrawn and recorded again is one that anybody may type; the victim's name beside it is still kept as recorded.</summary>
+    [Fact]
+    public async Task A_pseudonym_that_was_withdrawn_and_recorded_again_can_be_typed_in_a_note()
+    {
+        var s = await DualArrestAsync();
+        var draftId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        var item = Assert.Single((await FilingsAsync(s)).Filings).Checklist[0].ItemCode;
+        Task SaveAsync(string? note) => UpdateAsync(s, draftId, s.SuspectNameId, s.SuspectArrestId, CaseFilings.InCustody,
+            [new FilingChecklistInput(item, CaseFilings.ChecklistPending, note)]);
+        await SaveAsync("Statement to follow.");
+        await Send(new WithdrawVictimPseudonymCommand(s.PseudonymId, null, "Recorded in error."));
+        Guid involvement;
+        await using (var db = CreateDb())
+            involvement = await db.VictimPseudonyms.Where(p => p.Id == s.PseudonymId).Select(p => p.InvolvementId).SingleAsync();
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 21)));
+        ActWith(NonHolder);
+
+        await SaveAsync("Ask [A.B.] about it.");
+
+        Assert.Equal("Ask [A.B.] about it.", Assert.Single((await FilingsAsync(s)).Filings).Checklist.Single(c => c.ItemCode == item).Note);
+    }
+
     [Fact]
     public async Task The_names_own_list_of_records_withholds_a_filing_that_says_which_incident_the_victim_is_on()
     {
@@ -472,6 +692,13 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
             () => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, from, target, "Wrong person.")))).Message;
         Assert.Equal(await RefusedAsync(s.SuspectNameId), await RefusedAsync(s.VictimNameId));
         Assert.Equal(s.VictimNameId, await DefendantOfAsync(filingId));
+
+        // Nor somebody else's filing meanwhile: moved to the victim, it would be shown by the pseudonym, which says whose record that is.
+        var otherId = (await FilingsAsync(s)).Filings.Single(f => f.Number == 2).Id;
+        foreach (var (from, to) in new[] { (s.SuspectNameId, s.VictimNameId), (s.SuspectNameId, target), (target, s.VictimNameId) })
+            Assert.Equal(RelinkNameRecordHandler.HeldCode, (await Assert.ThrowsAsync<DomainException>(
+                () => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, otherId, from, to, "Wrong person.")))).Code);
+        Assert.Equal(s.SuspectNameId, await DefendantOfAsync(otherId));
 
         ActWith(Holder);
         Assert.Contains(await Send(new GetNameLinksQuery(s.VictimNameId)), l => l.Description == $"Filing 1 on incident {incidentNumber}");

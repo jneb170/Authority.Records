@@ -59,7 +59,7 @@ public sealed class SuggestionVisibilityTests : SuggestionHarness
 
         Assert.StartsWith("Quellinger farm, ", await PlaceAsync());
         ActWith(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
-        Assert.StartsWith("Named place, ", await PlaceAsync());
+        Assert.Equal("100 Harborview, Plano", await PlaceAsync());
     }
 
     private async Task NotThereAsync(InterfaceSuggestion suggestion)

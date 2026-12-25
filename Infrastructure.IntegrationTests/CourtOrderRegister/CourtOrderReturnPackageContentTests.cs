@@ -265,6 +265,37 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             typeof(CaseTaskDto).GetProperties().Length, typeof(CaseActivityDto).GetProperties().Length));
     }
 
+    [Theory]
+    [InlineData("State v. Pseudovictim", "State v. [A.B.]", "Quillfeather", "Marlowe")]
+    [InlineData("CR26PSEUDOVICTIM", PseudonymText.Withheld, "Quillfeather", "Marlowe")]
+    // Of a defendant with the victim's surname, whom the case is called after.
+    [InlineData("State v. Pseudovictim", "State v. Pseudovictim", "Pseudovictim", "Marlowe")]
+    [InlineData("In re Alma Pseudovictim", "In re [A.B.]", "Pseudovictim", "Marlowe")]
+    // Of the victim, who was arrested too.
+    [InlineData("State v. Pseudovictim", "State v. [A.B.]", "Pseudovictim", "Alma")]
+    public async Task A_filings_case_number_that_names_a_protected_victim_is_printed_as_the_filings_notes_are(string number, string printed, string last, string first)
+    {
+        var r = await ArrestAsync(last: last, first: first);
+        var victim = first == "Alma" ? r.NameId : await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await using (var db = CreateDb())
+            await db.CaseFilings.Where(f => f.CaseId == caseId).ExecuteUpdateAsync(s => s.SetProperty(f => f.ProsecutorCaseNumber, number));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+
+        var rest = Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Case ");
+
+        Holds(rest, "Filing 1", printed);
+        Assert.DoesNotContain("Alma", rest, StringComparison.OrdinalIgnoreCase);
+        if (printed != number)
+            Assert.DoesNotContain("Pseudovictim", rest, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task A_case_alone_whose_filing_names_an_arrest_the_clerk_cannot_see_is_refused()
     {

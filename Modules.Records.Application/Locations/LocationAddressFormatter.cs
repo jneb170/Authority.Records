@@ -65,11 +65,14 @@ public static class LocationAddressFormatter
         PlaceText(location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates);
 
     /// <summary>
-    /// The same for a screen. A named place always has a name, so one that comes without is one whose names this reader is not shown
-    /// (<see cref="PlaceWords"/>): it says "Named place", and is never a blank line.
+    /// The same for a screen. A named place always has a name, and a described one a description, so one that comes without is one that
+    /// names somebody this reader is not shown (<see cref="PlaceWords"/>). Its street then says where it is, with nothing to tell that more is
+    /// recorded; without one the line says "Named place" or "Described place", and is never blank.
     /// </summary>
-    internal static string? PlaceTextShown(string kind, string? placeName, string? description, string? coordinates) =>
-        PlaceText(kind, placeName, description, coordinates) ?? (kind == LocationKinds.NamedPlace ? LocationKinds.Label(kind) : null);
+    /// <param name="street">What else says where it is: its streets.</param>
+    internal static string? PlaceTextShown(string kind, string? placeName, string? description, string? coordinates, string? street) =>
+        PlaceText(kind, placeName, description, coordinates)
+        ?? (kind is LocationKinds.NamedPlace or LocationKinds.DescribedPlace && string.IsNullOrWhiteSpace(street) ? LocationKinds.Label(kind) : null);
 
     /// <summary>The streets of a location of any kind, each part labelled by <paramref name="labelOf"/>: the street line, and an intersection's cross street.</summary>
     public static string Streets(LocationReadModel location, Func<Guid?, string?> labelOf) => Intersection(
@@ -167,11 +170,17 @@ public static class LocationAddressFormatter
     internal static LocationDto Shown(LocationDto recorded, PlaceWords words)
     {
         var shown = words.Shown(recorded);
+        var description = PlaceWords.InLine(recorded.PlaceDescription, shown.PlaceDescription);
+        // Where what the place leads with is hidden, its one-line address can be the only part of the record that gives the street.
+        var streets = string.IsNullOrWhiteSpace(shown.Streets) && shown.Kind is LocationKinds.NamedPlace or LocationKinds.DescribedPlace
+            && PlaceText(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates) is null
+                ? words.StreetInAddress(recorded.Id, recorded.Address)
+                : shown.Streets;
         return shown with
         {
             StreetLine = JoinComma(
-                PlaceTextShown(shown.Kind, shown.CommonPlaceName, shown.PlaceDescription, shown.Coordinates) ?? string.Empty,
-                shown.Streets ?? string.Empty),
+                PlaceTextShown(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates, streets) ?? string.Empty,
+                streets ?? string.Empty),
         };
     }
 
