@@ -339,22 +339,26 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.Equal((true, string.Empty), ((await MovedAsync()).VictimPseudonymWithheld, (await MovedAsync()).Payload));
     }
 
-    [Fact]
-    public async Task The_task_a_returned_filing_leaves_never_ends_inside_the_victims_name()
+    /// <param name="room">How many characters of <paramref name="ending"/> fit in the task's instructions.</param>
+    [Theory]
+    [InlineData(" Ms Pseudovictim must sign the statement.", 10, "a Ms…")]
+    [InlineData(" Ms was born February 17, 1983, so correct the form.", 27, "a Ms was born…")]
+    [InlineData("\nPseudovictim must sign the statement.", 10, "a…")]
+    public async Task The_task_a_returned_filing_leaves_never_ends_inside_a_detail_of_the_victims(string ending, int room, string expected)
     {
         var s = await DualArrestAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, s.IncidentId, "Original report", "Text."));
         var filingId = await StartAsync(s, s.VictimNameId, s.VictimArrestId);
         await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
         const string lead = "Prosecutor returned filing 1: ";
-        var note = new string('a', CaseTask.MaxInstructionsLength - lead.Length - 10) + " Ms Pseudovictim must sign the statement.";
+        var note = new string('a', CaseTask.MaxInstructionsLength - lead.Length - room) + ending;
 
         await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Returned, Note: note, TaskTypeCode: "WitnessInterview",
             TaskDueOn: DateOnly.FromDateTime(TestAgencyTime.Now).AddDays(7)));
 
         await using var db = CreateDb();
         var instructions = await db.CaseTasks.Where(t => t.CaseId == s.CaseId).Select(t => t.Instructions).SingleAsync();
-        Assert.EndsWith("a Ms…", instructions);
+        Assert.EndsWith(expected, instructions);
     }
 
     [Fact]

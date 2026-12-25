@@ -593,6 +593,23 @@ internal sealed class ScreenSubstitution
     }
 
     /// <summary>
+    /// The text cut to <paramref name="maxLength"/> to be stored (a task made from a longer note): between words, and never inside a
+    /// victim's name, phone, street line or date of birth, whoever stores it, since part of one is not found, and so not replaced,
+    /// where the text is shown. Nothing is recorded.
+    /// </summary>
+    public string CutToStore(string text, int maxLength)
+    {
+        if (text.Length <= maxLength)
+            return text;
+        var masked = _substitution.Masked(text)!;
+        var cut = maxLength - 1;
+        // A line break inside a victim's detail is not masked, so what stands on both its sides is looked at.
+        while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !(masked[cut - 1] == PseudonymText.MaskCharacter && masked[cut + 1] == PseudonymText.MaskCharacter)))
+            cut--;
+        return text[..cut].TrimEnd() + "\u2026";
+    }
+
+    /// <summary>
     /// As <see cref="Text"/>, but what it replaces is masked character for character (<see cref="PseudonymText.Mask"/>), so
     /// every offset into the text stays an offset into the record's own (the release workbench's spans). A user who sees the
     /// true name gets the text as written, recorded as <see cref="Text"/> records it.

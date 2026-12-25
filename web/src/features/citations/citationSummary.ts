@@ -42,7 +42,7 @@ function headlineOf(citation: Cited, charges: CitationSources['charges']): { hea
 
 /**
  * The defendant from the copy made at the time alone, as the Defendant part has them: `defendantName` is the name index's
- * own, which the server sends to a reader without name.read too.
+ * own for a reader of names, which says who they are now, not who was cited.
  */
 function whoCell({ atTimeOfName: copy }: Cited): SummaryCell {
   const name = snapshotName(copy);

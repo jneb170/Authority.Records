@@ -110,9 +110,10 @@ public sealed class RecordFilingDecisionHandler(
             await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types for the task.", cancellationToken);
             var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, now, cancellationToken);
             var instructions = $"Prosecutor returned filing {filing.Number}: {request.Note!.Trim()}";
-            // Cut between words: half a protected victim's name is not found, and so not replaced, where the task is shown (1.27).
+            // Part of a protected victim's name or date of birth is not found, and so not replaced, where the task is shown (1.27).
             if (instructions.Length > CaseTask.MaxInstructionsLength)
-                instructions = instructions[..instructions.LastIndexOf(' ', CaseTask.MaxInstructionsLength - 1)] + "…";
+                instructions = (await CaseFilingPseudonyms.ScreenAsync(db, currentUser, caseRecord.IncidentId, cancellationToken))
+                    .CutToStore(instructions, CaseTask.MaxInstructionsLength);
             db.CaseTasks.Add(caseRecord.AssignTask(typeCode, instructions, investigator, dueOn, userId, now, clock.Today));
         }
 

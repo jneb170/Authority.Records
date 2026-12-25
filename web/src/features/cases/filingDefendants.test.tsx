@@ -178,11 +178,17 @@ describe('a filing against somebody the user may not see by name', () => {
     const data = choices({ arrests: [hiddenArrest, second, unnamedArrest] });
     const fitting = (isEdit: boolean) =>
       (data.arrests ?? []).filter((a) => canGoWith(a, ownDefendant, filing, isEdit)).map((a) => a.arrestId);
-    // A draft keeps its defendant whichever arrest is sent, and the server refuses one of somebody else.
     expect([fitting(true), fitting(false)]).toEqual([
-      ['a1', 'a4', 'a3'],
+      ['a1', 'a3'],
       ['a1', 'a3'],
     ]);
+    // Another arrest of the same person goes with a draft, which the server checks, and not with a refiling, which it would name.
+    data.arrests?.push({ ...hiddenArrest, arrestId: 'a5', arrestNum: 'AR-5' });
+    expect([fitting(true), fitting(false)]).toEqual([
+      ['a1', 'a3', 'a5'],
+      ['a1', 'a3'],
+    ]);
+    data.arrests?.pop();
 
     mount('refile', data, filing);
     const arrestsOffered = await options('Arrest \\(optional\\)');
