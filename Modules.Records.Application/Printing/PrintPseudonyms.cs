@@ -880,22 +880,23 @@ internal sealed class PseudonymSubstitution
     /// withheld whole (<see cref="PseudonymCodes"/>).
     /// </summary>
     /// <param name="calledAfter">
-    /// The whole name of somebody else, shown beside the text, whom the text is called after, as a case is after its defendant ("State v. Harlowe"). What a victim's
-    /// name shares with it stays: a mark where the reader expects that name would say that the victim has it too.
+    /// The surname, or the business name, of somebody else, shown beside the text, whom the text is called after, as a case is after its defendant ("State v. Harlowe").
+    /// It stays where it is a victim's too: a mark where the reader expects it would say so. A victim's whole name never does.
     /// </param>
     public string? TextWithCodes(string? text, string? calledAfter = null)
     {
         if (text is null || _terms.Count == 0)
             return text;
-        var terms = TermsBeside(_terms, calledAfter);
+        var terms = TermsBeside(_terms, FullNames(), calledAfter);
         return PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, (IReadOnlyCollection<string>)_kept);
     }
 
-    /// <summary>The terms without the names, whole or in part, that have no word but those of <paramref name="name"/>.</summary>
-    internal static IReadOnlyCollection<ProtectedTerm> TermsBeside(IReadOnlyCollection<ProtectedTerm> terms, string? name)
+    /// <summary>The terms without the parts of a name, a whole one never, that have no word but those of <paramref name="surname"/>.</summary>
+    internal static IReadOnlyCollection<ProtectedTerm> TermsBeside(IReadOnlyCollection<ProtectedTerm> terms, IReadOnlySet<string> fullNames, string? surname)
     {
-        var words = PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
-        return words.Count == 0 ? terms : terms.Where(t => !t.IsExact || !PrintPseudonyms.Words(t.Text).All(words.Contains)).ToList();
+        var words = PrintPseudonyms.Words(surname).ToHashSet(StringComparer.Ordinal);
+        return words.Count == 0 ? terms : terms
+            .Where(t => !t.IsExact || fullNames.Contains(PrintPseudonyms.NameKey(t.Text)) || !PrintPseudonyms.Words(t.Text).All(words.Contains)).ToList();
     }
 
     /// <summary>

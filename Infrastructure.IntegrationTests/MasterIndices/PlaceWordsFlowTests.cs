@@ -244,6 +244,11 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         // Its street in the one-line address alone.
         await RecordAsync(null, "4512 Harborview Ln, Plano, TX 75074");
         Assert.Equal((description.Contains(Surname) ? withStreet + ", Plano" : withNone, withStreet + ", Plano, TX 75074"), await ShownAsync());
+        // A part with no house number can be what the home is called, and one that gives no street gives way to the street recorded.
+        await RecordAsync(null, "Quellinger Place, Plano, TX 75074");
+        Assert.Equal(withNone, (await ShownAsync()).Line);
+        await RecordAsync("Harborview Ln", "Behind the Quellinger barn, Plano");
+        Assert.Equal((withStreet + ", Plano", withStreet + ", Plano, 75074"), await ShownAsync());
         // A one-line address with more than a name of the place in front keeps what it plainly says.
         await RecordAsync("Harborview Ln", "4512 Harborview Ln, care of Quellinger, Plano, TX 75074");
         Assert.EndsWith("4512 Harborview Ln, Plano, TX 75074", (await ShownAsync()).Profile);

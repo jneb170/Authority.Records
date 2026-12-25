@@ -688,7 +688,7 @@ internal sealed class ScreenSubstitution
         }
         foreach (var victim in _substitution.Victims)
         {
-            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, calledAfter);
+            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.FullNames, calledAfter);
             if (!string.Equals(PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, victim.Kept), text, StringComparison.Ordinal))
                 Record(victim);
         }

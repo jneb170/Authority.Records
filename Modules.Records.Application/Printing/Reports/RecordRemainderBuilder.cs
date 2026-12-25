@@ -268,9 +268,9 @@ internal sealed class RecordRemainderBuilder(
             Add(
             [
                 new($"Filing {f.Number}", f.StatusLabel),
-                // Called after the defendant, whose name the case report prints, unless that is a victim's (CaseFilingPseudonyms.CaseNumber).
+                // Called after the defendant, whose name the case report prints, surname first, unless that is a victim's (CaseFilingPseudonyms.CaseNumber).
                 new("Prosecutor's case number", pseudonyms.TextWithCodes(
-                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimOf(f.DefendantNameId, f.DefendantName) is null ? f.DefendantName : null)),
+                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimOf(f.DefendantNameId, f.DefendantName) is null ? f.DefendantName?.Split(',')[0] : null)),
                 new("Arrest", ReportParts.Joined(", ", f.ArrestNum, f.ArrestedAtUtc is { } arrested ? p.Time(arrested) : null)),
                 new("Custody", f.CustodyLabel),
                 new("Drafted", By(f.DraftedAtUtc, f.DraftedByName)),

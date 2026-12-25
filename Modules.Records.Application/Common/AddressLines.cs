@@ -96,6 +96,10 @@ internal static partial class AddressLines
         }).ToList();
     }
 
+    /// <summary>A part of the address is a street or a point, so it says where the place is and not only in which city.</summary>
+    public static bool HasStreetOrPoint(string address) =>
+        Parts(address).Any(p => p.IsStreet || GeoCoordinates.TryRead(address[p.Start..p.End], out _, out _));
+
     /// <summary>Where what follows <paramref name="part"/> begins, behind the comma or line break.</summary>
     public static int NextStart(string address, Part part) =>
         address.AsSpan(part.End).IndexOfAny(Separators) is >= 0 and var at ? part.End + at + 1 : address.Length;

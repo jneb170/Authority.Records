@@ -45,11 +45,11 @@ internal sealed class CaseFilingPseudonyms
 
     /// <summary>
     /// The prosecutor's case number as a filing shows it. It is another office's number, but typed, and an office can give a case a victim's name ("State v. ..."),
-    /// so their details in it are replaced as in such a number. Most cases are called after the defendant, whose own name stays, a surname that the
-    /// victim has too included; not where the defendant is themselves shown by a pseudonym.
+    /// so their details in it are replaced as in such a number. Most cases are called after the defendant, whose surname stays where the victim has it too;
+    /// not where the defendant is themselves shown by a pseudonym.
     /// </summary>
     public string? CaseNumber(string? number, Guid defendantNameId, Name? defendant) => Screen.TextWithCodes(
-        number, [], calledAfter: Shown(defendantNameId, defendant, showsTrueName: false) is null ? PrintedName(defendant) : null);
+        number, [], calledAfter: Shown(defendantNameId, defendant, showsTrueName: false) is null ? defendant?.LastOrBusinessName : null);
 
     /// <summary>What a save of a filing on this incident's case stores of the texts sent by the caller whom <paramref name="screen"/> is for.</summary>
     public static async Task<TextsToSave> TextsToSaveAsync(

@@ -148,14 +148,15 @@ internal sealed partial class PlaceWords
 
     /// <summary>
     /// The one-line address in the line that says where the place is, which has no mark either (<see cref="TextInLine"/>): without a hidden name it begins
-    /// with, and what it plainly says (<see cref="PlainAddress"/>) where something behind that names somebody.
+    /// with, and what it plainly says (<see cref="PlainAddress"/>) where something behind that names somebody. Null where that is neither a street nor a point,
+    /// a city alone: the line then gives the street recorded for the place.
     /// </summary>
     public string? AddressInLine(Guid id, string? address)
     {
         var (shown, leftOut) = AddressShown(id, address);
         return string.Equals(shown, leftOut.Length == 0 ? address : address![leftOut.Length..].Trim(), StringComparison.Ordinal)
             ? Address(id, address)
-            : PlainAddress(id, address);
+            : PlainAddress(id, address) is { } plain && AddressLines.HasStreetOrPoint(plain) ? plain : null;
     }
 
     /// <summary>The address as shown, and the hidden names it began with ("Rhea's place, "). Records nothing on the audit row: for a save.</summary>
@@ -198,9 +199,12 @@ internal sealed partial class PlaceWords
         return plain.Count == 0 ? null : string.Join(", ", plain);
     }
 
-    /// <summary>The street of a one-line address, from what it says plainly (<see cref="PlainAddress"/>); null when that has none.</summary>
+    /// <summary>
+    /// The street of a one-line address, from what it says plainly (<see cref="PlainAddress"/>); null when that has none with a house number. One without can be
+    /// what the home is called ("Rhea Place").
+    /// </summary>
     public string? StreetInAddress(Guid id, string? address) => PlainAddress(id, address) is { } plain
-        && AddressLines.Parts(plain).FirstOrDefault(p => p.IsStreet) is { } street ? plain[street.Start..street.End].Trim() : null;
+        && AddressLines.Parts(plain).FirstOrDefault(p => p is { IsStreet: true, HasHouseNumber: true }) is { } street ? plain[street.Start..street.End].Trim() : null;
 
     /// <summary>A text in the form a match key has, whole: a key is cut to what its column holds.</summary>
     private static string KeyOf(string? text) => string.Join(' ', LocationMatchKeyBuilder.Words(text));

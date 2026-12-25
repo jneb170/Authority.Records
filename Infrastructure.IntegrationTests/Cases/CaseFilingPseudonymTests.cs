@@ -501,26 +501,35 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
     /// A case is called after its defendant, whom the filing names beside it. Where the victim has the same surname, a mark there would say so. What is the
     /// victim's alone is still replaced.
     /// </summary>
+    /// <param name="middle">The defendant's middle name.</param>
     [Theory]
-    [InlineData("Suspectson", "State v. Suspectson", null)]
-    [InlineData("Suspectson", "State v. Dale Suspectson", null)]
-    [InlineData("Suspectson", "SUSPECTSON-26-0412", null)]
-    [InlineData("McSuspect", "State v. Dale McSuspect", null)]
-    [InlineData("Suspectson", "State v. Suspectson (Alma)", "State v. Suspectson ([A.B.])")]
-    [InlineData("Suspectson", "In re Alma Suspectson", "In re [A.B.]")]
-    [InlineData("Suspectson", "SUSPECTSON-ALMA-26", "[Withheld]")]
-    public async Task A_case_number_called_after_the_defendant_does_not_tell_that_the_victim_has_their_surname(string surname, string number, string? replaced)
+    [InlineData("Suspectson", null, "State v. Suspectson", null)]
+    [InlineData("Suspectson", null, "State v. Dale Suspectson", null)]
+    [InlineData("Suspectson", null, "SUSPECTSON-26-0412", null)]
+    [InlineData("McSuspect", null, "State v. Dale McSuspect", null)]
+    [InlineData("Suspectson", null, "State v. Suspectson (Alma)", "State v. Suspectson ([A.B.])")]
+    [InlineData("Suspectson", null, "In re Alma Suspectson", "In re [A.B.]")]
+    [InlineData("Suspectson", null, "SUSPECTSON-ALMA-26", "[Withheld]")]
+    // The victim is called by the defendant's middle name, and has a surname with both their first name and their surname in it.
+    [InlineData("Suspectson", "Alma", "In re Alma Suspectson", "In re [A.B.]")]
+    [InlineData("Suspectson", "Alma", "In re Suspectson, Alma", "In re [A.B.]")]
+    [InlineData("Alma Suspectson", null, "In re Alma Alma Suspectson", "In re [A.B.]")]
+    public async Task A_case_number_called_after_the_defendant_does_not_tell_that_the_victim_has_their_surname(
+        string surname, string? middle, string number, string? replaced)
     {
         var s = await DualArrestAsync();
         await using (var db = CreateDb())
+        {
             await db.Names.Where(n => n.Id == s.VictimNameId || n.Id == s.SuspectNameId).ExecuteUpdateAsync(x => x.SetProperty(n => n.LastOrBusinessName, surname));
+            await db.Names.Where(n => n.Id == s.SuspectNameId).ExecuteUpdateAsync(x => x.SetProperty(n => n.MiddleName, middle));
+        }
         var filingId = await FiledAsync(s, number);
         _audit.Clear();
         Assert.Equal(number, Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber);
         ActWith(NonHolder);
 
         var filing = Assert.Single((await FilingsAsync(s)).Filings);
-        Assert.Equal((false, $"{surname}, Dale", replaced ?? number), (filing.NameWithheld, filing.DefendantName, filing.ProsecutorCaseNumber));
+        Assert.Equal((false, $"{surname}, Dale{(middle is null ? "" : $" {middle}")}", replaced ?? number), (filing.NameWithheld, filing.DefendantName, filing.ProsecutorCaseNumber));
 
         // The save goes by what was shown: one shown whole is corrected as any other is.
         if (replaced is null)
