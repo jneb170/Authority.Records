@@ -219,7 +219,9 @@ internal sealed class ReportAreaRows
             return [];
 
         var ranges = run.Period.Ranges;
-        var (first, last) = (DateOnly.FromDayNumber(ranges.Min(r => r.FromDay)), DateOnly.FromDayNumber(ranges.Max(r => r.ToDay)));
+        // Nor, of a period that ends ahead, the boundaries that are dated ahead: they have changed nothing yet.
+        var (first, last) = (DateOnly.FromDayNumber(ranges.Min(r => r.FromDay)),
+            DateOnly.FromDayNumber(Math.Min(ranges.Max(r => r.ToDay), run.Period.Today.DayNumber)));
         // A record whose location the reader cannot read is on that row: that it is in an area at all is not said of it.
         var counted = StandardReportRuns.CountedRecords(
                 evaluation.Table.Items.Where(i => i.Row != ReportLabels.UnreadableLocation && i.Column != ReportLabels.UnreadableLocation),

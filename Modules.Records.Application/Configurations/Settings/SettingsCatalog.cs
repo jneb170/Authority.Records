@@ -2399,7 +2399,7 @@ public static class SettingsCatalog
             Title = "Areas in public outputs",
             Description = "What the media blotter and public statistics give as a location's area. Zip gives its ZIP code. Any other choice " +
                           "gives the area of your own boundaries of that kind (\"Beat 11\"), once one area layer of that kind is marked as " +
-                          "usable in public outputs and its boundaries are in force; until then, and where two such layers are marked, the ZIP " +
+                          "usable in public outputs and its boundaries are in force; until then, and while two such layers are in force, the ZIP " +
                           "code is given.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices([

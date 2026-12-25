@@ -1233,7 +1233,8 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
     /// <summary>
     /// What was issued cannot be recalled, so nothing is prepared or issued by beats while a beat it would print is being worked out again: after a
-    /// report's place was corrected, or a re-derive was asked for. By ZIP code none of it matters.
+    /// report's place was corrected, for as long as the background job has not placed the report again, or a re-derive was asked for. By ZIP code none
+    /// of it matters.
     /// </summary>
     [Fact]
     public async Task Nothing_is_issued_by_beats_while_the_reports_beats_are_being_worked_out()
@@ -1247,17 +1248,27 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await TodaysApprovalsClosedAsync();
         var date = await ApprovedDateAsync(assault);
         await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
-        await QueueAsync(elsewhere);
+        await SavedAsync(elsewhere);
         var blotter = await PrepareBlotterAsync(date);
         Assert.Equal("Beat 2", Row(blotter, assault).Printed.Where);
 
-        await QueueAsync(place);
+        await SavedAsync(place);
         await Assert.ThrowsAsync<ReportFactsBuildingException>(() => PrepareBlotterAsync(date));
         await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
         await SetAsync(ConfigurationKeys.PublicAreaLayer, ReportSettingValues.ZipArea);
         Assert.Equal("ZIP code 78702", Row(await PrepareBlotterAsync(date), assault).Printed.Where);
         await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        // The job fails, and its queue is empty all the same.
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER \"Fails\" BEFORE UPDATE ON \"ReportAreaStamps\" BEGIN SELECT RAISE(ABORT, 'no'); END;");
+            await AreaWorkerAsync(fails: true);
+            Assert.Empty(await db.AreaWorkQueue.ToListAsync());
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER \"Fails\";");
+        }
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
         await AreaWorkerAsync();
+        await FactsReadyAsync();
         blotter = await PrepareBlotterAsync(date);
 
         ActAs(UserA, AgencyA);
@@ -1271,9 +1282,11 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await FactsReadyAsync();
         await IssueAsync();
 
-        async Task QueueAsync(Guid location)
+        // As a save of the location leaves it.
+        async Task SavedAsync(Guid location)
         {
             await using var db = CreateDb();
+            await db.Locations.Where(l => l.Id == location).ExecuteUpdateAsync(s => s.SetProperty(l => l.ContentVersion, Guid.NewGuid()));
             db.AreaWorkQueue.Add(new(JurisdictionId, location, DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
@@ -1296,12 +1309,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
             await AreaWorkerAsync();
     }
 
-    private async Task AreaWorkerAsync()
+    private async Task AreaWorkerAsync(bool fails = false)
     {
         var (user, agency, permissions) = Acting;
         ActAs(Guid.Empty, Guid.Empty);
         await using (var db = CreateDb())
-            Assert.Empty((await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default)).Failures);
+            Assert.Equal(fails, (await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default)).Failures.Count > 0);
         ActAs(user, agency);
         ActWith(permissions);
     }

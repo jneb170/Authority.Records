@@ -406,6 +406,6 @@ internal static class ReportFactsRefresh
         return stale;
 
         IQueryable<StaleRecord> Gone(string type, IQueryable<Guid> records) =>
-            areas.Where(a => a.RecordType == type && !records.Contains(a.RecordId)).Select(a => new StaleRecord(a.AgencyId, a.RecordId));
+            areas.Where(a => a.RecordType == type && !records.Any(id => id == a.RecordId)).Select(a => new StaleRecord(a.AgencyId, a.RecordId));
     }
 }

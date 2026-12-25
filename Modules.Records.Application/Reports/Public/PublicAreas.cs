@@ -63,18 +63,24 @@ internal sealed class PublicAreas
     public bool IsLayer => _layerId is not null;
 
     /// <summary>
-    /// Whether no area of the agency's reports is being worked out again: a re-derive it asked for, or a place that one of its reports is at and that
-    /// was corrected. Asked before whether its facts are ready (<see cref="PublicOutputAccess.RequireReadyAsync"/>), since the job that works the
-    /// areas out queues the facts before it is done.
+    /// Whether no area of the agency's reports is still to be worked out again: by a re-derive it asked for, or because a report's place was saved
+    /// after the report was placed by it, which the report's own stamp says, whatever became of the job since. Asked before whether its facts are
+    /// ready (<see cref="PublicOutputAccess.RequireReadyAsync"/>), since the job queues a report's facts in the save that places it.
     /// </summary>
     public async Task<bool> AreSettledAsync(IApplicationDbContext db, CancellationToken cancellationToken)
     {
         if (_layerId is not { } layerId)
             return true;
+        if (await db.AreaStampRuns.AnyAsync(r => r.LayerId == layerId && r.CompletedAtUtc == null, cancellationToken))
+            return false;
         var agencyId = db.Access.AgencyId;
-        return !await db.AreaStampRuns.AnyAsync(r => r.LayerId == layerId && r.CompletedAtUtc == null, cancellationToken)
-               && !await db.AreaWorkQueue.AnyAsync(q => db.IncidentFacts.Any(f => f.AgencyId == agencyId && f.LocationId == q.LocationId)
-                                                        || db.ArrestFacts.Any(f => f.AgencyId == agencyId && f.LocationId == q.LocationId), cancellationToken);
+        // As the job finds them (ReportStampWork.StampMovedAsync), of the reports that an output can hold.
+        var moved = from stamp in db.ReportAreaStamps
+                    join location in db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]) on stamp.LocationId equals location.Id
+                    where stamp.AgencyId == agencyId && stamp.LayerId == layerId && stamp.LocationVersion != location.ContentVersion
+                    select stamp.OwnerId;
+        return !await moved.AnyAsync(
+            id => db.IncidentFacts.Any(f => f.IncidentId == id) || db.ArrestFacts.Any(f => f.ArrestId == id), cancellationToken);
     }
 
     /// <summary>The area of each of the records, by its id and the ZIP code its facts hold; null for one in none.</summary>

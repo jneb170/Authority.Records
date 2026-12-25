@@ -185,10 +185,11 @@ public sealed class RecordVisibilityCoverageTests
         ["Reports/Facts/ReportFactBuilder.cs"] = 3,
         // The areas in the statistics (1.12 PR 6b). AreasIn, for a reader of locations, gives them to be joined by the ids of the records that a
         // report counts, which were read through the reader's visibility; the refresh, in system mode, asks which records are gone; an output for the
-        // public, prepared by somebody who reads everything it covers (D37), asks for those of the records it has read.
+        // public, prepared by somebody who reads everything it covers (D37), asks for those of the records it has read, and whether any
+        // report of the agency's stands in an area its place has left since, which it answers with yes or no and nothing of the report.
         ["Reports/Facts/ReportFactVisibility.cs"] = 2,
         ["Reports/Facts/ReportFactsWork.cs"] = 1,
-        ["Reports/Public/PublicAreas.cs"] = 1,
+        ["Reports/Public/PublicAreas.cs"] = 2,
         // Name merges move every link on every record, as D44 requires, and count what the reviewer is shown through
         // NameMergeLinkView; a name's filings are shown only for incidents read through WhereVisibleTo.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,

@@ -281,30 +281,6 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         Assert.Equal(0, await db.ReportAreaStampHistory.IgnoreQueryFilters().CountAsync());
     }
 
-    /// <summary>
-    /// After a start the job knows of nothing that it did, and comes to a corrected location's reports only when it goes over them all. The queue says
-    /// so for as long, and an output for the public waits for it.
-    /// </summary>
-    [Fact]
-    public async Task A_corrected_location_stays_in_the_queue_after_a_start_until_its_reports_have_moved()
-    {
-        await InForceAsync(await LayerAsync(), Past, Shapes(-96.8, "101", "102"));
-        var place = await PlaceAsync("100", -96.75);
-        var report = await ReportAsync(Noon(3, 10), place);
-        await RunWorkerAsync();
-        await MoveAsync(place, -96.65);
-        await using var db = CreateDb();
-        await db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE \"Waiting\" (\"Value\" INTEGER); " +
-            "CREATE TRIGGER \"Moved\" AFTER UPDATE ON \"ReportAreaStamps\" BEGIN INSERT INTO \"Waiting\" SELECT COUNT(*) FROM \"AreaWorkQueue\"; END;");
-
-        Memory = new();
-        var pass = await RunWorkerAsync();
-        Assert.Equal("102", await CodeAsync(report));
-        Assert.Equal([1], await db.Database.SqlQueryRaw<int>("SELECT \"Value\" FROM \"Waiting\"").ToListAsync());
-        Assert.Equal((1, 0), (pass.Queued, await db.AreaWorkQueue.CountAsync()));
-    }
-
     /// <summary>The fill of points into old locations raises no event, so nothing is queued for it: the pass after a start finds what it changed.</summary>
     [Fact]
     public async Task A_point_that_an_old_location_gets_from_the_fill_reaches_its_reports_with_the_next_start()

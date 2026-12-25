@@ -96,7 +96,7 @@ All are on the agency's settings page, area Reports, with their defaults:
 | Setting | Default | What it decides |
 |---|---|---|
 | `PublicLocationPrecision` | `HundredBlock` | Hundred block, or the area only |
-| `PublicAreaLayer` | `Zip` | What an area is, on the blotter and in the table by place: the ZIP code, or the agency's own beat, district or other area, printed by its code ("Beat 11"). The ZIP code stands until exactly one layer of that kind is marked usable in public outputs, is in force, and has been matched to the agency's reports |
+| `PublicAreaLayer` | `Zip` | What an area is, on the blotter and in the table by place: the ZIP code, or the agency's own beat, district or other area, printed by its code ("Beat 11"). The ZIP code stands until exactly one layer of that kind is both marked usable in public outputs and in force, and has been matched to the agency's reports |
 | `BlotterTimePrecision` | `Hour` | To the hour, a four-hour block, or the date only |
 | `PublicSensitiveOffensesExtra` | `370` | Offenses reduced on the blotter and given only agency-wide, besides the fixed sexual and trafficking offenses |
 | `BlotterChargeWording` | `NibrsOffense` | A charge by its NIBRS offense name, or by the catalog's description |

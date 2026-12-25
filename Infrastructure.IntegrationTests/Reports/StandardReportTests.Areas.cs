@@ -217,6 +217,8 @@ public sealed partial class StandardReportTests
         await InForceAsync(layer, new(2099, 1, 1), ("2", "North"), ("11", "Ahead"), ("13", "New"));
         ActWith(Officer);
         Assert.Equal([("Parameters.Areas", "Patrol beats has no area 13.")], await RefusedAsync(Spring with { AreaLayerId = layer, Areas = ["13"] }));
+        var toCome = await RunAsync(StandardReports.Offenses, ByBeat(layer) with { From = new(2095, 1, 1), To = new(2099, 12, 31) });
+        Assert.DoesNotContain(toCome.Metadata.Captions, c => c.Contains("2099", StringComparison.Ordinal));
         Assert.Contains((await RunAsync(StandardReports.Offenses, ByBeat(layer))).Rows, r => r.Label == "11 (Legacy)");
 
         ActWith(Without(Officer, Permissions.LocationRead));
