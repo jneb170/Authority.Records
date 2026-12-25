@@ -2,6 +2,8 @@
 // button what the message said, each opening of which is recorded; and "Send again". That names one record, and whoever names one and then finds no
 // line of it learns that it was held back, so it is offered only to who both carries court orders out and reads the register of
 // them, beside interface.replay (the owner's ruling of 23 December 2026). Its answer is the same whatever becomes of the record.
+// A monthly report to the state (PR 16) went by a person's hand: its line says what was recorded of it, and how many reports it holds only to
+// who may open the submission.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
@@ -14,6 +16,7 @@ import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { ModalOverlay } from '../../layout/actionSlot';
+import { formatDate } from '../admin/dates';
 import { deliveriesChanged, deliveriesQuery } from './deliveries';
 import {
   outcomeText,
@@ -23,10 +26,12 @@ import {
   sentContentQuery,
   whyNotSentAgain,
   type LedgerLine,
+  type LineStateReport,
   type SentContent,
 } from './ledger';
 import { LedgerOutcomeMark, LineRecord } from './LedgerParts';
 import { Facts } from './MessageParts';
+import { count } from './messages';
 import styles from './messages.module.css';
 
 export function LedgerDrawer({
@@ -48,9 +53,13 @@ export function LedgerDrawer({
   onClose: () => void;
 }) {
   const user = useCurrentUser();
-  const { recordId } = line;
+  const { recordId, connectionId, stateReport } = line;
   const maySendAgain =
-    recordId !== null && mayRead && !courtOrdersLeftOut && hasPermission(user, Permissions.interfaceReplay);
+    recordId !== null &&
+    connectionId !== null &&
+    mayRead &&
+    !courtOrdersLeftOut &&
+    hasPermission(user, Permissions.interfaceReplay);
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className={styles.overlay}>
       <Modal className={styles.drawer}>
@@ -69,7 +78,7 @@ export function LedgerDrawer({
             <section aria-labelledby="line-outcome" className={styles.part}>
               <h3 id="line-outcome">What became of it</h3>
               <LedgerOutcomeMark outcome={line.outcome} />
-              <p>{outcomeText[line.outcome]}</p>
+              <p>{stateReport ? `${stateReport.standing}.` : outcomeText[line.outcome]}</p>
               {line.reasons.length > 0 && (
                 <ul className={styles.gaps}>
                   {line.reasons.map((r) => (
@@ -83,25 +92,33 @@ export function LedgerDrawer({
                   tell them.
                 </p>
               )}
-              {maySendAgain && <SendAgain line={line} recordId={recordId} isRetired={isRetired} />}
+              {maySendAgain && (
+                <SendAgain line={line} connectionId={connectionId} recordId={recordId} isRetired={isRetired} />
+              )}
             </section>
 
             <section aria-labelledby="line-facts" className={styles.part}>
-              <h3 id="line-facts">Which record, and to whom</h3>
+              <h3 id="line-facts">Which {stateReport ? 'report' : 'record'}, and to whom</h3>
               <Facts
                 facts={[
-                  ['Record', <LineRecord key="record" line={line} />],
-                  ['When', when(line.atUtc)],
+                  [stateReport ? 'Report' : 'Record', <LineRecord key="record" line={line} />],
+                  ...((stateReport
+                    ? [
+                        ['Sent on', stateReport.sentOn && formatDate(stateReport.sentOn)],
+                        [stateReport.sentOn ? 'Recorded' : 'File first taken out', when(line.atUtc)],
+                      ]
+                    : [['When', when(line.atUtc)]]) satisfies [string, string | null][]),
                   ['To', line.party],
-                  ['Kind of system', line.destinationKindLabel],
+                  ['Kind of system', stateReport ? null : line.destinationKindLabel],
                   ['Its ORI', line.partyOri],
-                  ['Connection', line.connectionName],
+                  ['Connection', stateReport ? 'None: a person sends it' : line.connectionName],
                   ['Release table', line.releaseTable],
                 ]}
               />
             </section>
 
-            {line.outcome !== 'Withheld' && (
+            {stateReport && <Holds report={stateReport} />}
+            {!stateReport && line.outcome !== 'Withheld' && (
               <section aria-labelledby="line-fields" className={styles.part}>
                 <h3 id="line-fields">What was sent</h3>
                 {line.changes.map((c) => (
@@ -124,17 +141,48 @@ export function LedgerDrawer({
   );
 }
 
+/** A count, or nothing for none: a line of zeros says nothing. */
+const someOf = (n: number) => (n > 0 ? count(n) : null);
+
+/** How many reports a monthly report to the state holds, for who may open the submission; anyone else is told who knows. */
+function Holds({ report }: { report: LineStateReport }) {
+  const { reports } = report;
+  return (
+    <section aria-labelledby="line-holds" className={styles.part}>
+      <h3 id="line-holds">What it holds</h3>
+      {reports === null && (
+        <p className={styles.note}>How many reports it holds is told only to who works on the reports to the state.</p>
+      )}
+      {reports?.isZeroReport && <p>It says that there was nothing to report for its month.</p>}
+      {reports && (
+        <Facts
+          facts={[
+            ['New reports', reports.isZeroReport ? someOf(reports.new) : count(reports.new)],
+            ['Changed reports', someOf(reports.changed)],
+            ['Reports to delete', someOf(reports.deleted)],
+            ['Not answered yet', someOf(reports.noAnswer)],
+            ['Rejected', someOf(reports.rejected)],
+            ['Kept out of the file', someOf(reports.held)],
+          ]}
+        />
+      )}
+    </section>
+  );
+}
+
 function SendAgain({
   line,
+  connectionId,
   recordId,
   isRetired,
 }: {
   line: LedgerLine;
+  connectionId: string;
   recordId: string;
   isRetired: boolean | undefined;
 }) {
   const queryClient = useQueryClient();
-  const stands = useQuery(deliveriesQuery(line.connectionId));
+  const stands = useQuery(deliveriesQuery(connectionId));
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
   const [ended, setEnded] = useState<'sent' | { error: unknown }>();
@@ -144,7 +192,7 @@ function SendAgain({
       <ProblemMessage error={stands.error} action="Could not see whether it can be sent again" />
     ) : null;
   // A connection that no rule sends on is not among them, and nor is a retired one.
-  const connection = stands.data.connections.find((d) => d.connectionId === line.connectionId);
+  const connection = stands.data.connections.find((d) => d.connectionId === connectionId);
   const refusal = whyNotSentAgain(connection, isRetired);
 
   const send = async () => {
@@ -153,7 +201,7 @@ function SendAgain({
     setSending(true);
     setEnded(undefined);
     try {
-      await sendRecordAgain(line.connectionId, line.recordType, recordId);
+      await sendRecordAgain(connectionId, line.recordType, recordId);
       setEnded('sent');
     } catch (error) {
       setEnded({ error });

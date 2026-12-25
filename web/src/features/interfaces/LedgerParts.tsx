@@ -32,8 +32,19 @@ export function RecordLink({ id, number, isVoided }: { id: string; number: strin
   );
 }
 
-/** A line's record: what the server gives the reader of it, and in words what it does not. */
+/**
+ * A line's record: what the server gives the reader of it, and in words what it does not. A monthly report to the state by its month and number, with
+ * the way to its page for who may open it: its counts come only to them.
+ */
 export function LineRecord({ line }: { line: LedgerLine }): ReactNode {
+  if (line.stateReport)
+    return line.stateReport.reports === null ? (
+      line.stateReport.name
+    ) : (
+      <Link to="/nibrs/submissions/$submissionId" params={{ submissionId: line.id }} className="standaloneLink">
+        {line.stateReport.name}
+      </Link>
+    );
   if (line.recordId !== null && line.recordNumber !== null)
     return <RecordLink id={line.recordId} number={line.recordNumber} isVoided={line.recordVoided} />;
   return isSealed(line) ? 'A sealed record' : 'One you may not see';

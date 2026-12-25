@@ -841,6 +841,7 @@ Modules.Records.Application.Interfaces.Release.PutInterfaceRuleLiveCommand	Admin
 Modules.Records.Application.Interfaces.Release.SaveInterfaceRuleDraftCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.TurnOffInterfaceRuleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveriesQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Release.GetStateReportsQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceDeliveryRecordsPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceSentContentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.SendInterfaceFailuresAgainCommand	Admin	interfaces
