@@ -41,6 +41,8 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(Modules.Records.Application.Reports.Facts.VictimFact)] = "a report fact: a copy of the incident's victims, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.ClearanceFact)] = "a report fact: a copy of who cleared the incident, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.CaseFact)] = "a report fact: a copy of the incident's case, written by the fact builder",
+        [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStamp)] = "which beat and district the report was in, worked out from its place and day (roadmap 1.12, D19), never by a user: it follows a corrected location or a re-derive whatever state the report is in, and never changes what it says",
+        [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory)] = "what an area said before a re-derive changed it (roadmap 1.12, D22), written with it",
     };
 
     [Fact]
@@ -85,6 +87,8 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease)] = "that a hold was lifted, or that the arrest no longer holds its evidence (roadmap 1.11, D11), its own record, as the hold is",
         [typeof(Modules.Records.Application.Reports.Facts.ArrestFact)] = "a report fact: a copy of the arrest, written by the fact builder, never by a user",
         [typeof(Modules.Records.Application.Reports.Facts.ArrestChargeFact)] = "a report fact: a copy of the arrest's charges, written by the fact builder",
+        [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStamp)] = "which beat and district the arrest was in, worked out from its place and day (roadmap 1.12, D19), never by a user: it never changes what the arrest says",
+        [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory)] = "what an area said before a re-derive changed it (roadmap 1.12, D22), written with it",
     };
 
     [Fact]

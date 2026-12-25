@@ -137,6 +137,7 @@ public static class DeletedRecordCatalog
         new("AreaLayer", Kind.NotARecord, null, null, null, "A layer of an agency's areas, such as its beats (1.12, D14): never deleted."),
         new("AreaLayerVersion", Kind.NotARecord, null, null, null,
             "A layer's boundaries from a date on (1.12, D14): a draft's deletion removes it for good, and one put in force is never deleted."),
+        new("AreaStampRun", Kind.NotARecord, null, null, null, "A pass that gave an agency's reports their areas (1.12, D21, D22): never deleted."),
         new("EvidenceStorageLocation", Kind.NotARecord, null, null, null, "An evidence storage location: deactivated, never deleted (1.11, D10)."),
         new("EvidenceItem", Kind.NotARecord, null, null, null,
             "An evidence item (1.11, D6): never deleted or soft deleted, the save refuses it; its custody ends by a disposition, and its chain of custody is insert-only."),
