@@ -106,6 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PR 1 is built, which deleted its packet.
+Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -521,6 +522,45 @@ Spec `Documents/specs/4.13-record-screens.md`. Not a core item. Fourteen build P
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [4.13-pr2](4.13-pr2.md) | the same header on arrests, citations, field contacts and cases | M | Opus `high` |  | nothing unmerged |
+
+### Post-MVP items 11, 12, 14 and 17
+
+Not core items. No specification yet: the first PR of each item writes a short one from its packet. Rulings:
+[charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
+[records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
+The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17. 12 PR 3 is
+Opus work, after them.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [post-mvp-11-pr1](post-mvp-11-pr1.md) | find a charge by what officers type: shorthand, statute, value, the agency's own order | M | Fable `high` |  | nothing unmerged |
+| [post-mvp-12-pr1](post-mvp-12-pr1.md) | the kind of a narrative, and who wrote it | S to M | Fable `high` |  | nothing unmerged |
+| [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
+| [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
+| [post-mvp-14-pr1](post-mvp-14-pr1.md) | Records checks a report after approval, off by default | M | Fable `high` |  | nothing unmerged |
+| [post-mvp-17-pr1](post-mvp-17-pr1.md) | open records letters | M to L | Fable `high` |  | nothing unmerged |
+| [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |
+
+**What the two lanes share, with each other and with 4.13.** Every one of the seven has a records migration: whichever merges second
+regenerates its own (runbook, "Migrations"), and `web/openapi/v1.json`, and re-applies its lines in the other shared files.
+
+| File | 11 | 12 | 14 | 17 | 4.13 |
+|---|---|---|---|---|---|
+| Records migration snapshot, `IApplicationDbContext.cs`, `AppDbContext.cs`, `CourtOrderStoreCatalog.cs` | yes | yes | yes | yes | PR 8 |
+| `web/openapi/v1.json`, `ApiContracts.cs`, `RequestRolesBaseline.tsv` | yes | yes | yes | yes | PRs 6, 8, 9 |
+| `SettingsCatalog.cs`, `ConfigurationKeys.cs` | no | PR 2, 3 | yes | yes | PR 8 |
+| `AgencyStates.cs` (`StateProfile`, one line each; the rules in files of their own) | yes | PR 2 | no | yes | PR 11 |
+| `RecordOutputs.cs` | no | PR 2 | no | PR 1 | no |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | no | no | yes | no | no |
+| `Configurations/Transfer/` (the configuration file) | yes | no | no | PR 1 | PR 8 |
+| `NarrativesSection.tsx` | no | PR 1 | no | no | PRs 4, 6, 13 |
+| `ArrestScreen.tsx` | no | PR 2, 3 | no | no | PRs 2, 13 |
+| `IncidentScreen.tsx`, `HomeScreen.tsx`, `navigation.tsx` | no | no | yes | no | PRs 4, 5, 6 (the first) |
+| `ChargePicker.tsx` (its props stay) | yes | no | no | no | PRs 6, 10 to 13 use it |
+
+So: 11 and 14 can start together; 12 PR 1 is best merged before 4.13 PR 4 starts or after it merged, not in between; 17 meets nobody on
+the screens. 4.13 PRs 5, 7, 12 and 14 share no file above but `v1.json`, if at all; the list for 4.13 PRs 3 to 14 is from its
+specification, since they have no packets yet.
 
 ### 1.6I AWS platform as code, deployed to development
 
