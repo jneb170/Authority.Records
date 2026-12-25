@@ -607,7 +607,7 @@ internal sealed class ScreenSubstitution
         while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !IsInsideDetail(cut)))
             cut--;
         if (cut < maxLength / 2 && !masked[cut..maxLength].Contains(PseudonymText.MaskCharacter))
-            cut = maxLength - 1;
+            cut = char.IsHighSurrogate(text[maxLength - 2]) ? maxLength - 2 : maxLength - 1;
         return text[..cut].TrimEnd() + "\u2026";
 
         // Line breaks inside a victim's detail are not masked, so what stands on both sides of the white space is looked at.
