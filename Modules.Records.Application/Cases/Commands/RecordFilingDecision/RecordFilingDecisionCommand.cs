@@ -94,11 +94,14 @@ public sealed class RecordFilingDecisionHandler(
                 .ToList();
         }
 
+        // None sent leaves the number as it is.
+        var number = request.ProsecutorCaseNumber is null ? null : await CaseFilingSupport.CaseNumberToSaveAsync(
+            db, currentUser, caseRecord, filing, request.ProsecutorCaseNumber, nameof(request.ProsecutorCaseNumber), cancellationToken);
         var others = await CaseFilingSupport.OtherFilingsWithProsecutorAsync(db, filing, cancellationToken);
         var now = DateTime.UtcNow;
 
         caseRecord.RecordFilingDecision(
-            filing, request.Decision, request.DeclineReason, request.Note, request.ProsecutorCaseNumber,
+            filing, request.Decision, request.DeclineReason, request.Note, number,
             accepted, others, userId, now);
 
         if (request.Decision == CaseFilings.Returned &&

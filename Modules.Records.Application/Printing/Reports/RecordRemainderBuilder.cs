@@ -268,7 +268,7 @@ internal sealed class RecordRemainderBuilder(
             Add(
             [
                 new($"Filing {f.Number}", f.StatusLabel),
-                new("Prosecutor's case number", f.ProsecutorCaseNumber),
+                new("Prosecutor's case number", pseudonyms.TextWithCodes(f.ProsecutorCaseNumber)),
                 new("Arrest", ReportParts.Joined(", ", f.ArrestNum, f.ArrestedAtUtc is { } arrested ? p.Time(arrested) : null)),
                 new("Custody", f.CustodyLabel),
                 new("Drafted", By(f.DraftedAtUtc, f.DraftedByName)),

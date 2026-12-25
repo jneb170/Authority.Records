@@ -1,7 +1,10 @@
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -39,6 +42,45 @@ internal sealed class CaseFilingPseudonyms
     public static async Task<ScreenSubstitution> ScreenAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken) =>
         (await ScreenPseudonyms.LoadAsync(db, user, [incidentId], cancellationToken)).For(incidentId);
+
+    /// <summary>What a save of a filing on this incident's case stores of the texts this caller sends.</summary>
+    public static async Task<TextsToSave> TextsToSaveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
+            .Where(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.OwnerId == incidentId)
+            .Select(p => new { p.Pseudonym, Withdrawn = p.WithdrawnAtUtc != null })
+            .ToListAsync(cancellationToken);
+        var withdrawn = pseudonyms.Where(p => p.Withdrawn).Select(p => p.Pseudonym).ToList();
+        // Recorded again since, it is one that anybody may type.
+        var marks = withdrawn.Count == 0 ? []
+            : withdrawn.Except(pseudonyms.Where(p => !p.Withdrawn).Select(p => p.Pseudonym)).Append(PrintPseudonyms.NameWithheld)
+                .Select(shown => $"[{shown}]").Prepend(PseudonymText.Withheld).ToList();
+        return new TextsToSave(await ScreenAsync(db, user, incidentId, cancellationToken), marks);
+    }
+
+    /// <summary>
+    /// A text shown with a victim's details replaced is kept as recorded when it comes back so, and refused when it was changed
+    /// (<see cref="ScreenPseudonyms.TextToSave"/>). A filing has no version, so a form opened before a pseudonym was withdrawn is not refused as out of
+    /// date, and nothing is replaced any more: a text that holds more of what stood for the victim than the recorded one does is that form's.
+    /// </summary>
+    /// <param name="marks">What a form opened before a withdrawal can have been shown in place of the victim's details; none where nothing was withdrawn.</param>
+    internal sealed class TextsToSave(ScreenSubstitution screen, IReadOnlyList<string> marks)
+    {
+        /// <param name="field">The request property named in the refusal, so the form shows it on the field.</param>
+        /// <param name="isCode">The text is an id another system gave, shown as one.</param>
+        public string? Of(string? stored, string? sent, string field, bool isCode = false)
+        {
+            var text = ScreenPseudonyms.TextToSave(screen, stored, sent, field, isCode: isCode);
+            // Where nothing was recorded there was nothing to replace: what is there was typed.
+            if (!string.IsNullOrEmpty(stored) && marks.FirstOrDefault(mark => CountOf(mark, text) > CountOf(mark, stored)) is { } mark)
+                throw new ValidationException([new ValidationFailure(field,
+                    mark == PseudonymText.Withheld ? PseudonymScreens.TextOutdatedMessage : PseudonymScreens.PseudonymOutdatedMessage)]);
+            return text;
+        }
+
+        private static int CountOf(string mark, string? text) => (text ?? "").Split(mark).Length - 1;
+    }
 
     /// <summary>
     /// The person as the filings show them: null when they have no pseudonym on the incident. Matched by the name record, or by

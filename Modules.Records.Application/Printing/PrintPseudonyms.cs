@@ -695,9 +695,14 @@ internal sealed class PrintPseudonyms
 /// </param>
 internal readonly record struct PrintedPlace(string Text, string? Typed = null, string? OneLine = null)
 {
-    public static PrintedPlace Of(LocationDto location) =>
-        new(LocationAddressFormatter.ShortAddress(location), TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription),
+    public static PrintedPlace Of(LocationDto location)
+    {
+        var text = LocationAddressFormatter.ShortAddress(location);
+        var typed = TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription);
+        // A description with a name replaced is left out of the line (PlaceWords.InLine), which then leads with nothing that was typed.
+        return new(text, location.HidesWords && typed is not null && !text.StartsWith(typed, StringComparison.Ordinal) ? null : typed,
             OneLineOf(location.Kind, location.Address));
+    }
 
     private static string? TypedOf(string kind, string? placeName, string? description) =>
         LocationAddressFormatter.PlaceText(kind, placeName, description, coordinates: null);
@@ -869,6 +874,13 @@ internal sealed class PseudonymSubstitution
     /// <summary>The text with the victims' names, phones, street lines, dates of birth and vehicles' numbers replaced; null stays null.</summary>
     public string? Text(string? text) =>
         text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
+
+    /// <summary>
+    /// The same for text that is, or may quote, an id another system gave: one that holds a victim's details, a name run together included, is
+    /// withheld whole (<see cref="PseudonymCodes"/>).
+    /// </summary>
+    public string? TextWithCodes(string? text) =>
+        text is null || _terms.Count == 0 ? text : Text(PseudonymCodes.Substitute(text, _terms));
 
     /// <summary>
     /// An incident summary cut short at <paramref name="maxLength"/> when it was stored, as an output prints it: substituted

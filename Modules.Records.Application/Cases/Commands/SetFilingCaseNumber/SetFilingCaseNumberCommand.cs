@@ -38,7 +38,9 @@ public sealed class SetFilingCaseNumberHandler(
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "change a filing on", cancellationToken);
 
-        filing.SetProsecutorCaseNumber(request.ProsecutorCaseNumber, userId, DateTime.UtcNow);
+        var number = await CaseFilingSupport.CaseNumberToSaveAsync(
+            db, currentUser, caseRecord, filing, request.ProsecutorCaseNumber, nameof(request.ProsecutorCaseNumber), cancellationToken);
+        filing.SetProsecutorCaseNumber(number, userId, DateTime.UtcNow);
         await CaseFilingSupport.SaveAsync(db, cancellationToken);
     }
 }

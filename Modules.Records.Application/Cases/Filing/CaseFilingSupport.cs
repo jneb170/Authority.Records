@@ -338,7 +338,7 @@ public static class CaseFilingSupport
 
     /// <summary>
     /// The answers with each note as it is to be saved (roadmap 1.27): a caller shown a stored note with a victim's details
-    /// replaced sends that copy back, which keeps the note; changed, it is refused (<see cref="ScreenPseudonyms.TextToSave"/>).
+    /// replaced sends that copy back, which keeps the note; changed, it is refused (<see cref="CaseFilingPseudonyms.TextsToSave"/>).
     /// </summary>
     internal static async Task<IReadOnlyList<FilingChecklistInput>?> NotesToSaveAsync(
         IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, CaseFiling filing,
@@ -346,12 +346,25 @@ public static class CaseFilingSupport
     {
         if (answers is null || answers.Count == 0 || filing.Checklist.All(c => string.IsNullOrEmpty(c.Note)))
             return answers;
-        var screen = await CaseFilingPseudonyms.ScreenAsync(db, user, caseRecord.IncidentId, cancellationToken);
+        var texts = await CaseFilingPseudonyms.TextsToSaveAsync(db, user, caseRecord.IncidentId, cancellationToken);
         return answers.Select((answer, index) => answer with
         {
-            Note = ScreenPseudonyms.TextToSave(screen, filing.Checklist.FirstOrDefault(c => c.ItemCode == answer.ItemCode.Trim())?.Note, answer.Note,
+            Note = texts.Of(filing.Checklist.FirstOrDefault(c => c.ItemCode == answer.ItemCode.Trim())?.Note, answer.Note,
                 $"{nameof(UpdateCaseFilingCommand.Checklist)}[{index}].{nameof(FilingChecklistInput.Note)}"),
         }).ToList();
+    }
+
+    /// <summary>
+    /// The prosecutor's case number as it is to be saved (roadmap 1.27), likewise: the forms of a decision and of a new number begin with the one shown.
+    /// </summary>
+    /// <param name="field">The request property named in the refusal, so the form shows it on the field.</param>
+    internal static async Task<string?> CaseNumberToSaveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, CaseFiling filing, string? sent, string field, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(filing.ProsecutorCaseNumber))
+            return sent;
+        return (await CaseFilingPseudonyms.TextsToSaveAsync(db, user, caseRecord.IncidentId, cancellationToken))
+            .Of(filing.ProsecutorCaseNumber, sent, field, isCode: true);
     }
 
     /// <summary>

@@ -240,8 +240,9 @@ public sealed class ReadToDecideCoverageTests
 
             // Cases.
             ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
-            ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,
-                "The names and births the incident's report and arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it."),
+            ["Cases/Filing/CaseFilingPseudonyms.cs"] = (5,
+                "The names and births the incident's report and arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
+                + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),
             ["Cases/Filing/CaseFilingSupport.cs"] = (2,
                 "Whether the filing's arrest still exists, and the incident's date for the charge in force: refusals, which name neither."),
             ["Cases/Filing/FilingPacketBuilder.cs"] = (1, "Whether the filing's arrest still exists: the packet is refused."),
