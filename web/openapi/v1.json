@@ -28134,6 +28134,13 @@
           "verificationStatus": {
             "type": "string"
           },
+          "verifiedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "version": {
             "format": "uuid",
             "type": "string"
@@ -28619,6 +28626,52 @@
           "streetAddress",
           "city"
         ],
+        "type": "object"
+      },
+      "LocationReviewQueueItemDto": {
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/LocationDto"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "location",
+          "reasons"
+        ],
+        "type": "object"
+      },
+      "LocationReviewQueueRequest": {
+        "properties": {
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
         "type": "object"
       },
       "LocationSearchRequest": {
@@ -36707,6 +36760,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/LocationOrganizationDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfLocationReviewQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocationReviewQueueItemDto"
             },
             "type": "array"
           },
@@ -56504,6 +56598,21 @@
         },
         "required": [
           "vin"
+        ],
+        "type": "object"
+      },
+      "VerifyLocationRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -80233,6 +80342,43 @@
         ]
       }
     },
+    "/api/v1/locations/review-queue": {
+      "post": {
+        "description": "Roadmap 1.12. The places with a hazard note that is out of date first, then the newest location. reasons keeps the locations with one of: NoteLapsed (your agency's hazard note there was not reviewed in time and is out of view), NoteDue (it is past its review day), Unverified (nobody verified it, your agency's address ranges do not have it, and a report entered in the last 90 days used it), CoordinatesUnreadable, PossibleIntersection (a street address with no number that reads as two streets), NoCoordinates (a report used it, and its beat or other area is not known without a point) or OutsideAreas (a report used it, nobody verified it, and its point is in none of your agency's areas). Left out, all of them. Only reports you may open count, and no answer names one. page is 1-based; pageSize defaults to 50; over 200 is a 400. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LocationReviewQueueRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfLocationReviewQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The locations to look at, for users who may change them, each with every reason why",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/search": {
       "post": {
         "description": "The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and \"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. nearLatitude, nearLongitude and radiusMeters (10 to 5000), given together, find the locations with a point that near, nearest first unless sort says otherwise. areaLayerId and areaCode, given together, find the locations that are in that area of the agency's own layer today (a beat, a district); one saved a moment ago may take some seconds to appear. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
@@ -80996,6 +81142,51 @@
           }
         },
         "summary": "Restore a deleted location",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/verify": {
+      "post": {
+        "description": "Roadmap 1.12. verificationStatus becomes Verified and verifiedAtUtc is now, for every agency that shares the location, until a change to where it is makes it Unverified again. Nothing else changes. expectedVersion is the version you checked: a location changed since is a 409 (concurrency). A verified location can be verified again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyLocationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Verify the location: you have checked that it is right as recorded (requires the lock while someone else may hold it)",
         "tags": [
           "Locations"
         ]

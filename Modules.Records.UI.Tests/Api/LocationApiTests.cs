@@ -421,6 +421,63 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task ALocationToReview_IsListedWithItsReasons_AndVerifiedUnderTheLockWithTheVersionShown()
+    {
+        var agency = Guid.NewGuid();
+        var editing = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var editor = await host.SignedInAsync(editing);
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        var street = $"{Unique("Elm")} & K Ave";
+        var place = await CreateLocationAsync(officer, street);
+        const string queue = "/api/v1/locations/review-queue";
+        var verify = $"/api/v1/locations/{place}/verify";
+        async Task<JsonElement?> InQueueAsync(object? body) =>
+            (await (await officer.PostAsync(queue, body)).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("items").EnumerateArray()
+                .Where(i => i.GetProperty("location").GetProperty("id").GetGuid() == place).Select(i => (JsonElement?)i).SingleOrDefault();
+
+        var row = (await InQueueAsync(new { reasons = new[] { "PossibleIntersection" }, pageSize = 100 }))!.Value;
+        Assert.Equal(["PossibleIntersection"], row.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(("Unverified", street), (row.GetProperty("location").GetProperty("verificationStatus").GetString(), row.GetProperty("location").GetProperty("streetAddress").GetString()));
+        Assert.Null(await InQueueAsync(new { reasons = new[] { "NoteDue" }, pageSize = 100 }));
+        // Newest first, and with no body too.
+        Assert.NotNull(await InQueueAsync(new { }));
+        Assert.Equal(HttpStatusCode.OK, (await officer.PostAsync(queue)).StatusCode);
+        var expectedVersion = row.GetProperty("location").GetProperty("version").GetGuid();
+
+        // What is asked for wrongly, by who may not, or about a place that is not there.
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PostAsync(queue, new { reasons = new[] { "Haunted" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PostAsync(queue, new { pageSize = 201 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.PostAsync(queue, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.PostAsync(verify, new { expectedVersion })).StatusCode);
+        var noVersion = await Problem.ReadAsync(await officer.PostAsync(verify, new { }), HttpStatusCode.BadRequest);
+        Assert.True(noVersion.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/locations/{Guid.NewGuid()}/verify", new { expectedVersion }), HttpStatusCode.NotFound)));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync(verify, new { expectedVersion }), HttpStatusCode.NotFound)));
+        Assert.Equal(0, (await (await outsider.PostAsync(queue, new { })).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("totalCount").GetInt32());
+
+        // While somebody edits it, it is not verified.
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PostAsync($"/api/v1/locations/{place}/lock")).StatusCode);
+        var held = await Problem.ReadAsync(await officer.PostAsync(verify, new { expectedVersion }), HttpStatusCode.Conflict);
+        Assert.Equal(("record.lock.ownership", editing.UserId), (Problem.Code(held), held.GetProperty("lockedBy").GetProperty("userId").GetGuid()));
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.DeleteAsync($"/api/v1/locations/{place}/lock")).StatusCode);
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync(verify, new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.Conflict)));
+
+        var verified = await officer.PostAsync(verify, new { expectedVersion });
+        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        var location = await verified.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal("Verified", location.GetProperty("verificationStatus").GetString());
+        Assert.EndsWith("Z", location.GetProperty("verifiedAtUtc").GetString());
+        Assert.NotEqual(expectedVersion, location.GetProperty("version").GetGuid());
+        // When is told; who is the audit log's to say.
+        Assert.False(location.TryGetProperty("verifiedByUserId", out _));
+        Assert.Null(await InQueueAsync(new { pageSize = 100 }));
+    }
+
+    [Fact]
     public async Task Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction()
     {
         var officerA = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA);

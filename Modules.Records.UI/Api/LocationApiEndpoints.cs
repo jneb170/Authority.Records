@@ -13,11 +13,13 @@ using Modules.Records.Application.Locations.Commands.RenewLocationLock;
 using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.Locations.Commands.VerifyLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationAreas;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
@@ -58,6 +60,15 @@ public static class LocationApiEndpoints
                 + "city. The others only support: another unit of the building, another kind of place at the address, a point within 15 meters. "
                 + "excludeLocationId leaves out the location being edited. A deleted location, marked so, is listed only for users who may see deleted "
                 + "ones. A POST so that an address never travels in a URL. Nothing is created or changed.");
+        locations.MapPost("/review-queue", (LocationReviewQueueRequest? request, ISender sender, CancellationToken ct) => sender.Send((request ?? new()).ToQuery(), ct))
+            .WithSummary("The locations to look at, for users who may change them, each with every reason why")
+            .WithDescription("Roadmap 1.12. The places with a hazard note that is out of date first, then the newest location. reasons keeps the locations with one of: "
+                + "NoteLapsed (your agency's hazard note there was not reviewed in time and is out of view), NoteDue (it is past its review day), "
+                + $"Unverified (nobody verified it, your agency's address ranges do not have it, and a report entered in the last {LocationReviewReasons.RecentDays} days used it), "
+                + "CoordinatesUnreadable, PossibleIntersection (a street address with no number that reads as two streets), NoCoordinates (a report used it, "
+                + "and its beat or other area is not known without a point) or OutsideAreas (a report used it, nobody verified it, and its point is in none of your agency's areas). "
+                + "Left out, all of them. Only reports you may open count, and no answer names one. "
+                + $"page is 1-based; pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Nothing is changed.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
         locations.MapGet("/{id:guid}/organizations", GetOrganizationsAsync).Produces<PagedResult<LocationOrganizationDto>>()
@@ -89,6 +100,11 @@ public static class LocationApiEndpoints
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the "
                 + "address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).");
+        locations.MapPost("/{id:guid}/verify", VerifyAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Verify the location: you have checked that it is right as recorded (requires the lock while someone else may hold it)")
+            .WithDescription("Roadmap 1.12. verificationStatus becomes Verified and verifiedAtUtc is now, for every agency that shares the location, until a change to "
+                + "where it is makes it Unverified again. Nothing else changes. expectedVersion is the version you checked: a location changed since is a 409 "
+                + "(concurrency). A verified location can be verified again.");
         locations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the location (it can be restored)");
         locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
@@ -229,6 +245,9 @@ public static class LocationApiEndpoints
             : await ChangeAsync(request.ToCommand(id), id, sender, users, user, ct);
     }
 
+    private static Task<IResult> VerifyAsync(Guid id, VerifyLocationRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new VerifyLocationCommand(id, request.ExpectedVersion), id, sender, users, user, ct);
+
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreLocationCommand(id), id, sender, users, user, ct);
 
@@ -280,6 +299,18 @@ public sealed record LocationListParameters(
     bool? Descending = null,
     int? Page = null,
     int? PageSize = null);
+
+/// <summary>The version of the location that was checked, as any read of it gives it.</summary>
+public sealed record VerifyLocationRequest(Guid? ExpectedVersion);
+
+/// <summary>A page of the location review queue.</summary>
+/// <param name="Reasons">Some of <see cref="LocationReviewReasons"/>; left out, all of them.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record LocationReviewQueueRequest(IReadOnlyList<string>? Reasons = null, int? Page = null, int? PageSize = null)
+{
+    internal GetLocationReviewQueueQuery ToQuery() => new(Reasons, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
 
 /// <summary>
 /// A hazard note on a place for your agency (roadmap 1.12, D17). The remarks are about the premises: they name no person and no report.

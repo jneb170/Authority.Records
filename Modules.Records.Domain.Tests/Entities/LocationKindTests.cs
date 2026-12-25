@@ -356,15 +356,59 @@ public sealed class LocationKindTests
 
     // ---- Verification (D8) ----
 
-    /// <summary>PR 7 adds the act; until then a confirmed location is made here.</summary>
     private static Location Verified(LocationContent content)
     {
         var location = Create(content);
-        void Set(string property, object value) => typeof(Location).GetProperty(property)!.SetValue(location, value);
-        Set(nameof(Location.VerificationStatus), LocationVerificationStatuses.Verified);
-        Set(nameof(Location.VerifiedAtUtc), new DateTime(2026, 12, 1, 15, 0, 0, DateTimeKind.Utc));
-        Set(nameof(Location.VerifiedByUserId), Guid.NewGuid());
+        location.Verify(Context);
+        location.ClearDomainEvents();
         return location;
+    }
+
+    [Fact]
+    public void A_person_verifies_a_location_of_any_kind_and_nothing_else_about_it_changes()
+    {
+        foreach (var content in new[] { Address, Intersection, Named, Described, Point })
+        {
+            var location = Create(content);
+            var before = location.Content() with { PlaceNames = [] };
+            Assert.Equal((LocationVerificationStatuses.Unverified, null, null), (location.VerificationStatus, location.VerifiedAtUtc, location.VerifiedByUserId));
+
+            var asked = DateTime.UtcNow;
+            location.Verify(Context);
+
+            Assert.Equal((LocationVerificationStatuses.Verified, Context.UserId), (location.VerificationStatus, location.VerifiedByUserId));
+            Assert.InRange(location.VerifiedAtUtc!.Value, asked, DateTime.UtcNow);
+            Assert.Equal(before, location.Content() with { PlaceNames = [] });
+            var verified = Assert.IsType<LocationVerifiedDomainEvent>(location.DomainEvents.Last());
+            Assert.Equal((location.Id, Context.UserId), (verified.LocationId, verified.VerifiedByUserId));
+        }
+    }
+
+    [Fact]
+    public void Verifying_again_says_who_confirmed_it_last()
+    {
+        var location = Verified(Address);
+        var first = location.VerifiedAtUtc;
+        var other = new TestModificationContext(Guid.NewGuid(), false);
+
+        location.Verify(other);
+
+        Assert.Equal((LocationVerificationStatuses.Verified, other.UserId), (location.VerificationStatus, location.VerifiedByUserId));
+        Assert.True(location.VerifiedAtUtc >= first);
+    }
+
+    [Fact]
+    public void A_location_somebody_else_is_editing_or_has_changed_is_not_verified()
+    {
+        var locked = Create(Address);
+        locked.AcquireLock(new TestModificationContext(Guid.NewGuid(), false), TimeSpan.FromMinutes(15), Guid.NewGuid());
+        Assert.ThrowsAny<DomainException>(() => locked.Verify(Context));
+
+        var changed = Create(Address);
+        Assert.ThrowsAny<DomainException>(() => changed.Verify(Context, expectedVersion: Guid.NewGuid()));
+
+        Assert.All([locked, changed], l => Assert.Equal((LocationVerificationStatuses.Unverified, null), (l.VerificationStatus, l.VerifiedAtUtc)));
+        Assert.All([locked, changed], l => Assert.DoesNotContain(l.DomainEvents, e => e is LocationVerifiedDomainEvent));
     }
 
     private static bool StaysVerified(LocationContent before, LocationContent after)

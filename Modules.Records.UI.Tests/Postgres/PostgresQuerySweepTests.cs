@@ -48,6 +48,7 @@ using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEnt
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Locations.PremiseNotes;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -944,6 +945,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs++;
         }
 
+        // The locations to review (roadmap 1.12 PR 7b): each reason alone and all at once, over the seeded reports, beats, streets and notes.
+        foreach (var reason in LocationReviewReasons.All.Prepend(null))
+        {
+            var queue = await SendAsync(AdminEmail, new GetLocationReviewQueueQuery(reason is null ? null : [reason], PageSize: 10));
+            Assert.All(queue.Items, i => Assert.True(reason is null ? i.Reasons.Count > 0 : i.Reasons.Contains(reason)));
+            runs++;
+        }
+
         // The work queue's submission kinds (roadmap 1.15 PR 6b): the items awaiting an answer joined to their submissions, and
         // the rejected ones read across submissions, the latest at the state found and the unchanged ones built live (the
         // demo's first submission rejected its open-container citation). Then the last submission on the views of the records
@@ -1078,6 +1087,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var read = (await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!;
         var due = Assert.Single(read.Notes);
         Assert.Equal(PremiseNoteStates.DueForReview, due.State);
+        // Which brings the place to the review queue, before every location with none.
+        var toReview = (await SendAsync(AdminEmail, new GetLocationReviewQueueQuery())).Items[0];
+        Assert.Equal((yard.LocationId, LocationReviewReasons.NoteDue), (toReview.Location.Id, toReview.Reasons[0]));
         Assert.Equal("Guard dog at night", Assert.Single(read.Shared).Remarks);
 
         await SendAsync(AdminEmail, new ChangePremiseNoteCommand(yard.LocationId, due.Id, due.CategoryCode, due.Remarks, due.Version));

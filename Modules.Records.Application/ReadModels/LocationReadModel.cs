@@ -157,6 +157,7 @@ public sealed class LocationReadModel
         PremiseTypeCode = PremiseTypeCode,
         Floors = Floors,
         VerificationStatus = VerificationStatus,
+        VerifiedAtUtc = VerifiedAtUtc,
         Latitude = Latitude,
         Longitude = Longitude,
         CoordinateSource = CoordinateSource,

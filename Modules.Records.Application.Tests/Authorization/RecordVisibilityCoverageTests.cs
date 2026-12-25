@@ -710,7 +710,7 @@ public sealed class RecordVisibilityCoverageTests
 
     /// <summary>
     /// A hazard note is its agency's own: it can hold a gate code, or say what one agency thinks of a household (roadmap 1.12, D17). It is on its
-    /// own page and never on a print, an export, a search's row or a public output; and other agencies read it in one place, which asks what its
+    /// own page and never on a print, an export, a search's row or a public output (the review queue says only that one is due); and other agencies read it in one place, which asks what its
     /// agency shares. A new reader is listed here with its reason.
     /// </summary>
     [Fact]
@@ -725,6 +725,8 @@ public sealed class RecordVisibilityCoverageTests
             "Locations/PremiseNotes/PremiseNoteQueries.cs",
             // Other agencies': the kind, the remarks, the review day and the agency's name, where the agency shares them.
             "Locations/PremiseNotes/SharedPremiseNotes.cs",
+            // Whether one of the agency's own at a place is past its review day, and nothing it says.
+            "Locations/Queries/GetLocationReviewQueue/GetLocationReviewQueueHandler.cs",
         ], readers.Select(s => s.Path).Order(StringComparer.Ordinal));
 
         Assert.Equal("Locations/PremiseNotes/SharedPremiseNotes.cs",
