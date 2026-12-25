@@ -209,6 +209,36 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.DoesNotContain(victim.ToString(), Json(shown));
     }
 
+    /// <summary>
+    /// The arrest was made of a duplicate of the victim's record and then corrected: to another record of theirs, born on the same day,
+    /// who stays hidden, or to somebody else, when a draft against the duplicate still hides it though it was renamed since.
+    /// </summary>
+    [Theory]
+    [InlineData(17, false)]
+    [InlineData(18, true)]
+    public async Task An_arrest_moved_off_a_duplicate_of_the_victims_record_names_no_record_of_theirs(int bornOn, bool isSomebodyElse)
+    {
+        var s = await DualArrestAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        await ArrestedAsync(s.VictimArrestId, duplicate);
+        var draftId = await StartAsync(s, duplicate, s.VictimArrestId);
+        await using var db = CreateDb();
+        await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(n => n.SetProperty(x => x.LastOrBusinessName, "Marriedname"));
+        var other = await CreateNameAsync("Latername", "Alma", new DateTime(1983, 2, bornOn));
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Arrest, s.VictimArrestId, duplicate, other, "Wrong person."));
+        await Send(new RebuildReadModelsCommand());
+        ActWith(NonHolder);
+
+        var shown = await FilingsAsync(s);
+
+        Assert.Equal(("A.B. (pseudonym)", true), shown.Filings.Where(f => f.Id == draftId).Select(f => (f.DefendantName, f.NameWithheld)).Single());
+        Assert.DoesNotContain("Marriedname", Json(shown), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(duplicate.ToString(), Json(shown));
+        Assert.Equal(isSomebodyElse ? "Latername, Alma" : "A.B. (pseudonym)", shown.Arrests!.Single(a => a.ArrestId == s.VictimArrestId).Name);
+        Assert.Equal(isSomebodyElse, shown.Defendants!.Any(d => d.NameId == other));
+        Assert.Equal(isSomebodyElse, Json(shown).Contains(other.ToString(), StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_corrected_duplicate_of_the_victims_record_stays_hidden_by_the_arrests_copy_once_it_is_merged_into_another()
     {

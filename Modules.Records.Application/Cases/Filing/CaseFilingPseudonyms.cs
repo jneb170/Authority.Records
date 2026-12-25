@@ -64,8 +64,8 @@ internal sealed class CaseFilingPseudonyms
     /// <summary>
     /// What these incidents' reports, the arrests linked to them and the arrests their filings name copied from each person's
     /// name record. An arrest corrected to another person keeps the copy it was made with, so that copy is the record's it was
-    /// made from (or was merged into since), never the other person's. Read to decide whom to hide, whatever the caller may
-    /// see: never shown.
+    /// made from (or was merged into since). It is the other person's too only when they were born on the same day: they may be
+    /// another record of the same person. Read to decide whom to hide, whatever the caller may see: never shown.
     /// </summary>
     public static async Task<IReadOnlyList<PersonCopy>> CopiesAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
@@ -88,7 +88,11 @@ internal sealed class CaseFilingPseudonyms
                 from a in db.Arrests.AsNoTracking().ReadToDecide(access)
                 where arrestIds.Contains(a.Id) && a.NameId != null
                 join s in db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access) on a.Id equals s.ArrestId
-                select new { a.Id, NameId = a.NameId!.Value, MadeFrom = s.SourceNameId ?? a.NameId!.Value, s.FirstName, s.MiddleName, s.LastOrBusinessName, s.DateOfBirth })
+                select new
+                {
+                    a.Id, NameId = a.NameId!.Value, MadeFrom = s.SourceNameId ?? a.NameId!.Value, s.FirstName, s.MiddleName, s.LastOrBusinessName, s.DateOfBirth,
+                    Born = db.Names.ReadToDecide(access).Where(n => n.Id == a.NameId).Select(n => n.DateOfBirth).FirstOrDefault(),
+                })
             .ToListAsync(cancellationToken);
         var moved = onArrests.Where(p => p.MadeFrom != p.NameId).Select(p => p.MadeFrom).ToList();
         IReadOnlyDictionary<Guid, Guid> survivors = moved.Count == 0
@@ -100,7 +104,10 @@ internal sealed class CaseFilingPseudonyms
             .Concat(
                 from at in arrests
                 join p in onArrests on at.ArrestId equals p.Id
-                select new PersonCopy(at.IncidentId, survivors.GetValueOrDefault(p.MadeFrom, p.MadeFrom), ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
+                from nameId in p.Born is { } born && born.Date == p.DateOfBirth?.Date
+                    ? new[] { p.NameId, survivors.GetValueOrDefault(p.MadeFrom, p.MadeFrom) }
+                    : [survivors.GetValueOrDefault(p.MadeFrom, p.MadeFrom)]
+                select new PersonCopy(at.IncidentId, nameId, ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
             .Distinct()
             .ToList();
     }
