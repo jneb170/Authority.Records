@@ -252,8 +252,8 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Specified (`Documents/specs/3.2-legacy-import.md`); nothing built |
 | 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
-| 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
-| 3.6 | AI review assistant for supervisors | 3 | L | 4 | Needs 1.1 |
+| 3.5 | AI form filling from the officer's words, with provenance and disclosure | 3 | L | 5 | Not built; planned (`Documents/ai-features-plan.md`) |
+| 3.6 | AI review assistant for officers and supervisors | 3 | L | 4 | Not built; planned (`Documents/ai-features-plan.md`) |
 | 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data is captured on stop contacts (1.17 PR 5, screens PR 8a) and not yet reported; OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
@@ -1133,39 +1133,36 @@ Phoenix now blurs every released video frame by default to keep up.
 **Scope.** Suggested redactions in narratives (names of juveniles and pseudonymous victims,
 SSNs, licence and plate numbers, phone numbers) for the clerk to accept or reject; a Texas
 exemption library with reason codes; Attorney General ruling requests and deadlines; links
-to external video redaction for camera footage (4.7).
+to external video redaction for camera footage (4.7). An AI helper that proposes what the record cannot find alone
+(nicknames, relatives, details that identify a child) is planned in `Documents/ai-features-plan.md`; the clerk decides each.
 
-### 3.5 AI narrative drafting with provenance and disclosure
+### 3.5 AI form filling from the officer's words, with provenance and disclosure
 
 Effort L · Value 5 · Depends on: builds on decision D4, 1.1
 
-**Why.** AI drafting is the fastest-growing feature in the market, and the courtroom
-concern with current tools is that nobody can tell which sentence came from where.
-Building traceability in from the start avoids the retrofit competitors face.
+**Why.** Officers already say what happened; entering it again field by field is the slow part. The owner ruled on
+25 December 2026 that AI fills in the form and does not draft narratives, so the officer's account stays in their own
+words (`Documents/rulings/3.5.md`).
 
-**Scope.**
-- Draft from the report's structured fields and the officer's dictated notes. Body camera
-  transcripts come later through 4.7.
-- Every sentence links to its source: a field, a dictation segment, or "officer added".
-- The officer must review and edit, then affirm the narrative. The affirmation is recorded.
-- The narrative carries an "AI-assisted" attribute with the tool and version, and the
-  generated first draft is kept alongside the final text, as the
-  `modern-policing-practices` skill recommends because prosecutors and a growing number of
-  state laws expect it.
-- Disclosure appears on prints and in the filing packet. The agency can turn the feature
-  off.
+**Scope.** The plan is `Documents/ai-features-plan.md`; it also waits for post-MVP item 10 and 4.13 through PR 10.
+- The officer types what happened and accepts suggested people, vehicles, property and times one by one. Voice needs its
+  own decision.
+- Each suggestion shows the words it came from. Saves use the same commands, validation and duplicate matching as today.
+- What came from AI is recorded, with the model. A disclosure prints where state law requires it, and by default in
+  Texas. Dismissed suggestions are kept with the report.
+- The agency switches it on; it is off by default.
 
-**Done when.** For any AI-assisted narrative, a reviewer can see the first draft, the
-officer's changes, and the source of each sentence, and the print states that AI was used.
+**Done when.** For any report filled with AI help, a reviewer can see which entries came from AI and from which words, and
+the print states that AI was used where the law or the agency asks.
 
-### 3.6 AI review assistant for supervisors
+### 3.6 AI review assistant for officers and supervisors
 
 Effort L · Value 4 · Depends on: builds on 1.1, decision D4; later stage with #181
 
-Flags, for a reviewer to accept or ignore: narrative statements that contradict the
-structured fields (time, location, persons), offense elements that the narrative does not
-support for the charged Texas offense, and NIBRS findings explained in plain language. It
-never approves or returns a report itself.
+The narrative check of `Documents/ai-features-plan.md`, built first of the three AI helpers. It flags, for the officer
+before submitting and for the reviewer to accept or dismiss: narrative statements that contradict the structured fields
+(time, location, persons, weapons), offense elements that the narrative does not support for the charged offense, and
+NIBRS findings explained in plain language. It never approves or returns a report itself.
 
 ### 3.7 Texas compliance pack
 
@@ -1293,7 +1290,7 @@ These choices affect many items above. Making them late means rework.
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
 | D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6 (`Documents/specs/1.6-production-readiness.md`, question 1, which recommends it): GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
-| D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
+| D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | **Decided 2026-12-25:** the demo, on made-up data only, uses Anthropic's API, capped at $20 a month; real records use AWS GovCloud with no retention of text and a Sonnet or Haiku class model, checked again when building starts. Send the minimum data needed and audit every request. See `Documents/rulings/3.5.md` |
 | D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 
 ## Deliberately not building

@@ -165,7 +165,7 @@ flowchart LR
     n1_23["1.23 Field-usable layout"]
     n3_9["3.9 Turnkey hosted tier"]
     nD4["D4 AI provider and data handling"]
-    n3_5["3.5 AI drafting with provenance"]
+    n3_5["3.5 AI form filling with provenance"]
     n3_6["3.6 AI review assistant"]
     nD5["D5 Permissions model shape (decided)"]
     n1_3["1.3 Permissions and default roles"]
@@ -294,7 +294,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 3.2 Legacy import toolkit |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E | E |  |  |  |  |  |  |  |  | B |  |  |
 | 3.3 Expunction to every copy (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | E |
 | 3.4 Release and redaction workbench |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |
-| 3.5 AI drafting with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 3.5 AI form filling with provenance |  |  |  | B |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 3.6 AI review assistant |  |  |  | B |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | E |  |
 | 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | G | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -376,7 +376,7 @@ sequence that does not wait on the others except where the graph says so.
 |---|---|
 | 1 | 3.3 Expunction to every copy (stage 1) (M, 36.5–38.5) → 3.4 Release and redaction workbench (L, 38.5–42.5) → 3.8 Prosecutor portal (L, 42.5–46.5) → 4.2 Use-of-force and pursuit reports (L, 46.5–50.5) |
 | 2 | 3.1 Data portability guarantee (M, 36.5–38.5) → 3.2 Legacy import toolkit (L, 38.5–42.5) → 3.9 Turnkey hosted tier (L, 42.5–46.5) → 4.11 Agency-defined custom fields (L, 46.5–50.5) |
-| 3 | 3.7 Texas compliance pack (stage 1) (M, 37–39) → 3.5 AI drafting with provenance (L, 39–43) → 3.6 AI review assistant (L, 43–47) → 4.10 Explicit cross-agency sharing (L, 47–51) |
+| 3 | 3.7 Texas compliance pack (stage 1) (M, 37–39) → 3.5 AI form filling with provenance (L, 39–43) → 3.6 AI review assistant (L, 43–47) → 4.10 Explicit cross-agency sharing (L, 47–51) |
 
 **Pilot-driven items**, started when a pilot agency commits:
 
@@ -442,7 +442,7 @@ an item mostly touches:
 | Infrastructure | Terraform, the deploy workflow's AWS jobs | 1.6I |
 | Demo | Demo deploy, seeding and reset, demo landing page | 0.1 |
 | UX | Dashboard, shortcuts, prefill | 2.1, 2.2, 2.5, 4.4 |
-| AI | AI drafting and review | 3.5, 3.6 |
+| AI | AI form filling and review | 3.5, 3.6 |
 | Citations | `Citation` aggregate and print | #124 |
 | Prosecutor | Prosecutor portal | 3.8 |
 
@@ -551,7 +551,7 @@ dependency on this one.
 | 3.2 | Legacy import toolkit | 3 | 5 | L | Data | 3.1 |  | 1.9, 1.10 |  |
 | 3.3 | Expunction to every copy (stage 1) | 3 | 5 | M | Records unit | 1.20 |  | 4.10 |  |
 | 3.4 | Release and redaction workbench | 3 | 5 | L | Records unit | 1.19 |  |  |  |
-| 3.5 | AI drafting with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  |  |
+| 3.5 | AI form filling with provenance | 3 | 5 | L | AI | D4, 1.1 |  |  |  |
 | 3.6 | AI review assistant | 3 | 4 | L | AI | 1.1, D4 |  | P181 |  |
 | 3.7 | Texas compliance pack (stage 1) | 3 | 5 | M | NIBRS | 1.17 | #134 | 4.2 |  |
 | 3.8 | Prosecutor portal | 3 | 4 | L | Prosecutor | 1.3, 1.7 | 1.6 |  |  |
