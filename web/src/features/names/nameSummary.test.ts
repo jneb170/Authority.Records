@@ -132,7 +132,7 @@ describe('a name’s header', () => {
       lines: ['No primary address'],
       muted: true,
     });
-    // Only the Addresses card's words: "[Withheld]" in a description, beside this name, would say who it stands for.
+    // Only the Addresses card's words. "[Withheld]" in an address's description, beside this name, would say who it stands for.
     const at = (over: object) =>
       cell('Where', person(), {
         address: { status: 'read', data: { ...address, placeDescription: '[Withheld]’s unit', ...over } as Location },
@@ -144,6 +144,13 @@ describe('a name’s header', () => {
     expect(at({ streetLine: null, streetAddress: null, address: null })).toMatchObject({
       lines: ['No street address listed'],
       muted: true,
+      notes: ['Plano 75074', 'Primary address'],
+    });
+    // A place that is not a street address: the server's line is its description, and it is said once, as in the card.
+    expect(
+      at({ kind: 'DescribedPlace', streetLine: 'Behind the barn', placeDescription: 'Behind the barn' }),
+    ).toMatchObject({
+      lines: ['Behind the barn'],
       notes: ['Plano 75074', 'Primary address'],
     });
     const state = (status: string) => cell('Where', person(), { address: { status } as Source<Location> });

@@ -104,8 +104,10 @@ function whenCell(name: Name, { when }: NameWords): SummaryCell {
 }
 
 /**
- * The primary address, in the words of the Addresses card: the street, the city and the ZIP. Never the place's name or its
- * description: beside this person's name, a name the server withheld in one of them would say who it stands for.
+ * The primary address, in the words of the Addresses card and no more: the line the server writes for the location, the city
+ * and the ZIP. The place's name and description are not added to it: beside this person's name, one marked "[Withheld]" would
+ * say who it stands for. For a place that is not a street address that line is itself its name, description or coordinates, as
+ * the server shows them to this user, here as in the card.
  */
 function addressCell({ address }: NameWords): SummaryCell | undefined {
   if (!address) return { label: 'Where', lines: ['No primary address'], muted: true };

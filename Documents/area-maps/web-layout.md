@@ -84,7 +84,7 @@ Locks, theme and the reference screen, under `web/src/`:
 | `features/citations/citationSummary.ts` | 11-105 | `CitationSources` (11), `citationSummary` (91) | The words of a citation's header. |
 | `features/field-contacts/contactSummary.ts` | 11-72 | `contactSummary` (52) | The words of a field contact's header, from the parts' own (`labels.ts`). |
 | `features/cases/caseSummary.ts` | 17-142 | `CaseSources` (23), `caseSummary` (118) | The words of a case's header; `useCaseSources.ts` asks for the report's people and place, never for a report the reader may not open. |
-| `features/names/nameSummary.ts` | 14-133 | `NameWords` (14), `nameSummary` (122) | The words of a name's header: a person's or an organization's. |
+| `features/names/nameSummary.ts` | 14-135 | `NameWords` (14), `nameSummary` (124) | The words of a name's header: a person's or an organization's. |
 | `features/vehicles/vehicleSummary.ts` | 11-95 | `VehicleWords` (11), `ownersOf` (24), `vehicleSummary` (90) | The words of a vehicle's header; it has no Where. |
 | `features/property/propertySummary.ts` | 11-98 | `PropertyWords` (11), `propertySummary` (91) | The words of a property item's header; Who only when an agency reports it stolen, and no Where. |
 | `features/incidents/incidentParts.ts` | 11-94 | `foldingParts` (11), `incidentPartStates` (44), `placeOf` (84) | Which parts fold when empty, and where each stands: open, missing (one line) or folded (D3). |
