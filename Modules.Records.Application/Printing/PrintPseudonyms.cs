@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Printing;
@@ -86,7 +87,7 @@ internal sealed class PrintPseudonyms
         var access = db.Access;
         var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
             .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
-            .Select(x => new { x.Id, x.OwnerId, x.InvolvementId, x.NameId, x.Pseudonym })
+            .Select(x => new { x.Id, x.OwnerId, x.InvolvementId, x.NameId, x.Pseudonym, x.JurisdictionId })
             .ToListAsync(cancellationToken);
         if (pseudonyms.Count == 0)
             return None;
@@ -175,14 +176,14 @@ internal sealed class PrintPseudonyms
             .ToListAsync(cancellationToken);
         var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        // Each incident's linked records' people: (name, the record's own copy of the person).
-        var onRecords = withPseudonyms.ToDictionary(id => id, _ => new List<(Guid? NameId, ReleaseDecideReads.SnapshotFacts? Copy, bool Live)>());
+        // Each incident's linked records' people: (record, name, the record's own copy of the person).
+        var onRecords = withPseudonyms.ToDictionary(id => id, _ => new List<(Guid Id, Guid? NameId, ReleaseDecideReads.SnapshotFacts? Copy, bool Live)>());
         foreach (var arrest in arrests)
             foreach (var incidentId in incidentsOfArrest[arrest.Id])
-                onRecords[incidentId].Add((arrest.NameId, arrestSnapshots.GetValueOrDefault(arrest.Id), !arrest.IsDeleted));
+                onRecords[incidentId].Add((arrest.Id, arrest.NameId, arrestSnapshots.GetValueOrDefault(arrest.Id), !arrest.IsDeleted));
         foreach (var link in citationLinks)
             if (citations.FirstOrDefault(c => c.Id == link.CitationId) is { } citation)
-                onRecords[link.IncidentId].Add((citation.DefendantNameId, citationSnapshots.GetValueOrDefault(citation.Id), !citation.IsDeleted));
+                onRecords[link.IncidentId].Add((citation.Id, citation.DefendantNameId, citationSnapshots.GetValueOrDefault(citation.Id), !citation.IsDeleted));
 
         var allNames = pseudonyms.Select(x => x.NameId).Concat(copies.Select(x => x.NameId).OfType<Guid>())
             .Concat(onRecords.Values.SelectMany(r => r).Select(r => r.NameId).OfType<Guid>()).Distinct().ToList();
@@ -211,6 +212,19 @@ internal sealed class PrintPseudonyms
                 mergedNames.Add((Person(name.Into), name.LastOrBusinessName, name.FirstName, name.MiddleName));
                 frontier.Add(name.Id);
             }
+        }
+
+        // Whom the copies were made from, on the arrests and citations that name a victim now and named somebody else before.
+        var corrected = await CorrectedCopies.LoadAsync(db, pseudonyms[0].JurisdictionId,
+            onRecords.Values.SelectMany(r => r).Where(r => r.NameId is { } id && victimPeople.Contains(Person(id))).Select(r => (r.NameId, r.Copy)), cancellationToken);
+        // A record held for a court order or sealed says of nobody that the report has them.
+        var closed = new HashSet<Guid>();
+        if (!corrected.IsEmpty)
+        {
+            var recordIds = arrestIds.Concat(citations.Select(c => c.Id)).ToList();
+            closed.UnionWith(recordIds.Except(await db.NotHeldForCourtOrderAsync(recordIds, cancellationToken)));
+            closed.UnionWith((await ReleaseDecideReads.MarksAsync(db, recordIds, cancellationToken))
+                .Where(m => ((RecordRestrictions)m.Value).HasFlag(RecordRestrictions.Sealed)).Select(m => m.Key));
         }
 
         // The streets the name index records for each victim (their addresses), withheld from free text as the report's copy is.
@@ -265,20 +279,43 @@ internal sealed class PrintPseudonyms
                         spelled.Add((copy.Last, copy.First, copy.Middle));
                         births.Add(copy.Born);
                     }
-                    // The victim as a linked arrest or citation copied them (a dual arrest).
-                    foreach (var (_, copy, _) in onRecords[incident.Key].Where(r => r.NameId is { } id && Person(id) == person))
-                        if (copy is not null)
-                        {
-                            spelled.Add((copy.LastOrBusinessName, copy.FirstName, copy.MiddleName));
-                            births.Add(copy.DateOfBirth);
-                        }
-                    var fullNames = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var (last, first, middle) in spelled)
-                        foreach (var value in new[] { Full(first, middle, last), Full(first, null, last), Reversed(last, first, middle), Reversed(last, first, null) })
-                            if (!string.IsNullOrWhiteSpace(value))
-                                fullNames.Add(NameKey(value));
-                    found.Add((person, pseudonym.Pseudonym, pseudonym.Id, spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), fullNames));
+                    found.Add((person, pseudonym.Pseudonym, pseudonym.Id, spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), []));
                 }
+            }
+
+            // Whom each linked arrest's or citation's copy is of: whoever the record names, unless it was made of somebody else on the report and
+            // corrected to the victim since, and the two cannot be one person.
+            var onReport = involvements.Where(x => x.OwnerId == incident.Key && x.Live).Select(x => (Guid?)x.NameId)
+                .Concat(onRecords[incident.Key].Where(r => r.Live && !closed.Contains(r.Id)).Select(r => r.NameId)).OfType<Guid>().Select(Person).ToHashSet();
+            var ofOthers = corrected.OfOthers(found.Select(v => new CorrectedCopies.ProtectedPerson(v.Person,
+                    new([.. v.Names], [.. v.Births], names.GetValueOrDefault(v.Person)?.Numbers ?? [], names.GetValueOrDefault(v.Person)?.IsUnidentified ?? false),
+                    onRecords[incident.Key].Where(r => r.Copy is not null && r.NameId is { } id && Person(id) == v.Person).Select(r => (r.Id, r.Copy!)).ToList())).ToList(),
+                Person, onReport);
+            var ofRecords = new List<(Guid? Of, ReleaseDecideReads.SnapshotFacts Copy, bool IsNamed, bool Live)>();
+            foreach (var record in onRecords[incident.Key])
+            {
+                if (record.Copy is not { } copy)
+                    continue;
+                var other = ofOthers.GetValueOrDefault(record.Id);
+                ofRecords.Add((record.NameId is { } id ? Person(id) : null, other?.LeftToVictim ?? copy, other is null, record.Live));
+                if (other is not null)
+                    ofRecords.Add((other.Person, copy, true, record.Live));
+            }
+
+            foreach (var (person, _, _, spelled, births, fullNames) in found)
+            {
+                // The victim as a linked arrest or citation copied them (a dual arrest).
+                foreach (var (_, copy, isNamed, _) in ofRecords.Where(r => r.Of == person))
+                {
+                    if (isNamed)
+                        spelled.Add((copy.LastOrBusinessName, copy.FirstName, copy.MiddleName));
+                    if (copy.DateOfBirth is { } born)
+                        births.Add(born.Date);
+                }
+                foreach (var (last, first, middle) in spelled)
+                    foreach (var value in new[] { Full(first, middle, last), Full(first, null, last), Reversed(last, first, middle), Reversed(last, first, null) })
+                        if (!string.IsNullOrWhiteSpace(value))
+                            fullNames.Add(NameKey(value));
             }
 
             // Someone printed with a victim's full name is that victim unless a date of birth shows otherwise (a duplicate
@@ -319,12 +356,11 @@ internal sealed class PrintPseudonyms
                         Share(alias.Last, alias.First, alias.Middle, facts.DateOfBirth);
                 }
             }
-            foreach (var (nameId, copy, _) in onRecords[incident.Key].Where(r => r.Live && (r.NameId is not { } id || !victimsHere.Contains(Person(id)))))
-            {
-                Share(copy?.LastOrBusinessName, copy?.FirstName, copy?.MiddleName, copy?.DateOfBirth);
-                if (nameId is { } id && names.GetValueOrDefault(Person(id)) is { } facts)
+            foreach (var (_, copy, _, _) in ofRecords.Where(r => r.Live && r.IsNamed && (r.Of is not { } of || !victimsHere.Contains(of))))
+                Share(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName, copy.DateOfBirth);
+            foreach (var person in onRecords[incident.Key].Where(r => r.Live).Select(r => r.NameId).OfType<Guid>().Select(Person).Where(p => !victimsHere.Contains(p)))
+                if (names.GetValueOrDefault(person) is { } facts)
                     Share(facts.LastOrBusinessName, facts.FirstName, facts.MiddleName, facts.DateOfBirth);
-            }
 
             var victims = new Dictionary<Guid, Victim>();
             foreach (var (person, pseudonym, pseudonymId, spelled, births, fullNames) in found)
@@ -366,9 +402,8 @@ internal sealed class PrintPseudonyms
                     foreach (var line in AddressLines.Of(copy.Address))
                         Street(line);
                 }
-                foreach (var (_, copy, _) in onRecords[incident.Key].Where(r => r.NameId is { } id && Person(id) == person))
-                    foreach (var phone in copy?.Phones ?? [])
-                        Phone(phone);
+                foreach (var phone in ofRecords.Where(r => r.Of == person).SelectMany(r => r.Copy.Phones))
+                    Phone(phone);
                 // Each date of birth recorded for the victim, in the forms a narrative writes it (figures or words), matched whole.
                 foreach (var birth in births)
                     terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
