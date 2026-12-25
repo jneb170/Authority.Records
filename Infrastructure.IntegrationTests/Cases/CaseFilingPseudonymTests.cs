@@ -21,6 +21,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -164,6 +165,69 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.DoesNotContain(Rows(nameof(GetCaseFilingsQuery)), r => NamesPseudonym(r, s.PseudonymId));
     }
 
+    /// <summary>The arrest as if it had been made of this name record, its own copy of the person included.</summary>
+    private async Task ArrestedAsync(Guid arrestId, Guid nameId)
+    {
+        await using var db = CreateDb();
+        await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, nameId));
+        await db.ArrestNameSnapshots.Where(x => x.ArrestId == arrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.SourceNameId, nameId));
+    }
+
+    /// <summary>
+    /// An arrest first made of the victim and corrected to the person who was arrested keeps the copy of the victim: that person is
+    /// not shown by the pseudonym for it, and the victim is not named.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Whoever_the_victims_arrest_was_corrected_to_is_shown_by_name_and_the_victim_is_not(bool mergedBefore)
+    {
+        var s = await DualArrestAsync();
+        var victim = s.VictimNameId;
+        if (mergedBefore)
+        {
+            victim = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+            await Send(new MergeNamesCommand(victim, s.VictimNameId, [], "Same person: fingerprints match"));
+        }
+        await StartAsync(s, victim, null);
+        var arrested = await CreateNameAsync("Elsewhere", "Walt", new DateTime(1979, 4, 3));
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Arrest, s.VictimArrestId, victim, arrested, "Wrong person."));
+        await Send(new RebuildReadModelsCommand());
+        ActWith(NonHolder);
+
+        var filingId = await StartAsync(s, arrested, s.VictimArrestId);
+        var shown = await FilingsAsync(s);
+
+        Assert.Equal((arrested, "Elsewhere, Walt", null, false),
+            shown.Arrests!.Where(a => a.ArrestId == s.VictimArrestId).Select(a => (a.NameId, a.Name, a.Pseudonym, a.NameWithheld)).Single());
+        Assert.Equal((arrested, "Elsewhere, Walt", null, false),
+            shown.Filings.Where(f => f.Id == filingId).Select(f => (f.DefendantNameId, f.DefendantName, f.Pseudonym, f.NameWithheld)).Single());
+        Assert.Contains(shown.Defendants!, d => d.NameId == arrested && d.Pseudonym is null);
+        Assert.Contains(await Send(new GetNameLinksQuery(arrested)), l => l.RecordType == NameLinkRecordTypes.CaseFiling);
+        Assert.Equal(("A.B. (pseudonym)", true), shown.Filings.Where(f => f.Id != filingId).Select(f => (f.DefendantName, f.NameWithheld)).Single());
+        Assert.DoesNotContain("Pseudovictim", Json(shown), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(victim.ToString(), Json(shown));
+    }
+
+    [Fact]
+    public async Task A_corrected_duplicate_of_the_victims_record_stays_hidden_by_the_arrests_copy_once_it_is_merged_into_another()
+    {
+        var s = await DualArrestAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        await ArrestedAsync(s.VictimArrestId, duplicate);
+        var kept = await CreateNameAsync("Marriedname", "Alma", VictimBorn);
+        await Send(new MergeNamesCommand(kept, duplicate, [], "Same person: fingerprints match"));
+        await using var db = CreateDb();
+        Assert.Equal(kept, await db.Arrests.Where(a => a.Id == s.VictimArrestId).Select(a => a.NameId).SingleAsync());
+        ActWith(NonHolder);
+
+        var shown = await FilingsAsync(s);
+
+        Assert.True(shown.Arrests!.Single(a => a.ArrestId == s.VictimArrestId).NameWithheld);
+        Assert.DoesNotContain("Marriedname", Json(shown), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(kept.ToString(), Json(shown));
+    }
+
     /// <summary>
     /// A duplicate of the victim's record that was corrected after the arrest: the arrest's own copy says who it is, as it does to the
     /// incident's people, who show the pseudonym for that arrest.
@@ -177,7 +241,7 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         var s = await DualArrestAsync();
         var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
         await using var db = CreateDb();
-        await db.Arrests.Where(a => a.Id == s.VictimArrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, duplicate));
+        await ArrestedAsync(s.VictimArrestId, duplicate);
         var filingId = await StartAsync(s, duplicate, s.VictimArrestId);
         var born = new DateTime(1983, 2, bornOn);
         await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(n => n
@@ -215,8 +279,7 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
     {
         var s = await DualArrestAsync();
         var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
-        await using (var db = CreateDb())
-            await db.Arrests.Where(a => a.Id == s.VictimArrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, duplicate));
+        await ArrestedAsync(s.VictimArrestId, duplicate);
         ActWith(NonHolder);
 
         var shown = await FilingsAsync(s);
@@ -400,6 +463,7 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
     [InlineData(" Ms was born February 17, 1983, so correct the form.", 27, "a Ms was born…")]
     [InlineData(" Ms was born February 17,\r\n1983, so correct the form.", 28, "a Ms was born…")]
     [InlineData("\nPseudovictim must sign the statement.", 10, "a…")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaa", 10, "aaaaaaaaaa…")] // no space to cut at: not left out whole
     public async Task The_task_a_returned_filing_leaves_never_ends_inside_a_detail_of_the_victims(string ending, int room, string expected)
     {
         var s = await DualArrestAsync();
@@ -415,6 +479,7 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         await using var db = CreateDb();
         var instructions = await db.CaseTasks.Where(t => t.CaseId == s.CaseId).Select(t => t.Instructions).SingleAsync();
         Assert.EndsWith(expected, instructions);
+        Assert.InRange(instructions.Length, CaseTask.MaxInstructionsLength - room, CaseTask.MaxInstructionsLength);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -62,7 +63,9 @@ internal sealed class CaseFilingPseudonyms
 
     /// <summary>
     /// What these incidents' reports, the arrests linked to them and the arrests their filings name copied from each person's
-    /// name record. Read to decide whom to hide, whatever the caller may see: never shown.
+    /// name record. An arrest corrected to another person keeps the copy it was made with, so that copy is the record's it was
+    /// made from (or was merged into since), never the other person's. Read to decide whom to hide, whatever the caller may
+    /// see: never shown.
     /// </summary>
     public static async Task<IReadOnlyList<PersonCopy>> CopiesAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
@@ -85,15 +88,19 @@ internal sealed class CaseFilingPseudonyms
                 from a in db.Arrests.AsNoTracking().ReadToDecide(access)
                 where arrestIds.Contains(a.Id) && a.NameId != null
                 join s in db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access) on a.Id equals s.ArrestId
-                select new { a.Id, NameId = a.NameId!.Value, s.FirstName, s.MiddleName, s.LastOrBusinessName, s.DateOfBirth })
+                select new { a.Id, NameId = a.NameId!.Value, MadeFrom = s.SourceNameId ?? a.NameId!.Value, s.FirstName, s.MiddleName, s.LastOrBusinessName, s.DateOfBirth })
             .ToListAsync(cancellationToken);
+        var moved = onArrests.Where(p => p.MadeFrom != p.NameId).Select(p => p.MadeFrom).ToList();
+        IReadOnlyDictionary<Guid, Guid> survivors = moved.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await CourtOrderInvolvements.SurvivorsAsync(db, access, moved, cancellationToken);
 
         return onReports
             .Select(p => new PersonCopy(p.IncidentId, p.NameId, ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
             .Concat(
                 from at in arrests
                 join p in onArrests on at.ArrestId equals p.Id
-                select new PersonCopy(at.IncidentId, p.NameId, ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
+                select new PersonCopy(at.IncidentId, survivors.GetValueOrDefault(p.MadeFrom, p.MadeFrom), ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
             .Distinct()
             .ToList();
     }

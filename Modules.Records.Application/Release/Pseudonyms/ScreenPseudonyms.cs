@@ -595,7 +595,8 @@ internal sealed class ScreenSubstitution
     /// <summary>
     /// The text cut to <paramref name="maxLength"/> to be stored (a task made from a longer note): between words, and never inside a
     /// victim's name, phone, street line or date of birth, whoever stores it, since part of one is not found, and so not replaced,
-    /// where the text is shown. Nothing is recorded.
+    /// where the text is shown. A word with none of these in it that is most of the text is cut through instead of left out.
+    /// Nothing is recorded.
     /// </summary>
     public string CutToStore(string text, int maxLength)
     {
@@ -605,6 +606,8 @@ internal sealed class ScreenSubstitution
         var cut = maxLength - 1;
         while (cut > 0 && !(char.IsWhiteSpace(masked[cut]) && !IsInsideDetail(cut)))
             cut--;
+        if (cut < maxLength / 2 && !masked[cut..maxLength].Contains(PseudonymText.MaskCharacter))
+            cut = maxLength - 1;
         return text[..cut].TrimEnd() + "\u2026";
 
         // Line breaks inside a victim's detail are not masked, so what stands on both sides of the white space is looked at.
