@@ -267,6 +267,28 @@ internal sealed partial class PlaceWords
         return new Guid(bytes, bigEndian: true);
     }
 
+    /// <summary>
+    /// The version of another record that says something of a place, a hazard note, as this caller is given it: its own, or where something of
+    /// <paramref name="text"/> is hidden the one that stands for what was shown (<see cref="VersionShown(Guid, string)"/>).
+    /// </summary>
+    internal Guid VersionOf(Guid placeId, Guid contentVersion, string? text)
+    {
+        var shown = TextShown(placeId, text);
+        return string.Equals(shown, text, StringComparison.Ordinal) ? contentVersion : VersionShown(contentVersion, shown ?? "");
+    }
+
+    /// <summary>
+    /// What to store of such a text when this caller sends it back: kept where something in it is hidden from them and it comes back as shown,
+    /// and refused when they changed it. After the version was checked.
+    /// </summary>
+    internal string? TextToSave(Guid placeId, string? stored, string? sent, string field)
+    {
+        var texts = new TextsSent();
+        var text = texts.Text(stored, TextShown(placeId, stored), sent, field);
+        texts.EnsureNoneRefused();
+        return text;
+    }
+
     /// <summary>What a save by this caller stores of the words of <paramref name="location"/>.</summary>
     /// <param name="location">The location as it is recorded, with its names.</param>
     public Save SaveOf(Location location) => new(this, location);

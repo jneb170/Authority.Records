@@ -1232,6 +1232,18 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason, tokenizer)}", AuditMessageMaxLength));
 
+            // Hazard notes on a place (roadmap 1.12, D17, D23): the writing agency's own trail. The remarks can hold a gate code, so they are in no
+            // message; the payload keeps them, masked as typed text, since what officers were told of a place can matter later.
+            case PremiseNoteWrittenDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Written", "Hazard note on a location written.");
+            case PremiseNoteChangedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Changed", "Hazard note on a location changed.");
+            case PremiseNoteReviewedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Reviewed", "Hazard note on a location reviewed: it still holds.");
+            case PremiseNoteRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", AuditSubjects.PremiseNote, "Removed",
+                    Truncate($"Hazard note on a location removed. Reason: {Scrubbed(removed.RemovedReason, tokenizer)}", AuditMessageMaxLength));
+
             // Attachments (roadmap 1.8, D21 and D22): named by their reference on the record (INC-A3), never by the file's
             // original name, which no event carries; the title and description stay in the payload, masked as typed text.
             case AttachmentAddedDomainEvent added:

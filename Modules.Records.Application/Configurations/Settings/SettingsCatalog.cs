@@ -970,6 +970,52 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.LocationDuplicateOnCreate, LocationDuplicateOnCreateModes.All),
         },
+        // The hazard notes on a place are the writing agency's own, so each says for itself how long one holds and who sees it.
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNoteReviewMonths,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes due for review (months)",
+            Description = "How many months after a hazard note on a place (a dog, a gate code) is written, or last reviewed, somebody has to say " +
+                          "that it still holds. A change counts from the next review on: the notes there are keep the day they have.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = ConfigurationKeys.MaxPremiseNoteReviewMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultPremiseNoteReviewMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(1, ConfigurationKeys.MaxPremiseNoteReviewMonths,
+                $"PremiseNoteReviewMonths must be a whole number of months between 1 and {ConfigurationKeys.MaxPremiseNoteReviewMonths}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNoteLapseDays,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes shown after their review day (days)",
+            Description = "How many days after its review day a hazard note that nobody reviewed is still shown, marked as due for review. Then it goes " +
+                          "out of view, so officers do not rely on what may no longer hold. It is kept, and is shown again once it is " +
+                          "reviewed. 0 takes it out of view on the review day.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ConfigurationKeys.MaxPremiseNoteLapseDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultPremiseNoteLapseDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ConfigurationKeys.MaxPremiseNoteLapseDays,
+                $"PremiseNoteLapseDays must be a whole number of days between 0 and {ConfigurationKeys.MaxPremiseNoteLapseDays}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNotesSharedInJurisdiction,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes other agencies see",
+            Description = "Whether the other agencies in the jurisdiction see this agency's hazard notes on the places they share: the kind of hazard, " +
+                          "the remarks, the review day and this agency's name, and never who wrote the note or the report it was learned from. Off by " +
+                          "default: a note can hold a gate code, or what one agency thinks of a household.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: the other agencies see them"), (AttachmentSettingValues.Off, "Off: this agency alone")),
+            DefaultFor = _ => AttachmentSettingValues.Off,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.PremiseNotesSharedInJurisdiction, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
 
         // ---- Property (1.10) ----
         new()

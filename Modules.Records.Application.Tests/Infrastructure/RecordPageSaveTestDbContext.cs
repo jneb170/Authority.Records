@@ -31,6 +31,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Name> Names { get; set; } = null!;
     public DbSet<Location> Locations { get; set; } = null!;
     public DbSet<LocationPlaceName> LocationPlaceNames { get; set; } = null!;
+    public DbSet<PremiseNote> PremiseNotes { get; set; } = null!;
     public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
     public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
     // Read with the narratives when an arrest is taken off an incident (roadmap 1.27): none is recorded here.

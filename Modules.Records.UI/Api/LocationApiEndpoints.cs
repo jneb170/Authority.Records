@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -16,6 +18,7 @@ using Modules.Records.Application.Locations.Queries.GetLocationAreas;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
+using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
 
@@ -71,6 +74,7 @@ public static class LocationApiEndpoints
                 + "Polygon (the location's point is in the area), NoCoordinates (not known: the location has no point) or "
                 + "OutsideAreas (its point is in none). With the last two there is no area, and the table does not have the address, or has it in two areas "
                 + "and the location does not say which. Another agency that shares the location has areas of its own, which are not told here.");
+        MapPremiseNotes(locations);
         locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
             .WithSummary("What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts")
             .WithDescription("For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.");
@@ -134,6 +138,66 @@ public static class LocationApiEndpoints
         await sender.Send(new GetLocationAreasQuery(id), ct) is { } areas
             ? TypedResults.Ok(areas)
             : ApiProblems.NotFound("location", "jurisdiction");
+
+    /// <summary>The hazard notes on a place (roadmap 1.12, D17): each agency's own records, so none of these needs the location's lock.</summary>
+    private static void MapPremiseNotes(RouteGroupBuilder locations)
+    {
+        locations.MapGet("/{id:guid}/premise-notes", GetPremiseNotesAsync).Produces<PremiseNotesDto>()
+            .WithSummary("The hazard notes on the location: your agency's, the most dangerous kind first, and those other agencies share")
+            .WithDescription("Roadmap 1.12. state is Current, DueForReview (its review day is past, and it is still shown), Lapsed (nobody reviewed it for "
+                + "the agency's PremiseNoteLapseDays after that: out of view) or Removed. includePast=true lists the last two of your agency's as well, and needs "
+                + "location.write. The report a note was learned from is told only where you can open it and are shown who its victims are; otherwise sourceType "
+                + "alone says that it was a report. shared holds what the jurisdiction's other agencies let be known (their PremiseNotesSharedInJurisdiction): "
+                + "never who wrote a note or where it was learned. A protected person's name in a note is replaced, as in the location's comments.");
+        locations.MapPost("/{id:guid}/premise-notes", WritePremiseNoteAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Write a hazard note on the location for your agency (a dog, a gate code); 201 with the note's id")
+            .WithDescription("Needs location.write. A note is about the place: name no person and no report in its remarks. categoryCode is the value of an active "
+                + "item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other, and only Report takes the report's type "
+                + "(Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.");
+        locations.MapPut("/{id:guid}/premise-notes/{noteId:guid}", ChangePremiseNoteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Review your agency's hazard note, or change it")
+            .WithDescription("Needs location.write. Sent back as it was shown, the note is reviewed; a change reviews it too. Either way the next review is due "
+                + "PremiseNoteReviewMonths from today, and a note that had gone out of view is shown again. expectedVersion is the version the note was shown "
+                + "with; a note changed since is a 409 (concurrency). Where it was learned cannot be changed: remove the note and write it again.");
+        locations.MapDelete("/{id:guid}/premise-notes/{noteId:guid}", RemovePremiseNoteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Remove your agency's hazard note that no longer holds, with the reason in the body")
+            .WithDescription("Needs location.write. The note is kept, and listed with includePast.");
+    }
+
+    private static async Task<IResult> GetPremiseNotesAsync(Guid id, bool? includePast, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetPremiseNotesQuery(id, includePast ?? false), ct) is { } notes
+            ? TypedResults.Ok(notes)
+            : ApiProblems.NotFound("location", "jurisdiction");
+
+    private static async Task<IResult> WritePremiseNoteAsync(Guid id, WritePremiseNoteRequest request, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            var noteId = await sender.Send(new WritePremiseNoteCommand(
+                id, request.CategoryCode ?? string.Empty, request.Remarks, request.SourceType ?? string.Empty, request.SourceOwnerType, request.SourceOwnerId), ct);
+            return TypedResults.Created((string?)null, new CreatedItemResponse(noteId));
+        }
+        catch (InvalidOperationException ex) when (ApiProblems.ForReferencedRecord(ex) is { } referenced
+                                                   && RequestExceptionClassifier.NotFoundRecordType(ex.Message) != "location")
+        {
+            // The report it was learned from, which the body names: the location in the route is there.
+            return referenced;
+        }
+    }
+
+    private static async Task<IResult> ChangePremiseNoteAsync(
+        Guid id, Guid noteId, ChangePremiseNoteRequest request, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new ChangePremiseNoteCommand(id, noteId, request.CategoryCode ?? string.Empty, request.Remarks, request.ExpectedVersion), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> RemovePremiseNoteAsync(
+        Guid id, Guid noteId, [FromBody] ReasonRequest request, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new RemovePremiseNoteCommand(id, noteId, request.Reason ?? string.Empty), ct);
+        return TypedResults.NoContent();
+    }
 
     private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetLocationByRecordNumberQuery(recordNumber), ct) is { } location
@@ -215,3 +279,24 @@ public sealed record LocationListParameters(
     bool? Descending = null,
     int? Page = null,
     int? PageSize = null);
+
+/// <summary>
+/// A hazard note on a place for your agency (roadmap 1.12, D17). The remarks are about the premises: they name no person and no report.
+/// </summary>
+public sealed record WritePremiseNoteRequest(
+    string? CategoryCode,
+    string? SourceType,
+    string? Remarks = null,
+    string? SourceOwnerType = null,
+    Guid? SourceOwnerId = null)
+{
+    // The remarks, which can hold a gate code, stay out of logs.
+    public override string ToString() => $"{nameof(WritePremiseNoteRequest)} {{ CategoryCode = {CategoryCode}, SourceType = {SourceType} }}";
+}
+
+/// <summary>What a hazard note says now. <see cref="ExpectedVersion"/> is the version it was shown with.</summary>
+public sealed record ChangePremiseNoteRequest(string? CategoryCode, string? Remarks, Guid? ExpectedVersion)
+{
+    // The remarks stay out of logs.
+    public override string ToString() => $"{nameof(ChangePremiseNoteRequest)} {{ CategoryCode = {CategoryCode}, ExpectedVersion = {ExpectedVersion} }}";
+}

@@ -112,6 +112,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<LocationPlaceName> LocationPlaceNames => Set<LocationPlaceName>();
+    public DbSet<PremiseNote> PremiseNotes => Set<PremiseNote>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();

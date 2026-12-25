@@ -1,0 +1,350 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations.PremiseNotes;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// The agencies' hazard notes on places (roadmap 1.12 PR 7, D17) through the real pipeline: who reads one, what another agency learns of it, whose
+/// report it says it came from, how long it is shown, whose name in it is hidden, and what the audit log keeps.
+/// </summary>
+public sealed class PremiseNoteFlowTests : MasterIndexHarness
+{
+    private static readonly IReadOnlySet<string> Holder = new HashSet<string>(Permissions.Agency);
+    private static readonly IReadOnlySet<string> NonHolder = Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet();
+
+    /// <summary>The agency's own list of kinds: another agency's words for the same code are its own.</summary>
+    private async Task KindsAsync(Guid agencyId, params (string Value, string Label)[] kinds)
+    {
+        await using var db = CreateDb();
+        for (var i = 0; i < kinds.Length; i++)
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, agencyId, PicklistTypes.PremiseHazard, kinds[i].Value, kinds[i].Label, i + 1, isSystemDefault: true));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task SetAsync(Guid agencyId, string key, string value)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>A place, with agency A's list of kinds.</summary>
+    private async Task<Guid> PlaceAsync()
+    {
+        ActAs(UserA, AgencyA);
+        await KindsAsync(AgencyA, ("Weapons", "Weapons history"), ("Dog", "Dog"), ("AccessCode", "Gate code"));
+        return await CreateLocationAsync();
+    }
+
+    private Task<Guid> WriteAsync(Guid place, string category = "Dog", string? remarks = null, Guid? incident = null) =>
+        Send(new WritePremiseNoteCommand(place, category, remarks, incident is null ? PremiseNoteSources.Officer : PremiseNoteSources.Report,
+            incident is null ? null : InvolvementOwnerTypes.Incident, incident));
+
+    private async Task<PremiseNotesDto> ReadAsync(Guid place, bool past = false) => (await Send(new GetPremiseNotesQuery(place, past)))!;
+
+    /// <summary>As if the note had been written so long ago that its review day is <paramref name="days"/> days past, on the agency's calendar.</summary>
+    private async Task ReviewWasDueAsync(Guid note, int days)
+    {
+        using var scope = Provider.CreateScope();
+        var today = DateOnly.FromDateTime(scope.ServiceProvider.GetRequiredService<IAgencyWallClock>().Now);
+        await using var db = CreateDb();
+        await db.PremiseNotes.IgnoreQueryFilters().Where(n => n.Id == note).ExecuteUpdateAsync(s => s.SetProperty(n => n.ReviewOn, today.AddDays(-days)));
+    }
+
+    private Task ChangeAsync(Guid place, PremiseNoteDto note, string? category = null, string? remarks = null) =>
+        Send(new ChangePremiseNoteCommand(place, note.Id, category ?? note.CategoryCode, remarks ?? note.Remarks, note.Version));
+
+    [Fact]
+    public async Task An_agency_reads_its_own_notes_the_most_dangerous_kind_first()
+    {
+        var place = await PlaceAsync();
+        await WriteAsync(place, "Dog", "Large dog");
+        await WriteAsync(place, "AccessCode", "Side door 4417");
+        await WriteAsync(place, "Weapons", "Rifles in the garage");
+
+        // Another officer of the agency, who may read locations and no more.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.LocationRead });
+        var read = await ReadAsync(place);
+        Assert.Equal(["Weapons history", "Dog", "Gate code"], read.Notes.Select(n => n.Category));
+        Assert.Equal(("Rifles in the garage", PremiseNoteSources.Officer, UserA, PremiseNoteStates.Current),
+            (read.Notes[0].Remarks, read.Notes[0].SourceType, read.Notes[0].WrittenByUserId, read.Notes[0].State));
+        Assert.Empty(read.Shared);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WriteAsync(place));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ChangeAsync(place, read.Notes[0]));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RemovePremiseNoteCommand(place, read.Notes[0].Id, "Gone")));
+        // What went out of view is for those who can review or remove it.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ReadAsync(place, past: true));
+
+        ActWith(Permissions.Agency.Except([Permissions.LocationRead]).ToHashSet());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ReadAsync(place));
+    }
+
+    [Fact]
+    public async Task Another_agency_learns_of_a_note_only_where_its_own_agency_shares_it_and_never_who_wrote_it_or_why()
+    {
+        var place = await PlaceAsync();
+        var incident = await CreateIncidentAsync();
+        var note = await WriteAsync(place, "Dog", "Large dog", incident);
+        var gone = await WriteAsync(place, "Weapons", "Rifles");
+        await Send(new RemovePremiseNoteCommand(place, gone, "Sold"));
+        UserNames[UserA] = "Officer Adams";
+
+        // Off, the default: nothing, not even that there is a note. Its id opens nothing.
+        ActAs(UserB, AgencyB);
+        await KindsAsync(AgencyB, ("Dog", "Vicious animal"), ("Medical", "Medical"));
+        Assert.Equal((0, 0), ((await ReadAsync(place, past: true)).Notes.Count, (await ReadAsync(place)).Shared.Count));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ChangePremiseNoteCommand(place, note, "Dog", "Cat", Guid.NewGuid())));
+
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
+        var answer = await ReadAsync(place, past: true);
+        var shared = Assert.Single(answer.Shared);
+        Assert.Empty(answer.Notes);
+        // The kind in the writing agency's own words.
+        Assert.Equal(("Dog", "Dog", "Large dog", PremiseNoteStates.Current), (shared.CategoryCode, shared.Category, shared.Remarks, shared.State));
+        Assert.Equal(["AgencyName", "Category", "CategoryCode", "Remarks", "ReviewOn", "State"],
+            typeof(SharedPremiseNoteDto).GetProperties().Select(p => p.Name).Order());
+        // Its id still opens nothing, and its own notes are its own to share.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours")));
+        await WriteAsync(place, "Medical", "Oxygen tanks");
+
+        ActAs(UserA, AgencyA);
+        Assert.Equal((1, 0), ((await ReadAsync(place)).Notes.Count, (await ReadAsync(place)).Shared.Count));
+    }
+
+    [Fact]
+    public async Task A_note_learned_from_a_report_that_a_court_sealed_is_not_told_to_other_agencies()
+    {
+        var place = await PlaceAsync();
+        var incident = await CreateIncidentAsync();
+        await WriteAsync(place, "Dog", "Large dog", incident);
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
+        await SealAsync(RestrictableRecordTypes.Incident, incident);
+
+        ActAs(UserB, AgencyB);
+        Assert.Empty((await ReadAsync(place)).Shared);
+
+        // Its own officers still need it; that it came from a report is all they are told.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        var note = Assert.Single((await ReadAsync(place)).Notes);
+        Assert.Equal((PremiseNoteSources.Report, null, null, "Large dog"), (note.SourceType, note.SourceOwnerType, note.SourceOwnerId, note.Remarks));
+
+        await SealAsync(RestrictableRecordTypes.Incident, incident, sealedNow: false);
+        ActAs(UserB, AgencyB);
+        Assert.Single((await ReadAsync(place)).Shared);
+    }
+
+    [Fact]
+    public async Task The_report_it_came_from_is_told_only_to_who_can_open_it()
+    {
+        var place = await PlaceAsync();
+        var incident = await CreateIncidentAsync();
+        var note = await WriteAsync(place, "Dog", null, incident);
+        async Task<(string, string?, Guid?)> SourceAsync()
+        {
+            var shown = Assert.Single((await ReadAsync(place)).Notes);
+            return (shown.SourceType, shown.SourceOwnerType, shown.SourceOwnerId);
+        }
+        Assert.Equal((PremiseNoteSources.Report, InvolvementOwnerTypes.Incident, incident), await SourceAsync());
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync());
+        // Nor may they name it as the source of another, or learn that it is there.
+        Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => WriteAsync(place, "Dog", null, incident))).Message);
+
+        // Whoever cannot read any report is told no more, and a review by them keeps the source.
+        ActWith(new HashSet<string> { Permissions.LocationRead, Permissions.LocationWrite });
+        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync());
+        await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes));
+        await using (var db = CreateDb())
+            Assert.Equal(incident, (await db.PremiseNotes.IgnoreQueryFilters().SingleAsync(n => n.Id == note)).SourceOwnerId);
+
+        // Another agency's report is none of this one's.
+        ActAs(UserB, AgencyB);
+        ActWith(null);
+        await KindsAsync(AgencyB, ("Dog", "Dog"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WriteAsync(place, "Dog", null, incident));
+        // Only a note from a report names one, and one of a report is of one report.
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new WritePremiseNoteCommand(place, "Dog", null, PremiseNoteSources.Officer, InvolvementOwnerTypes.Incident, incident)));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new WritePremiseNoteCommand(place, "Dog", null, PremiseNoteSources.Report, InvolvementOwnerTypes.Incident)));
+    }
+
+    [Fact]
+    public async Task A_note_nobody_reviewed_is_marked_then_out_of_view_and_a_review_brings_it_back()
+    {
+        var place = await PlaceAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNoteReviewMonths, "6");
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNoteLapseDays, "30");
+        var note = await WriteAsync(place, "Dog", "Large dog");
+        var today = Today();
+        Assert.Equal(today.AddMonths(6), Assert.Single((await ReadAsync(place)).Notes).ReviewOn);
+
+        async Task<(string?, string?)> StatesAsync()
+        {
+            ActAs(UserA, AgencyA);
+            var own = (await ReadAsync(place)).Notes.SingleOrDefault()?.State;
+            ActAs(UserB, AgencyB);
+            var shared = (await ReadAsync(place)).Shared.SingleOrDefault()?.State;
+            ActAs(UserA, AgencyA);
+            return (own, shared);
+        }
+        await ReviewWasDueAsync(note, 0);
+        Assert.Equal((PremiseNoteStates.Current, PremiseNoteStates.Current), await StatesAsync());
+        await ReviewWasDueAsync(note, 29);
+        Assert.Equal((PremiseNoteStates.DueForReview, PremiseNoteStates.DueForReview), await StatesAsync());
+        await ReviewWasDueAsync(note, 30);
+        // The days are the writing agency's: another's setting neither hides nor keeps them.
+        await SetAsync(AgencyB, ConfigurationKeys.PremiseNoteLapseDays, "365");
+        Assert.Equal((null, null), await StatesAsync());
+
+        var past = Assert.Single((await ReadAsync(place, past: true)).Notes);
+        Assert.Equal((PremiseNoteStates.Lapsed, today), (past.State, past.LapsesOn));
+        await ChangeAsync(place, past);
+        var reviewed = Assert.Single((await ReadAsync(place)).Notes);
+        Assert.Equal((PremiseNoteStates.Current, today.AddMonths(6), UserA, "Large dog"),
+            (reviewed.State, reviewed.ReviewOn, reviewed.ReviewedByUserId, reviewed.Remarks));
+    }
+
+    private DateOnly Today()
+    {
+        using var scope = Provider.CreateScope();
+        return DateOnly.FromDateTime(scope.ServiceProvider.GetRequiredService<IAgencyWallClock>().Now);
+    }
+
+    [Fact]
+    public async Task A_change_is_made_to_the_note_that_was_read_and_a_removed_one_is_kept_with_its_reason()
+    {
+        var place = await PlaceAsync();
+        await WriteAsync(place, "Dog", "Large dog");
+        var opened = Assert.Single((await ReadAsync(place)).Notes);
+        await ChangeAsync(place, opened, "Weapons", "Rifles");
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => ChangeAsync(place, opened));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new ChangePremiseNoteCommand(place, opened.Id, "Dog", null, null)));
+        var changed = Assert.Single((await ReadAsync(place)).Notes);
+        Assert.Equal(("Weapons", "Rifles"), (changed.CategoryCode, changed.Remarks));
+
+        // A kind is one the agency has: not another agency's, nor one it took off its list, which a note there is may keep.
+        await KindsAsync(AgencyB, ("Medical", "Medical"));
+        Assert.Equal("premise-note.category", (await Assert.ThrowsAsync<DomainException>(() => WriteAsync(place, "Medical"))).Code);
+        await using (var db = CreateDb())
+            await db.PicklistItems.Where(p => p.PicklistType == PicklistTypes.PremiseHazard && p.Value == "Weapons").ExecuteUpdateAsync(s => s.SetProperty(p => p.IsActive, false));
+        Assert.Equal("premise-note.category", (await Assert.ThrowsAsync<DomainException>(() => WriteAsync(place, "Weapons"))).Code);
+        await ChangeAsync(place, changed, remarks: "Two rifles");
+        Assert.Equal(("Weapons history", "Two rifles"), (await ReadAsync(place)).Notes.Select(n => (n.Category, n.Remarks)).Single());
+
+        await Send(new RemovePremiseNoteCommand(place, changed.Id, "The owner sold them"));
+        Assert.Empty((await ReadAsync(place)).Notes);
+        var kept = Assert.Single((await ReadAsync(place, past: true)).Notes);
+        Assert.Equal((PremiseNoteStates.Removed, "The owner sold them", "Two rifles", UserA), (kept.State, kept.RemovedReason, kept.Remarks, kept.RemovedByUserId));
+        Assert.Equal("premise-note.removed", (await Assert.ThrowsAsync<DomainException>(() => ChangeAsync(place, kept))).Code);
+
+        // A note is on its own place, and a place that is not there has none.
+        var elsewhere = await CreateLocationAsync("Oak St");
+        var other = await WriteAsync(elsewhere, "Dog");
+        Assert.Equal("Hazard note not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, other, "Wrong place")))).Message);
+        await using (var db = CreateDb())
+            await db.Locations.Where(l => l.Id == elsewhere).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsDeleted, true));
+        Assert.Null(await Send(new GetPremiseNotesQuery(elsewhere)));
+        Assert.Equal("Location record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => WriteAsync(elsewhere))).Message);
+    }
+
+    /// <summary>Alma Quellinger, a victim with a pseudonym, whose home the place is.</summary>
+    private async Task<(Guid Place, Guid Incident)> ProtectedHomeAsync()
+    {
+        var place = await PlaceAsync();
+        ActWith(Holder);
+        var victim = await CreateNameAsync("Quellinger", "Alma", new DateTime(1980, 6, 1));
+        await Send(new AcquireNameLockCommand(victim));
+        await Send(new SaveNameAddressCommand(victim, null, place, null, null, null));
+        await Send(new ReleaseNameLockCommand(victim));
+        var incident = await CreateIncidentAsync();
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        return (place, incident);
+    }
+
+    [Fact]
+    public async Task A_protected_name_in_a_note_is_hidden_as_in_the_places_comments_and_no_save_loses_it()
+    {
+        var (place, incident) = await ProtectedHomeAsync();
+        var id = await WriteAsync(place, "Dog", "Ask Alma Quellinger to hold the dog", incident);
+        var gone = await WriteAsync(place, "Weapons", null);
+        await Send(new RemovePremiseNoteCommand(place, gone, "Quellinger sold them"));
+
+        ActWith(NonHolder);
+        var shown = (await ReadAsync(place, past: true)).Notes;
+        Assert.Equal(["Ask [Withheld] to hold the dog", null], shown.Select(n => n.Remarks));
+        Assert.Equal("[Withheld] sold them", shown[1].RemovedReason);
+        // The report leads to her, and the place is her home: it is told as a report alone, though they could open it.
+        Assert.Equal((PremiseNoteSources.Report, null, null), (shown[0].SourceType, shown[0].SourceOwnerType, shown[0].SourceOwnerId));
+
+        // Reviewed as it was shown, it keeps her name; changed, it is refused, whatever it says.
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => ChangeAsync(place, shown[0], remarks: "Ask Alma Quellinger to hold the dog"));
+        Assert.Equal((nameof(ChangePremiseNoteCommand.Remarks), PseudonymScreens.TextWithheldCode), refused.Errors.Select(e => (e.PropertyName, e.ErrorCode)).Single());
+        await ChangeAsync(place, shown[0], "Weapons");
+        // A note read while the name was shown is not saved after it was hidden.
+        await using (var db = CreateDb())
+        {
+            var note = await db.PremiseNotes.SingleAsync(n => n.Id == id);
+            Assert.Equal(("Ask Alma Quellinger to hold the dog", "Weapons"), (note.Remarks, note.CategoryCode));
+            await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new ChangePremiseNoteCommand(place, id, "Dog", "Any", note.ContentVersion)));
+        }
+
+        ActWith(Holder);
+        var full = (await ReadAsync(place)).Notes.Single();
+        Assert.Equal(("Ask Alma Quellinger to hold the dog", incident), (full.Remarks, full.SourceOwnerId));
+        await ChangeAsync(place, full, remarks: "Dog in the yard");
+        Assert.Equal("Dog in the yard", (await ReadAsync(place)).Notes.Single().Remarks);
+    }
+
+    [Fact]
+    public async Task The_audit_log_keeps_what_a_note_said_and_tells_it_to_who_may_know_the_protected()
+    {
+        var place = await PlaceAsync();
+        ActWith(Holder);
+        var id = await WriteAsync(place, "AccessCode", "Side door 4417");
+        await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes), remarks: "Side door 9021");
+        await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes));
+        await Send(new RemovePremiseNoteCommand(place, id, "The lock was changed"));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.RecordType == "PremiseNote").OrderBy(r => r.OccurredOnUtc).ToListAsync();
+        Assert.Equal(["Written", "Changed", "Reviewed", "Removed"], rows.Select(r => r.ActionType));
+        Assert.All(rows, r => Assert.Equal((id, AgencyA), (r.AggregateId, r.AgencyId)));
+        Assert.All(rows, r => Assert.Contains(place.ToString(), r.Payload, StringComparison.OrdinalIgnoreCase));
+        // What officers were told of the place, step by step; never in a message.
+        Assert.Contains("Side door 4417", rows[0].Payload);
+        Assert.Contains("Side door 9021", rows[1].Payload);
+        Assert.All(rows, r => Assert.DoesNotContain("Side door", r.Message));
+        Assert.Contains("The lock was changed", rows[3].Message);
+        // A request's own row says that remarks were given and not what they were.
+        var requests = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.RecordType != "PremiseNote").Select(r => r.Payload + r.Message).ToListAsync();
+        Assert.DoesNotContain(requests, r => r.Contains("Side door", StringComparison.Ordinal) || r.Contains("lock was changed", StringComparison.Ordinal));
+
+        Assert.Equal(4, (await db.AuditLogReadModels.IgnoreQueryFilters().Where(AuditLogNameRows.AboutAName(db)).ToListAsync()).Count(r => r.RecordType == "PremiseNote"));
+    }
+}

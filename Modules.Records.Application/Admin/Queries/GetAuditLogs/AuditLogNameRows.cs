@@ -241,7 +241,7 @@ internal static class AuditLogNameRows
     /// <summary>
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
     /// index, or its list exported; a change to a location, its lock's included, or one that was refused (for the locations it matches, too, so
-    /// the ids of those confirmed as other places are withheld with the names); a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// the ids of those confirmed as other places are withheld with the names); a change to an agency's hazard note on one; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
     /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
     /// a person's name.
     /// </summary>
@@ -255,6 +255,7 @@ internal static class AuditLogNameRows
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
+            || x.RecordType == AuditSubjects.PremiseNote
             || (x.RecordType == AuditSubjects.Location && x.EventType != output
                 && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))
             || (!others.Contains(x.RecordType)

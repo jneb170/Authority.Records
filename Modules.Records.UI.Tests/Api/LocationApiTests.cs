@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -338,6 +339,67 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             Assert.Equal("validation", Problem.Code(problem));
             Assert.Contains(problem.GetProperty("errors").EnumerateObject(), e => string.Equals(e.Name, field, StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    [Fact]
+    public async Task HazardNotes_AreWrittenReviewedAndRemoved_WithoutTheLocationsLock()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        await host.AddPicklistItemAsync(agency, PicklistTypes.PremiseHazard, "Dog", "Dog");
+        var created = await officer.PostAsync("/api/v1/locations", new { streetNumber = "12", streetAddress = Unique("Birch"), city = "Plano" });
+        var place = (await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+        var path = $"/api/v1/locations/{place}/premise-notes";
+        async Task<JsonElement> ReadAsync(ApiClient client, string query = "") =>
+            await (await client.GetAsync(path + query)).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+
+        // Another user is editing the location: a note is the agency's own record and does not wait for them.
+        using var editor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PostAsync($"/api/v1/locations/{place}/lock")).StatusCode);
+
+        var written = await officer.PostAsync(path, new { categoryCode = "Dog", sourceType = "Officer", remarks = "Large dog" });
+        Assert.Equal(HttpStatusCode.Created, written.StatusCode);
+        var id = (await written.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+        var note = Assert.Single((await ReadAsync(analyst)).GetProperty("notes").EnumerateArray());
+        Assert.Equal((id, "Dog", "Large dog", "Current"), (note.GetProperty("id").GetGuid(), note.GetProperty("category").GetString(),
+            note.GetProperty("remarks").GetString(), note.GetProperty("state").GetString()));
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", note.GetProperty("reviewOn").GetString());
+
+        var version = note.GetProperty("version").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync($"{path}/{id}", new { categoryCode = "Dog", remarks = "Two dogs", expectedVersion = version })).StatusCode);
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await officer.PutAsync($"{path}/{id}", new { categoryCode = "Dog", remarks = "Three dogs", expectedVersion = version }), HttpStatusCode.Conflict)));
+        var noVersion = await Problem.ReadAsync(await officer.PutAsync($"{path}/{id}", new { categoryCode = "Dog" }), HttpStatusCode.BadRequest);
+        Assert.True(noVersion.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        Assert.Equal("premise-note.category", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync(path, new { categoryCode = "Lion", sourceType = "Officer" }), HttpStatusCode.UnprocessableEntity)));
+        // A report that is not there is about the body.
+        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(path, new
+        {
+            categoryCode = "Dog", sourceType = "Report", sourceOwnerType = "Incident", sourceOwnerId = Guid.NewGuid(),
+        }), HttpStatusCode.UnprocessableEntity)));
+
+        // Whoever reads locations reads the notes and changes none.
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.PostAsync(path, new { categoryCode = "Dog", sourceType = "Officer" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Gone" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.GetAsync($"{path}?includePast=true")).StatusCode);
+
+        var noReason = await Problem.ReadAsync(await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { }), HttpStatusCode.BadRequest);
+        Assert.True(noReason.GetProperty("errors").TryGetProperty("Reason", out _));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "They moved out" })).StatusCode);
+        Assert.Empty((await ReadAsync(officer)).GetProperty("notes").EnumerateArray());
+        var removed = Assert.Single((await ReadAsync(officer, "?includePast=true")).GetProperty("notes").EnumerateArray());
+        Assert.Equal(("Removed", "They moved out"), (removed.GetProperty("state").GetString(), removed.GetProperty("removedReason").GetString()));
+
+        // Neither a note nor a place that is not there, nor another jurisdiction's.
+        foreach (var gone in new[]
+        {
+            await officer.SendAsync(HttpMethod.Delete, $"{path}/{Guid.NewGuid()}", new { reason = "Gone" }),
+            await officer.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/premise-notes"),
+            await officer.PostAsync($"/api/v1/locations/{Guid.NewGuid()}/premise-notes", new { categoryCode = "Dog", sourceType = "Officer" }),
+        })
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(gone, HttpStatusCode.NotFound)));
     }
 
     [Fact]

@@ -56,6 +56,14 @@ internal sealed partial class ScreenPseudonyms
         CancellationToken cancellationToken) =>
         (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
 
+    /// <summary>
+    /// The reports among <paramref name="reports"/> on which a victim has a pseudonym and this caller may not see who it is. A record that says
+    /// something of a place names none of them as its source: the place can be that victim's home (roadmap 1.12, D17).
+    /// </summary>
+    public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingAVictimAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken) =>
+        (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(r => !r.Screen.IsNothing).Select(r => r.Report).ToHashSet();
+
     /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>
     private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> HidingScreensAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)

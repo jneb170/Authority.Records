@@ -77,6 +77,6 @@ public static partial class RequestExceptionClassifier
     public static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
-    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Evidence disposition|Digital evidence reference|Field contact|Separation rule|Picklist item|Added field|Area layer|Area version|Role assignment|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Evidence inventory|Evidence hold|Evidence disposition|Digital evidence reference|Field contact|Separation rule|Picklist item|Added field|Area layer|Area version|Hazard note|Role assignment|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
     private static partial Regex NotFoundMessage();
 }

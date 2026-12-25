@@ -266,6 +266,24 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Single(await db.VehicleStatusEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.VehicleId == vehicle.Id).ToListAsync());
     }
 
+    /// <summary>A dog and a gate, so a place's notes show one that holds and one that is due for its review (roadmap 1.12 PR 7a).</summary>
+    [Fact]
+    public async Task Two_places_have_a_hazard_note_and_one_of_them_is_due_for_review()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var notes = await db.PremiseNotes.IgnoreQueryFilters().AsNoTracking()
+            .Join(db.Locations.IgnoreQueryFilters(), n => n.LocationId, l => l.Id, (n, l) => new { Note = n, l.CommonPlaceName }).ToListAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal([("AccessCode", "Public Storage", true), ("Dog", "@15th Apartments", false)],
+            notes.OrderBy(n => n.Note.CategoryCode).Select(n => (n.Note.CategoryCode, n.CommonPlaceName!, PremiseNote.IsDueOn(n.Note.ReviewOn, today))));
+        Assert.All(notes, n => Assert.True(n.Note.ReviewOn > PremiseNote.LastLapsedReviewDay(today, ConfigurationKeys.DefaultPremiseNoteLapseDays)));
+        // The kinds are on the agency's own list, for a visitor's note.
+        Assert.Equal(PicklistDefaults.For(PicklistTypes.PremiseHazard).Count,
+            await db.PicklistItems.IgnoreQueryFilters().CountAsync(p => p.PicklistType == PicklistTypes.PremiseHazard));
+    }
+
     [Fact]
     public async Task Vehicles_are_on_the_collision_the_car_break_in_and_the_park_arrest_each_with_its_plate_seen()
     {

@@ -116,6 +116,8 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.AliasType, "Moniker")]
     [InlineData(PicklistTypes.NameAddressType, "Transient")]
     [InlineData(PicklistTypes.CoordinateSource, "Gps")]
+    [InlineData(PicklistTypes.PremiseHazard, "OfficerSafety")]
+    [InlineData(PicklistTypes.PremiseHazard, "AccessCode")]
     [InlineData(PicklistTypes.VehicleType, "Boat")]
     [InlineData(PicklistTypes.VehicleStatus, "Impounded")]
     [InlineData(PicklistTypes.VehiclePersonRole, "Lienholder")]

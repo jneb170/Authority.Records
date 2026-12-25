@@ -704,6 +704,33 @@ public sealed class RecordVisibilityCoverageTests
         Assert.DoesNotMatch(PlaceNameTest, "db.LocationPlaceNames.Where(n => ids.Contains(n.LocationId)).Select(n => new { n.LocationId, n.Name, n.NameKey });");
     }
 
+    // ---- An agency's hazard notes on places ----
+
+    private static readonly Regex HazardNoteRead = new(@"\.PremiseNotes\b(?!;)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// A hazard note is its agency's own: it can hold a gate code, or say what one agency thinks of a household (roadmap 1.12, D17). It is on its
+    /// own page and never on a print, an export, a search's row or a public output; and other agencies read it in one place, which asks what its
+    /// agency shares. A new reader is listed here with its reason.
+    /// </summary>
+    [Fact]
+    public void An_agencys_hazard_notes_are_read_where_they_are_listed_and_past_the_agency_filter_in_one_place()
+    {
+        var readers = Sources().Where(s => HazardNoteRead.IsMatch(s.Code)).ToList();
+        Assert.Equal(
+        [
+            // Written, reviewed and removed, by the agency that owns it.
+            "Locations/PremiseNotes/PremiseNoteCommands.cs",
+            // The place's own list of them.
+            "Locations/PremiseNotes/PremiseNoteQueries.cs",
+            // Other agencies': the kind, the remarks, the review day and the agency's name, where the agency shares them.
+            "Locations/PremiseNotes/SharedPremiseNotes.cs",
+        ], readers.Select(s => s.Path).Order(StringComparer.Ordinal));
+
+        Assert.Equal("Locations/PremiseNotes/SharedPremiseNotes.cs",
+            Assert.Single(readers, s => s.Code.Contains("IgnoreQueryFilters", StringComparison.Ordinal)).Path);
+    }
+
     [Fact]
     public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
     {

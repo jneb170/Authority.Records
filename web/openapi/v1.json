@@ -7571,6 +7571,35 @@
         ],
         "type": "object"
       },
+      "ChangePremiseNoteRequest": {
+        "properties": {
+          "categoryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "categoryCode",
+          "remarks",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ChangeProtectionOrderExpiryRequest": {
         "properties": {
           "change": {
@@ -38120,6 +38149,151 @@
         ],
         "type": "object"
       },
+      "PremiseNoteDto": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "categoryCode": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lapsesOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "reviewedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceType": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "writtenAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "writtenByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "categoryCode",
+          "category",
+          "remarks",
+          "sourceType",
+          "sourceOwnerType",
+          "sourceOwnerId",
+          "reviewOn",
+          "lapsesOn",
+          "state",
+          "writtenAtUtc",
+          "writtenByUserId",
+          "reviewedAtUtc",
+          "reviewedByUserId",
+          "removedAtUtc",
+          "removedByUserId",
+          "removedReason",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PremiseNotesDto": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/PremiseNoteDto"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPremiseNoteDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "locationId",
+          "recordNumber",
+          "notes",
+          "shared"
+        ],
+        "type": "object"
+      },
       "PrepareBlotterRequest": {
         "properties": {
           "confirmedAges": {
@@ -50728,6 +50902,41 @@
         ],
         "type": "object"
       },
+      "SharedPremiseNoteDto": {
+        "properties": {
+          "agencyName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "categoryCode": {
+            "type": "string"
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoryCode",
+          "category",
+          "remarks",
+          "reviewOn",
+          "state",
+          "agencyName"
+        ],
+        "type": "object"
+      },
       "ShiftDto": {
         "properties": {
           "crossesMidnight": {
@@ -58694,6 +58903,46 @@
           "reason",
           "label",
           "records"
+        ],
+        "type": "object"
+      },
+      "WritePremiseNoteRequest": {
+        "properties": {
+          "categoryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "categoryCode",
+          "sourceType"
         ],
         "type": "object"
       }
@@ -80149,6 +80398,171 @@
           }
         },
         "summary": "Organizations here: the open organizations whose premises is the location today, with their key holders and emergency contacts",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/premise-notes": {
+      "get": {
+        "description": "Roadmap 1.12. state is Current, DueForReview (its review day is past, and it is still shown), Lapsed (nobody reviewed it for the agency's PremiseNoteLapseDays after that: out of view) or Removed. includePast=true lists the last two of your agency's as well, and needs location.write. The report a note was learned from is told only where you can open it and are shown who its victims are; otherwise sourceType alone says that it was a report. shared holds what the jurisdiction's other agencies let be known (their PremiseNotesSharedInJurisdiction): never who wrote a note or where it was learned. A protected person's name in a note is replaced, as in the location's comments.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includePast",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PremiseNotesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The hazard notes on the location: your agency's, the most dangerous kind first, and those other agencies share",
+        "tags": [
+          "Locations"
+        ]
+      },
+      "post": {
+        "description": "Needs location.write. A note is about the place: name no person and no report in its remarks. categoryCode is the value of an active item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other, and only Report takes the report's type (Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritePremiseNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Write a hazard note on the location for your agency (a dog, a gate code); 201 with the note's id",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/premise-notes/{noteId}": {
+      "delete": {
+        "description": "Needs location.write. The note is kept, and listed with includePast.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noteId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove your agency's hazard note that no longer holds, with the reason in the body",
+        "tags": [
+          "Locations"
+        ]
+      },
+      "put": {
+        "description": "Needs location.write. Sent back as it was shown, the note is reviewed; a change reviews it too. Either way the next review is due PremiseNoteReviewMonths from today, and a note that had gone out of view is shown again. expectedVersion is the version the note was shown with; a note changed since is a 409 (concurrency). Where it was learned cannot be changed: remove the note and write it again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noteId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePremiseNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Review your agency's hazard note, or change it",
         "tags": [
           "Locations"
         ]

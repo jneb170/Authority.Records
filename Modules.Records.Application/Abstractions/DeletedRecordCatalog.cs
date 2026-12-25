@@ -92,6 +92,8 @@ public static class DeletedRecordCatalog
         new("NameMerge", Kind.PartOf, null, null, "Name", "A name merge; undone, never deleted."),
         new("CitationVehicleLink", Kind.PartOf, null, null, "Citation",
             "Which index vehicle a citation's vehicle is (1.9, D16), seen with the citation and only in its agency; handed back to the indexer, never deleted."),
+        new("PremiseNote", Kind.PartOf, null, null, "Location",
+            "One agency's hazard note on a place (1.12), seen with the location; one that no longer holds is removed with a reason and kept, never deleted."),
         new("VehicleStatusEntry", Kind.PartOf, null, null, "Vehicle",
             "One agency's entry in a vehicle's status history (1.9), seen with the vehicle and only in its own agency; an entry made in error is removed with a reason and stays in the history, never deleted."),
 

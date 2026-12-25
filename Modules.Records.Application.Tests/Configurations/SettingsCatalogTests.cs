@@ -413,6 +413,13 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.OrganizationContactReviewMonths, null }, { ConfigurationKeys.OrganizationContactReviewMonths, " 06 " },
         { ConfigurationKeys.OrganizationContactReviewMonths, "0" }, { ConfigurationKeys.OrganizationContactReviewMonths, "61" },
         { ConfigurationKeys.OrganizationContactReviewMonths, "-1" }, { ConfigurationKeys.OrganizationContactReviewMonths, "yearly" },
+        // An agency's hazard notes on places (roadmap 1.12, D17), read by the note's commands and by whoever is shown one.
+        { ConfigurationKeys.PremiseNoteReviewMonths, null }, { ConfigurationKeys.PremiseNoteReviewMonths, " 06 " },
+        { ConfigurationKeys.PremiseNoteReviewMonths, "0" }, { ConfigurationKeys.PremiseNoteReviewMonths, "37" }, { ConfigurationKeys.PremiseNoteReviewMonths, "never" },
+        { ConfigurationKeys.PremiseNoteLapseDays, null }, { ConfigurationKeys.PremiseNoteLapseDays, "0" }, { ConfigurationKeys.PremiseNoteLapseDays, " 030 " },
+        { ConfigurationKeys.PremiseNoteLapseDays, "366" }, { ConfigurationKeys.PremiseNoteLapseDays, "-1" }, { ConfigurationKeys.PremiseNoteLapseDays, "never" },
+        { ConfigurationKeys.PremiseNotesSharedInJurisdiction, null }, { ConfigurationKeys.PremiseNotesSharedInJurisdiction, " on " },
+        { ConfigurationKeys.PremiseNotesSharedInJurisdiction, "yes" },
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
@@ -837,6 +844,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.InterfaceCallDraftDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDraftDays.ToString();
             case ConfigurationKeys.InterfaceSecondPersonActivates:
                 return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.PremiseNotesSharedInJurisdiction: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            case ConfigurationKeys.PremiseNoteReviewMonths:
+            case ConfigurationKeys.PremiseNoteLapseDays:
             case ConfigurationKeys.OrganizationContactReviewMonths:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
