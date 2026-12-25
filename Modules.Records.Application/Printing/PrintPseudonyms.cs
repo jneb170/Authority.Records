@@ -217,8 +217,9 @@ internal sealed class PrintPseudonyms
         // Whom the copies were made from, on the arrests and citations that name a victim now and named somebody else before.
         var corrected = await CorrectedCopies.LoadAsync(db, pseudonyms[0].JurisdictionId, victimPeople,
             onRecords.Values.SelectMany(r => r).Where(r => r.NameId is { } id && victimPeople.Contains(Person(id))).Select(r => (r.NameId, r.Copy)), cancellationToken);
-        // A record held for a court order or sealed says of nobody that the report has them.
+        // A record held for a court order or sealed says of nobody that the report has them, nor does an arrest that was taken off it, though it is its first report still.
         var closed = new HashSet<Guid>();
+        var onIncident = arrestLinks.Select(l => (l.IncidentId, l.ArrestId)).Concat(citationLinks.Select(l => (l.IncidentId, l.CitationId))).ToHashSet();
         if (!corrected.IsEmpty)
         {
             var recordIds = arrestIds.Concat(citations.Select(c => c.Id)).ToList();
@@ -286,8 +287,8 @@ internal sealed class PrintPseudonyms
             // Whom each linked arrest's or citation's copy is of: whoever the record names, unless it was made of somebody else on the report and
             // corrected to the victim since, and the two cannot be one person.
             var onReport = involvements.Where(x => x.OwnerId == incident.Key && x.Live).Select(x => (Guid?)x.NameId)
-                .Concat(onRecords[incident.Key].Where(r => r.Live && !closed.Contains(r.Id)).Select(r => r.NameId)).OfType<Guid>().Select(Person).ToHashSet();
-            var ofOthers = corrected.OfOthers(found.Select(v => new CorrectedCopies.ProtectedPerson(v.Person,
+                .Concat(onRecords[incident.Key].Where(r => r.Live && onIncident.Contains((incident.Key, r.Id)) && !closed.Contains(r.Id)).Select(r => r.NameId)).OfType<Guid>().Select(Person).ToHashSet();
+            var ofOthers = corrected.OfOthers(found.Select(v => new CorrectedCopies.ProtectedPerson(v.Person, HasPseudonym: true,
                 onRecords[incident.Key].Where(r => r.Copy is not null && r.NameId is { } id && Person(id) == v.Person).Select(r => (r.Id, r.Copy!)).ToList())).ToList(), onReport);
             var ofRecords = new List<(Guid? Of, ReleaseDecideReads.SnapshotFacts Copy, bool IsNamed, bool Live)>();
             foreach (var record in onRecords[incident.Key])

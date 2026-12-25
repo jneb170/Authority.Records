@@ -6,8 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -16,6 +18,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
@@ -195,17 +198,22 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
     [InlineData("the victim's FBI number, typed on the arrest")]
     [InlineData("the FBI number of a record merged into the victim's")]
     [InlineData("the same local number")]
+    [InlineData("the victim's state ID number on another arrest of the other's")]
+    [InlineData("another arrest of the other's was made of a record like the victim's")]
+    [InlineData("a middle name typed on the arrest")]
     [InlineData("the victim's date of birth on the other's entry")]
     [InlineData("the other's first name on another report's entry of the victim")]
     [InlineData("a field contact has the victim by the other's name")]
     [InlineData("merged since")]
     [InlineData("renamed since")]
+    [InlineData("deleted since")]
     [InlineData("an unidentified person")]
     [InlineData("the victim is an unidentified person")]
     [InlineData("an alias of the victim's")]
     [InlineData("a second record of the same name, not told apart")]
     [InlineData("a third person like both of them")]
     [InlineData("a former name of another victim's")]
+    [InlineData("another victim whom nobody has identified")]
     public async Task A_name_that_could_be_the_victims_own_stays_withheld_as_hers(string because)
     {
         string first = "Walt", last = "Elsewhere";
@@ -255,6 +263,23 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
                 case "the victim's FBI number, typed on the arrest":
                     await db.ArrestNameSnapshots.Where(s => s.ArrestId == arrestId).ExecuteUpdateAsync(s => s.SetProperty(x => x.FbiNumber, "123456-AB7"));
                     break;
+                case "deleted since": await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(n => n.SetProperty(x => x.IsDeleted, true)); break;
+                case "the victim's state ID number on another arrest of the other's":
+                    var earlier = await EarlierArrestAsync(other);
+                    await Send(new SaveArrestTrackingCommand(arrestId, null, null, null, "05551234"));
+                    await Send(new SaveArrestTrackingCommand(earlier, null, null, null, "TX05551234"));
+                    break;
+                case "another arrest of the other's was made of a record like the victim's":
+                    var like = await CreateNameAsync("Maidenly", "Alma", VictimBorn);
+                    await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Arrest, await EarlierArrestAsync(like), like, other, "Same person."));
+                    break;
+                case "a middle name typed on the arrest":
+                    await db.ArrestNameSnapshots.Where(s => s.ArrestId == arrestId).ExecuteUpdateAsync(s => s.SetProperty(x => x.MiddleName, "Marisol"));
+                    break;
+                case "another victim whom nobody has identified":
+                    var unknown = await NewNameAsync("Doe", "Jane", null, new DateTime(1951, 12, 30), null, null, isUnidentified: true);
+                    await Send(new RecordVictimPseudonymCommand(await OnReportAsync(report.IncidentId, unknown, "Victim"), "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+                    break;
                 case "the same local number":
                     await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.LocalNumber, "L-7741"));
                     await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(n => n.SetProperty(x => x.LocalNumber, "L7741"));
@@ -293,9 +318,17 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
         Assert.Contains("A.B. (pseudonym)", Printed(await Send(new PrintArrestReportCommand(arrestId))));
     }
 
+    /// <summary>An arrest a month ago, on no report.</summary>
+    private async Task<Guid> EarlierArrestAsync(Guid person)
+    {
+        await Send(new CreateArrestCommand(person, DateTime.UtcNow.Date.AddDays(-30).AddHours(9), [], "AR-EARLIER"));
+        await using var db = CreateDb();
+        return await db.Arrests.Where(a => a.NameId == person).Select(a => a.Id).SingleAsync();
+    }
+
     /// <summary>
     /// The arrest was made of the suspect's record, and what the arrestee said was typed on it before it was corrected: that is the victim's, whose own
-    /// record does not have it.
+    /// record does not have it, though the date of birth was put on the suspect's record from the arrest.
     /// </summary>
     [Fact]
     public async Task What_was_typed_on_the_arrest_before_the_correction_stays_withheld_as_the_victims()
@@ -307,6 +340,7 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.ArrestNameSnapshots.Where(s => s.ArrestId == arrestId).ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.DateOfBirth, new DateTime(1981, 3, 4)).SetProperty(x => x.OtherPhone, "512-555-0777"));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(suspect, null, new DateTime(1981, 3, 4), InvolvementOwnerTypes.Arrest, arrestId));
 
         Assert.Equal($"Walt Elsewhere, born 11/24/1973, 512-555-0199, struck her. She is at {PseudonymText.Withheld}, born {PseudonymText.Withheld}.",
             await NarrativeAsync(report.IncidentId));
@@ -331,17 +365,21 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
             Assert.Equal("Walt Elsewhere struck [A.B.].", await NarrativeAsync(report.IncidentId));
     }
 
-    /// <summary>The report has the other person only by an arrest of their own; one that is held for a court order or sealed does not say that it has them.</summary>
+    /// <summary>
+    /// The report has the other person only by an arrest of their own; one that is held for a court order, sealed or taken off the report, though it is the
+    /// arrest's first report still, does not say that it has them.
+    /// </summary>
     [Theory]
     [InlineData("standing", "Walt Elsewhere struck [A.B.].")]
     [InlineData("held", "[A.B.] struck [A.B.].")]
     [InlineData("sealed", "[A.B.] struck [A.B.].")]
+    [InlineData("taken off", "[A.B.] struck [A.B.].")]
     public async Task Somebody_the_report_has_by_their_own_arrest_alone_is_shown_while_it_stands(string arrest, string printed)
     {
         var report = await ReportAsync("Walt Elsewhere struck Alma Pseudovictim.");
         var suspect = await CreateNameAsync("Elsewhere", "Walt", OtherBorn);
         await CorrectedAsync(report, suspect);
-        await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(11), [report.RecordNumber], "AR-OWN"));
+        await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(11), [report.RecordNumber], "AR-OWN", PrimaryIncidentId: report.IncidentId));
         await using (var db = CreateDb())
         {
             var own = await db.Arrests.Where(a => a.NameId == suspect).Select(a => a.Id).SingleAsync();
@@ -349,6 +387,8 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
                 await HoldForCourtOrderAsync(CourtOrders.ArrestRecord, own);
             else if (arrest == "sealed")
                 await SealAsync(CourtOrders.ArrestRecord, own);
+            else if (arrest == "taken off")
+                await Send(new UnlinkArrestFromIncidentCommand(own, report.IncidentId));
         }
 
         Assert.Equal(printed, await NarrativeAsync(report.IncidentId));

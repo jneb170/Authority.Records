@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 /// person's: taken for one of the victim's names, it would show that person as the victim.
 /// <para>
 /// The copy can as well be of the victim under a former name, made from a second record of theirs that nobody has merged. So it counts as somebody
-/// else's only where the report has that person besides the victim, and everything the records know tells the two apart (<see cref="IsKnownApart"/>). In
+/// else's only where the report has that person besides the victim, and everything the records know tells the two apart (<see cref="CanBe"/>). In
 /// every other case it stays the victim's, and is withheld (fails closed).
 /// </para>
 /// </summary>
@@ -37,16 +37,21 @@ internal sealed class CorrectedCopies
     }
 
     /// <summary>What a report, a field contact, an arrest or a citation says of the person it names.</summary>
-    /// <param name="RecordId">The arrest or citation; null for an entry on a report or a contact, which never says what record it was made from.</param>
+    /// <param name="RecordId">
+    /// The arrest or citation whose copy it is. Null for an entry on a report or a contact, which never says what record it was made from, and for the
+    /// state's numbers of an arrest, which came with the fingerprints and so are of whoever the arrest names now, not of whoever it was made of.
+    /// </param>
     private sealed record Said(Guid? RecordId, Guid Person, Guid? MadeFrom, string? Last, string? First, string? Middle, DateTime? Born, IReadOnlyList<string> Numbers);
 
     /// <summary>A protected person on the report, and the arrests and citations on it that name them, whose copies are asked about.</summary>
-    public sealed record ProtectedPerson(Guid Person, IReadOnlyCollection<(Guid Id, ReleaseDecideReads.SnapshotFacts Copy)> Records);
+    /// <param name="HasPseudonym">False for somebody a release copy withholds for another reason: a child of whom nothing is known makes nobody else doubtful.</param>
+    public sealed record ProtectedPerson(Guid Person, bool HasPseudonym, IReadOnlyCollection<(Guid Id, ReleaseDecideReads.SnapshotFacts Copy)> Records);
 
     /// <summary>Whom a copy is of when it is not of the person its record names.</summary>
     /// <param name="LeftToVictim">
     /// The copy without what the other person's own record has too, their date of birth and phones. Whatever else it has can have been typed for the victim
-    /// before the record was corrected, so it is withheld as theirs. Its addresses always are.
+    /// before the record was corrected, so it is withheld as theirs: another date of birth of the other person's too, which may have been taken from this
+    /// very arrest. Its addresses always are.
     /// </param>
     public sealed record SomebodyElse(Guid Person, ReleaseDecideReads.SnapshotFacts LeftToVictim);
 
@@ -98,6 +103,11 @@ internal sealed class CorrectedCopies
                      .Concat(await ReleaseDecideReads.CitationSnapshotsAsync(db, access, onCitations.Keys.ToList(), cancellationToken)))
             said.Add(new(id, Person(onRecords.TryGetValue(id, out var nameId) ? nameId : onCitations[id]), copy.SourceNameId is { } source ? Person(source) : null,
                 copy.LastOrBusinessName, copy.FirstName, copy.MiddleName, copy.DateOfBirth, copy.Numbers));
+        var arrestIds = onRecords.Keys.ToList();
+        foreach (var x in await db.ArrestTrackings.AsNoTracking()
+                     .Where(t => arrestIds.Contains(t.ArrestId) && (t.StateIdNumber != null || t.StateTrackingNumber != null))
+                     .Select(t => new { t.ArrestId, t.StateIdNumber, t.StateTrackingNumber }).ToListAsync(cancellationToken))
+            said.Add(new(null, Person(onRecords[x.ArrestId]), null, null, null, null, null, ReleaseDecideReads.NumbersOf([x.StateIdNumber, x.StateTrackingNumber]).ToList()));
 
         // Each pair is asked about from the side of whoever a copy was made from.
         var others = sources.Select(Person).ToHashSet();
@@ -118,9 +128,9 @@ internal sealed class CorrectedCopies
         var others = new Dictionary<Guid, Guid>();
         if (IsEmpty)
             return new Dictionary<Guid, SomebodyElse>();
-        foreach (var (victim, records) in people)
-            foreach (var (id, copy) in records)
-                if (copy.SourceNameId is { } source && Person(source) is var other && other != victim && onReport.Contains(other))
+        foreach (var victim in people)
+            foreach (var (id, copy) in victim.Records)
+                if (copy.SourceNameId is { } source && Person(source) is var other && other != victim.Person && onReport.Contains(other))
                     others[id] = other;
 
         // A copy that turns out to be a victim's tells more of the victim, which another copy may share: again until nothing changes.
@@ -129,13 +139,9 @@ internal sealed class CorrectedCopies
             before = others.Count;
             foreach (var victim in people)
                 foreach (var (id, copy) in victim.Records)
-                    if (others.TryGetValue(id, out var other))
-                    {
-                        var facts = FactsOf(other, copy);
-                        if (!IsKnownApart(victim.Person, FactsOf(victim, other, others), other, copy, facts)
-                            || people.Any(p => p.Person != victim.Person && p.Person != other && ShareAnything(FactsOf(p, other, others), facts)))
-                            others.Remove(id);
-                    }
+                    if (others.TryGetValue(id, out var other)
+                        && (!NamesTheirRecord(copy, other) || people.Any(p => p.Person != other && CanBe(p, FactsOf(p, other, others), FactsOf(other, p.Person, copy)))))
+                        others.Remove(id);
         }
         return people.SelectMany(p => p.Records).Where(r => others.ContainsKey(r.Id))
             .ToDictionary(r => r.Id, r => new SomebodyElse(others[r.Id], LeftToVictim(_names[others[r.Id]], r.Copy)));
@@ -146,26 +152,28 @@ internal sealed class CorrectedCopies
         var phones = other.Phones.Select(MatchNormalizer.Phone).ToHashSet(StringComparer.Ordinal);
         return copy with
         {
-            DateOfBirth = copy.DateOfBirth is { } born && BirthsOf(other).Contains(born.Date) ? null : copy.DateOfBirth,
+            DateOfBirth = copy.DateOfBirth?.Date == other.DateOfBirth?.Date ? null : copy.DateOfBirth,
             Phones = copy.Phones.Where(p => !phones.Contains(MatchNormalizer.Phone(p))).ToList(),
         };
     }
 
     /// <summary>
-    /// True when nothing leaves it open that the copy is of the victim. It names the person it was made from as their own record does; both records are
-    /// of identified people whose given names and dates of birth are known; and the two share nothing (<see cref="ShareAnything"/>).
+    /// True when the copy still names the person it was made of by their own record: an identified person's with a date of birth, neither deleted nor
+    /// renamed since, and nothing typed over the name. Otherwise nobody can say whose name it is.
     /// </summary>
-    private bool IsKnownApart(Guid victim, Facts ofVictim, Guid person, ReleaseDecideReads.SnapshotFacts copy, Facts ofOther)
-    {
-        if (_names.GetValueOrDefault(person) is not { } other || other.IsUnidentified || _names.GetValueOrDefault(victim) is not { IsUnidentified: false }
-            || copy.NameType == NameTypes.Business || other.NameType == NameTypes.Business)
-            return false;
-        // Typed over since, the record was renamed, or it gives no first name: nobody can say whose name it is.
-        if (string.IsNullOrWhiteSpace(copy.FirstName) || !GivenWords((copy.LastOrBusinessName, copy.FirstName, null)).Any()
-            || !NamesOf(other).Any(n => Key(n.Last) == Key(copy.LastOrBusinessName) && Key(n.First) == Key(copy.FirstName)))
-            return false;
-        return ofVictim.Given.Count > 0 && ofVictim.Births.Count > 0 && BirthsOf(other).Any() && !ShareAnything(ofVictim, ofOther);
-    }
+    private bool NamesTheirRecord(ReleaseDecideReads.SnapshotFacts copy, Guid person) =>
+        _names.GetValueOrDefault(person) is { IsUnidentified: false, IsDeleted: false } name && copy.NameType != NameTypes.Business && name.NameType != NameTypes.Business
+        && !string.IsNullOrWhiteSpace(copy.FirstName) && GivenWords((copy.LastOrBusinessName, copy.FirstName, null)).Any() && BirthsOf(name).Any()
+        && NamesOf(name).Any(n => Key(n.Last) == Key(copy.LastOrBusinessName) && Key(n.First) == Key(copy.FirstName)
+            && (string.IsNullOrWhiteSpace(copy.MiddleName) || Key(n.Middle) == Key(copy.MiddleName)));
+
+    /// <summary>
+    /// True unless everything tells whoever a copy was made of from the protected person: they share nothing (<see cref="ShareAnything"/>), and somebody with a
+    /// pseudonym is identified, with a first name and a date of birth on some record.
+    /// </summary>
+    private bool CanBe(ProtectedPerson person, Facts ofPerson, Facts ofOther) =>
+        ShareAnything(ofPerson, ofOther)
+        || (person.HasPseudonym && (_names.GetValueOrDefault(person.Person) is not { IsUnidentified: false } || ofPerson.Given.Count == 0 || ofPerson.Births.Count == 0));
 
     /// <summary>
     /// True when anything known of two people can be of one: a given name of the one is, sounds like, is within or is short for a given name of the other,
@@ -180,21 +188,28 @@ internal sealed class CorrectedCopies
     private sealed record Facts(HashSet<string> Given, HashSet<string> Surnames, HashSet<DateTime> Births, HashSet<string> Numbers);
 
     /// <summary>
-    /// A protected person by their name record and by everything that names them, to compare with <paramref name="other"/>: the copies on the report that
-    /// are left with them, and any other record's, but not one that was made of <paramref name="other"/> on another report, which says nothing of whose it is.
+    /// A protected person by their name record and by everything that is of them, to compare with <paramref name="other"/>: of the arrests and citations on
+    /// the report that name them, those whose copy is left with them.
     /// </summary>
     private Facts FactsOf(ProtectedPerson person, Guid other, IReadOnlyDictionary<Guid, Guid> ofOthers)
     {
         var asked = person.Records.Select(r => r.Id).ToHashSet();
-        return FactsOf(_names.GetValueOrDefault(person.Person), _said.Where(s => s.RecordId is { } id && asked.Contains(id)
-            ? !ofOthers.ContainsKey(id)
-            : (s.Person == person.Person || s.MadeFrom == person.Person) && s.MadeFrom != other));
+        return FactsOf(_names.GetValueOrDefault(person.Person),
+            _said.Where(s => s.RecordId is { } id && asked.Contains(id) ? !ofOthers.ContainsKey(id) : IsOf(s, person.Person, other)));
     }
 
-    /// <summary>Whoever a copy was made from, by their name record, the copy, and everything that names them or was made from their record.</summary>
-    private Facts FactsOf(Guid person, ReleaseDecideReads.SnapshotFacts copy) => FactsOf(_names.GetValueOrDefault(person),
-        _said.Where(s => (s.MadeFrom ?? s.Person) == person)
+    /// <summary>Whoever a copy was made from, by their name record, the copy and everything that is of them, to compare with <paramref name="victim"/>.</summary>
+    private Facts FactsOf(Guid person, Guid victim, ReleaseDecideReads.SnapshotFacts copy) => FactsOf(_names.GetValueOrDefault(person),
+        _said.Where(s => IsOf(s, person, victim))
             .Append(new Said(null, person, null, copy.LastOrBusinessName, copy.FirstName, copy.MiddleName, copy.DateOfBirth, copy.Numbers)));
+
+    /// <summary>
+    /// Whether something said counts for <paramref name="person"/> beside <paramref name="other"/>: whoever it names, except that a copy which was made of the
+    /// one and names the other now is of the one it was made of. A copy made of either that names a third person is left out: what that
+    /// person's report says is not read when this one is asked about alone.
+    /// </summary>
+    private static bool IsOf(Said said, Guid person, Guid other) =>
+        said.Person == person ? said.MadeFrom != other : said.Person == other && said.MadeFrom == person;
 
     private static Facts FactsOf(ReleaseDecideReads.NameFacts? name, IEnumerable<Said> said)
     {
@@ -202,7 +217,14 @@ internal sealed class CorrectedCopies
         var names = all.Select(s => (s.Last, s.First, s.Middle)).Concat(name is null ? [] : NamesOf(name)).ToList();
         return new(names.SelectMany(GivenWords).ToHashSet(StringComparer.Ordinal), names.SelectMany(n => Words(n.Last)).ToHashSet(StringComparer.Ordinal),
             all.Select(s => s.Born).OfType<DateTime>().Select(d => d.Date).Concat(name is null ? [] : BirthsOf(name)).ToHashSet(),
-            all.SelectMany(s => s.Numbers).Concat(name?.Numbers ?? []).ToHashSet(StringComparer.Ordinal));
+            all.SelectMany(s => s.Numbers).Concat(name?.Numbers ?? []).Select(Bare).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>A number without the state's letters and the zeros it may be written with ("TX05551234" and "5551234").</summary>
+    private static string Bare(string number)
+    {
+        var digits = number.Length > 2 && number[..2].All(char.IsAsciiLetter) && number[2..].All(char.IsAsciiDigit) ? number[2..] : number;
+        return digits.TrimStart('0') is { Length: > 0 } bare ? bare : number;
     }
 
     private Guid Person(Guid nameId) => _survivorOf.GetValueOrDefault(nameId, nameId);

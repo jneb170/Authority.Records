@@ -1221,7 +1221,7 @@ internal sealed class ReleaseProtections
         var present = involvements.Select(x => x.NameId).Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>())
             .Select(Person).Except(ofHeld).ToHashSet();
         var ofOthers = corrected.OfOthers(guardedPeople.Select(person =>
-            new CorrectedCopies.ProtectedPerson(person, ofVictims[person].Select(r => (r.Id, r.Copy!)).ToList())).ToList(), present);
+            new CorrectedCopies.ProtectedPerson(person, pseudonymOf.ContainsKey(person), ofVictims[person].Select(r => (r.Id, r.Copy!)).ToList())).ToList(), present);
         var copiesOfOthers = ofOthers.Keys.ToHashSet();
 
         var guarded = guardedPeople.Select(person => NamedWithout(person, copiesOfOthers)).ToList();
@@ -1778,6 +1778,9 @@ internal static class ReleaseDecideReads
         /// <summary>True for a record of somebody nobody has identified yet ("Jane Doe").</summary>
         public bool IsUnidentified { get; init; }
 
+        /// <summary>True for a deleted record: whoever it named may be nobody.</summary>
+        public bool IsDeleted { get; init; }
+
         /// <summary>Every number that says who the person is, the FBI's and the agency's too, as <see cref="NumbersOf"/> gives them: to compare two people, not to look for in a text.</summary>
         public IReadOnlyList<string> Numbers { get; init; } = [];
     }
@@ -1875,7 +1878,7 @@ internal static class ReleaseDecideReads
                 {
                     n.Id, n.MergedIntoNameId, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth,
                     n.DriversLicenseNumber, n.SocialSecurityNumber, n.PrimaryPhone, n.WorkPhone, n.OtherPhone,
-                    n.PrimaryLocationId, n.SecondaryLocationId, n.FbiNumber, n.LocalNumber, n.IsUnidentified,
+                    n.PrimaryLocationId, n.SecondaryLocationId, n.FbiNumber, n.LocalNumber, n.IsUnidentified, n.IsDeleted,
                     Dobs = n.AdditionalDatesOfBirth.Where(d => d.RemovedAtUtc == null).Select(d => new { d.DateOfBirth, d.SourceOwnerId }).ToList(),
                     Identifiers = n.Identifiers.Where(i => i.RemovedAtUtc == null).Select(i => i.Value).ToList(),
                     Addresses = n.Addresses.Where(a => a.RemovedAtUtc == null).Select(a => a.LocationId).ToList(),
@@ -1897,6 +1900,7 @@ internal static class ReleaseDecideReads
                     n.Aliases.Select(a => (a.LastOrBusinessName, a.FirstName, a.MiddleName)).ToList())
                 {
                     IsUnidentified = n.IsUnidentified,
+                    IsDeleted = n.IsDeleted,
                     Numbers = NumbersOf([n.DriversLicenseNumber, n.SocialSecurityNumber, n.FbiNumber, n.LocalNumber, .. n.Identifiers]).ToList(),
                 };
                 if (n.MergedIntoNameId is { } survivor && survivor != n.Id)
