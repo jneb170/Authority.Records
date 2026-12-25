@@ -1177,6 +1177,8 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal([1, 1, 1, 3], table.Total!.Cells.Select(c => c.Value));
         Assert.Contains(explained, table.Counting, StringComparison.Ordinal);
         Assert.DoesNotContain("ZIP", table.Counting, StringComparison.Ordinal);
+        // The page that prepares it says the same before.
+        Assert.Equal(table.Counting, (await TablesOfferedAsync()).Single(t => t.Key == PublicTables.OffensesByArea).Counting);
     }
 
     /// <summary>The ZIP code stands until the choice can be kept, and nothing an output says of it changes.</summary>
@@ -1209,6 +1211,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
         Assert.Equal(["ZIP code 78702", "No ZIP code recorded", "Total"], table.Columns.Select(c => c.Label));
         Assert.Contains("The area is the ZIP code of the report's location.", table.Counting, StringComparison.Ordinal);
+        Assert.Equal(PublicTables.All, await TablesOfferedAsync());
     }
 
     /// <summary>A blotter prepared by ZIP code is not issued once the agency's outputs go by beats: it would not say what the agency chose.</summary>
@@ -2316,6 +2319,20 @@ public sealed class PublicOutputTests : MasterIndexHarness
         try
         {
             return await Send(new PreparePublicStatisticsCommand(table, period, start));
+        }
+        finally
+        {
+            ActWith(null);
+        }
+    }
+
+    /// <summary>The tables as the page that prepares one is given them.</summary>
+    private async Task<IReadOnlyList<PublicTableDefinition>> TablesOfferedAsync()
+    {
+        ActInRole(RoleNames.Command);
+        try
+        {
+            return await Send(new GetPublicTablesQuery());
         }
         finally
         {

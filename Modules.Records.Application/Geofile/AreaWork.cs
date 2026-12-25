@@ -80,7 +80,9 @@ public sealed class AreaWorkMemory
 /// </summary>
 /// <remarks>
 /// A queue row is written after its location, and the locations are read after the rows, so what a row stands for is always seen. One saved
-/// while a pass runs has a row of its own, which is found next.
+/// while a pass runs has a row of its own, which is found next. A row stays while a layer's reports are still to be gone over, as they are after a
+/// start or when one of them was left out: until then a report at its location may have the area before, and the row is what says so to an output
+/// for the public (<c>PublicAreas.AreSettledAsync</c>).
 /// </remarks>
 public static class AreaWork
 {
@@ -147,13 +149,13 @@ public static class AreaWork
 
         async Task WorkOffQueueAsync()
         {
-            var until = Now();
+            var (until, kept) = (Now(), 0);
             while (true)
             {
                 var rows = await db.AreaWorkQueue.AsNoTracking()
                     .Where(q => q.JurisdictionId == jurisdictionId && q.QueuedAtUtc <= until)
                     .OrderBy(q => q.QueuedAtUtc).ThenBy(q => q.Id)
-                    .Take(BatchSize)
+                    .Skip(kept).Take(BatchSize)
                     .ToListAsync(cancellationToken);
                 if (rows.Count == 0)
                     return;
@@ -174,6 +176,12 @@ public static class AreaWork
                     });
                 }
 
+                // Kept until every layer's reports are gone over: see the remarks.
+                if (inForce.Any(v => memory.IsStampingDue(v.LayerId, nowUtc)))
+                {
+                    kept += rows.Count;
+                    continue;
+                }
                 var done = rows.Select(r => r.Id).ToList();
                 queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);
             }

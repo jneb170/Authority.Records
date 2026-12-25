@@ -44,12 +44,12 @@ public sealed class ReportAreaFactTests : AreaFlowHarness
     }
 
     /// <summary>One pass of the statistics' worker, as the host runs it.</summary>
-    private async Task RunFactsAsync()
+    private async Task RunFactsAsync(bool refresh = false)
     {
         var (user, agency, _) = Acting;
         ActAs(Guid.Empty, Guid.Empty);
         await using (var db = CreateDb())
-            await ReportFactsWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, false, default);
+            await ReportFactsWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, refresh, default);
         ActAs(user, agency);
     }
 
@@ -136,6 +136,32 @@ public sealed class ReportAreaFactTests : AreaFlowHarness
         await Send(new SoftDeleteIncidentCommand(after));
         await RunFactsAsync();
         Assert.DoesNotContain(await FactsAsync(), a => a.Record == after);
+    }
+
+    /// <summary>An order carried out by an older program, after a rollback, takes the report and leaves its areas, which it does not know.</summary>
+    [Theory]
+    [InlineData(ReportFactRecordTypes.Incident)]
+    [InlineData(ReportFactRecordTypes.Arrest)]
+    [InlineData(ReportFactRecordTypes.Citation)]
+    public async Task The_areas_of_a_report_that_is_gone_altogether_go_with_the_next_refresh(string type)
+    {
+        var layer = await LayerAsync();
+        await InForceAsync(layer, Past, Shapes(-96.8, "101"));
+        var there = await ReportAsync(3, await PlaceAsync("100", -96.75));
+        await RunFactsAsync();
+        await using (var db = CreateDb())
+        {
+            db.ReportFactAreas.Add(new()
+            {
+                RecordId = Guid.NewGuid(), LayerId = layer, RecordType = type, JurisdictionId = JurisdictionId, AgencyId = AgencyA,
+                AreaCode = "101", Method = AreaAssignmentMethods.Polygon,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await RunFactsAsync(refresh: true);
+        await RunFactsAsync();
+        Assert.Equal([there], (await FactsAsync()).Select(a => a.Record));
     }
 
     [Fact]

@@ -115,7 +115,7 @@ of 6 December).
 **Before you change `PublicAreaLayer`,** four things:
 
 - An area should hold enough homes that naming it says nothing about one of them. A beat of a few streets does not.
-- An area is printed by its code, exactly as the boundary file has it. Read the codes before you mark a layer usable in
+- An area is printed by its code, as the boundary file has it but in capitals. Read the codes before you mark a layer usable in
   public outputs: a ranch's or a family's name is not a code to print.
 - Outputs already issued by ZIP code stay issued. A reader who has both can place an old row where the ZIP code and the
   beat overlap. An output prepared but not issued before the change has to be prepared again.

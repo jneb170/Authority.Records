@@ -93,17 +93,18 @@ internal static class StandardReportRuns
 
     /// <summary>How many records the period's figures count, each once (a figure at the run counts what it holds now).</summary>
     public static int Counted(IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, ReportPeriod period) =>
-        CountedRecords(items, measures, period).Count();
+        CountedRecords(items, measures, [period.Current]).Count();
 
-    /// <inheritdoc cref="Counted"/>
-    public static IEnumerable<ReportRecordKey> CountedRecords(IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, ReportPeriod period)
+    /// <summary>The records the figures of the ranges count, each once (a figure at the run counts what it holds now).</summary>
+    public static IEnumerable<ReportRecordKey> CountedRecords(
+        IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, IReadOnlyList<ReportDateRange> ranges)
     {
         var shown = measures
             .SelectMany(m => ReportMeasures.Get(m) is { Kind: MeasureKind.Rate } rate ? [m, rate.Numerator!, rate.Denominator!] : new[] { m })
             .ToHashSet(StringComparer.Ordinal);
         return items
             .Where(i => shown.Contains(i.Measure))
-            .Where(i => i.Date is not { } d || period.Current.Contains(d))
+            .Where(i => i.Date is not { } d || ranges.Any(r => r.Contains(d)))
             .Select(i => i.Record)
             .Distinct();
     }

@@ -10,6 +10,7 @@ using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Areas;
 using M = Modules.Records.Application.Reports.Measures.ReportMeasures;
 
 namespace Infrastructure.IntegrationTests.Reports;
@@ -35,6 +36,8 @@ public sealed partial class StandardReportTests
         db.ReportFactAreas.AddRange(
             In(f.I1, "11"), In(f.I2, null, AreaAssignmentMethods.OutsideAreas), In(f.I4, "11") with { Retro = true }, In(f.I5, "12"),
             In(f.A1, "11") with { RecordType = ReportFactRecordTypes.Arrest });
+        // The background job has been over the agency's reports with it.
+        db.AreaStampRuns.Add(AreaStampRun.First(await db.AreaLayers.SingleAsync(l => l.Id == layer), 5, NoonOf(NewBeats), NoonOf(NewBeats)));
         await db.SaveChangesAsync();
         return (f, layer);
 
@@ -44,6 +47,8 @@ public sealed partial class StandardReportTests
             AreaCode = code, Method = method,
         };
     }
+
+    private static DateTime NoonOf(DateOnly day) => day.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
 
     private async Task<Guid> LayerAsync(string name, DateOnly on, params (string Code, string Name)[] areas)
     {
@@ -77,6 +82,7 @@ public sealed partial class StandardReportTests
         Assert.Contains("Patrol beats: each record is in the area it happened in by the boundaries of that day, which changed on 2026-03-20.",
             officer.Metadata.Captions);
         Assert.DoesNotContain(officer.Metadata.Captions, c => c.Contains("placed by the first", StringComparison.Ordinal));
+        Assert.DoesNotContain(officer.Metadata.Captions, c => c.Contains("worked out", StringComparison.Ordinal));
         var drill = await DrillAsync(StandardReports.Offenses, ByBeat(layer), M.Offenses, "11", null);
         Assert.Equal([f.I1, f.I1], drill.Items.Select(i => i.RecordId));
         Assert.Equal([f.I2], (await DrillAsync(StandardReports.Offenses, ByBeat(layer), M.Offenses, ReportAreaRows.Outside, null)).Items.Select(i => i.RecordId));
@@ -93,6 +99,53 @@ public sealed partial class StandardReportTests
         var holder = await RunAsync(StandardReports.Offenses, ByBeat(layer));
         Assert.Equal(["11 (Legacy)", "Beat 12", "Outside the areas", "No location"], holder.Rows.Select(r => r.Label));
         Assert.Equal(5m, holder.Total!.Cells.Single().Value);
+    }
+
+    /// <summary>The figures of the year before are most of all older than an agency's first boundaries, in the first year that it has any.</summary>
+    [Theory]
+    [InlineData("11", "Polygon", true)]
+    [InlineData(null, "OutsideAreas", true)]
+    [InlineData(null, "NoCoordinates", false)]
+    public async Task A_comparison_with_the_year_before_says_which_of_its_records_are_older_than_the_boundaries(string? code, string method, bool said)
+    {
+        var (f, layer) = await BeatsAsync();
+        await using (var db = CreateDb())
+            await db.ReportFactAreas.Where(a => a.RecordId == f.I4)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.AreaCode, code).SetProperty(a => a.Method, method));
+        ActWith(Officer);
+
+        var captions = (await RunAsync(StandardReports.Offenses, ByBeat(layer) with { Comparison = ReportComparison.SamePeriodLastYear })).Metadata.Captions;
+        const string older = "Patrol beats: 1 of the records counted, the comparison's among them, happened before there were boundaries for that day, " +
+                             "and is placed by the first there were.";
+        // One without coordinates is placed by no boundaries.
+        Assert.Equal(said, captions.Contains(older));
+        Assert.Equal(said, captions.Any(c => c.Contains("placed by the first", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A filter counts a report without an area as none, so the figures say when there are some that the background job has not come to.</summary>
+    [Fact]
+    public async Task A_report_by_beat_says_when_the_beats_are_still_being_worked_out()
+    {
+        var (_, layer) = await BeatsAsync();
+        ReportParameters[] asked = [ByBeat(layer), Spring with { Columns = ReportDimensions.None, AreaLayerId = layer, Areas = ["11"] }];
+
+        await Send(new RederiveAreaStampsCommand(layer, new(2026, 3, 1), new(2026, 3, 31), "A beat was drawn wrong."));
+        await SaidAsync("Patrol beats: the areas of some reports are being worked out again, so these figures may change.");
+
+        await using (var db = CreateDb())
+            await db.AreaStampRuns.ExecuteDeleteAsync();
+        await SaidAsync("Patrol beats: the areas of the agency's reports are still being worked out, so these figures are not complete yet.");
+
+        async Task SaidAsync(string caption)
+        {
+            var (user, agency, permissions) = Acting;
+            ActWith(Officer);
+            foreach (var parameters in asked)
+                Assert.Equal([caption], (await RunAsync(StandardReports.Offenses, parameters)).Metadata.Captions
+                    .Where(c => c.Contains("worked out", StringComparison.Ordinal)));
+            ActAs(user, agency);
+            ActWith(permissions);
+        }
     }
 
     [Fact]

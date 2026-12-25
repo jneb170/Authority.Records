@@ -544,14 +544,17 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
 [Audited(AuditKind.Reference)]
 public sealed record GetPublicTablesQuery : IRequest<IReadOnlyList<PublicTableDefinition>>;
 
-public sealed class GetPublicTablesHandler(ITenantProvider tenant, IAgencyModules modules)
+public sealed class GetPublicTablesHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyModules modules)
     : IRequestHandler<GetPublicTablesQuery, IReadOnlyList<PublicTableDefinition>>
 {
-    public Task<IReadOnlyList<PublicTableDefinition>> Handle(GetPublicTablesQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PublicTableDefinition>> Handle(GetPublicTablesQuery request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        IReadOnlyList<PublicTableDefinition> tables = PublicTables.All.Where(t => t.Reads.All(r => modules.Allows(agencyId, r))).ToList();
-        return Task.FromResult(tables);
+        var areas = await PublicAreas.ReadAsync(db, await ReportSettings.ReadAsync(db, agencyId, cancellationToken), cancellationToken);
+        return PublicTables.All
+            .Where(t => t.Reads.All(r => modules.Allows(agencyId, r)))
+            .Select(t => t with { Counting = PublicTables.CountingBy(t, areas) })
+            .ToList();
     }
 }
 

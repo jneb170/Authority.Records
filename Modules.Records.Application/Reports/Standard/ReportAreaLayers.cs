@@ -207,7 +207,8 @@ internal sealed class ReportAreaRows
 
     /// <summary>
     /// What a run by the areas of layers says of them: by which boundaries a record is placed, when they changed between the first and the last day it
-    /// counts, and how many of the records counted are placed by boundaries later than they are (D21).
+    /// counts, how many of the records counted, in the periods it compares with too, are placed by boundaries later than they are (D21), and that the
+    /// background job has not come to every report, when a filter would leave out those it has not come to and say nothing.
     /// </summary>
     public static async Task<IReadOnlyList<string>> CaptionsAsync(
         ReportRunContext run, StandardReportDefinition report, ReportChoices choices, ReportEvaluation evaluation, CancellationToken cancellationToken)
@@ -221,7 +222,7 @@ internal sealed class ReportAreaRows
         // A record whose location the reader cannot read is on that row: that it is in an area at all is not said of it.
         var counted = StandardReportRuns.CountedRecords(
                 evaluation.Table.Items.Where(i => i.Row != ReportLabels.UnreadableLocation && i.Column != ReportLabels.UnreadableLocation),
-                evaluation.Table.Measures, run.Period)
+                evaluation.Table.Measures, ranges)
             .Select(r => r.Id).Distinct().ToList();
         var captions = new List<string>();
         foreach (var layer in layerIds.Select(id => report.AreaLayers.First(l => l.Id == id)))
@@ -237,9 +238,17 @@ internal sealed class ReportAreaRows
 
             var retro = counted.Count == 0
                 ? 0
-                : await run.Db.AreasIn(run.Access, layer.Id).CountAsync(a => a.Retro && a.AreaCode != null && counted.Contains(a.RecordId), cancellationToken);
+                : await run.Db.AreasIn(run.Access, layer.Id).CountAsync(
+                    a => a.Retro && a.Method != AreaAssignmentMethods.NoCoordinates && counted.Contains(a.RecordId), cancellationToken);
             if (retro > 0)
-                captions.Add($"{layer.Name}: {retro} of the records counted happened before there were boundaries for that day, and {(retro == 1 ? "is" : "are")} placed by the first there were.");
+                captions.Add($"{layer.Name}: {retro} of the records counted{(ranges.Count > 1 ? ", the comparison's among them," : "")} happened before there were boundaries for that day, and {(retro == 1 ? "is" : "are")} placed by the first there were.");
+
+            var runs = await run.Db.AreaStampRuns.AsNoTracking().Where(r => r.LayerId == layer.Id && (r.IsFirst || r.CompletedAtUtc == null))
+                .Select(r => new { r.IsFirst, Waiting = r.CompletedAtUtc == null }).ToListAsync(cancellationToken);
+            if (runs.All(r => !r.IsFirst))
+                captions.Add($"{layer.Name}: the areas of the agency's reports are still being worked out, so these figures are not complete yet.");
+            else if (runs.Any(r => r.Waiting))
+                captions.Add($"{layer.Name}: the areas of some reports are being worked out again, so these figures may change.");
         }
         return captions;
     }
