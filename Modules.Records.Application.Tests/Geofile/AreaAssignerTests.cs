@@ -30,7 +30,8 @@ public sealed class AreaAssignerTests
     [Fact]
     public void Nothing_a_location_is_called_says_which_area_it_is_in() =>
         Assert.Equal(
-            ["CityKey", "Latitude", "LocationId", "Longitude", "StateId", "StreetKey", "StreetNumber", "Zip"],
+            // The content version is a random id of a save (roadmap 1.12 PR 6a): a report keeps it, and it says nothing of the place.
+            ["CityKey", "ContentVersion", "Latitude", "LocationId", "Longitude", "StateId", "StreetKey", "StreetNumber", "Zip"],
             typeof(AreaPlace).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
 
     [Fact]

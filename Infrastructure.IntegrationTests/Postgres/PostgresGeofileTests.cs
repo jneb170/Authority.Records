@@ -12,7 +12,9 @@ using Modules.Records.Application.Locations.Queries.GetLocationAreas;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -127,6 +129,257 @@ public sealed class PostgresGeofileTests : IDisposable
             return told;
         }
     }
+
+    // ---- The areas of reports (roadmap 1.12 PR 6a) ----
+
+    [PostgresFact]
+    public async Task Reports_are_stamped_by_their_save_by_the_pass_and_by_a_rederive()
+    {
+        var (west, east) = (await PlaceAsync(-96.75), await PlaceAsync(-96.65));
+        var before = await ReportAsync(west);
+        var layer = await CreateAsync("Beats");
+        var first = await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        var after = await ReportAsync(east);
+        Assert.Equal("102", (await StampAsync(after))!.AreaCode);
+        Assert.Null(await StampAsync(before));
+        // Left behind by an order an older program carried out.
+        await RunAsync(db => db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"ReportAreaStamps\" SELECT gen_random_uuid(), \"LayerId\", \"OwnerType\", \"JurisdictionId\", \"AgencyId\", \"VersionId\", \"Method\", \"Retro\", "
+            + "\"AreaCode\", \"AreaName\", \"LocationId\", \"LocationVersion\", \"EventDate\", \"StampedAtUtc\" FROM \"ReportAreaStamps\""));
+
+        var memory = new AreaWorkMemory();
+        Assert.Equal((1, 1), await PassAsync());
+        Assert.Equal("101", (await StampAsync(before))!.AreaCode);
+        Assert.Equal(2, await RunAsync(db => db.ReportAreaStamps.CountAsync()));
+
+        // The location is moved, and saved as the screens save it: with another content version, and a row of the queue.
+        await RunAsync(async db =>
+        {
+            db.AreaWorkQueue.Add(new(Database.TenantId, west, DateTime.UtcNow));
+            await db.Locations.Where(l => l.Id == west).ExecuteUpdateAsync(s => s.SetProperty(l => l.Longitude, -96.65).SetProperty(l => l.ContentVersion, Guid.NewGuid()));
+            return await db.SaveChangesAsync();
+        });
+        Assert.Equal((0, 1), await PassAsync());
+        Assert.Equal(("102", first.Id), ((await StampAsync(before))!.AreaCode, (await StampAsync(before))!.VersionId));
+
+        var second = await RunAsync(async db =>
+            await new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, (await ImportAsync(layer.Id, Past)).Id, first.Id), default));
+        Assert.Equal(2, second.ReportsToRederive);
+        Assert.Equal(2, (await RunAsync(db => Rederiving(db).Handle(new(layer.Id, Past, new(2099, 1, 1), "Another file."), default))).Reports);
+        Assert.Equal((0, 2), await PassAsync());
+        Assert.Equal(second.Id, (await StampAsync(before))!.VersionId);
+        Assert.Equal([first.Id, first.Id], await RunAsync(db => db.ReportAreaStampHistory.Select(h => h.VersionId).ToListAsync()));
+
+        async Task<(int, int)> PassAsync()
+        {
+            var pass = await RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, memory, default));
+            Assert.Empty(pass.Failures);
+            return (pass.LayersStamped, pass.Stamped);
+        }
+    }
+
+    /// <summary>The job read the report before it was moved and writes after: the save waits for it, and so has the last word.</summary>
+    [PostgresFact]
+    public async Task A_report_moved_while_the_job_stamps_it_ends_where_it_was_moved_to()
+    {
+        var (west, east) = (await PlaceAsync(-96.75), await PlaceAsync(-96.65));
+        var report = await ReportAsync(west);
+        var layer = await CreateAsync("Beats");
+        await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        Task? moved = null;
+
+        await using var job = Database.CreateAppContext();
+        await job.SaveReportAreasAsync([(RestrictableRecordTypes.Incident, report)], async (held, token) =>
+        {
+            Assert.Equal(1, await SavedReportAreas.StageAsync(job, Database.AgencyId, held, DateTime.UtcNow, token));
+            moved = Task.Run(() => MoveAsync(report, east), token);
+            while (!moved.IsCompleted && await WaitingForAreasAsync() == 0)
+                await Task.Delay(20, token);
+        }, new CancellationTokenSource(TimeSpan.FromMinutes(1)).Token);
+        await moved!;
+
+        Assert.Equal("102", (await StampAsync(report))!.AreaCode);
+    }
+
+    /// <summary>
+    /// A pass over many reports goes on for minutes. A report it comes to after boundaries were replaced goes by those that replaced them: it
+    /// would else keep the wrong ones for good, and the count told to whoever put them in force would not have it.
+    /// </summary>
+    [PostgresFact]
+    public async Task Boundaries_replaced_while_a_pass_goes_on_are_what_the_rest_of_it_goes_by()
+    {
+        var report = await ReportAsync(await PlaceAsync(-96.75));
+        var layer = await CreateAsync("Beats");
+        var first = await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        Task<AreaWorkPass>? pass = null;
+        Guid second = default;
+
+        await using var holder = Database.CreateAppContext();
+        await holder.SaveReportAreasAsync([(RestrictableRecordTypes.Incident, report)], async (_, token) =>
+        {
+            pass = Task.Run(() => RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, new AreaWorkMemory(), token)), token);
+            while (!pass.IsCompleted && await WaitingForAreasAsync() == 0)
+                await Task.Delay(20, token);
+            var draft = await ImportAsync(layer.Id, Past);
+            var replaced = await RunAsync(db => new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, draft.Id, first.Id), token));
+            Assert.Equal(0, replaced.ReportsToRederive);
+            second = replaced.Id;
+        }, new CancellationTokenSource(TimeSpan.FromMinutes(1)).Token);
+
+        Assert.Empty((await pass!).Failures);
+        Assert.Equal(second, (await StampAsync(report))!.VersionId);
+    }
+
+    /// <summary>A report that an order is removing is left alone, and one being stamped is not removed under the job; a save of it need not wait.</summary>
+    [PostgresFact]
+    public async Task The_job_stamps_no_report_that_is_being_removed_and_keeps_nobody_from_saving_one()
+    {
+        var report = await ReportAsync(await PlaceAsync(-96.75));
+        (string, Guid)[] asked = [(RestrictableRecordTypes.Incident, report)];
+        await using var job = Database.CreateAppContext();
+        await using (var order = Database.CreateAppContext())
+        {
+            await using var removal = await order.Database.BeginTransactionAsync();
+            await order.Incidents.Where(i => i.Id == report).ExecuteDeleteAsync();
+            await job.SaveReportAreasAsync(asked, (held, _) =>
+            {
+                Assert.Empty(held);
+                return Task.CompletedTask;
+            }, default);
+            await removal.RollbackAsync();
+        }
+
+        await job.SaveReportAreasAsync(asked, async (held, _) =>
+        {
+            Assert.Equal(asked, held);
+            Assert.Equal((0, 1), (await FreeForAsync("UPDATE"), await FreeForAsync("NO KEY UPDATE")));
+        }, default);
+        Assert.Equal(1, await FreeForAsync("UPDATE"));
+
+        async Task<int> FreeForAsync(string strength) => (await RunAsync(db => db.Database.SqlQueryRaw<Guid>(
+            $"SELECT \"Id\" AS \"Value\" FROM \"Incidents\" FOR {strength} SKIP LOCKED").ToListAsync())).Count;
+    }
+
+    /// <summary>Each kind by its own table: the tests on SQLite hold no row.</summary>
+    [PostgresFact]
+    public async Task The_job_can_hold_every_kind_of_report_and_holds_none_that_is_not_there()
+    {
+        await using var job = Database.CreateAppContext();
+        (string, Guid)[] asked = [.. RestrictableRecordTypes.All.Select(type => (type, Guid.NewGuid()))];
+        Assert.Equal(4, asked.Length);
+        var ran = false;
+        await job.SaveReportAreasAsync(asked, (held, _) =>
+        {
+            Assert.Empty(held);
+            ran = true;
+            return Task.CompletedTask;
+        }, default);
+        Assert.True(ran);
+    }
+
+    /// <summary>An order that seals a report, or is refused in the end, held it and let it go again: what was asked for is not done without it.</summary>
+    [PostgresFact]
+    public async Task What_leaves_out_a_report_that_an_order_holds_is_not_done_until_it_has_come_back_to_it()
+    {
+        var (west, east) = (await PlaceAsync(-96.75), await PlaceAsync(-96.65));
+        var report = await ReportAsync(west);
+        var layer = await CreateAsync("Beats");
+        var first = await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        var memory = new AreaWorkMemory();
+
+        // The first pass.
+        Assert.Equal((0, 0), await HeldPassAsync());
+        Assert.Null(await StampAsync(report));
+        Assert.Equal(0, await RunAsync(db => db.AreaStampRuns.CountAsync()));
+        Assert.Equal((1, 1), await PassAsync());
+
+        // Its location is corrected.
+        await RunAsync(async db =>
+        {
+            db.AreaWorkQueue.Add(new(Database.TenantId, west, DateTime.UtcNow));
+            await db.Locations.Where(l => l.Id == west).ExecuteUpdateAsync(s => s.SetProperty(l => l.Longitude, -96.65).SetProperty(l => l.ContentVersion, Guid.NewGuid()));
+            return await db.SaveChangesAsync();
+        });
+        Assert.Equal((0, 0), await HeldPassAsync());
+        Assert.Equal((1, 1), await PassAsync());
+        Assert.Equal(("102", first.Id), ((await StampAsync(report))!.AreaCode, (await StampAsync(report))!.VersionId));
+
+        // A re-derive, of another report too.
+        await ReportAsync(east);
+        var second = await RunAsync(async db =>
+            await new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, (await ImportAsync(layer.Id, Past)).Id, first.Id), default));
+        await RunAsync(db => Rederiving(db).Handle(new(layer.Id, Past, new(2099, 1, 1), "Another file."), default));
+        Assert.Equal((0, 1), await HeldPassAsync());
+        Assert.Equal((0, 1), await PassAsync());
+        Assert.Equal(second.Id, (await StampAsync(report))!.VersionId);
+        Assert.Equal([2], await RunAsync(db => db.AreaStampRuns.Where(r => !r.IsFirst && r.CompletedAtUtc != null).Select(r => r.Reports!.Value).ToListAsync()));
+
+        async Task<(int, int)> HeldPassAsync()
+        {
+            await using var order = Database.CreateAppContext();
+            await using var held = await order.Database.BeginTransactionAsync();
+            await order.Database.ExecuteSqlRawAsync("SELECT \"Id\" FROM \"Incidents\" WHERE \"Id\" = {0} FOR UPDATE", report);
+            return await PassAsync();
+        }
+
+        async Task<(int, int)> PassAsync()
+        {
+            var pass = await RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, memory, default));
+            Assert.Empty(pass.Failures);
+            return (pass.LayersStamped, pass.Stamped);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Two_rederives_of_one_layer_asked_for_at_once_leave_the_first_and_tell_the_second()
+    {
+        var layer = await CreateAsync("Beats");
+        await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        RederiveAreaStampsCommand Request(int days) => new(layer.Id, Past, Past.AddDays(days), "Two beats were swapped.");
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => RaceAsync(
+            db => Rederiving(db).Handle(Request(2), default), () => RunAsync(db => Rederiving(db).Handle(Request(1), default))));
+
+        Assert.Equal(RederiveAreaStampsHandler.WaitingCode, refused.Code);
+        Assert.Equal([Past.AddDays(1)], await RunAsync(db => db.AreaStampRuns.Select(r => r.ToDate!.Value).ToListAsync()));
+    }
+
+    private RederiveAreaStampsHandler Rederiving(AppDbContext db) => new(db, Tenant, new TestCurrentUser(), Clock);
+
+    private Task<ReportAreaStamp?> StampAsync(Guid report) => RunAsync(db => db.ReportAreaStamps.AsNoTracking().SingleOrDefaultAsync(s => s.OwnerId == report));
+
+    private Task<int> WaitingForAreasAsync() => RunAsync(db => db.Database.SqlQueryRaw<int>(
+        "SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())").SingleAsync());
+
+    private Task<Guid> PlaceAsync(double longitude) => RunAsync(async db =>
+    {
+        var location = new LocationFactory().Create(
+            Database.TenantId, "Main", "Plano", streetNumber: "100", zip: "75074", coordinates: FormattableString.Invariant($"33.05, {longitude}"));
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return location.Id;
+    });
+
+    private Task<Guid> ReportAsync(Guid place) => RunAsync(async db =>
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId, AgencyId = Database.AgencyId, ReportedOnUtc = new DateTime(2025, 3, 10, 18, 0, 0, DateTimeKind.Utc),
+            Details = new IncidentDetails { IncidentNum = $"26-{++_reports:D4}", LocalNum = "", Description = "Disturbance" },
+        });
+        db.Entry(incident).Property(i => i.LocationId).CurrentValue = place;
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
+    });
+
+    private int _reports;
+
+    private Task<int> MoveAsync(Guid report, Guid place) => RunAsync(async db =>
+    {
+        db.Entry(await db.Incidents.SingleAsync(i => i.Id == report)).Property(i => i.LocationId).CurrentValue = place;
+        return await db.SaveChangesAsync();
+    });
 
     [PostgresFact]
     public async Task Two_layers_of_one_name_at_once_leave_the_first_and_tell_the_second()
