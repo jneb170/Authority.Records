@@ -8,8 +8,11 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -360,7 +363,8 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         if (deleted)
         {
             await using var db = CreateDb();
-            Assert.Equal(1, await db.Incidents.Where(i => i.Id == robbery).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true)));
+            Assert.Equal(1, await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == robbery).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true)));
+            Assert.Equal(1, await db.IncidentReadModels.IgnoreQueryFilters().Where(i => i.Id == robbery).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true)));
         }
 
         AsReaderWhoWorksOnThem(RoleNames.Command);
@@ -384,7 +388,9 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
         var robbery = await RobberyAsync(At(Day(3)), "26-0001");
-        await PrepareAsync();
+        await AcceptIncidentAsync(robbery);
+        await SetVictimAgeAsync(robbery, "41");
+        Assert.Equal(1, (await PrepareAsync()).ReplacementCount);
         AsClerk();
         var fingerprint = (await Send(new GetIncidentNibrsQuery(robbery))).ReportStatus!.CurrentFingerprint!;
         const string pending = "nibrs.report.pending-at-state";
