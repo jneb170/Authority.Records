@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -59,7 +60,8 @@ internal sealed partial class ScreenPseudonyms
     /// <summary>
     /// The reports among <paramref name="reports"/> that are, or are linked to, an incident on which a victim has a pseudonym and this caller may
     /// not see who it is. A record that says something of a place names none of them as its source: the place can be that victim's home (roadmap
-    /// 1.12, D17). A citation counts, as a field contact's link to one does, though its own screens keep the true name: it leads to its incident.
+    /// 1.12, D17). A citation counts, as a field contact's link to one does, though its own screens keep the true name: it leads to its incident. It does
+    /// not lead to one whose seal is closed to the caller: nothing on the citation tells of that one, and a source kept back would (3.3 D25).
     /// </summary>
     public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingAVictimAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
@@ -68,7 +70,12 @@ internal sealed partial class ScreenPseudonyms
         if (asked.Count == 0)
             return new HashSet<(string, Guid)>();
         var linked = await PrintPseudonyms.IncidentsOfLinksAsync(db, asked, cancellationToken);
-        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId).Cast<Guid?>().ToList());
+        var cited = asked.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).SelectMany(r => linked(r.OwnerType, r.OwnerId)).Distinct().ToList();
+        var closed = cited.Count == 0
+            ? []
+            : await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => cited.Contains(id)).ToHashSetAsync(cancellationToken);
+        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId)
+            .Where(id => r.OwnerType != InvolvementOwnerTypes.Citation || !closed.Contains(id)).Cast<Guid?>().ToList());
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
         return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
     }

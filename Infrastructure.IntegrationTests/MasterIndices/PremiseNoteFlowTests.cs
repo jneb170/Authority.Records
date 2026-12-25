@@ -69,6 +69,8 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     private Task ChangeAsync(Guid place, PremiseNoteDto note, string? category = null, string? remarks = null) =>
         Send(new ChangePremiseNoteCommand(place, note.Id, category ?? note.CategoryCode, remarks ?? note.Remarks, note.Version));
 
+    private Task RemoveAsync(Guid place, PremiseNoteDto note, string reason) => Send(new RemovePremiseNoteCommand(place, note.Id, reason, note.Version));
+
     [Fact]
     public async Task An_agency_reads_its_own_notes_the_most_dangerous_kind_first()
     {
@@ -87,7 +89,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         Assert.Empty(read.Shared);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WriteAsync(place));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ChangeAsync(place, read.Notes[0]));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RemovePremiseNoteCommand(place, read.Notes[0].Id, "Gone")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RemoveAsync(place, read.Notes[0], "Gone"));
         // What went out of view is for those who can review or remove it.
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ReadAsync(place, past: true));
 
@@ -101,16 +103,19 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         var place = await PlaceAsync();
         var incident = await CreateIncidentAsync();
         var note = await WriteAsync(place, "Dog", "Large dog", incident);
-        var gone = await WriteAsync(place, "Weapons", "Rifles");
-        await Send(new RemovePremiseNoteCommand(place, gone, "Sold"));
+        await WriteAsync(place, "Weapons", "Rifles");
+        var read = (await ReadAsync(place)).Notes;
+        await RemoveAsync(place, read[0], "Sold");
+        // As the note was shown to its own agency: nothing but the agency keeps the other out.
+        var version = read[1].Version;
         UserNames[UserA] = "Officer Adams";
 
         // Off, the default: nothing, not even that there is a note. Its id opens nothing.
         ActAs(UserB, AgencyB);
         await KindsAsync(AgencyB, ("Dog", "Vicious animal"), ("Medical", "Medical"));
         Assert.Equal((0, 0), ((await ReadAsync(place, past: true)).Notes.Count, (await ReadAsync(place)).Shared.Count));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours")));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ChangePremiseNoteCommand(place, note, "Dog", "Cat", Guid.NewGuid())));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours", version)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ChangePremiseNoteCommand(place, note, "Dog", "Cat", version)));
 
         await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
         var answer = await ReadAsync(place, past: true);
@@ -121,7 +126,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         Assert.Equal(["AgencyName", "Category", "CategoryCode", "Remarks", "ReviewOn", "State"],
             typeof(SharedPremiseNoteDto).GetProperties().Select(p => p.Name).Order());
         // Its id still opens nothing, and its own notes are its own to share.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, note, "Not ours", version)));
         await WriteAsync(place, "Medical", "Oxygen tanks");
 
         ActAs(UserA, AgencyA);
@@ -129,25 +134,33 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_note_learned_from_a_report_that_a_court_sealed_is_not_told_to_other_agencies()
+    public async Task A_note_learned_from_a_report_that_a_court_sealed_is_the_custodians_alone()
     {
         var place = await PlaceAsync();
         var incident = await CreateIncidentAsync();
         await WriteAsync(place, "Dog", "Large dog", incident);
+        var seen = Assert.Single((await ReadAsync(place)).Notes);
         await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
         await SealAsync(RestrictableRecordTypes.Incident, incident);
 
+        // Another agency is told nothing, its own custodian of records included.
         ActAs(UserB, AgencyB);
+        ActWith(Permissions.All.ToHashSet());
         Assert.Empty((await ReadAsync(place)).Shared);
 
-        // Its own officers still need it; that it came from a report is all they are told.
+        // What it says came from the report: to its own officers there is no such note, out of view or to change either.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Empty((await ReadAsync(place, past: true)).Notes);
+        foreach (var change in new Func<Task>[] { () => ChangeAsync(place, seen), () => RemoveAsync(place, seen, "No dog") })
+            Assert.Equal("Hazard note not found.", (await Assert.ThrowsAsync<InvalidOperationException>(change)).Message);
+        ActWith(Permissions.All.ToHashSet()); // the custodian of records
         var note = Assert.Single((await ReadAsync(place)).Notes);
-        Assert.Equal((PremiseNoteSources.Report, null, null, "Large dog"), (note.SourceType, note.SourceOwnerType, note.SourceOwnerId, note.Remarks));
+        Assert.Equal((InvolvementOwnerTypes.Incident, incident, "Large dog"), (note.SourceOwnerType, note.SourceOwnerId, note.Remarks));
 
         await SealAsync(RestrictableRecordTypes.Incident, incident, sealedNow: false);
         ActAs(UserB, AgencyB);
+        ActWith(null);
         Assert.Single((await ReadAsync(place)).Shared);
 
         // A court order that removes the report empties the source: the note stays with its agency, and is not shared again for having lost it.
@@ -238,6 +251,30 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
             (reviewed.State, reviewed.ReviewOn, reviewed.ReviewedByUserId, reviewed.Remarks));
     }
 
+    [Fact]
+    public async Task A_shared_note_is_due_and_lapses_by_the_calendar_of_the_agency_that_wrote_it()
+    {
+        // 26 hours apart, so whatever the time is, it is a later day for the agency that wrote the note.
+        await SetAsync(AgencyA, ConfigurationKeys.TimeZoneId, "Pacific/Kiritimati");
+        await SetAsync(AgencyB, ConfigurationKeys.TimeZoneId, "Etc/GMT+12");
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
+        await SetAsync(AgencyA, ConfigurationKeys.PremiseNoteLapseDays, "30");
+        var place = await PlaceAsync();
+        var note = await WriteAsync(place, "Dog", "Large dog");
+        async Task<string?> SharedStateAsync(int daysPast)
+        {
+            ActAs(UserA, AgencyA);
+            await ReviewWasDueAsync(note, daysPast);
+            ActAs(UserB, AgencyB);
+            return (await ReadAsync(place)).Shared.SingleOrDefault()?.State;
+        }
+
+        Assert.Equal(PremiseNoteStates.Current, await SharedStateAsync(0));
+        Assert.Equal(PremiseNoteStates.DueForReview, await SharedStateAsync(1));
+        Assert.Equal(PremiseNoteStates.DueForReview, await SharedStateAsync(29));
+        Assert.Null(await SharedStateAsync(30));
+    }
+
     private DateOnly Today()
     {
         using var scope = Provider.CreateScope();
@@ -254,6 +291,9 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
 
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => ChangeAsync(place, opened));
         await Assert.ThrowsAsync<ValidationException>(() => Send(new ChangePremiseNoteCommand(place, opened.Id, "Dog", null, null)));
+        // Nor does a removal: whoever read of a dog does not take a warning of rifles out of view.
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => RemoveAsync(place, opened, "The dog died"));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new RemovePremiseNoteCommand(place, opened.Id, "The dog died", null)));
         var changed = Assert.Single((await ReadAsync(place)).Notes);
         Assert.Equal(("Weapons", "Rifles"), (changed.CategoryCode, changed.Remarks));
 
@@ -266,7 +306,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         await ChangeAsync(place, changed, remarks: "Two rifles");
         Assert.Equal(("Weapons history", "Two rifles"), (await ReadAsync(place)).Notes.Select(n => (n.Category, n.Remarks)).Single());
 
-        await Send(new RemovePremiseNoteCommand(place, changed.Id, "The owner sold them"));
+        await RemoveAsync(place, Assert.Single((await ReadAsync(place)).Notes), "The owner sold them");
         Assert.Empty((await ReadAsync(place)).Notes);
         var kept = Assert.Single((await ReadAsync(place, past: true)).Notes);
         Assert.Equal((PremiseNoteStates.Removed, "The owner sold them", "Two rifles", UserA), (kept.State, kept.RemovedReason, kept.Remarks, kept.RemovedByUserId));
@@ -274,8 +314,9 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
 
         // A note is on its own place, and a place that is not there has none.
         var elsewhere = await CreateLocationAsync("Oak St");
-        var other = await WriteAsync(elsewhere, "Dog");
-        Assert.Equal("Hazard note not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemovePremiseNoteCommand(place, other, "Wrong place")))).Message);
+        await WriteAsync(elsewhere, "Dog");
+        var other = Assert.Single((await ReadAsync(elsewhere)).Notes);
+        Assert.Equal("Hazard note not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => RemoveAsync(place, other, "Wrong place"))).Message);
         await using (var db = CreateDb())
             await db.Locations.Where(l => l.Id == elsewhere).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsDeleted, true));
         Assert.Null(await Send(new GetPremiseNotesQuery(elsewhere)));
@@ -302,8 +343,8 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     {
         var (place, incident) = await ProtectedHomeAsync();
         var id = await WriteAsync(place, "Dog", "Ask Alma Quellinger to hold the dog", incident);
-        var gone = await WriteAsync(place, "Weapons", null);
-        await Send(new RemovePremiseNoteCommand(place, gone, "Quellinger sold them"));
+        await WriteAsync(place, "Weapons", null);
+        await RemoveAsync(place, (await ReadAsync(place)).Notes[0], "Quellinger sold them");
 
         ActWith(NonHolder);
         var shown = (await ReadAsync(place, past: true)).Notes;
@@ -322,13 +363,19 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
             var note = await db.PremiseNotes.SingleAsync(n => n.Id == id);
             Assert.Equal(("Ask Alma Quellinger to hold the dog", "Weapons"), (note.Remarks, note.CategoryCode));
             await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new ChangePremiseNoteCommand(place, id, "Dog", "Any", note.ContentVersion)));
+            await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new RemovePremiseNoteCommand(place, id, "Any", note.ContentVersion)));
         }
 
         ActWith(Holder);
         var full = (await ReadAsync(place)).Notes.Single();
         Assert.Equal(("Ask Alma Quellinger to hold the dog", incident), (full.Remarks, full.SourceOwnerId));
-        await ChangeAsync(place, full, remarks: "Dog in the yard");
-        Assert.Equal("Dog in the yard", (await ReadAsync(place)).Notes.Single().Remarks);
+        await ChangeAsync(place, full, remarks: "Dog in the yard, says Quellinger");
+        Assert.Equal("Dog in the yard, says Quellinger", (await ReadAsync(place)).Notes.Single().Remarks);
+
+        // Whoever is not told the name takes the note out of view by the version they were shown.
+        ActWith(NonHolder);
+        await RemoveAsync(place, (await ReadAsync(place)).Notes.Single(), "No dog now");
+        Assert.Empty((await ReadAsync(place)).Notes);
     }
 
     [Theory]
@@ -372,6 +419,15 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
 
         ActWith(Holder);
         Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
+        if (reportType != InvolvementOwnerTypes.Citation)
+            return;
+
+        // With the incident sealed nothing on the citation tells of it, nor may a source kept back here: only to its custodian does it still lead there.
+        await SealAsync(RestrictableRecordTypes.Incident, incident);
+        ActWith(NonHolder.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
+        ActWith(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        Assert.Null(Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
     }
 
     [Fact]
@@ -382,7 +438,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         var id = await WriteAsync(place, "AccessCode", "Side door 4417");
         await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes), remarks: "Side door 9021");
         await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes));
-        await Send(new RemovePremiseNoteCommand(place, id, "The lock was changed"));
+        await RemoveAsync(place, Assert.Single((await ReadAsync(place)).Notes), "The lock was changed");
 
         await using var db = CreateDb();
         var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.RecordType == "PremiseNote").OrderBy(r => r.OccurredOnUtc).ToListAsync();

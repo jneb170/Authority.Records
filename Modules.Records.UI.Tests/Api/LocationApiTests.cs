@@ -382,7 +382,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         // Whoever reads locations reads the notes and changes none.
         Assert.Equal(HttpStatusCode.Forbidden, (await analyst.PostAsync(path, new { categoryCode = "Dog", sourceType = "Officer" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Gone" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await analyst.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Gone", expectedVersion = version })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await analyst.GetAsync($"{path}?includePast=true")).StatusCode);
 
         // To another agency of the jurisdiction the place is there and the note is not; to another jurisdiction neither is.
@@ -392,16 +392,20 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         foreach (var refused in new[]
         {
             await otherAgency.PutAsync($"{path}/{id}", new { categoryCode = "Dog", remarks = "No dog", expectedVersion = version }),
-            await otherAgency.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours" }),
+            await otherAgency.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours", expectedVersion = version }),
             await outsider.GetAsync(path),
             await outsider.PostAsync(path, new { categoryCode = "Dog", sourceType = "Officer" }),
-            await outsider.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours" }),
+            await outsider.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours", expectedVersion = version }),
         })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.NotFound)));
 
         var noReason = await Problem.ReadAsync(await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { }), HttpStatusCode.BadRequest);
-        Assert.True(noReason.GetProperty("errors").TryGetProperty("Reason", out _));
-        Assert.Equal(HttpStatusCode.NoContent, (await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "They moved out" })).StatusCode);
+        Assert.True(noReason.GetProperty("errors").TryGetProperty("Reason", out _) && noReason.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        // The version before the change says something else than what is there now.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "They moved out", expectedVersion = version }), HttpStatusCode.Conflict)));
+        version = Assert.Single((await ReadAsync(officer)).GetProperty("notes").EnumerateArray()).GetProperty("version").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "They moved out", expectedVersion = version })).StatusCode);
         Assert.Empty((await ReadAsync(officer)).GetProperty("notes").EnumerateArray());
         var removed = Assert.Single((await ReadAsync(officer, "?includePast=true")).GetProperty("notes").EnumerateArray());
         Assert.Equal(("Removed", "They moved out"), (removed.GetProperty("state").GetString(), removed.GetProperty("removedReason").GetString()));
@@ -409,7 +413,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // A note and a place that are not there.
         foreach (var gone in new[]
         {
-            await officer.SendAsync(HttpMethod.Delete, $"{path}/{Guid.NewGuid()}", new { reason = "Gone" }),
+            await officer.SendAsync(HttpMethod.Delete, $"{path}/{Guid.NewGuid()}", new { reason = "Gone", expectedVersion = version }),
             await officer.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/premise-notes"),
             await officer.PostAsync($"/api/v1/locations/{Guid.NewGuid()}/premise-notes", new { categoryCode = "Dog", sourceType = "Officer" }),
         })

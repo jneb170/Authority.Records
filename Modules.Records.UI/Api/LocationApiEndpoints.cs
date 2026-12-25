@@ -161,7 +161,8 @@ public static class LocationApiEndpoints
                 + "with; a note changed since is a 409 (concurrency). Where it was learned cannot be changed: remove the note and write it again.");
         locations.MapDelete("/{id:guid}/premise-notes/{noteId:guid}", RemovePremiseNoteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove your agency's hazard note that no longer holds, with the reason in the body")
-            .WithDescription("Needs location.write. The note is kept, and listed with includePast.");
+            .WithDescription("Needs location.write. The note is kept, and listed with includePast. expectedVersion is the version the note was shown with; a note "
+                + "changed since is a 409 (concurrency).");
     }
 
     private static async Task<IResult> GetPremiseNotesAsync(Guid id, bool? includePast, ISender sender, CancellationToken ct) =>
@@ -193,9 +194,9 @@ public static class LocationApiEndpoints
     }
 
     private static async Task<IResult> RemovePremiseNoteAsync(
-        Guid id, Guid noteId, [FromBody] ReasonRequest request, ISender sender, CancellationToken ct)
+        Guid id, Guid noteId, [FromBody] RemovePremiseNoteRequest request, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new RemovePremiseNoteCommand(id, noteId, request.Reason ?? string.Empty), ct);
+        await sender.Send(new RemovePremiseNoteCommand(id, noteId, request.Reason ?? string.Empty, request.ExpectedVersion), ct);
         return TypedResults.NoContent();
     }
 
@@ -299,4 +300,11 @@ public sealed record ChangePremiseNoteRequest(string? CategoryCode, string? Rema
 {
     // The remarks stay out of logs.
     public override string ToString() => $"{nameof(ChangePremiseNoteRequest)} {{ CategoryCode = {CategoryCode}, ExpectedVersion = {ExpectedVersion} }}";
+}
+
+/// <summary>Why a hazard note no longer holds. <see cref="ExpectedVersion"/> is the version it was shown with.</summary>
+public sealed record RemovePremiseNoteRequest(string? Reason, Guid? ExpectedVersion)
+{
+    // The reason is typed text, as the remarks are.
+    public override string ToString() => $"{nameof(RemovePremiseNoteRequest)} {{ ExpectedVersion = {ExpectedVersion} }}";
 }

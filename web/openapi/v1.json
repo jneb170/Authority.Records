@@ -45423,6 +45423,28 @@
         ],
         "type": "object"
       },
+      "RemovePremiseNoteRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "RenameInterfaceConnectionRequest": {
         "properties": {
           "expectedVersion": {
@@ -80861,7 +80883,7 @@
     },
     "/api/v1/locations/{id}/premise-notes/{noteId}": {
       "delete": {
-        "description": "Needs location.write. The note is kept, and listed with includePast.",
+        "description": "Needs location.write. The note is kept, and listed with includePast. expectedVersion is the version the note was shown with; a note changed since is a 409 (concurrency).",
         "parameters": [
           {
             "in": "path",
@@ -80886,7 +80908,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/RemovePremiseNoteRequest"
               }
             }
           },

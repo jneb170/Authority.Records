@@ -1064,7 +1064,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     public async Task TheHazardNotesOfAPlace_AreReadReviewedAndRemoved_WithThoseAnotherAgencyShares()
     {
         var yard = await ReadAsync(db => db.PremiseNotes.IgnoreQueryFilters().Where(n => n.CategoryCode == "AccessCode")
-            .Select(n => new { n.LocationId, n.JurisdictionId }).SingleAsync());
+            .Select(n => new { n.LocationId, n.JurisdictionId, n.AgencyId }).SingleAsync());
         var neighbor = Guid.NewGuid();
         await InApiScopeAsync(AdminEmail, async services =>
         {
@@ -1081,10 +1081,18 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Equal("Guard dog at night", Assert.Single(read.Shared).Remarks);
 
         await SendAsync(AdminEmail, new ChangePremiseNoteCommand(yard.LocationId, due.Id, due.CategoryCode, due.Remarks, due.Version));
-        Assert.Equal(PremiseNoteStates.Current, Assert.Single((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes).State);
-        await SendAsync(AdminEmail, new RemovePremiseNoteCommand(yard.LocationId, due.Id, "The gate was taken out"));
+        var reviewed = Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
+        Assert.Equal(PremiseNoteStates.Current, reviewed.State);
+        await SendAsync(AdminEmail, new RemovePremiseNoteCommand(yard.LocationId, due.Id, "The gate was taken out", reviewed.Version));
         Assert.Empty((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
         Assert.Equal(PremiseNoteStates.Removed, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId, IncludePast: true)))!.Notes).State);
+
+        // One learned from a citation asks which of its incidents are sealed.
+        var citation = await ReadAsync(db => db.Citations.IgnoreQueryFilters().Where(c => c.AgencyId == yard.AgencyId && !c.IsDeleted)
+            .OrderBy(c => c.RecordNumber).Select(c => c.Id).FirstAsync());
+        await SendAsync(AdminEmail, new WritePremiseNoteCommand(
+            yard.LocationId, "Other", "Forklifts at the gate", PremiseNoteSources.Report, InvolvementOwnerTypes.Citation, citation));
+        Assert.Equal(citation, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes).SourceOwnerId);
     }
 
     /// <summary>An evidence technician in the demo agency (roadmap 1.11): accepts and checks out the item the evidence sweep takes in.</summary>

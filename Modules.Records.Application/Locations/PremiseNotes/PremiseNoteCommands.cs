@@ -89,12 +89,14 @@ public sealed class ChangePremiseNoteCommandValidator : AbstractValidator<Change
 /// <summary>
 /// Takes a hazard note that no longer holds out of view, with a reason (roadmap 1.12, D17). It is kept: what officers were told of a place can matter later.
 /// </summary>
+/// <param name="ExpectedVersion">The version of the note as the caller was shown it: nobody takes a warning out of view that they have not read.</param>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record RemovePremiseNoteCommand(
     Guid LocationId,
     Guid NoteId,
-    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest
+    [property: AuditRedact(AuditMask.Omit)] string Reason,
+    Guid? ExpectedVersion) : IRequest
 {
     public override string ToString() => $"{nameof(RemovePremiseNoteCommand)} {{ LocationId = {LocationId}, NoteId = {NoteId} }}";
 }
@@ -106,6 +108,7 @@ public sealed class RemovePremiseNoteCommandValidator : AbstractValidator<Remove
         RuleFor(x => x.LocationId).NotEmpty();
         RuleFor(x => x.NoteId).NotEmpty();
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(PremiseNote.RemovedReasonMaxLength);
+        RuleFor(x => x.ExpectedVersion).NotEmpty().WithMessage("Send the version of the note you were shown.");
     }
 }
 
@@ -145,12 +148,7 @@ public sealed class PremiseNoteHandlers :
 
     public async Task Handle(ChangePremiseNoteCommand request, CancellationToken cancellationToken)
     {
-        var note = await NoteAsync(request.LocationId, request.NoteId, cancellationToken);
-
-        // The caller sends back what they were shown, which can hide a protected person's name (roadmap 1.27).
-        var words = await ScreenPseudonyms.ForPlacesAsync(
-            _db, _currentUser, [PlaceTyped.Saying(note.LocationId, note.Remarks ?? "")], cancellationToken);
-        PremiseNote.EnsureVersion(words.VersionOf(note.LocationId, note.ContentVersion, note.Remarks), request.ExpectedVersion);
+        var (note, words) = await NoteReadAsync(request.LocationId, request.NoteId, request.ExpectedVersion, cancellationToken);
 
         // A kind the agency has since taken off its list stays on a note that is reviewed as it is.
         var category = string.Equals(request.CategoryCode.Trim(), note.CategoryCode, StringComparison.Ordinal)
@@ -164,17 +162,27 @@ public sealed class PremiseNoteHandlers :
 
     public async Task Handle(RemovePremiseNoteCommand request, CancellationToken cancellationToken)
     {
-        var note = await NoteAsync(request.LocationId, request.NoteId, cancellationToken);
+        var (note, _) = await NoteReadAsync(request.LocationId, request.NoteId, request.ExpectedVersion, cancellationToken);
         note.Remove(request.Reason, _tenantProvider.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>The caller's agency's note, by the agency filter, on a location that is there.</summary>
-    private async Task<PremiseNote> NoteAsync(Guid locationId, Guid noteId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The caller's agency's note, by the agency filter, on a location that is there, as long as it still says what they were shown; with what hides a
+    /// protected person's name in it from them (roadmap 1.27), since they were shown it, and send it back, without that name. One learned from a
+    /// report whose seal is closed to the caller is not on the list they are given, so it is not found either (3.3 D25).
+    /// </summary>
+    private async Task<(PremiseNote Note, PlaceWords Words)> NoteReadAsync(
+        Guid locationId, Guid noteId, Guid? expectedVersion, CancellationToken cancellationToken)
     {
         await EnsureLocationAsync(locationId, cancellationToken);
-        return await _db.PremiseNotes.FirstOrDefaultAsync(n => n.Id == noteId && n.LocationId == locationId, cancellationToken)
+        var note = await _db.PremiseNotes
+            .WhereSourceNotSealedTo(_db)
+            .FirstOrDefaultAsync(n => n.Id == noteId && n.LocationId == locationId, cancellationToken)
             ?? throw new InvalidOperationException("Hazard note not found.");
+        var words = await ScreenPseudonyms.ForPlacesAsync(_db, _currentUser, [PlaceTyped.Saying(locationId, note.Remarks ?? "")], cancellationToken);
+        PremiseNote.EnsureVersion(words.VersionOf(locationId, note.ContentVersion, note.Remarks), expectedVersion);
+        return (note, words);
     }
 
     private async Task EnsureLocationAsync(Guid locationId, CancellationToken cancellationToken)
