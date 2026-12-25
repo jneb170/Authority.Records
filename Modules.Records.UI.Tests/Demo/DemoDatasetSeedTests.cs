@@ -489,13 +489,13 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
-    public async Task Four_field_contacts_are_seeded_one_of_each_case_a_reader_meets()
+    public async Task Six_field_contacts_are_seeded_one_of_each_case_a_reader_meets()
     {
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var contacts = await db.FieldContacts.IgnoreQueryFilters().AsNoTracking().ToListAsync();
 
-        Assert.Equal(4, contacts.Count);
+        Assert.Equal(6, contacts.Count);
         Assert.All(contacts, c => Assert.Equal(FieldContactStatus.Submitted, c.ContactStatus));
         Assert.All(contacts, c => Assert.False(c.IsLocked));
         var detention = Assert.Single(contacts, c => c.Kind == FieldContactKind.Detention);
@@ -522,6 +522,14 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var restricted = await db.RestrictedRecords.IgnoreQueryFilters().AsNoTracking().Where(r => r.RecordType == RestrictableRecordTypes.FieldContact).ToListAsync();
         Assert.Equal(RecordRestrictions.Juvenile, Assert.Single(restricted).Flags);
         Assert.Equal(15, contacts.Single(c => c.Id == restricted[0].RecordId).Persons.Single().EstimatedAgeHigh);
+
+        // Two are past the default period (roadmap 1.17 PR 6a), entered last; the records clerk keeps the second of them.
+        var cutoffs = new FieldContactRetention(ConfigurationKeys.DefaultFieldContactRetentionMonths, ConfigurationKeys.DefaultFieldContactJuvenileRetentionMonths,
+            AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId)).At(DateTime.UtcNow);
+        var past = contacts.Where(c => cutoffs.IsPast(c.ContactedAtUtc, juvenile: false)).OrderBy(c => c.RecordNumber).ToList();
+        Assert.Equal(contacts.OrderBy(c => c.RecordNumber).TakeLast(2).Select(c => c.Id), past.Select(c => c.Id));
+        var hold = Assert.Single(await db.FieldContactHolds.IgnoreQueryFilters().AsNoTracking().ToListAsync());
+        Assert.Equal((past[1].Id, true), (hold.FieldContactId, hold.IsInForce(cutoffs.Today)));
     }
 
     /// <summary>

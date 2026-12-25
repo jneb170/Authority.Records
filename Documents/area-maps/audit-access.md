@@ -80,8 +80,8 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 39-327 | `Refusal` (173), `RefusesAccountTakeover` (250) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 467-588 | `For` (467) | The only map from permissions to flags. Digest. |
-| `Common/Extensions/AgencyScopeExtensions.cs` | 935-1087 | `ReadToDecide` (935) | And `WhereVisibleTo`. Digest. |
+| `Abstractions/RecordAccess.cs` | 498-621 | `For` (498) | The only map from permissions to flags. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 1097-1249 | `ReadToDecide` (1097) | And `WhereVisibleTo`. Digest. |
 | `Common/SealedRecords.cs`, `Incidents/SealedBesideReports.cs`, `Cases/Filing/CaseArrestTimes.cs`, `Vehicles/VehicleStatusSeals.cs` | What stands beside a sealed record (roadmap 1.20; 3.3 D25), two questions never mixed: what one reader is shown asks `SealsClosedTo(access)`; what is one for everybody (a stored count, an alert, a check, a page for the public) leaves it out whoever asks (`SealedRecords.Ids`). The report's counts and its case's clock are stored, and worked out again in the save that seals or lifts (`SealedBesideReports.RefreshAsync`, called by the stamper); the case's arrest times are per reader, for every kind of mark. As built: `Documents/specs/3.3-sealing-and-expunction.md`, Progress, "Before PR 7b, what stands beside a sealed record". |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
@@ -89,10 +89,10 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 790-943 | `SaveChangesAsync` (790), `Collect` (920), `ApplyAsync` (936) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1600-1651 | `ApplyGlobalFilters` (1600) | Soft-delete, tenant and agency filters. |
-| `Persistence/AppDbContext.Visibility.cs` | 24-65 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 165-345 | `Collect` (165), `ApplyAsync` (345) | Digest. |
+| `Persistence/AppDbContext.cs` | 812-965 | `SaveChangesAsync` (812), `Collect` (942), `ApplyAsync` (958) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1622-1673 | `ApplyGlobalFilters` (1622) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.Visibility.cs` | 24-66 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
+| `Persistence/RecordRestrictionStamper.cs` | 165-346 | `Collect` (165), `ApplyAsync` (346) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

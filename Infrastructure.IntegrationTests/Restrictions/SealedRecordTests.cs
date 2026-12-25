@@ -508,6 +508,8 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
 
         public DateOnly TodayIn(Guid agencyId) => DateOnly.FromDateTime(DateTime.UtcNow);
 
+        public FieldContactCutoffs FieldContactCutoffs(Guid agencyId) => Modules.Records.Domain.FieldContacts.FieldContactCutoffs.Never;
+
         public void Invalidate(Guid agencyId) { }
     }
 }

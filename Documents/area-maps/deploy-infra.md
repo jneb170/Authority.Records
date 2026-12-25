@@ -48,7 +48,7 @@ Start-up, health and settings:
 | `Modules.Records.UI/Endpoints/SecurityTxtEndpoints.cs` | 17-99 | `AddSecurityTxt` (22), `MapSecurityTxt` (28), `SecurityTxtOptions` (68) | `/.well-known/security.txt` (roadmap 1.6 D27), anonymous, from the host settings `Security:Contact` and `Security:PolicyUrl`; 404 without a contact; a value that is not an address is left out and logged as an error at the start, which goes on. |
 | `Shared.Infrastructure/Persistence/PostgresDatabaseStartup.cs` | 34-79 | `PrepareAsync` (46) | Waits for the server, then both contexts; answers whether the records database is empty. |
 | `Shared.Infrastructure/Persistence/PostgresDatabaseStartup.cs` | 235-348 | `CreateOrMigrateAsync` (235), `RequireTheModelsTablesAsync` (291) | Creates the database through EF (**no locale given**), migrates, then checks every table and column of the model. |
-| `Shared.Infrastructure/Persistence/DatabaseProviderOptions.cs` | 23-63 | `DatabaseProviderResolver` (23), `ProviderConfigKey` (25), `PostgresAppConnectionStringName` (31), `PostgresAuthConnectionStringName` (34), `Resolve` (44), `GetConnectionString` (63) | The provider and the two connection-string settings. |
+| `Shared.Infrastructure/Persistence/DatabaseProviderOptions.cs` | 24-64 | `DatabaseProviderResolver` (24), `ProviderConfigKey` (26), `PostgresAppConnectionStringName` (32), `PostgresAuthConnectionStringName` (35), `Resolve` (45), `GetConnectionString` (64) | The provider and the two connection-string settings. |
 | `Modules.Records.UI/Setup/SuperUserBootstrapper.cs` | 26-33 | `EmailConfigKey` (26), `PasswordConfigKey` (27), `RunAsync` (33) | The first Super user from two settings, one a secret: its password is temporary (roadmap 1.5, D14), renewed at a start while unchanged and expired. |
 | `Shared.Infrastructure/DependencyInjection.cs` | 49-91 | `AddDataProtection` (57), `AuditChainSealerService` (67), `AuditVerificationService` (68), `AuditRetentionService` (71), `AuditAlertService` (82), `RestrictedRefusalService` (91) | Data Protection for the audit key ring; five more hosted services. |
 | `Shared.Infrastructure/DependencyInjection.cs` | 176-181 | `OutboxProcessor` (178), `RecordTimeZoneLogging` (181) | The outbox processor as a hosted service. |
@@ -80,7 +80,7 @@ State that assumes one process (1.6I PR 8):
 | `Shared.Infrastructure/Outbox/OutboxProcessorStatus.cs` | 9-16 | `LastProgressUtc` (14), `RecordProgress` (16) | What readiness reads; the model for 1.6I D21's status of every worker. |
 | `Modules.Records.Application/Roles/AgencyRolePermissions.cs` | 104-237 | `Invalidate` (138), `Lifetime` (209) | An agency's role permissions, cached five minutes, invalidated in this process only. |
 | `Modules.Records.Application/ModuleAccess/AgencyModules.cs` | 60-110 | `Invalidate` (60), `Lifetime` (108) | The same for modules. |
-| `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 65-65 | `Invalidate` (65) | The same for units and assignments. |
+| `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 72-72 | `Invalidate` (72) | The same for units and assignments. |
 | `Modules.Records.UI/Api/RecordsApi.cs` | 47-82 | `AddRateLimiter` (47) | The sign-in limit, counted per process and per client address, and the search across indices' two at once per user (1.14 PR 4); a refusal worded by its policy (`RateLimitRefusal`). |
 | `Shared.Infrastructure/Identity/AuditingSignInManager.cs` | 55-62 | `RevokedSessions` (60) | A static memory that only spares duplicate audit rows; the session row is the authority. |
 

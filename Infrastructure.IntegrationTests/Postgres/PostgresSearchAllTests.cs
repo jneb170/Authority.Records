@@ -9,6 +9,7 @@ using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ValueObjects;
 using Npgsql;
 using Shared.Infrastructure.Persistence;
@@ -346,7 +347,9 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             new TestTenantProvider(database.TenantId, database.AgencyId),
             new TestDomainEventDispatcher(),
             recordAccess: new FixedAccess(RecordAccess.For(database.AgencyId, SearchVolumeFixture.Clerk, held.Contains,
-                scopeOf: scopeOf is null ? null : p => held.Contains(p) ? scopeOf(p) : null)));
+                scopeOf: scopeOf is null ? null : p => held.Contains(p) ? scopeOf(p) : null,
+                // The fixture's contacts are of the 900 days before 2 January 2026: within their period, which the search still has to ask.
+                fieldContactCutoffs: () => new FieldContactRetention(36, 12, TimeZoneInfo.Utc).At(new DateTime(2026, 1, 3, 18, 0, 0, DateTimeKind.Utc)))));
         var handler = new SearchAllHandler(db, new TestTenantProvider(database.TenantId, database.AgencyId), new ReadsUser(held));
 
         var clock = Stopwatch.StartNew();
