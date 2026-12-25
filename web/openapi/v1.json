@@ -71015,7 +71015,7 @@
         ]
       },
       "post": {
-        "description": "Needs fieldcontact.manage. Up to 200 contacts of the retention queue's Expired view, the item of the agency's retention schedule, and the reason, which is kept when the contacts are gone and should name nobody. Nothing is removed yet. A 409 field-contact.disposal-selection-changed when one of them is not on your queue now, or a court order names it; a 422 field-contact.disposal when one is already proposed.",
+        "description": "Needs fieldcontact.manage. Up to 200 contacts of the retention queue's Expired view, the item's code in the agency's retention schedule, and the reason, which is kept when the contacts are gone and should name nobody. Nothing is removed yet. A 409 field-contact.disposal-selection-changed when one of them is not on your queue or may not be disposed of now; a 422 field-contact.disposal when one is already proposed.",
         "requestBody": {
           "content": {
             "application/json": {

@@ -116,7 +116,7 @@ internal static class JuvenileOnlyNames
             bool ClosedBy(Guid recordId) => JuvenileSubjectOf(recordId) || marked.Contains(recordId);
             var opened = on.Any(r => !ClosedBy(r.RecordId) && !factsOf[r.RecordId].IsDeleted);
             var byRecord = on.Any(r => ClosedBy(r.RecordId));
-            var byItself = MarkThemselves(db, touched, ownMarks, family, opened, byRecord, now);
+            var byItself = MarkThemselves(db, touched, ownMarks, family, now);
 
             List<JuvenileOnlyNameRecord> Wanted(Guid member) => opened || (!byRecord && byItself.Count == 0) ? [] :
             [
@@ -142,30 +142,21 @@ internal static class JuvenileOnlyNames
     }
 
     /// <summary>
-    /// The marks by which names of <paramref name="family"/> stay closed by themselves, once the record that closed them is disposed of
-    /// (<see cref="RecordRestrictionStamper.Touched.ClosedByDisposed"/>): kept while no live record opens the name, and taken off by one that does.
-    /// A name that another of its records closes needs none.
+    /// The marks by which names of <paramref name="family"/> stay closed by themselves, once a record that closed them is disposed of
+    /// (<see cref="RecordRestrictionStamper.Touched.ClosedByDisposed"/>). A mark does what that record did and stays as it would have: a live record
+    /// that does not close the name opens it all the same, and once that one is gone, or the merge that brought it is undone, the name is closed again.
+    /// So is one that another of its records closes too, for whoever that one does not close it to.
     /// </summary>
     private static List<RestrictedRecord> MarkThemselves(
         AppDbContext db, RecordRestrictionStamper.Touched touched, Dictionary<Guid, RestrictedRecord> ownMarks, HashSet<Guid> family,
-        bool opened, bool byRecord, DateTime now)
+        DateTime now)
     {
         const RecordRestrictions held = RecordRestrictions.HeldForCourtOrder;
         var marks = new List<RestrictedRecord>();
         foreach (var member in family)
         {
             var mark = ownMarks.GetValueOrDefault(member);
-            if (opened)
-            {
-                if (mark is not null && (mark.Flags & ~held) != RecordRestrictions.None)
-                {
-                    mark.Set(mark.Flags & held, now);
-                    if (mark.Flags == RecordRestrictions.None)
-                        db.Set<RestrictedRecord>().Remove(mark);
-                }
-                continue;
-            }
-            if (!byRecord && touched.ClosedByDisposed.TryGetValue(member, out var by))
+            if (touched.ClosedByDisposed.TryGetValue(member, out var by))
             {
                 if (mark is null)
                     db.Set<RestrictedRecord>().Add(mark = RestrictedRecord.NameStillClosed(member, by.JurisdictionId, by.AgencyId, by.Restrictions, now));
@@ -235,7 +226,7 @@ internal static class JuvenileOnlyNames
     /// Each name's family: the name at the end of its merge chain (itself when not retired), with every name retired into
     /// it, directly or through another. Keyed by that name; a name that does not exist is a family of one.
     /// </summary>
-    private static async Task<Dictionary<Guid, List<Guid>>> FamiliesAsync(DbContext db, IEnumerable<Guid> nameIds, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<Guid, List<Guid>>> FamiliesAsync(DbContext db, IEnumerable<Guid> nameIds, CancellationToken cancellationToken)
     {
         var names = db.Set<Name>().IgnoreQueryFilters().AsNoTracking();
 

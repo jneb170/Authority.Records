@@ -55,7 +55,11 @@ public sealed class ProposeFieldContactDisposalCommandValidator : AbstractValida
             .Must(ids => !ids.Contains(Guid.Empty)).WithMessage("One of the field contacts has no id.");
         RuleFor(x => x.ScheduleItem)
             .NotEmpty().WithMessage("Give the retention schedule item these field contacts are disposed of under.")
-            .MaximumLength(FieldContactDisposal.ScheduleItemMaxLength);
+            .MaximumLength(FieldContactDisposal.ScheduleItemMaxLength)
+            // Everybody who answers for retention is shown it, where the reason is kept from some, so it is a code and no place for words about a contact.
+            .Must(item => string.IsNullOrWhiteSpace(item)
+                          || (item.Any(char.IsDigit) && item.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.' or '/' or '(' or ')' or ':' or '#')))
+            .WithMessage("Give the item's code in the retention schedule: letters, figures and - . / ( ) : # only, with a figure among them.");
         RuleFor(x => x.Reason)
             .NotEmpty().WithMessage("Give the reason to dispose of these field contacts.")
             .MaximumLength(FieldContactDisposal.ReasonMaxLength);
@@ -97,7 +101,7 @@ public sealed class FieldContactDisposalHandlers(
             db, FieldContactDisposalRules.AccessNow(db, settings, now), ids, ProposeAgain, cancellationToken);
         await FieldContactDisposalRules.EnsureNotProposedAsync(db, contacts, cancellationToken);
 
-        var words = await FieldContactDisposalRules.WordsAsync(db, ids, cancellationToken);
+        var words = (await FieldContactDisposalRules.WordsAsync(db, ids, cancellationToken))(ids);
         var disposal = FieldContactDisposal.Propose(
             tenant.GetJurisdictionId(), agencyId, contacts, request.ScheduleItem, request.Reason,
             FieldContactDisposalRules.AsksForAnotherUser(settings), now, tenant.GetUserId());
@@ -137,7 +141,7 @@ public sealed class FieldContactDisposalHandlers(
             db, FieldContactDisposalRules.AccessNow(db, settings, now), ids, NothingRemoved, cancellationToken, tracked: true);
 
         // The pseudonyms are found through the links, which go: what was typed is written now as anybody may read it later.
-        var words = await FieldContactDisposalRules.WordsAsync(db, ids, cancellationToken);
+        var words = (await FieldContactDisposalRules.WordsAsync(db, ids, cancellationToken))(ids);
         var zone = FieldContactRules.RetentionOf(settings).Zone;
         await run.RemoveAsync(contacts, zone, now, cancellationToken);
         disposal.Reword(words.Text(disposal.ScheduleItem)!, words.Text(disposal.Reason));

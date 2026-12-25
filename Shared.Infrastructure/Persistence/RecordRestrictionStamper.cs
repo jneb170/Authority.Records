@@ -100,7 +100,7 @@ internal static class RecordRestrictionStamper
 
         /// <summary>
         /// Names, each in <see cref="NameIds"/> too, that a field contact this transaction disposes of closed until now (roadmap 1.17, D20), with
-        /// whose it was and what it carried. One that nothing else closes or opens stays closed by a mark of its own.
+        /// whose it was and what it carried. Each keeps that as a mark of its own, which closes it as the contact did.
         /// </summary>
         public Dictionary<Guid, (Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions)> ClosedByDisposed { get; } = [];
 

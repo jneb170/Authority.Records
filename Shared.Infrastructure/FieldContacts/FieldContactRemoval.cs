@@ -121,7 +121,7 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
                     .Where(h => ids.Contains(h.FieldContactId)).Select(h => h.Id).ToListAsync(cancellationToken))
                 .ToHashSet();
 
-            var closed = await ClosedByAsync(ids, names, cancellationToken);
+            var closed = await ClosedByAsync(contacts, cancellationToken);
 
             foreach (var contact in contacts)
                 contact.RemovePersonalData(nowUtc, agencyZone);
@@ -149,12 +149,12 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
                     await tables.DeleteAsync(table, table.KeyColumns[0], found.Select(f => f.Id).Distinct().ToList(), cancellationToken);
             }
 
-            // Who may find each person now: a name left on juveniles' records alone closes with this, and a child's that nothing else is said of
-            // stays closed, or destroying their contact would show them to everybody.
+            // Who may find each person now: a name left on juveniles' records alone closes with this, and one that a contact closed stays closed
+            // by itself, or destroying a child's contact would show the child to everybody.
             if (names.Count > 0)
             {
                 var touched = new RecordRestrictionStamper.Touched();
-                touched.NameIds.UnionWith(names);
+                touched.NameIds.UnionWith(names.Concat(closed.Keys));
                 foreach (var (nameId, by) in closed)
                     touched.ClosedByDisposed[nameId] = by;
                 await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken);
@@ -167,17 +167,44 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
             }, cancellationToken);
         }
 
-        /// <summary>The people of the contacts whose names one of the contacts closes now (D15), each with whose contact it is and the marks it carries.</summary>
+        /// <summary>
+        /// The names the contacts close (D15), each with whose contact it is and the marks it carries: a contact's juvenile subjects, and everybody on it
+        /// once it is marked as anything else. Where a merge moved the person's line to the name that was kept, it is the name that was on the contact:
+        /// it closes the other for as long as the merge stands, and is closed itself once it is undone, when the contact is no longer there to go back.
+        /// </summary>
         private async Task<Dictionary<Guid, (Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions)>> ClosedByAsync(
-            List<Guid> ids, HashSet<Guid> names, CancellationToken cancellationToken)
+            IReadOnlyCollection<FieldContact> contacts, CancellationToken cancellationToken)
         {
-            var rows = await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
-                .Where(j => ids.Contains(j.RecordId) && names.Contains(j.NameId))
-                .Join(db.Set<RestrictedRecord>().IgnoreQueryFilters(), j => j.RecordId, r => r.RecordId,
-                    (j, r) => new { j.NameId, r.JurisdictionId, r.AgencyId, r.Restrictions })
-                .ToListAsync(cancellationToken);
-            return rows.GroupBy(r => r.NameId).ToDictionary(g => g.Key, g => (
-                g.First().JurisdictionId, g.First().AgencyId, (RecordRestrictions)g.Aggregate(0, (all, r) => all | r.Restrictions)));
+            var closed = new Dictionary<Guid, (Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions)>();
+            var ids = contacts.Select(c => c.Id).ToList();
+            var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => ids.Contains(r.RecordId)).ToDictionaryAsync(r => r.RecordId, r => r.Flags, cancellationToken);
+            if (marks.Count == 0)
+                return closed;
+
+            var facts = await new RecordRestrictionStamper.FactsCache(db).GetAsync(RestrictableRecordTypes.FieldContact, marks.Keys, cancellationToken);
+            var closing = (from contact in contacts
+                           where marks.ContainsKey(contact.Id)
+                           from person in contact.Persons
+                           where person.NameId is { } name && ((marks[contact.Id] & ~RecordRestrictions.Juvenile) != RecordRestrictions.None
+                                                               || facts[contact.Id].JuvenileSubjects.Contains(name))
+                           select (Contact: contact, Line: person.Id, Name: person.NameId!.Value)).ToList();
+            var lines = closing.Select(c => c.Line).ToList();
+            var moved = (await db.Set<NameMergeEntry>().AsNoTracking()
+                    .Where(e => e.Kind == NameMergeEntryKinds.FieldContactPerson && lines.Contains(e.ItemId!.Value))
+                    .Join(db.Set<NameMerge>().Where(m => m.UnmergedAtUtc == null), e => e.MergeId, m => m.Id,
+                        (e, m) => new { Line = e.ItemId!.Value, m.RetiredNameId, m.MergedAtUtc })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(m => m.Line);
+            var families = await JuvenileOnlyNames.FamiliesAsync(db, closing.Select(c => c.Name), cancellationToken);
+            foreach (var (contact, line, name) in closing)
+            {
+                // The first merge moved the line from the name it was written with, unless it was given to somebody else since.
+                var was = moved[line].OrderBy(m => m.MergedAtUtc).Select(m => (Guid?)m.RetiredNameId)
+                    .FirstOrDefault(retired => families.TryGetValue(name, out var family) && family.Contains(retired!.Value)) ?? name;
+                closed[was] = (contact.JurisdictionId, contact.AgencyId, marks[contact.Id] | (closed.TryGetValue(was, out var also) ? also.Restrictions : RecordRestrictions.None));
+            }
+            return closed;
         }
 
         public async Task CommitAsync(CancellationToken cancellationToken)

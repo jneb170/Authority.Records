@@ -124,8 +124,8 @@ internal static class EvidenceRecipients
             .Select(j => j.NameId).Distinct().ToListAsync(cancellationToken);
         told.UnionWith(await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking()
             .Where(n => n.JurisdictionId == jurisdictionId && rest.Contains(n.Id) && !closed.Contains(n.Id)
-                // A record of a name can be held for an order itself.
-                && !db.RestrictedRecords.Any(r => r.RecordId == n.Id))
+                // A record of a name can be held for an order itself. Any other mark it has of its own is among the rows above.
+                && !db.RestrictedRecords.Any(r => r.RecordId == n.Id && (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0))
             .Select(n => n.Id)
             .ToListAsync(cancellationToken));
         return told;

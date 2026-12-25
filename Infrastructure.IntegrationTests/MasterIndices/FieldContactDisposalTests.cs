@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts.Commands;
@@ -10,6 +11,7 @@ using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Restrictions;
@@ -484,7 +486,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
 
     /// <summary>
     /// Destroying a child's contact must not show the child to everybody: the name of one that nothing else is said of stays closed, to the
-    /// contact's author too, until a record that is not a juvenile's names them.
+    /// contact's author too, but for as long as a record that is not a juvenile's names them.
     /// </summary>
     [Fact]
     public async Task A_child_whose_only_record_was_the_contact_stays_closed()
@@ -523,14 +525,109 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         AsAuthorWhoSeesNoJuveniles();
         Assert.Equal((true, false), ((await NameSeenAsync(twin)).Listed, (await NameSeenAsync(child)).Listed));
 
-        // On a report as its victim, they are shown like anybody else, and the mark is gone for good.
+        // On a report as its victim, they are shown like anybody else, in the audit log too, for as long as they are on it.
         As(Supervisor);
         var incident = await CreateIncidentAsync(open: false);
-        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, child, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var link = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, child, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        async Task<AuditLogEntryDto> LinkedAsync()
+        {
+            As(Supervisor);
+            ActWith(Permissions.All.Where(p => p != Permissions.RestrictedJuvenile).ToHashSet());
+            var rows = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+                FromUtc: DateTime.UtcNow.AddDays(-1), ToUtc: DateTime.UtcNow.AddDays(1), PageSize: 200)));
+            return rows.Items.First(r => r.AggregateId == child && r.EventType.StartsWith("Name", StringComparison.Ordinal));
+        }
+        Assert.False((await LinkedAsync()).RecordRestricted);
         AsAuthorWhoSeesNoJuveniles();
         Assert.True((await NameSeenAsync(child)).Listed);
-        await using var db = CreateDb();
-        Assert.False(await db.RestrictedRecords.IgnoreQueryFilters().AnyAsync(r => r.RecordId == child));
+
+        As(Supervisor);
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, link));
+        AsAuthorWhoSeesNoJuveniles();
+        Assert.False((await NameSeenAsync(child)).Listed);
+        Assert.True((await LinkedAsync()).RecordRestricted);
+    }
+
+    /// <summary>
+    /// A name that another closed record says something of too is closed to the same people as before, whichever of the two is disposed of first: to
+    /// whoever may see the one record and not the other as well.
+    /// </summary>
+    [Fact]
+    public async Task A_name_on_two_closed_contacts_stays_closed_to_who_sees_only_the_other()
+    {
+        var name = await CreateNameAsync("Sample", "Twice");
+        var (complaint, informant) = (await CreateAsync(Named(name)), await CreateAsync(Named(name)));
+        As(Supervisor);
+        ActWith(With(RoleNames.Supervisor, Permissions.RestrictedInternal, Permissions.RestrictedSensitive));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, complaint.Id, RestrictionCategories.Internal, "Complaint."));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, informant.Id, RestrictionCategories.Sensitive, "Informant."));
+        ItIs(LastDay.AddDays(1));
+        async Task<(bool SensitiveAlone, bool Both)> SeenAsync()
+        {
+            As(Colleague);
+            ActWith(With(RoleNames.Officer, Permissions.RestrictedSensitive));
+            var alone = await NameSeenAsync(name);
+            ActWith(With(RoleNames.Officer, Permissions.RestrictedSensitive, Permissions.RestrictedInternal));
+            return (alone.Listed, (await NameSeenAsync(name)).Listed);
+        }
+        Assert.False((await SeenAsync()).SensitiveAlone);
+
+        foreach (var contact in new[] { complaint, informant })
+        {
+            As(Clerk);
+            ActWith(With(RoleNames.Records, Permissions.RestrictedInternal, Permissions.RestrictedSensitive));
+            await Send(new ProposeFieldContactDisposalCommand([contact.Id], ScheduleItem, "Past its period"));
+            As(SecondClerk);
+            ActWith(With(RoleNames.Records, Permissions.RestrictedInternal, Permissions.RestrictedSensitive));
+            var listed = (await DisposalsAsync()).Single;
+            await Send(new ConfirmFieldContactDisposalCommand(listed.Id, listed.Version));
+            Assert.Equal((false, true), await SeenAsync());
+        }
+    }
+
+    /// <summary>
+    /// A child taken by mistake for somebody whose name is open is closed again once the merge is undone, whichever of the two names was kept and
+    /// whether the contact was disposed of before the merge or while it stood.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_child_merged_by_mistake_with_somebody_whose_name_is_open_is_closed_again_when_the_merge_is_undone(bool childIsKept, bool mergedFirst)
+    {
+        As(Officer);
+        var child = await CreateNameAsync("Young", "Sam", dob: new DateTime(2012, 3, 3));
+        var adult = await CreateNameAsync("Young", "Samuel", dob: new DateTime(1980, 3, 3));
+        var contact = await CreateAsync(Named(child));
+        As(Supervisor);
+        var incident = await CreateIncidentAsync(open: false);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, adult, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+
+        async Task DisposedAsync()
+        {
+            ItIs(JuvenileLastDay.AddDays(1));
+            await DisposeOfAsync(contact.Id);
+        }
+        async Task<(bool Child, bool Adult)> ListedAsync()
+        {
+            AsAuthorWhoSeesNoJuveniles();
+            return ((await NameSeenAsync(child)).Listed, (await NameSeenAsync(adult)).Listed);
+        }
+        if (!mergedFirst)
+        {
+            await DisposedAsync();
+            Assert.Equal((false, true), await ListedAsync());
+        }
+        As(Supervisor);
+        var (kept, retired) = childIsKept ? (child, adult) : (adult, child);
+        var merged = await Send(new MergeNamesCommand(kept, retired, [], "Same person"));
+        if (mergedFirst)
+            await DisposedAsync();
+        Assert.Equal((childIsKept, !childIsKept), await ListedAsync());
+
+        As(Supervisor);
+        await Send(new UnmergeNameCommand(merged.MergeId, "Not the same person"));
+        Assert.Equal((false, true), await ListedAsync());
     }
 
     [Fact]
@@ -559,7 +656,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         ItIs(LastDay.AddDays(1));
         As(Clerk);
         ActWith(With(RoleNames.Records, Permissions.RecordsPseudonym)); // who may read the name
-        var proposed = await Send(new ProposeFieldContactDisposalCommand([contact], "Pseudovictim file", "Alma Pseudovictim's contact is past its period"));
+        var proposed = await Send(new ProposeFieldContactDisposalCommand([contact], "Pseudovictim file 4", "Alma Pseudovictim's contact is past its period"));
         Assert.DoesNotContain(await TracesAsync(["Pseudovictim"]), place => place.StartsWith("FieldContactDisposal", StringComparison.Ordinal));
         Assert.Contains("[Name withheld]", (await DisposalsAsync()).Single.Reason, StringComparison.Ordinal);
 

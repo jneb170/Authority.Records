@@ -77,9 +77,9 @@ public static class FieldContactApiEndpoints
                 sender.Send(new ProposeFieldContactDisposalCommand(request.FieldContactIds ?? [], request.ScheduleItem ?? string.Empty, request.Reason ?? string.Empty), ct))
             .Produces<FieldContactDisposalSavedDto>()
             .WithSummary("Propose the disposal of expired field contacts")
-            .WithDescription($"Needs fieldcontact.manage. Up to {ListPaging.MaxPageSize} contacts of the retention queue's Expired view, the item of the agency's retention schedule, and "
+            .WithDescription($"Needs fieldcontact.manage. Up to {ListPaging.MaxPageSize} contacts of the retention queue's Expired view, the item's code in the agency's retention schedule, and "
                 + "the reason, which is kept when the contacts are gone and should name nobody. Nothing is removed yet. A 409 field-contact.disposal-selection-changed when one of them "
-                + "is not on your queue now, or a court order names it; a 422 field-contact.disposal when one is already proposed.");
+                + "is not on your queue or may not be disposed of now; a 422 field-contact.disposal when one is already proposed.");
         contacts.MapPost("/disposals/{id:guid}/confirm", (Guid id, ConfirmFieldContactDisposalRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(new ConfirmFieldContactDisposalCommand(id, request.ExpectedVersion ?? Guid.Empty), ct))
             .Produces<FieldContactDisposalSavedDto>()

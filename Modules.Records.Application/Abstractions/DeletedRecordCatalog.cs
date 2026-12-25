@@ -102,6 +102,8 @@ public static class DeletedRecordCatalog
             "A release copy (1.19) is kept with its request, never deleted; were one deleted, no one would see it."),
         new("CourtOrder", Kind.RemovedForEveryone, null, null, null,
             "A court order is withdrawn or closed, never deleted (roadmap 1.20 and 3.3): no request sets the flag, and a row that carried it would be seen by nobody."),
+        new("FieldContactDisposal", Kind.RemovedForEveryone, null, null, null,
+            "The record of a disposal of expired field contacts (1.17, D20) is confirmed or withdrawn, never deleted: no request sets the flag, and a row that carried it would be seen by nobody."),
         new("VictimPseudonym", Kind.RemovedForEveryone, null, null, null,
             "A victim's pseudonym (1.19) is kept so every release names them the same way, never deleted; were one deleted, no one would see it."),
         new("DigitalEvidenceReference", Kind.RemovedForEveryone, null, null, null,

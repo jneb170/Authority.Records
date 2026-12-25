@@ -66,13 +66,9 @@ public sealed class GetFieldContactDisposalsHandler(IApplicationDbContext db, IT
         var named = found.SelectMany(d => d.Lines).Select(l => l.FieldContactId).Distinct().ToList();
         var onQueue = (await db.FieldContacts.AsNoTracking().ReadExpired(db.Access).Where(c => named.Contains(c.Id))
             .Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
-        var rows = new List<FieldContactDisposalDto>(found.Count);
-        foreach (var disposal in found)
-        {
-            // Written with the pseudonyms already; one recorded since is found by the links, which are still there.
-            var words = await FieldContactDisposalRules.WordsAsync(db, disposal.Lines.Select(l => l.FieldContactId).ToList(), cancellationToken);
-            rows.Add(ToDecide(disposal, me, names, onQueue, words.Text, askAnother));
-        }
+        // Written with the pseudonyms already; one recorded since is found by the links, which are still there.
+        var words = await FieldContactDisposalRules.WordsAsync(db, named, cancellationToken);
+        var rows = found.ConvertAll(d => ToDecide(d, me, names, onQueue, words(d.Lines.Select(l => l.FieldContactId)).Text, askAnother));
         return new PagedResult<FieldContactDisposalDto>(rows, totalCount, page, request.PageSize);
     }
 

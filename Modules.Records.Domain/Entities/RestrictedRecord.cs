@@ -44,8 +44,8 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// A name record that stays closed as the records that closed it did (roadmap 1.3, D15), once nothing says any more what they were: the last
-    /// of them was a field contact that was disposed of (roadmap 1.17, D20). It says for whom the name is closed, and not by what.
+    /// A name record that a field contact closed (roadmap 1.3, D15) which was disposed of since (roadmap 1.17, D20): the mark closes it as the contact
+    /// did, for good, and as with the contact a live record that does not close the name opens it. It says for whom the name is closed, and not by what.
     /// </summary>
     /// <param name="agencyId">The agency whose contact it was. The name is closed to every agency's users who do not qualify, as it was.</param>
     public static RestrictedRecord NameStillClosed(Guid nameId, Guid jurisdictionId, Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc) => new()

@@ -48,12 +48,13 @@ internal static class FieldContactDisposalRules
         var contacts = await (tracked ? expired : expired.AsNoTracking()).OrderBy(c => c.RecordNumber).ToListAsync(cancellationToken);
 
         // By its lines and what was set aside from it, and not only by the mark a contact carries: an order still being searched has marked none.
-        var orders = db.CourtOrders.AsNoTracking().ReadToDecide(access).Where(o => !o.IsDeleted && CourtOrders.OpenStatuses.Contains(o.Status));
-        var named = (await orders.SelectMany(o => o.ScopeLines)
-                .Where(l => l.RecordType == CourtOrders.FieldContactRecord && ids.Contains(l.RecordId)).Select(l => l.RecordId).ToListAsync(cancellationToken))
-            .Concat(await orders.SelectMany(o => o.SetAsides)
-                .Where(l => l.RecordType == CourtOrders.FieldContactRecord && ids.Contains(l.RecordId)).Select(l => l.RecordId).ToListAsync(cancellationToken))
-            .ToHashSet();
+        var onLines = await db.CourtOrders.AsNoTracking().ReadToDecide(access).Where(o => !o.IsDeleted && CourtOrders.OpenStatuses.Contains(o.Status))
+            .SelectMany(o => o.ScopeLines).Where(l => l.RecordType == CourtOrders.FieldContactRecord && ids.Contains(l.RecordId))
+            .Select(l => l.RecordId).ToListAsync(cancellationToken);
+        var setAside = await db.CourtOrders.AsNoTracking().ReadToDecide(access).Where(o => !o.IsDeleted && CourtOrders.OpenStatuses.Contains(o.Status))
+            .SelectMany(o => o.SetAsides).Where(l => l.RecordType == CourtOrders.FieldContactRecord && ids.Contains(l.RecordId))
+            .Select(l => l.RecordId).ToListAsync(cancellationToken);
+        var named = onLines.Concat(setAside).ToHashSet();
 
         var kept = contacts.Where(c => named.Contains(c.Id)).Select(c => c.RecordNumber).ToList();
         if (kept.Count == 0 && contacts.Count == ids.Count)
@@ -84,15 +85,17 @@ internal static class FieldContactDisposalRules
         .GroupBy(l => l.FieldContactId).ToDictionary(g => g.Key, g => g.First().DisposalId);
 
     /// <summary>
-    /// What was typed about the contacts as everybody is shown it: a victim protected on a report one of them is tied to by the pseudonym,
+    /// What was typed about some of the contacts as everybody is shown it: a victim protected on a report one of them is tied to by the pseudonym,
     /// whoever reads it. What is typed about a disposal outlives the links that would tell, so it is stored like this.
     /// </summary>
-    public static async Task<PseudonymSubstitution> WordsAsync(
+    /// <returns>The words of a disposal, by the contacts it names.</returns>
+    public static async Task<Func<IEnumerable<Guid>, PseudonymSubstitution>> WordsAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> contactIds, CancellationToken cancellationToken)
     {
-        var incidents = (await PrintPseudonyms.IncidentsOfContactsAsync(db, contactIds, cancellationToken)).Values
-            .SelectMany(i => i).Distinct().Cast<Guid?>().ToList();
-        return (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);
+        var incidentsOf = await PrintPseudonyms.IncidentsOfContactsAsync(db, contactIds, cancellationToken);
+        List<Guid?> Of(IEnumerable<Guid> ids) => [.. ids.SelectMany(id => incidentsOf.GetValueOrDefault(id) ?? []).Distinct().Select(i => (Guid?)i)];
+        var pseudonyms = await PrintPseudonyms.LoadAsync(db, Of(contactIds), cancellationToken);
+        return ids => pseudonyms.For(Of(ids));
     }
 
     private static string Named(IReadOnlyList<long> numbers) => numbers.Count == 1

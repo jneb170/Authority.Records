@@ -582,6 +582,22 @@ holding real records, restore the latest backup to a scratch machine on a schedu
 the image against it, check record counts against production and record the date and
 result. That record is contingency-plan evidence in a CJIS audit.
 
+### Disposed field contacts
+
+An agency's records managers dispose of field contacts whose retention has run out (roadmap 1.17 PR 6b): one proposes, another confirms, and what the contacts say of
+anybody is removed for good, from the audit log's entries too. Nothing disposes of a contact by itself. The list of disposals (`GET /api/v1/field-contacts/disposals?view=Confirmed`)
+says who, when, under which schedule item, and which numbers.
+
+**What a disposal does not reach**, and the agency's own retention of these has to:
+- backups made before it, off-host copies and the snapshots `deploy.sh` keeps included, until they are rotated out;
+- files exported, printed or sent before it;
+- what somebody typed into a search of the audit log itself, and what a records manager typed as the disposal's reason (the API says to name nobody).
+
+**After a restore from before a disposal** its contacts are back as they were: expired, on no list, and on the retention queue. The record of the disposal is gone with it, so there is nothing that
+removes them again. Compare the agency's own note of its disposals (or the list from the database that was replaced, if it can still be read) with the queue, and propose them again.
+
+**A roll back past this version** shows the disposed contacts as empty ones, with a number and a day, and no more: an older image does not know that they are disposed of. Nothing is lost by it, and the next roll forward hides them again.
+
 ## Logs and what to look for
 
 - `docker compose logs -f app` and `docker compose logs -f caddy`. Container logs are
