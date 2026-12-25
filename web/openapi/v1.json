@@ -1952,6 +1952,18 @@
         ],
         "type": "object"
       },
+      "AreaRederiveDto": {
+        "properties": {
+          "reports": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reports"
+        ],
+        "type": "object"
+      },
       "AreaVersionDto": {
         "properties": {
           "activatedAtUtc": {
@@ -2042,6 +2054,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "reportsToRederive": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "status": {
@@ -2828,6 +2847,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "arrestNum": {
             "default": "",
@@ -7861,6 +7886,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "atTimeOfName": {
             "oneOf": [
@@ -17728,6 +17759,12 @@
             },
             "type": "array"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
+          },
           "awaitsReview": {
             "type": "boolean"
           },
@@ -20966,6 +21003,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
+          },
           "arrestCount": {
             "format": "int32",
             "type": [
@@ -23741,10 +23784,16 @@
           },
           "connectionId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "connectionName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "contentKeptUntilUtc": {
             "format": "date-time",
@@ -23820,6 +23869,16 @@
           },
           "sentBefore": {
             "type": "boolean"
+          },
+          "stateReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerStateReportDto"
+              }
+            ]
           }
         },
         "required": [
@@ -23889,6 +23948,47 @@
           "pageSize",
           "courtOrdersLeftOut",
           "tellsOfCourtOrders"
+        ],
+        "type": "object"
+      },
+      "InterfaceLedgerSource": {
+        "enum": [
+          "Connections",
+          "StateReports",
+          null
+        ]
+      },
+      "InterfaceLedgerStateReportDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sentOn",
+          "standing",
+          "reports"
         ],
         "type": "object"
       },
@@ -38508,6 +38608,16 @@
               "boolean"
             ]
           },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerSource"
+              }
+            ]
+          },
           "to": {
             "format": "date",
             "type": [
@@ -42927,6 +43037,36 @@
         ],
         "type": "object"
       },
+      "RederiveAreasRequest": {
+        "properties": {
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "fromDate",
+          "toDate",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegionAgencyDto": {
         "properties": {
           "agencyId": {
@@ -44747,6 +44887,58 @@
         },
         "required": [
           "networks"
+        ],
+        "type": "object"
+      },
+      "ReportAreaDto": {
+        "properties": {
+          "areaCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "areaName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layerKind": {
+            "type": "string"
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "retro": {
+            "type": "boolean"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "layerKind",
+          "layerName",
+          "versionId",
+          "effectiveOn",
+          "method",
+          "retro",
+          "areaCode",
+          "areaName"
         ],
         "type": "object"
       },
@@ -50592,6 +50784,149 @@
           "prosecutorOfficeId",
           "custodyStatus",
           "charges"
+        ],
+        "type": "object"
+      },
+      "StateReportCountsDto": {
+        "properties": {
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deleted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "isZeroReport": {
+            "type": "boolean"
+          },
+          "new": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "noAnswer": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "changed",
+          "deleted",
+          "held",
+          "noAnswer",
+          "rejected",
+          "isZeroReport"
+        ],
+        "type": "object"
+      },
+      "StateReportStandingDto": {
+        "properties": {
+          "fileTakenUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "$ref": "#/components/schemas/StateReportStep"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "step",
+          "sentOn",
+          "fileTakenUtc",
+          "problem",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "StateReportStep": {
+        "enum": [
+          "Preparing",
+          "NotPrepared",
+          "NothingToSend",
+          "ToSend",
+          "NotRecorded",
+          "AwaitingState",
+          "Answered"
+        ]
+      },
+      "StateReportsDto": {
+        "properties": {
+          "lastSent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportStandingDto"
+              }
+            ]
+          },
+          "moreUnfinished": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pastDueMonths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unfinished": {
+            "items": {
+              "$ref": "#/components/schemas/StateReportStandingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "unfinished",
+          "moreUnfinished",
+          "lastSent",
+          "pastDueMonths"
         ],
         "type": "object"
       },
@@ -59604,6 +59939,48 @@
         ]
       }
     },
+    "/api/v1/area-layers/{id}/rederive": {
+      "post": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. For a mistake in a boundary file, put right by putting another version in force from a past date: that alone moves no report. fromDate and toDate are the first and last day the reports happened, and reason, required, is up to 500 characters. 202: it is done in the background, within seconds for a few thousand reports, and what each report said before is kept. reports is how many of them you can see; those you cannot are gone over too and not counted. One at a time for a layer (422 area.rederive-waiting); 422 area.rederive-none-in-force when the layer has no boundaries in force yet. Refused in the demo (422 area.rederive-demo). Audited, with the reason.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RederiveAreasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaRederiveDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "summary": "Work out again which area the reports of some days are in, by the boundaries as they are now",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
     "/api/v1/area-layers/{id}/versions": {
       "get": {
         "description": "Needs location.read. Another agency's layer is a 404. The version in force on a day is the latest one put in force whose effectiveOn is not after that day. status is Draft, Active (the one put in force with the latest date) or Superseded; one replaced by another of the same date (replacedByVersionId) is in force on no day. farFromAgency says that its areas lie more than 100 km from the map start the agency has set; false when it has set none.",
@@ -59775,7 +60152,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have: reportsToRederive says how many of those you can see a re-derive would place by this version. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -77910,7 +78287,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why; and one per monthly report to the state (a NIBRS submission), which names no record. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out. source=Connections or StateReports keeps the lines of one store. A line of a monthly report to the state has stateReport, and neither connectionId nor a record: its id is the submission's, atUtc is when it was recorded as sent (or its file taken out, while nobody has recorded that), and from and to find it by the day it was sent on. outcome is NotConfirmed until the state answers anything of it, then Sent, or Refused once it is withdrawn. stateReport.reports, how many reports it holds, is null unless the caller holds nibrs.report.",
         "parameters": [
           {
             "in": "query",
@@ -77971,6 +78348,13 @@
             "name": "sentBefore",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceLedgerSource"
             }
           }
         ],
@@ -78350,6 +78734,27 @@
           }
         },
         "summary": "Process one held or failed message again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/state-reports": {
+      "get": {
+        "description": "Needs interface.read. The agency's NIBRS submissions, which a person sends and no connection does, read from their own store and naming no record. unfinished: those being prepared, that could not be, that have nothing in them to send, that wait to be sent, and that the state has not answered all of; what waits for the state after the others, each the newest first, at most 5 (moreUnfinished counts the rest). lastSent: the one sent last, by the day recorded. pastDueMonths: the months (YYYY-MM) whose due day has passed with none recorded as sent. reports and problem are null unless the caller holds nibrs.report, who may open the submissions themselves at /nibrs/submissions.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateReportsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How the monthly reports to the state stand",
         "tags": [
           "Interfaces"
         ]

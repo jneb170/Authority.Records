@@ -92,6 +92,8 @@ export interface IncidentPropertySectionProps {
   onDraft?: ((hasInput: boolean) => void) | undefined;
   /** On an approved report: whether the user's amendment is open, and whether they may open one. */
   approval?: ApprovalState | undefined;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
 }
 
 export function IncidentPropertySection({
@@ -100,6 +102,7 @@ export function IncidentPropertySection({
   headingId,
   onDraft,
   approval,
+  startAdding = false,
 }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -107,7 +110,7 @@ export function IncidentPropertySection({
   const rules = incidentPropertyRules(incident, user, approval);
   // The items this report has taken into evidence, by item number: an entry shows its tag instead of "Take into evidence".
   const evidence = useReportEvidence('Incident', incident.id);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [addHasInput, setAddHasInput] = useState(false);
   useEffect(() => {
     onDraft?.(addHasInput);

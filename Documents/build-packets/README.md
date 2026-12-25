@@ -105,7 +105,8 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
-Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`.
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PR 1 is built, which deleted its packet.
+Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -123,7 +124,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 6 (PRs 2 to 5 are built), 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 6b (PRs 2 to 5 and 6a are built), 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so is PR 9; its next is PR 6. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
@@ -149,7 +150,7 @@ No unbuilt dependency at `b3c335b`:
   `/api/v1`, so 2a's tests cover the `/admin/picklists` routes too. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
   "name still referred to" check. **1.13 PR 5 (5b) and classic B8** built the same profile sections on the React name
   screen: B8 came first and 5b extended its sections (both built).
-- **1.12 PR 6** stamps areas on field contacts (1.12 D19), since 1.17 PR 4a, which writes them, was built first.
+- **1.12 PR 6a** (built) stamps areas on field contacts (1.12 D19), since 1.17 PR 4a, which writes them, was built first.
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
   after the other, roles and units before the first administrator.
 - **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
@@ -458,14 +459,14 @@ all closed as recommended on 24 December (three answered by the owner, three def
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
-Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865) and PRs 2 to 5 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 5 and 6a are built, which deleted the packets of the first five; the constructor is `internal`, so a location is created through `LocationFactory` only.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | nothing unmerged (PR 5 is built: 5a, then 5b) |
+| [1.12-pr6](1.12-pr6.md) | 6b: reports by area | M to L | Opus `xhigh` | done (6a is built) | 1.12 PR 6a, built |
 | [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 5, built (after 6 in the Progress order) |
 | [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 4 to 7 |
-| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 6 |
+| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 6b |
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 
@@ -520,8 +521,46 @@ Spec `Documents/specs/4.13-record-screens.md`. Not a core item. Fourteen build P
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [4.13-pr1](4.13-pr1.md) | who, what, when and where on an incident, and empty parts folded | M | Opus `high` |  | nothing unmerged |
-| [4.13-pr2](4.13-pr2.md) | the same header on arrests, citations, field contacts and cases | M | Opus `high` |  | 4.13 PR 1 |
+| [4.13-pr2](4.13-pr2.md) | the same header on arrests, citations, field contacts and cases | M | Opus `high` |  | nothing unmerged |
+
+### Post-MVP items 11, 12, 14 and 17
+
+Not core items. No specification yet: the first PR of each item writes a short one from its packet. Rulings:
+[charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
+[records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
+The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17. 12 PR 3 is
+Opus work, after them.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [post-mvp-11-pr1](post-mvp-11-pr1.md) | find a charge by what officers type: shorthand, statute, value, the agency's own order | M | Fable `high` |  | nothing unmerged |
+| [post-mvp-12-pr1](post-mvp-12-pr1.md) | the kind of a narrative, and who wrote it | S to M | Fable `high` |  | nothing unmerged |
+| [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
+| [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
+| [post-mvp-14-pr1](post-mvp-14-pr1.md) | Records checks a report after approval, off by default | M | Fable `high` |  | nothing unmerged |
+| [post-mvp-17-pr1](post-mvp-17-pr1.md) | open records letters | M to L | Fable `high` |  | nothing unmerged |
+| [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |
+
+**What the two lanes share, with each other and with 4.13.** Every one of the seven has a records migration: whichever merges second
+regenerates its own (runbook, "Migrations"), and `web/openapi/v1.json`, and re-applies its lines in the other shared files.
+
+| File | 11 | 12 | 14 | 17 | 4.13 |
+|---|---|---|---|---|---|
+| Records migration snapshot, `IApplicationDbContext.cs`, `AppDbContext.cs`, `CourtOrderStoreCatalog.cs` | yes | yes | yes | yes | PR 8 |
+| `web/openapi/v1.json`, `ApiContracts.cs`, `RequestRolesBaseline.tsv` | yes | yes | yes | yes | PRs 6, 8, 9 |
+| `SettingsCatalog.cs`, `ConfigurationKeys.cs` | no | PR 2, 3 | yes | yes | PR 8 |
+| `AgencyStates.cs` (`StateProfile`, one line each; the rules in files of their own) | yes | PR 2 | no | yes | PR 11 |
+| `RecordOutputs.cs` | no | PR 2 | no | PR 1 | no |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | no | no | yes | no | no |
+| `Configurations/Transfer/` (the configuration file) | yes | no | no | PR 1 | PR 8 |
+| `NarrativesSection.tsx` | no | PR 1 | no | no | PRs 4, 6, 13 |
+| `ArrestScreen.tsx` | no | PR 2, 3 | no | no | PRs 2, 13 |
+| `IncidentScreen.tsx`, `HomeScreen.tsx`, `navigation.tsx` | no | no | yes | no | PRs 4, 5, 6 (the first) |
+| `ChargePicker.tsx` (its props stay) | yes | no | no | no | PRs 6, 10 to 13 use it |
+
+So: 11 and 14 can start together; 12 PR 1 is best merged before 4.13 PR 4 starts or after it merged, not in between; 17 meets nobody on
+the screens. 4.13 PRs 5, 7, 12 and 14 share no file above but `v1.json`, if at all; the list for 4.13 PRs 3 to 14 is from its
+specification, since they have no packets yet.
 
 ### 1.6I AWS platform as code, deployed to development
 
@@ -574,6 +613,14 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [0.134-step5](0.134-step5.md) | drop the old wall-clock columns | L | Opus `xhigh` | 5a, 5b, 5c (three releases) | a deploy the owner asks for, and a snapshot holding the finished backfill; three releases |
+
+## Sources for specifications not yet written
+
+Facts gathered ahead of a specification, so its author spends its time on design. They are not packets: they have no
+files or tests list, and the PR that writes the specification deletes them.
+
+- [4.13 PR 7, entry by type](4.13-pr7-sources.md)
+- [1G.0 PRs 18 and 19, NCIC, TCIC and TLETS](1G.0-pr18-19-sources.md)
 
 ## Not packeted, and why
 

@@ -90,14 +90,14 @@ public static class PermissionCatalog
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
         new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
-        new(Permissions.InterfaceRead, "Interfaces", "See the connections to other systems, their status and history, and the message monitor, without what a message carries"),
+        new(Permissions.InterfaceRead, "Interfaces", "See the connections to other systems, their status and history, the message monitor, and how the monthly reports to the state stand, without what a message carries"),
         new(Permissions.InterfaceConfigure, "Interfaces", "Set up connections to other systems and change their details, agreements, mappings, crosswalks, rules and settings, as drafts"),
         new(Permissions.InterfaceActivate, "Interfaces", "Turn a connection on, pause it or retire it, and put a mapping or a rule live"),
         new(Permissions.InterfaceKeys, "Interfaces", "Make, replace and revoke the keys other systems use, and set stored secrets; a key is shown once"),
         new(Permissions.InterfaceReview, "Interfaces", "Work the review queue of what other systems sent; accepting also needs the record's own permission"),
         new(Permissions.InterfaceReplay, "Interfaces", "Process a received message again, or send a message again"),
         new(Permissions.InterfaceContent, "Interfaces", "Open what a message carried, for records you may see; each open is logged"),
-        new(Permissions.InterfaceAudit, "Interfaces", "See and print what left the agency through its interfaces, and what was held back and why"),
+        new(Permissions.InterfaceAudit, "Interfaces", "See and print what left the agency through its interfaces and which monthly reports went to the state, and what was held back and why"),
         new(Permissions.CallRead, "Calls for service", "See the calls for service dispatch sent, and start a report from a call"),
         new(Permissions.CallRemarks, "Calls for service", "See a call's remarks and its caller, on the call's own page; each view is logged"),
 

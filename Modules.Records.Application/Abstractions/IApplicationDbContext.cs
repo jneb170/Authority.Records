@@ -121,6 +121,18 @@ public interface IApplicationDbContext
 
     /// <summary>The saved locations whose areas are to be worked out again; ids only, deleted once they are.</summary>
     DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>
+    /// The area of each layer a report is in (roadmap 1.12, D19), written by <c>ReportAreaStamper</c> alone. It says where the report happened,
+    /// so it is read only by the id of a report that the reader was found to see (D20).
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStamp> ReportAreaStamps => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>What stamps said before a re-derive changed them (roadmap 1.12, D22), read as they are.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory> ReportAreaStampHistory => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>The passes that gave an agency's reports their areas: the first of each layer, and the re-derives asked for.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaStampRun> AreaStampRuns => throw new NotSupportedException("This context has no area layers.");
     /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
@@ -372,6 +384,17 @@ public interface IApplicationDbContext
     /// </summary>
     void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
         throw new NotSupportedException("This context cannot copy values.");
+
+    /// <summary>
+    /// Saves, in a transaction of its own, what <paramref name="stage"/> stages of these reports' areas (roadmap 1.12, D19). Until it ends, a
+    /// save that moves one of them waits to write its areas, and nothing removes one. What <paramref name="stage"/> reads is therefore what
+    /// stands, whichever of the two came first.
+    /// </summary>
+    /// <param name="stage">Given those of the reports that are there and that no court order holds: one it keeps is left out as one it removes.</param>
+    Task SaveReportAreasAsync(
+        IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports,
+        Func<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>, CancellationToken, Task> stage, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This context has no area layers.");
 
     /// <summary>Stops tracking every entity this context holds: a long-running worker's context between its steps.</summary>
     void DetachAllTracked() => throw new NotSupportedException("This context cannot detach everything.");

@@ -100,7 +100,18 @@ public static class AreaApiEndpoints
             .WithDescription(Changes + "Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, "
                 + "409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 "
                 + "area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 "
-                + "concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.");
+                + "concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have: reportsToRederive says how many of those you can see a re-derive would place by this version. Audited.");
+
+        layers.MapPost("/{id:guid}/rederive", async (Guid id, RederiveAreasRequest request, ISender sender, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await sender.Send(new RederiveAreaStampsCommand(id, request.FromDate, request.ToDate, request.Reason), ct)))
+            .Produces<AreaRederiveDto>(StatusCodes.Status202Accepted)
+            .WithSummary("Work out again which area the reports of some days are in, by the boundaries as they are now")
+            .WithDescription(Changes + "For a mistake in a boundary file, put right by putting another version in force from a past date: that alone moves no report. "
+                + "fromDate and toDate are the first and last day the reports happened, and reason, required, is up to "
+                + $"{AreaStampRun.ReasonMaxLength} characters. 202: it is done in the background, within seconds for a few thousand reports, and what each "
+                + "report said before is kept. reports is how many of them you can see; those you cannot are gone over too and not counted. One at a time "
+                + "for a layer (422 area.rederive-waiting); 422 area.rederive-none-in-force when the layer has no boundaries in force yet. Refused in the demo "
+                + "(422 area.rederive-demo). Audited, with the reason.");
 
         layers.MapDelete("/{id:guid}/versions/{versionId:guid}", async (Guid id, Guid versionId, ISender sender, CancellationToken ct) =>
             {
@@ -186,6 +197,9 @@ public static class AreaApiEndpoints
         static IResult TooLarge() => ApiProblems.FileRefused(StatusCodes.Status413PayloadTooLarge, ApiProblems.TooLargeCode, "Too large",
             $"A boundary file is at most {AreaFileLimits.MaxMegabytes} MB.");
     }
+
+    /// <summary>The days whose reports are gone over, and why.</summary>
+    public sealed record RederiveAreasRequest(DateOnly? FromDate, DateOnly? ToDate, string? Reason);
 
     /// <summary>The body of <c>POST /area-layers</c>.</summary>
     public sealed record SaveAreaLayerRequest(string? Kind, string? Name, Guid? ParentLayerId, bool UsableInPublicOutputs = false);

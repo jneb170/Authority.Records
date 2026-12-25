@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 
@@ -32,6 +34,10 @@ public sealed class GetArrestByRecordNumberHandler : IRequestHandler<GetArrestBy
 
         var arrest = (await ArrestDtoMapper.ToDtosAsync([rm], _dbContext, _currentUser, cancellationToken)).Single();
         // Post-MVP item 1, PR 2: the arrest's officers of record.
-        return arrest with { Officers = await OfficersOfRecordReader.ForArrestAsync(_dbContext, arrest.Id, cancellationToken) };
+        return arrest with
+        {
+            Officers = await OfficersOfRecordReader.ForArrestAsync(_dbContext, arrest.Id, cancellationToken),
+            Areas = await ReportAreaReader.OfReportAsync(_dbContext, RestrictableRecordTypes.Arrest, arrest.Id, cancellationToken),
+        };
     }
 }
