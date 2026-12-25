@@ -1,5 +1,6 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -180,6 +181,11 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
     [InlineData("an initial")]
     [InlineData("a nickname")]
     [InlineData("a first name that sounds the same")]
+    [InlineData("a first name that sounds the same but for its first letter")]
+    [InlineData("her first name is part of the other's")]
+    [InlineData("a first name with a letter that A to Z do not have")]
+    [InlineData("a first name nobody knew")]
+    [InlineData("a surname for somebody nobody knew")]
     [InlineData("her first name is the other's surname")]
     [InlineData("the other's date of birth is unknown")]
     [InlineData("the victim's date of birth is unknown")]
@@ -187,11 +193,18 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
     [InlineData("the same social security number")]
     [InlineData("the same FBI number")]
     [InlineData("the victim's FBI number, typed on the arrest")]
+    [InlineData("the FBI number of a record merged into the victim's")]
+    [InlineData("the same local number")]
+    [InlineData("the victim's date of birth on the other's entry")]
+    [InlineData("the other's first name on another report's entry of the victim")]
+    [InlineData("a field contact has the victim by the other's name")]
     [InlineData("merged since")]
     [InlineData("renamed since")]
     [InlineData("an unidentified person")]
+    [InlineData("the victim is an unidentified person")]
     [InlineData("an alias of the victim's")]
     [InlineData("a second record of the same name, not told apart")]
+    [InlineData("a third person like both of them")]
     [InlineData("a former name of another victim's")]
     public async Task A_name_that_could_be_the_victims_own_stays_withheld_as_hers(string because)
     {
@@ -205,18 +218,28 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
             case "an initial": middle = "A."; break;
             case "a nickname": first = "Peg"; break;
             case "a first name that sounds the same": first = "Alima"; break;
+            case "a first name that sounds the same but for its first letter": first = "Elma"; break;
+            case "her first name is part of the other's": first = "Palma"; break;
+            case "a first name with a letter that A to Z do not have": first = "\u0141ucja"; break;
+            case "a first name nobody knew": first = "Fnu"; break;
+            case "a surname for somebody nobody knew": last = "Doe"; break;
             case "her first name is the other's surname": last = "Alma"; break;
             case "the other's date of birth is unknown": born = null; break;
             case "a slip of the keys in the date of birth": born = new DateTime(1980, 1, 6); break;
             case "the same social security number": ssn = "123-45-6789"; break;
-            case "the same FBI number" or "the victim's FBI number, typed on the arrest": fbi = "123456AB7"; break;
+            case "the same FBI number" or "the victim's FBI number, typed on the arrest" or "the FBI number of a record merged into the victim's": fbi = "123456AB7"; break;
         }
         await Send(new AddNicknameCommand("Alma", "Peg"));
-        var victim = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn, fbi: fbi, ssn: ssn?.Replace("-", "", StringComparison.Ordinal));
+        var isOnMerged = because == "the FBI number of a record merged into the victim's";
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn, fbi: isOnMerged ? null : fbi, ssn: ssn?.Replace("-", "", StringComparison.Ordinal));
         if (because == "an alias of the victim's")
             await Send(new SaveNameAliasCommand(victim, null, null, "Elsewhere", "Walt", null));
-        var report = await ReportAsync($"{first} {last} is Alma Pseudovictim.", victim);
-        var other = await NewNameAsync(last, first, middle, born, ssn, because == "the same FBI number" ? fbi : null, isUnidentified: because == "an unidentified person");
+        if (isOnMerged)
+            await Send(new MergeNamesCommand(victim, await CreateNameAsync("Formerly", "Alma", VictimBorn, fbi: fbi), [], "Same person: fingerprints match"));
+        var report = await ReportAsync($"{first} {last}, 512-555-0199, is Alma Pseudovictim.", victim);
+        var other = await NewNameAsync(last, first, middle, born, ssn, isOnMerged || because == "the same FBI number" ? fbi : null, isUnidentified: because == "an unidentified person");
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(n => n.SetProperty(x => x.PrimaryPhone, "512-555-0199"));
         if (because != "not on the report")
             await OnReportAsync(report.IncidentId, other, "Suspect");
         var arrestId = await CorrectedAsync(report, other);
@@ -232,6 +255,30 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
                 case "the victim's FBI number, typed on the arrest":
                     await db.ArrestNameSnapshots.Where(s => s.ArrestId == arrestId).ExecuteUpdateAsync(s => s.SetProperty(x => x.FbiNumber, "123456-AB7"));
                     break;
+                case "the same local number":
+                    await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.LocalNumber, "L-7741"));
+                    await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(n => n.SetProperty(x => x.LocalNumber, "L7741"));
+                    break;
+                case "the victim's date of birth on the other's entry":
+                    await db.NameInvolvements.Where(i => i.NameId == other).ExecuteUpdateAsync(i => i.SetProperty(x => x.Snapshot!.DateOfBirth, VictimBorn));
+                    break;
+                case "the other's first name on another report's entry of the victim":
+                    var elsewhere = await OnReportAsync(await CreateIncidentAsync(number: NextIncidentNumber("26-CAP")), victim, "Witness");
+                    await db.NameInvolvements.Where(i => i.Id == elsewhere).ExecuteUpdateAsync(i => i.SetProperty(x => x.Snapshot!.FirstName, "Walt"));
+                    break;
+                case "a field contact has the victim by the other's name":
+                    var named = TestFieldContacts.Named(await db.Names.AsNoTracking().SingleAsync(n => n.Id == other), UserA) with { NameId = victim };
+                    db.FieldContacts.Add(TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync("Main St"), UserA, named));
+                    await db.SaveChangesAsync();
+                    break;
+                case "the victim is an unidentified person":
+                    await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.IsUnidentified, true));
+                    break;
+                case "a third person like both of them":
+                    var third = await NewNameAsync("Thirdly", "Waltraud", "Alma", new DateTime(1955, 12, 30), null, null, isUnidentified: false);
+                    await OnReportAsync(report.IncidentId, third, "Witness");
+                    await CorrectedAsync(report, third, NameLinkRecordTypes.Citation);
+                    break;
                 case "a former name of another victim's":
                     var second = await OnReportAsync(report.IncidentId, await CreateNameAsync("Secondly", "Rhea", born), "Victim");
                     await Send(new RecordVictimPseudonymCommand(second, "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
@@ -241,7 +288,8 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
                     break;
             }
 
-        Assert.Equal("[A.B.] is [A.B.].", await NarrativeAsync(report.IncidentId));
+        // The phone is on the copy and the other's record only: withheld while the copy counts as hers, even where the name is hers by another record too.
+        Assert.Equal($"[A.B.], {PseudonymText.Withheld}, is [A.B.].", await NarrativeAsync(report.IncidentId));
         Assert.Contains("A.B. (pseudonym)", Printed(await Send(new PrintArrestReportCommand(arrestId))));
     }
 
@@ -262,6 +310,25 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
 
         Assert.Equal($"Walt Elsewhere, born 11/24/1973, 512-555-0199, struck her. She is at {PseudonymText.Withheld}, born {PseudonymText.Withheld}.",
             await NarrativeAsync(report.IncidentId));
+    }
+
+    /// <summary>He was arrested in her place on two reports, and both arrests were corrected: what the one copied of him says nothing of her on the other.</summary>
+    [Fact]
+    public async Task Somebody_arrested_by_mistake_on_two_reports_is_shown_on_both()
+    {
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        var suspect = await CreateNameAsync("Elsewhere", "Walt", OtherBorn);
+        var reports = new List<Report>();
+        for (var i = 0; i < 2; i++)
+        {
+            var report = await ReportAsync("Walt Elsewhere struck Alma Pseudovictim.", victim);
+            await OnReportAsync(report.IncidentId, suspect, "Suspect");
+            await CorrectedAsync(report, suspect);
+            reports.Add(report);
+        }
+
+        foreach (var report in reports)
+            Assert.Equal("Walt Elsewhere struck [A.B.].", await NarrativeAsync(report.IncidentId));
     }
 
     /// <summary>The report has the other person only by an arrest of their own; one that is held for a court order or sealed does not say that it has them.</summary>

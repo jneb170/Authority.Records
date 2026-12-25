@@ -215,7 +215,7 @@ internal sealed class PrintPseudonyms
         }
 
         // Whom the copies were made from, on the arrests and citations that name a victim now and named somebody else before.
-        var corrected = await CorrectedCopies.LoadAsync(db, pseudonyms[0].JurisdictionId,
+        var corrected = await CorrectedCopies.LoadAsync(db, pseudonyms[0].JurisdictionId, victimPeople,
             onRecords.Values.SelectMany(r => r).Where(r => r.NameId is { } id && victimPeople.Contains(Person(id))).Select(r => (r.NameId, r.Copy)), cancellationToken);
         // A record held for a court order or sealed says of nobody that the report has them.
         var closed = new HashSet<Guid>();
@@ -288,9 +288,7 @@ internal sealed class PrintPseudonyms
             var onReport = involvements.Where(x => x.OwnerId == incident.Key && x.Live).Select(x => (Guid?)x.NameId)
                 .Concat(onRecords[incident.Key].Where(r => r.Live && !closed.Contains(r.Id)).Select(r => r.NameId)).OfType<Guid>().Select(Person).ToHashSet();
             var ofOthers = corrected.OfOthers(found.Select(v => new CorrectedCopies.ProtectedPerson(v.Person,
-                    new([.. v.Names], [.. v.Births], names.GetValueOrDefault(v.Person)?.Numbers ?? [], names.GetValueOrDefault(v.Person)?.IsUnidentified ?? false),
-                    onRecords[incident.Key].Where(r => r.Copy is not null && r.NameId is { } id && Person(id) == v.Person).Select(r => (r.Id, r.Copy!)).ToList())).ToList(),
-                Person, onReport);
+                onRecords[incident.Key].Where(r => r.Copy is not null && r.NameId is { } id && Person(id) == v.Person).Select(r => (r.Id, r.Copy!)).ToList())).ToList(), onReport);
             var ofRecords = new List<(Guid? Of, ReleaseDecideReads.SnapshotFacts Copy, bool IsNamed, bool Live)>();
             foreach (var record in onRecords[incident.Key])
             {
@@ -634,7 +632,7 @@ internal sealed class PrintPseudonyms
     };
 
     /// <summary>Words that stand in the place of a name nobody knows yet ("Baby Girl", "Unknown Male").</summary>
-    private static readonly IReadOnlySet<string> PlaceholderWords = new HashSet<string>(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> PlaceholderWords = new HashSet<string>(StringComparer.Ordinal)
     {
         "BABY", "BOY", "GIRL", "INFANT", "NEWBORN", "CHILD", "JUVENILE", "ADULT", "MALE", "FEMALE", "MAN", "WOMAN", "PERSON", "SUBJECT", "VICTIM",
         "UNKNOWN", "UNIDENTIFIED",

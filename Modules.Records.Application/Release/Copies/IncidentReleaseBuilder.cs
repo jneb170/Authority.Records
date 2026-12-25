@@ -1215,18 +1215,16 @@ internal sealed class ReleaseProtections
         // the copy of whoever the record names, too.
         var ofVictims = ofRecords.Where(r => r.Copy is not null && r.NameId is { } id && guardOf.GetValueOrDefault(Person(id)) == Guard.Pseudonym)
             .ToLookup(r => Person(r.NameId!.Value), r => (r.Id, r.NameId, r.Copy));
-        var corrected = await CorrectedCopies.LoadAsync(db, incident.JurisdictionId, ofVictims.SelectMany(v => v).Select(r => (r.NameId, r.Copy)), cancellationToken);
-        var present = involvements.Select(x => x.NameId).Concat(onRecords.Where(x => standing.Contains(x.OwnerId)).Select(x => x.NameId))
-            .Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>()).Select(Person).Except(ofHeld).ToHashSet();
-        var ofOthers = corrected.OfOthers(guardOf.Where(g => g.Value != Guard.None).Select(g =>
-        {
-            var records = ofVictims[g.Key].Select(r => (r.Id, r.Copy!)).ToList();
-            var (known, name) = (NamedWithout(g.Key, records.Select(r => r.Id).ToHashSet()), names.GetValueOrDefault(g.Key));
-            return new CorrectedCopies.ProtectedPerson(g.Key, new(known.Names, known.Births, name?.Numbers ?? [], name?.IsUnidentified ?? false), records);
-        }).ToList(), Person, present);
+        var guardedPeople = guardOf.Where(g => g.Value != Guard.None).Select(g => g.Key).ToList();
+        var corrected = await CorrectedCopies.LoadAsync(db, incident.JurisdictionId, guardedPeople, ofVictims.SelectMany(v => v).Select(r => (r.NameId, r.Copy)), cancellationToken);
+        // Somebody only listed on an arrest or a citation is not enough, as on the prints.
+        var present = involvements.Select(x => x.NameId).Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>())
+            .Select(Person).Except(ofHeld).ToHashSet();
+        var ofOthers = corrected.OfOthers(guardedPeople.Select(person =>
+            new CorrectedCopies.ProtectedPerson(person, ofVictims[person].Select(r => (r.Id, r.Copy!)).ToList())).ToList(), present);
         var copiesOfOthers = ofOthers.Keys.ToHashSet();
 
-        var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => NamedWithout(g.Key, copiesOfOthers)).ToList();
+        var guarded = guardedPeople.Select(person => NamedWithout(person, copiesOfOthers)).ToList();
         IEnumerable<NamedPerson> Others(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
             entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
                 .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())

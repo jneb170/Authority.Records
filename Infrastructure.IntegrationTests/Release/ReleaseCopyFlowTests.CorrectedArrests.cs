@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -128,6 +129,35 @@ public sealed partial class ReleaseCopyFlowTests
 
         Assert.EndsWith(", born [?], [?], struck her.", printed);
         Assert.DoesNotContain("Elsewhere", printed);
+    }
+
+    /// <summary>The second record is on the arrest as another person, and not on the report: the report does not have anybody of that name.</summary>
+    [Fact]
+    public async Task Somebody_only_listed_on_the_arrest_is_not_somebody_the_report_has()
+    {
+        var report = await VictimReportAsync("Walta Maidenly is Alma Pseudovictim now. Ms. Maidenly called.");
+        var second = await CreateNameAsync("Maidenly", "Walta", OtherBorn);
+        await CorrectToVictimAsync(report, second);
+        await using var db = CreateDb();
+        var arrestId = await db.Arrests.Select(a => a.Id).SingleAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, second, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+
+        Assert.Equal("[A.B.] is [A.B.] now. Ms. [A.B.] called.", await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>Her entry on the report was first made of the other person too, and has been taken off: the report itself says she went by that name.</summary>
+    [Fact]
+    public async Task A_name_an_entry_of_hers_had_before_it_was_taken_off_stays_withheld_as_hers()
+    {
+        var report = await VictimReportAsync("Walta Maidenly is Alma Pseudovictim now. Ms. Maidenly called.", ("Maidenly", "Walta", OtherBorn, "Suspect"));
+        await CorrectToVictimAsync(report, await NameOfAsync(report.People[1]));
+        await using var db = CreateDb();
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, await NameOfAsync(report.People[0]),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await db.NameInvolvements.Where(i => i.Id == entry).ExecuteUpdateAsync(i => i.SetProperty(x => x.Snapshot!.FirstName, "Walta")
+            .SetProperty(x => x.Snapshot!.LastOrBusinessName, "Maidenly").SetProperty(x => x.UnlinkedAtUtc, DateTime.UtcNow));
+
+        Assert.Equal("[A.B.] is [A.B.] now. Ms. [A.B.] called.", await PrintedNarrativeAsync(await CopyAsync(report)));
     }
 
     /// <summary>
