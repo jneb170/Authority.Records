@@ -104,6 +104,7 @@ public static class PicklistTypes
     // Master Location Index (phase 3)
     public const string PremiseType      = "PremiseType";      // NIBRS DE 9 Location Type
     public const string CoordinateSource = "CoordinateSource"; // Geocoder, GPS, manual pin
+    public const string PremiseHazard    = "PremiseHazard";    // Kinds of hazard note: dog, gate code, weapons history, ...
 
     // Master Vehicle Index (phase 4)
     public const string VehicleColor      = "VehicleColor";      // NCIC VCO
@@ -200,6 +201,7 @@ public static class PicklistTypes
         ScarMarkTattooLocation,
         PremiseType,
         CoordinateSource,
+        PremiseHazard,
         VehicleColor,
         VehicleMake,
         VehicleStyle,

@@ -144,6 +144,12 @@ public static class AuditSubjects
     /// <summary>A call for service from dispatch (roadmap 1G.0, D11), by its id.</summary>
     public const string CallForService = "CallForService";
 
+    /// <summary>
+    /// One agency's hazard note on a place (roadmap 1.12, D17), by its id: the record type its change rows carry, with the location in their
+    /// payload. A request names the location, so this is not in <see cref="All"/>.
+    /// </summary>
+    public const string PremiseNote = "PremiseNote";
+
     /// <summary>An entry of the audit trail itself: what a <see cref="IntegrityActions.Redaction"/> row is about.</summary>
     public const string AuditEntry = "AuditEntry";
 

@@ -401,6 +401,8 @@ public static class CourtOrderStoreCatalog
         Row("LocationPlaceNames", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
         // Which beat or district each agency's map puts it in (1.12, D18, D30): worked out from the place, never from a report.
         Row("LocationAreaAssignments", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
+        // An agency's hazard notes on it (1.12, D17, D30): about the premises, so a note stays, without the report it was learned from.
+        Row("PremiseNotes", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
         new("PropertyItems", CourtOrderStoreClass.Index),
         Row("Vehicles", CourtOrderStoreClass.Index).Empties("CreatedFromOwnerId", "CreatedFromOwnerType", Reports),
         Row("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),

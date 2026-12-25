@@ -207,6 +207,8 @@ internal static partial class DemoDataset
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            // Two hazard notes on places, one due for review (roadmap 1.12 PR 7).
+            await DemoPremiseNotes.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Patrol's field contacts, one of them the stop a seeded citation was written on (roadmap 1.17 PR 4b).
@@ -264,6 +266,8 @@ internal static partial class DemoDataset
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            // Two hazard notes on places, one due for review (roadmap 1.12 PR 7).
+            await DemoPremiseNotes.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             // The reports' files too (roadmap 1.8 PR 8b): a report waiting for review or approved takes none outside an amendment.
             await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await seeder.FinishAsync();

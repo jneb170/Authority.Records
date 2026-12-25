@@ -77,6 +77,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.ScarMarkTattooLocation => "NCIC scar, mark and tattoo body location codes. Enter from the NCIC Code Manual: NCIC SMT codes combine type and location, so there is no table to load.",
         PicklistTypes.PremiseType => "NIBRS location type codes (data element 9).",
         PicklistTypes.CoordinateSource => "Where a location's coordinates came from: geocoder, GPS or a manual pin.",
+        PicklistTypes.PremiseHazard => "Kinds of hazard note on a place: officer safety, weapons history, dog, hazardous materials, medical, access or gate code. A place's notes are listed in this order.",
         PicklistTypes.VehicleColor => "NCIC vehicle color codes (VCO).",
         PicklistTypes.VehicleMake => "NCIC vehicle make codes (VMA). Load them from the NCIC code table on the list's page.",
         PicklistTypes.VehicleStyle => "NCIC vehicle style codes (VST). Load them from the NCIC code table on the list's page.",
@@ -123,7 +124,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.NameAddressType or PicklistTypes.ScarMarkTattooType or PicklistTypes.ScarMarkTattooLocation
             => "mni",
         PicklistTypes.Direction or PicklistTypes.StreetType or PicklistTypes.Country
-            or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource
+            or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource or PicklistTypes.PremiseHazard
             => "mli",
         PicklistTypes.NameInvolvementRole or PicklistTypes.LocationInvolvementRole
             or PicklistTypes.VehicleInvolvementRole

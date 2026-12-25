@@ -47,6 +47,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -89,6 +90,7 @@ using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Api;
 using Modules.Records.UI.Demo;
@@ -1055,6 +1057,42 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         }
 
         output.WriteLine($"Property, review, name-index and unpaged lists: {runs} queries.");
+    }
+
+    /// <summary>The hazard notes of a place (roadmap 1.12 PR 7a): the demo's own, one reviewed, one removed, and one that another agency shares.</summary>
+    [PostgresFact]
+    public async Task TheHazardNotesOfAPlace_AreReadReviewedAndRemoved_WithThoseAnotherAgencyShares()
+    {
+        var yard = await ReadAsync(db => db.PremiseNotes.IgnoreQueryFilters().Where(n => n.CategoryCode == "AccessCode")
+            .Select(n => new { n.LocationId, n.JurisdictionId, n.AgencyId }).SingleAsync());
+        var neighbor = Guid.NewGuid();
+        await InApiScopeAsync(AdminEmail, async services =>
+        {
+            await using var db = services.GetRequiredService<AppDbContext>();
+            db.AgencyConfigurations.Add(new AgencyConfiguration(yard.JurisdictionId, neighbor, ConfigurationKeys.PremiseNotesSharedInJurisdiction, "On"));
+            db.PremiseNotes.Add(new PremiseNote(yard.JurisdictionId, neighbor, yard.LocationId, "Dog", "Guard dog at night", PremiseNoteSources.Report,
+                new SourceReport(InvolvementOwnerTypes.Incident, Guid.NewGuid()), DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6), Guid.NewGuid()));
+            return await db.SaveChangesAsync();
+        });
+
+        var read = (await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!;
+        var due = Assert.Single(read.Notes);
+        Assert.Equal(PremiseNoteStates.DueForReview, due.State);
+        Assert.Equal("Guard dog at night", Assert.Single(read.Shared).Remarks);
+
+        await SendAsync(AdminEmail, new ChangePremiseNoteCommand(yard.LocationId, due.Id, due.CategoryCode, due.Remarks, due.Version));
+        var reviewed = Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
+        Assert.Equal(PremiseNoteStates.Current, reviewed.State);
+        await SendAsync(AdminEmail, new RemovePremiseNoteCommand(yard.LocationId, due.Id, "The gate was taken out", reviewed.Version));
+        Assert.Empty((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
+        Assert.Equal(PremiseNoteStates.Removed, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId, IncludePast: true)))!.Notes).State);
+
+        // One learned from a citation asks which of its incidents are sealed.
+        var citation = await ReadAsync(db => db.Citations.IgnoreQueryFilters().Where(c => c.AgencyId == yard.AgencyId && !c.IsDeleted)
+            .OrderBy(c => c.RecordNumber).Select(c => c.Id).FirstAsync());
+        await SendAsync(AdminEmail, new WritePremiseNoteCommand(
+            yard.LocationId, "Other", "Forklifts at the gate", PremiseNoteSources.Report, InvolvementOwnerTypes.Citation, citation));
+        Assert.Equal(citation, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes).SourceOwnerId);
     }
 
     /// <summary>An evidence technician in the demo agency (roadmap 1.11): accepts and checks out the item the evidence sweep takes in.</summary>

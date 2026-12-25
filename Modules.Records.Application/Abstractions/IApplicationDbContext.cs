@@ -38,6 +38,12 @@ public interface IApplicationDbContext
 
     /// <summary>The names each location is known by (roadmap 1.12, D6), the jurisdiction's; read with the location, whose first name is a column.</summary>
     DbSet<LocationPlaceName> LocationPlaceNames { get; }
+
+    /// <summary>
+    /// Each agency's hazard notes on places (roadmap 1.12, D17), behind the agency filter. Another agency's are read through
+    /// <see cref="Locations.PremiseNotes.SharedPremiseNotes"/> alone, which asks what that agency shares.
+    /// </summary>
+    DbSet<PremiseNote> PremiseNotes { get; }
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }

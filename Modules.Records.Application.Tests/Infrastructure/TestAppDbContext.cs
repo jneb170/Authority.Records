@@ -20,6 +20,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<Location>          Locations          { get; set; } = null!;
     public DbSet<LocationPlaceName> LocationPlaceNames { get; set; } = null!;
+    public DbSet<PremiseNote> PremiseNotes { get; set; } = null!;
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
     public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
     public DbSet<PropertyItem> PropertyItems { get; set; } = null!;

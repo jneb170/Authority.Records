@@ -353,6 +353,28 @@ public static class ConfigurationKeys
     public const string LocationDuplicateOnCreate = "LocationDuplicateOnCreate";
 
     /// <summary>
+    /// How many months after a hazard note on a place was written, or last reviewed, its next review is due (roadmap 1.12, D17): 1 to
+    /// <see cref="MaxPremiseNoteReviewMonths"/>. The day is set when the note is written or reviewed, so a change of this counts from then on.
+    /// </summary>
+    public const string PremiseNoteReviewMonths = "PremiseNoteReviewMonths";
+    public const int DefaultPremiseNoteReviewMonths = 12;
+    public const int MaxPremiseNoteReviewMonths = 36;
+
+    /// <summary>
+    /// How many days after its review day a hazard note that nobody reviewed is still shown, marked as due (roadmap 1.12, D17): 0 to
+    /// <see cref="MaxPremiseNoteLapseDays"/>. Then it is out of view, and kept.
+    /// </summary>
+    public const string PremiseNoteLapseDays = "PremiseNoteLapseDays";
+    public const int DefaultPremiseNoteLapseDays = 90;
+    public const int MaxPremiseNoteLapseDays = 365;
+
+    /// <summary>
+    /// "On" or "Off" (default): whether the jurisdiction's other agencies see this agency's hazard notes on the places they share (roadmap 1.12,
+    /// D17; the owner's decision of 7 December 2026). They never see who wrote one or the report it was learned from.
+    /// </summary>
+    public const string PremiseNotesSharedInJurisdiction = "PremiseNotesSharedInJurisdiction";
+
+    /// <summary>
     /// How many months after its last review (or after it was recorded, when never reviewed) an organization's contact is
     /// shown as due for review (roadmap 1.13, D13, owner decision 7): a whole number from 0 to
     /// <see cref="MaxOrganizationContactReviewMonths"/>, 0 for never. A due contact is shown, never hidden. Worked out with the

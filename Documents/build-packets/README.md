@@ -463,7 +463,7 @@ Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PRs 2 to 6, built |
+| [1.12-pr7](1.12-pr7.md) | 7b: verification and the review queue (7a, hazard notes, is built) | M | Opus `xhigh` | 7a built | 1.12 PRs 2 to 7a, built |
 | [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 4 to 7 |
 | [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PRs 5 and 6, built |
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9 |

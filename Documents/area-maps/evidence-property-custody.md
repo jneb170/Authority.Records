@@ -46,8 +46,8 @@ Under `Modules.Records.Domain/`:
 | `DomainEvents/EvidenceHoldDomainEvents.cs` | 7-41 | `EvidenceHoldPlacedDomainEvent` (8), `EvidenceHoldLiftedDomainEvent` (20), `EvidenceDerivedHoldReleasedDomainEvent` (35) | PR 4a: ids, the tag and the reason's code; never the court, a number, a date or a typed word. |
 | `DomainEvents/EvidenceDispositionDomainEvents.cs` | 1-50 | `EvidenceDispositionChanges` (1), `EvidenceDispositionChangedDomainEvent` (42) | PR 5a-1: the act, the kind and the items' ids; never a typed word, the prosecutor, the party or that an order is the basis. |
 | `DomainEvents/DigitalEvidenceReferenceChangedDomainEvent.cs` | 4-25 | `DigitalEvidenceReferenceChanges` (4), `DigitalEvidenceReferenceChangedDomainEvent` (17) | Added or withdrawn: the incident, the system and what it shows; never the id, the hash or the reason. |
-| `Common/ConfigurationKeys.cs` | 385-486 | `EvidenceTagFormat` (391), `EvidenceCategoryClasses` (426), `EvidenceRetentionRules` (434), `EvidenceIntakeWitnessPending` (453), `EvidenceFormerStates` (472), `DigitalEvidenceLinkTemplates` (485) | The ten setting keys, and the six only the application writes (D27, PRs 4b and 5a-1). |
-| `Common/PicklistTypes.cs` | 142-147 | `EvidenceCategory` (144), `EvidenceCheckoutPurpose` (147) | Seven picklists, two of them digital evidence's; defaults in `Common/PicklistDefaults.Evidence.cs`. |
+| `Common/ConfigurationKeys.cs` | 407-508 | `EvidenceTagFormat` (413), `EvidenceCategoryClasses` (448), `EvidenceRetentionRules` (456), `EvidenceIntakeWitnessPending` (475), `EvidenceFormerStates` (494), `DigitalEvidenceLinkTemplates` (507) | The ten setting keys, and the six only the application writes (D27, PRs 4b and 5a-1). |
+| `Common/PicklistTypes.cs` | 143-148 | `EvidenceCategory` (145), `EvidenceCheckoutPurpose` (148) | Seven picklists, two of them digital evidence's; defaults in `Common/PicklistDefaults.Evidence.cs`. |
 | `Entities/ReportPropertySnapshot.cs` | 11-105 | `Of` (52), `Copy` (105) | 1.10: the item as a report recorded it; D4's intake copy. |
 
 Under `Modules.Records.Application/`:
@@ -93,7 +93,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-353 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (317) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 1007-1218 | `EvidenceTagSource` (1010), `EvidenceCategoryClasses` (1092), `EvidenceRetentionRules` (1127), `DigitalEvidenceLinkTemplates` (1201) | The ten declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 1053-1264 | `EvidenceTagSource` (1056), `EvidenceCategoryClasses` (1138), `EvidenceRetentionRules` (1173), `DigitalEvidenceLinkTemplates` (1247) | The ten declarations. |
 | `Configurations/Settings/SettingWaits.cs` | 13-275 | `WaitingChange` (13), `FormerState` (34), `SettingWaits` (74), `Read` (115), `Plan` (157), `PlanTogether` (178), `Refusal` (193), `SaveAsync` (203) | PR 4b (D27): the 30 days a loosening waits, for the set, reset, delete and import paths. A setting opts in with `SettingDefinition.Loosening`; `AgencySettings` takes a change whose time has come, on read. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 

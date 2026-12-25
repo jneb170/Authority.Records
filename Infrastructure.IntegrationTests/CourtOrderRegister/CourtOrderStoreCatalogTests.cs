@@ -96,6 +96,7 @@ public sealed class CourtOrderStoreCatalogTests
             "CaseSolvabilityAssessments.Factors", // codes
             "NibrsReportStates.AcceptedProjection", // the stated report, deleted whole (D24)
             "VehicleStatusEntries.Remarks", "VehicleStatusEntries.RemovedReason", "Vehicles.Features", // about the vehicle
+            "PremiseNotes.Remarks", "PremiseNotes.RemovedReason", // about the premises: an agency's hazard note on a place, which names no person
             "Locations.Address", "Locations.Comments", "Locations.PlaceDescription", "PropertyItems.Description", // about the place and the item
             "ProtectionOrderProtectedContacts.ChildCareOrSchool", // a protected person's place, not the subject of an order
             "ProtectionOrderCustodyNotices.WithdrawReason", "ProtectionOrderExpiryChanges.WithdrawReason",

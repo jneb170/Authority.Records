@@ -545,6 +545,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Name> Names => throw new NotImplementedException();
         public DbSet<Location> Locations => throw new NotImplementedException();
         public DbSet<LocationPlaceName> LocationPlaceNames => throw new NotImplementedException();
+        public DbSet<PremiseNote> PremiseNotes => throw new NotImplementedException();
         public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
         public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
         public DbSet<Attachment> Attachments => throw new NotImplementedException();
