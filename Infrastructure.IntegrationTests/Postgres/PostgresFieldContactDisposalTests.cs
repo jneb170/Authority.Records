@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
@@ -80,18 +81,19 @@ public sealed class PostgresFieldContactDisposalTests : FieldContactDisposalHarn
     }
 
     /// <summary>A contact tied to a deleted report, expired and proposed.</summary>
-    private async Task<(Guid Contact, Guid Report, Guid Disposal)> ProposedAsync()
+    private async Task<(Guid Contact, Guid Person, Guid Report, Guid Disposal)> ProposedAsync()
     {
         ItIs(new DateOnly(2026, 12, 1));
         As(Supervisor);
         var report = await CreateIncidentAsync(open: false);
         As(Officer);
-        var contact = await CreateAsync(Named(await CreateNameAsync("Sample", "Jordan")));
+        var person = await CreateNameAsync("Sample", "Jordan");
+        var contact = await CreateAsync(Named(person));
         await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, report);
         await using (var db = CreateDb())
             await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == report).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true));
         ItIs(LastDay.AddDays(1));
-        return (contact.Id, report, (await ProposeAsync(contact.Id)).Id);
+        return (contact.Id, person, report, (await ProposeAsync(contact.Id)).Id);
     }
 
     /// <summary>What keeps the contact and comes a moment too late waits for the disposal, finds that the contact has gone and is refused.</summary>
@@ -148,6 +150,45 @@ public sealed class PostgresFieldContactDisposalTests : FieldContactDisposalHarn
                 await transaction.CommitAsync();
             }
             await refused.WaitAsync(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    /// <summary>
+    /// A court order that comes to name the contact once a disposal has asked which orders do waits for it too, and does not go on to seal, or to leave
+    /// alone, what is no longer there. (One that was first is found: <c>Whatever_keeps_a_contact_in_the_meantime_stops_its_disposal</c>.)
+    /// </summary>
+    [PostgresFact]
+    public async Task A_court_order_that_names_a_contact_as_it_is_disposed_of_waits_and_is_refused()
+    {
+        foreach (var setAside in new[] { false, true })
+        {
+            var p = await ProposedAsync();
+            var order = NewOrder(publicOnly: setAside);
+            await using (var db = CreateDb())
+            {
+                db.Add(order);
+                await db.SaveChangesAsync();
+            }
+            Task? other = null;
+            BeforeCommit = async () =>
+            {
+                other = Task.Run(() => setAside
+                    ? Send(new SetAsideCourtOrderCandidatesCommand(order.Id, null, [new(CourtOrders.FieldContactRecord, p.Contact)], CourtOrders.DifferentPerson))
+                    : Send(new AddCourtOrderScopeLineCommand(order.Id, null, CourtOrders.FieldContactRecord, p.Contact, CourtOrders.Seal, p.Person,
+                        Instruction: "Adviser: seal it.")));
+                await Task.WhenAny(other, _database!.UntilSomebodyWaitsAsync());
+                Assert.False(other.IsCompleted, other.Exception?.ToString() ?? "The order was saved beside the disposal.");
+            };
+            As(SecondClerk);
+            ActWith(With(RoleNames.Records, [.. RolePermissions.For(RoleNames.Admin)])); // who confirms, and who may write orders
+            await Send(new ConfirmFieldContactDisposalCommand(p.Disposal, await VersionAsync(p.Disposal)));
+            BeforeCommit = null;
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other!.WaitAsync(TimeSpan.FromMinutes(1)));
+            await using var after = CreateDb();
+            var stands = await after.CourtOrders.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == order.Id);
+            Assert.Empty(stands.ScopeLines);
+            Assert.Empty(stands.SetAsides);
         }
     }
 

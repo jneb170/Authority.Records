@@ -98,8 +98,11 @@ public sealed class FieldContactDisposalHandlers(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var ids = request.FieldContactIds.Distinct().ToList();
         var contacts = await FieldContactDisposalRules.ReadToDisposeOfAsync(
-            db, FieldContactDisposalRules.AccessNow(db, settings, now), ids, ProposeAgain, cancellationToken);
+            db, FieldContactDisposalRules.AccessNow(db, settings, now), ids, ProposeAgain, cancellationToken, tracked: true);
         await FieldContactDisposalRules.EnsureNotProposedAsync(db, contacts, cancellationToken);
+        // Their own rows are written too, so that of two proposals of a contact made at once only one is saved.
+        foreach (var contact in contacts)
+            db.TouchConcurrencyToken(contact);
 
         var words = (await FieldContactDisposalRules.WordsAsync(db, ids, cancellationToken))(ids);
         var disposal = FieldContactDisposal.Propose(

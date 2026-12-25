@@ -2,6 +2,7 @@ using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Extensions;
@@ -14,6 +15,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -70,6 +72,15 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
             Assert.Equal(2, await db.Names.IgnoreQueryFilters().CountAsync(n => n.Id == e.Driver || n.Id == e.Passenger));
             Assert.True(await db.Vehicles.IgnoreQueryFilters().AnyAsync(v => v.Id == e.Vehicle));
             Assert.True(await db.Locations.IgnoreQueryFilters().AnyAsync(l => l.Id == e.Place));
+
+            // Their own pages listed the contact: those entries do not go on saying of a person, a vehicle or an address that there was one.
+            var pages = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.EventType.StartsWith("GetFieldContactsFor")).ToListAsync();
+            Assert.Equal(3, pages.Count);
+            Assert.All(pages, a => Assert.Equal((Guid.Empty, AuditTombstone.Message, AuditTombstone.Payload), (a.AggregateId, a.Message, a.Payload)));
+            var pageIds = pages.Select(a => a.Id).ToList();
+            var listed = await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters().AsNoTracking().Where(s => pageIds.Contains(s.AuditEntryId)).ToListAsync();
+            Assert.Equal(6, listed.Count);
+            Assert.All(listed, s => Assert.Equal((null, null), (s.RecordId, s.RecordNumber)));
 
             // The audit log says what became of it, by its number, and not who was on it.
             var told = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.EventType == "FieldContactDisposalConfirmed");
@@ -128,6 +139,65 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         await NowhereAsync();
         // The audit log names it again by now, for those who asked for it just above and did not find it.
         Assert.Equal(StillNameIt, await TracesAsync([e.Contact.Id], "AuditTrailEntries", "AuditEntrySubjects", "RestrictedRefusalChecks"));
+    }
+
+    /// <summary>What was typed to find the contact goes with it, whatever else it found; what found others alone keeps all it says.</summary>
+    [Fact]
+    public async Task An_entry_of_a_search_that_found_the_contact_loses_what_was_asked_and_keeps_the_others_it_found()
+    {
+        As(Officer);
+        var person = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2));
+        var gone = await CreateAsync(Named(person));
+        var stays = await CreateAsync(await EntryAsync(persons: Named(person)) with { ContactedAt = ContactedAt.AddDays(40) });
+        Assert.Equal(2, (await Send(new SearchFieldContactsQuery(Name: "Sample"))).TotalCount);
+        Assert.Equal(1, (await Send(new SearchFieldContactsQuery(Name: "Sample", From: new DateOnly(2026, 8, 1)))).TotalCount);
+        Assert.Equal(2, (await Send(new GetFieldContactsForNameQuery(person)))!.Contacts.TotalCount);
+        ItIs(LastDay.AddDays(1));
+        await DisposeOfAsync(gone.Id);
+
+        await using var db = CreateDb();
+        var entries = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.EventType == nameof(SearchFieldContactsQuery) || a.EventType == nameof(GetFieldContactsForNameQuery)).OrderBy(a => a.OccurredOnUtc).ToListAsync();
+        Assert.Equal(3, entries.Count);
+        async Task<List<(string, Guid?)>> ListedAsync(Guid entry) => (await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.AuditEntryId == entry).ToListAsync()).Select(s => (s.RecordType, s.RecordId)).OrderBy(s => s.RecordType).ThenBy(s => s.RecordId is null).ToList();
+        const string contact = RestrictableRecordTypes.FieldContact;
+
+        Assert.Equal(AuditTombstone.Payload, entries[0].Payload);
+        Assert.Equal([(contact, stays.Id), (contact, null)], await ListedAsync(entries[0].Id));
+        Assert.Contains("Sample", entries[1].Payload, StringComparison.Ordinal);
+        Assert.Equal(stays.Id, entries[1].AggregateId);
+        // The person's own page, which lists the one that stays: whose page it was goes, or it would say that they had another.
+        Assert.Equal((Guid.Empty, AuditTombstone.Payload), (entries[2].AggregateId, entries[2].Payload));
+        Assert.Equal([(contact, stays.Id), (contact, null), (AuditSubjects.Name, null)], await ListedAsync(entries[2].Id));
+    }
+
+    /// <summary>Somebody the contact was put right from, and one whose entry was merged into another's, had it on their page once.</summary>
+    [Fact]
+    public async Task The_entries_of_everybody_whose_page_ever_listed_the_contact_lose_them()
+    {
+        As(Officer);
+        var (wrong, retired, kept) = (await CreateNameAsync("Sample", "Jon", dob: new DateTime(1970, 1, 1)),
+            await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2)), await CreateNameAsync("Sample", "Jordana", dob: new DateTime(1988, 2, 2)));
+        var contact = await CreateAsync(Named(wrong));
+        async Task LookAsync(Guid person) => Assert.Equal(1, (await Send(new GetFieldContactsForNameQuery(person)))!.Contacts.TotalCount);
+        await LookAsync(wrong);
+        await SaveAsync(contact.Id, await EntryAsync(persons: Named(retired)));
+        await LookAsync(retired);
+        As(Supervisor);
+        await Send(new MergeNamesCommand(kept, retired, [], "Same person"));
+        await LookAsync(kept);
+        ItIs(LastDay.AddDays(1));
+        await DisposeOfAsync(contact.Id);
+
+        await using var db = CreateDb();
+        var pages = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.EventType == nameof(GetFieldContactsForNameQuery)).ToListAsync();
+        Assert.Equal(3, pages.Count);
+        Assert.All(pages, a => Assert.Equal((Guid.Empty, AuditTombstone.Payload), (a.AggregateId, a.Payload)));
+        var ids = pages.Select(a => a.Id).ToList();
+        Assert.All(await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters().Where(s => ids.Contains(s.AuditEntryId)).ToListAsync(), s => Assert.Null(s.RecordId));
+        // That they were entered, changed and merged is said of the people, and stays.
+        Assert.All([wrong, retired, kept], n => Assert.True(db.AuditLogReadModels.IgnoreQueryFilters().Any(a => a.AggregateId == n)));
     }
 
     /// <summary>What 3.7 counts of the agency's stops (amendment A10): every stop with its answers, whatever became of whom it was about.</summary>
@@ -314,12 +384,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
     private async Task OnAnOpenOrderAsync(Guid contactId, bool setAside)
     {
         await using var db = CreateDb();
-        // Set aside from an order that only restricts the public; on a line of one that seals (3.3, amendment B4).
-        var kind = CourtOrderKinds.FindAny(setAside ? CourtOrderKinds.TexasNondisclosure : CourtOrderKinds.TexasJuvenileSealing)!;
-        var order = CourtOrder.Log(JurisdictionId, AgencyA, 2029, 1, kind,
-            new CourtOrderDetails("County Court", "ND-1", "Example", null, null, "A Petitioner", null, null, false),
-            new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
-            [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), UserA, DateTime.UtcNow);
+        var order = NewOrder(setAside);
         if (setAside)
             order.SetAside([new CourtOrderRecordRef(CourtOrders.FieldContactRecord, contactId, null)], CourtOrders.SetAsideReasons[0], "Not them", UserA, DateTime.UtcNow);
         else
@@ -358,7 +423,9 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
     {
         var (first, second) = (await CreateAsync(), await CreateAsync());
         ItIs(LastDay.AddDays(1));
+        var before = (await StoredAsync(first.Id)).RowVersion;
         var proposed = await ProposeAsync(first.Id);
+        Assert.NotEqual(before, (await StoredAsync(first.Id)).RowVersion); // so that a second proposal that read it at the same moment is not saved
         var refused = await RefusedAsync(FieldContactDisposal.Code, () => ProposeAsync(first.Id, second.Id));
         Assert.Contains($"Field contact {first.RecordNumber} is already proposed", refused.Message, StringComparison.Ordinal);
 
@@ -512,9 +579,14 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         Assert.Equal(StillNameIt.Except(["FieldContactActions.FieldContactId", "FieldContactStopData.FieldContactId"]),
             await TracesAsync([contact.Id]));
 
-        // A rebuild and a save of the name leave it as it is.
+        // A rebuild and a save of the name leave it as it is, and a rebuild closes it again after a version from before this, which takes the name's row away.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().Where(j => j.NameId == child).ExecuteDeleteAsync());
         ActInRole(RoleNames.Admin);
         await Send(new RebuildReadModelsCommand());
+        AsAuthorWhoSeesNoJuveniles();
+        Assert.Equal((false, true), await ListedAsync());
+        ActInRole(RoleNames.Admin);
         var twin = await CreateNameAsync("Young", "Samuel", dob: new DateTime(2012, 3, 3));
         As(Supervisor);
         var merged = await Send(new MergeNamesCommand(twin, child, [], "Same person"));

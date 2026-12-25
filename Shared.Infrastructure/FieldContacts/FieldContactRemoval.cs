@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -40,6 +42,10 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
     /// and the disposal itself.
     /// </summary>
     internal static readonly IReadOnlyList<string> KeptBesides = ["OfficersOfRecord", "FieldContactDisposalLines"];
+
+    /// <summary>The requests that list the contacts of a person, a vehicle or an address, on its own page: their entries are about that one.</summary>
+    private static readonly string[] PagesThatList =
+        [nameof(GetFieldContactsForNameQuery), nameof(GetFieldContactsForVehicleQuery), nameof(GetFieldContactsForLocationQuery)];
 
     public async Task<IFieldContactRemovalRun> BeginAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> contactIds, CancellationToken cancellationToken)
@@ -121,6 +127,7 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
                     .Where(h => ids.Contains(h.FieldContactId)).Select(h => h.Id).ToListAsync(cancellationToken))
                 .ToHashSet();
 
+            var about = await AboutAsync(contacts, cancellationToken);
             var closed = await ClosedByAsync(contacts, cancellationToken);
 
             foreach (var contact in contacts)
@@ -164,7 +171,26 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
             {
                 Removed = gone.ToDictionary(id => id),
                 Numbers = contacts.ToDictionary(c => (RestrictableRecordTypes.FieldContact, c.RecordNumber), c => c.Id),
+                People = about,
+                WithWhatWasAsked = true,
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Whom, which vehicles and which addresses the contacts were about: an entry of the audit log that names one of them beside the contact says of
+        /// them that there was one. Those that are on it, and those whose own page listed it before a merge or a correction took them off it.
+        /// </summary>
+        private async Task<List<AuditPersonOnRecord>> AboutAsync(IReadOnlyCollection<FieldContact> contacts, CancellationToken cancellationToken)
+        {
+            var ids = contacts.Select(c => c.Id).ToList();
+            var listed = await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.RecordType == AuditSubjects.FieldContact && ids.Contains(s.RecordId!.Value))
+                .Join(db.AuditLogReadModels.IgnoreQueryFilters().Where(e => PagesThatList.Contains(e.EventType) && e.AggregateId != Guid.Empty), s => s.AuditEntryId, e => e.Id,
+                    (s, e) => new { Of = e.AggregateId, Contact = s.RecordId!.Value })
+                .Distinct().ToListAsync(cancellationToken);
+            return contacts.SelectMany(c => c.Persons.Select(p => p.NameId).Concat(c.Vehicles.Select(v => v.VehicleId)).Append(c.LocationId).OfType<Guid>()
+                    .Select(of => new AuditPersonOnRecord(of, c.Id, c.Id)))
+                .Concat(listed.Select(l => new AuditPersonOnRecord(l.Of, l.Contact, l.Contact))).Distinct().ToList();
         }
 
         /// <summary>

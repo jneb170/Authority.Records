@@ -347,6 +347,24 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
+    /// Writes the row of each field contact among <paramref name="records"/> too, as an order names it or sets it aside: a disposal of the contact
+    /// (roadmap 1.17, D20) asks which orders name it and then removes for good what it says. Of the two at once only one is saved, so what an order
+    /// names is there when the order is carried out. One that has gone since it was found is not found.
+    /// </summary>
+    public static async Task KeepFromDisposalAsync(
+        IApplicationDbContext db, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records, CancellationToken cancellationToken)
+    {
+        var ids = records.Where(r => r.RecordType == CourtOrders.FieldContactRecord).Select(r => r.RecordId).Distinct().ToList();
+        if (ids.Count == 0)
+            return;
+        var contacts = await db.FieldContacts.WhereReadableDeletedOrNot(access).Where(c => ids.Contains(c.Id)).ToListAsync(cancellationToken);
+        if (contacts.Count != ids.Count)
+            throw new InvalidOperationException("Record not found.");
+        foreach (var contact in contacts)
+            db.TouchConcurrencyToken(contact);
+    }
+
+    /// <summary>
     /// A line is changed or taken out only by someone who could have put its record on the order: the record type's
     /// read permission and the record in reach (D21; rule book: a write that touches a record needs its read
     /// permission). Otherwise not found, as when adding it. A line that is not on the order is left to the order's own
@@ -1218,6 +1236,7 @@ public sealed class AddCourtOrderScopeLineHandler(
         var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
             request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements,
             new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
+        await CourtOrderRules.KeepFromDisposalAsync(db, access, [(request.RecordType, request.RecordId)], cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return id;
     }
@@ -1307,6 +1326,7 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
             throw new DomainException("court-order.record", "A record named is not among the records the search found for this order.");
 
         order.SetAside(records, request.Reason, request.Note, tenant.GetUserId(), DateTime.UtcNow);
+        await CourtOrderRules.KeepFromDisposalAsync(db, access, records.Select(r => (r.RecordType, r.RecordId)), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

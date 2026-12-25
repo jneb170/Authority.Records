@@ -145,6 +145,16 @@ public abstract class FieldContactDisposalHarness : FieldContactRetentionHarness
         return refused;
     }
 
+    /// <summary>
+    /// An open court order that names no record yet, for a person called Jordan Sample: one that only restricts the public, from which a contact can be
+    /// set aside, or one that seals, on a line of which it can be (3.3, amendment B4).
+    /// </summary>
+    protected CourtOrder NewOrder(bool publicOnly) => CourtOrder.Log(JurisdictionId, AgencyA, 2029, publicOnly ? 1 : 2,
+        CourtOrderKinds.FindAny(publicOnly ? CourtOrderKinds.TexasNondisclosure : CourtOrderKinds.TexasJuvenileSealing)!,
+        new CourtOrderDetails("County Court", "ND-1", "Example", null, null, "Jordan Sample", null, null, false),
+        new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
+        [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), UserA, DateTime.UtcNow);
+
     // ---- A contact with everything ----
 
     protected sealed record Everything(

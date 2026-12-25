@@ -55,6 +55,10 @@ public sealed class RecordRestrictionMaintenance(AppDbContext db) : IRecordRestr
         try
         {
             var touched = await RecordRestrictionStamper.EverythingAsync(db, jurisdictionId, agencyIds: null, cancellationToken);
+            // A name that carries a mark of its own: no record need lead to one that a disposed contact closed (roadmap 1.17, D20).
+            touched.NameIds.UnionWith(await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.RecordType == CourtOrders.NameRecord && (jurisdictionId == null || r.JurisdictionId == jurisdictionId))
+                .Select(r => r.RecordId).ToListAsync(cancellationToken));
             await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken);
             await RecordRestrictionStamper.BackfillContributorsAsync(db, touched, db.SaveStampsAsync, cancellationToken);
             if (own is not null)

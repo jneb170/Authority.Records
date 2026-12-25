@@ -596,7 +596,13 @@ says who, when, under which schedule item, and which numbers.
 **After a restore from before a disposal** its contacts are back as they were: expired, on no list, and on the retention queue. The record of the disposal is gone with it, so there is nothing that
 removes them again. Compare the agency's own note of its disposals (or the list from the database that was replaced, if it can still be read) with the queue, and propose them again.
 
-**A roll back past this version** shows the disposed contacts as empty ones, with a number and a day, and no more: an older image does not know that they are disposed of. Nothing is lost by it, and the next roll forward hides them again.
+**A roll back past this version** works on the same database, before a disposal and after one: the version before starts, and its lists do not show a disposed contact. Two things differ until this version is back:
+- its retention queue lists each disposed contact again, as an empty one with a number and a day. There is nothing to do with it;
+- it does not know the mark that keeps closed the name of a child, or of somebody on a restricted contact, once the contact is disposed of. It takes the name off the list of closed names the next time it works that name out (somebody
+  changes the name or a record it is on; for a name that is also on a deleted report, at its first start), and whoever reads names then finds it.
+
+So after a disposal, go back only for as long as it takes. Once this version runs again, rebuild the read models (Administration, or `POST /api/v1/admin/read-models/rebuild`): that closes those names again by their marks, which the
+older version leaves alone. (Tried on the demo's data on 25 December 2026, the version before and back.)
 
 ## Logs and what to look for
 
