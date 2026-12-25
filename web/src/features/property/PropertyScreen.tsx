@@ -305,6 +305,7 @@ function PropertyEditor({
         title={`No. ${item.recordNumber}`}
         summary={propertySummary(item, {
           reports: sourceOf(reports, canReadNames),
+          switchedOffModules: user.switchedOffModules?.map((m) => m.key),
           when,
           dateOf: (utc) => formatInstantDate(utcInstant(utc), zone),
         })}

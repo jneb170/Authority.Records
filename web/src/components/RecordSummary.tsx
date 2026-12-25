@@ -1,4 +1,4 @@
-// The four cells of a record's header (roadmap 4.13, D1): who, what, when and where, the same on every record. Only
+// The cells of a record's header (roadmap 4.13, D1): who, what, when and where, less what its page does not know. Only
 // drawn here: the record's own area composes the words from answers it already has (incidentSummary.ts, arrestSummary.ts and the like).
 import { AlertTriangle } from 'lucide-react';
 import styles from './RecordSummary.module.css';

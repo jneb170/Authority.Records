@@ -146,7 +146,8 @@ Search-first (issue #211): the page opens on the search form, with the results b
 Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
 
 - **Header** (since roadmap 4.13 PR 3 it says who, what, when and where at the top: `4.13-record-screens.md`,
-  "As built: PR 3"; the rest of this line is PR 2's): breadcrumb to the search (with the last search shown, kept in memory only
+  "As built: PR 3"; a deceased person's age is
+  counted to the day they died; the rest of this line is how PR 2 of this specification built it): breadcrumb to the search (with the last search shown, kept in memory only
   and only for the user who made it), the name ("Last, First Middle Suffix", or the
   business name), the type, age (from date of birth, today in the agency zone, as .NET
   counts a 29 February birthday) and "Deceased" with the date, as the Blazor page, and
@@ -165,7 +166,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   Modus operandi; Addresses (primary and secondary location lines from
   `GET /locations/{id}`, each linking to the location: the React location screen once the
   Locations track has it, else the classic page; a 403 or 404 there affects that card only,
-  saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
+  saying "You cannot open this address" or "Address not found"; without `location.read`
+  nothing is asked and it says "Your role cannot read locations"); Record (created and updated, in the
   agency zone and clock). A business shows no person-only section.
 - **Picklist values** are shown by label, read by id through `GET /picklist-items?ids=`,
   which covers the whole jurisdiction and inactive items, as the Blazor page reads them

@@ -544,6 +544,7 @@ function NameProfile({
   // (withheld without records.read, as their card is) and the primary address.
   const { data: organizationTypes } = useQuery({ ...organizationTypesQuery, enabled: name.nameType === 'Business' });
   const { data: photos } = useQuery({ ...nameMugshotsQuery(name.id), enabled: canReadNames });
+  const photo = photos?.find((p) => p.isPrimary) ?? photos?.[0];
   const canReadLocations = hasPermission(user, Permissions.locationRead);
   const readable = unlessDeleted(queryClient, name.id);
   const address = useQuery({
@@ -582,7 +583,7 @@ function NameProfile({
           organizationType: labelOfType(organizationTypes ?? [], name.organizationType),
           today,
           when,
-          photo: (photos?.find((p) => p.isPrimary) ?? photos?.[0])?.publicUrl,
+          photo: photo && { src: photo.publicUrl, isPrimary: photo.isPrimary },
           address: name.primaryLocationId ? sourceOf(address, canReadLocations) : undefined,
         })}
         meta={

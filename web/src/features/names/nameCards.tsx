@@ -336,9 +336,14 @@ function AddressFacts({
   );
 }
 
-/** One address line. A failure to read it (no location.read, or the location is gone) affects this field only. */
+/**
+ * One address line, asked for only with location.read: a refused read is recorded as an attempt. A failure to read it
+ * (the location is gone) affects this field only.
+ */
 function Address({ id }: { id: string }) {
-  const { data, error } = useQuery(locationQuery(id));
+  const canRead = hasPermission(useCurrentUser(), Permissions.locationRead);
+  const { data, error } = useQuery({ ...locationQuery(id), enabled: canRead });
+  if (!canRead) return <span className={styles.empty}>Your role cannot read locations</span>;
   if (error)
     return (
       <span className={styles.empty}>

@@ -102,10 +102,10 @@ describe('a vehicle’s header', () => {
     });
   });
 
-  it('says the agency’s latest status that stands, else when the vehicle was entered', () => {
+  it('says the newest status listed that stands, else when the vehicle was entered', () => {
     expect(cell('When', vehicle(), entries({ ...stolen, isRemoved: true }, stolen))).toMatchObject({
       lines: ['Stolen, Nov 20, 2026'],
-      notes: ['Your agency’s latest status'],
+      notes: ['Newest status listed for your agency'],
     });
     expect(cell('When', vehicle(), entries({ ...stolen, statusLabel: null }))).toMatchObject({
       lines: ['Status not in your list, Nov 20, 2026'],

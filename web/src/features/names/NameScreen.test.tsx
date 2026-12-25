@@ -230,7 +230,8 @@ describe('the header (roadmap 4.13)', () => {
     await screen.findByRole('heading', { level: 1 });
     expect(cells(container)).toHaveTextContent('Your role cannot read locations');
     expect(within(cells(container)).queryByRole('img')).toBeNull();
-    expect(reads).not.toContain('photos');
+    expect(screen.getAllByText('Your role cannot read locations')).toHaveLength(2);
+    expect(reads).toEqual([]);
   });
 
   it('keeps that a name was merged away above the cells, and says nothing of warrants or protection orders', async () => {
@@ -265,10 +266,16 @@ describe('NameScreen', () => {
   });
 
   it("opens a name's address in the React location screen, not the classic page (classic retirement A4)", async () => {
-    const home = '22222222-2222-4222-8222-222222222222';
-    show({ ...base, primaryLocationId: home } as Name);
-    const open = await screen.findByRole('link', { name: 'Open the location' });
-    expect(open).toHaveAttribute('href', `/app/locations/${home}`);
+    const saved = user.permissions;
+    user.permissions = [...saved, 'location.read'];
+    try {
+      const home = '22222222-2222-4222-8222-222222222222';
+      show({ ...base, primaryLocationId: home } as Name);
+      const open = await screen.findByRole('link', { name: 'Open the location' });
+      expect(open).toHaveAttribute('href', `/app/locations/${home}`);
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('shows the SSN exactly as the API returns it', async () => {

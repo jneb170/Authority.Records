@@ -5,7 +5,8 @@ import type { Name } from './api';
 import { nameSummary, type NameWords } from './nameSummary';
 
 const read = <T>(data: T): Read<T> => ({ status: 'read', data });
-const home = read({ streetLine: '100 Main St', city: 'Plano', zip: '75074' } as Location);
+const address = { streetLine: '100 Main St', city: 'Plano', zip: '75074' };
+const home = read(address as Location);
 const labels: Record<string, string> = { m: 'Male', w: 'White', br: 'Brown', bl: 'Blue' };
 
 const person = (over: object = {}) =>
@@ -79,8 +80,12 @@ describe('a name’s header', () => {
 
   it('shows the photo it is given, and only that one', () => {
     expect(cell('Who', person({ primaryMugshotUrl: '/mugshots/1' }))).toMatchObject({ image: undefined });
-    expect(cell('Who', person(), { photo: '/mugshots/1' })).toMatchObject({
+    expect(cell('Who', person(), { photo: { src: '/mugshots/1', isPrimary: true } })).toMatchObject({
       image: { src: '/mugshots/1', alt: 'Primary photo of Carter, Marcus' },
+    });
+    // The server left out the primary one without saying so: another is not called that.
+    expect(cell('Who', person(), { photo: { src: '/mugshots/2', isPrimary: false } })).toMatchObject({
+      image: { src: '/mugshots/2', alt: 'Photo of Carter, Marcus' },
     });
   });
 
@@ -93,7 +98,7 @@ describe('a name’s header', () => {
     const nothing = { heightInches: null, weightLbs: null, hairColorId: null, eyeColorId: null };
     expect(cell('What', person(nothing))).toEqual({
       label: 'What',
-      lines: ['No physical description recorded'],
+      lines: ['Height, weight, hair and eyes not recorded'],
       muted: true,
     });
   });
@@ -126,6 +131,20 @@ describe('a name’s header', () => {
     expect(cell('Where', person(), { address: undefined })).toMatchObject({
       lines: ['No primary address'],
       muted: true,
+    });
+    // Only the Addresses card's words: "[Withheld]" in a description, beside this name, would say who it stands for.
+    const at = (over: object) =>
+      cell('Where', person(), {
+        address: { status: 'read', data: { ...address, placeDescription: '[Withheld]’s unit', ...over } as Location },
+      });
+    expect(at({ commonPlaceName: 'The shelter' })).toMatchObject({
+      lines: ['100 Main St'],
+      notes: ['Plano 75074', 'Primary address'],
+    });
+    expect(at({ streetLine: null, streetAddress: null, address: null })).toMatchObject({
+      lines: ['No street address listed'],
+      muted: true,
+      notes: ['Plano 75074', 'Primary address'],
     });
     const state = (status: string) => cell('Where', person(), { address: { status } as Source<Location> });
     expect(state('notAllowed')).toMatchObject({ lines: ['Your role cannot read locations'], muted: true });

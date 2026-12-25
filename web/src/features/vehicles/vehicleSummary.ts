@@ -82,7 +82,8 @@ function whenCell(vehicle: Vehicle, { status, when }: VehicleWords): SummaryCell
     lines: [
       `${latest.statusLabel || latest.status || 'Status not in your list'}, ${formatWallDate(latest.effectiveDate)}`,
     ],
-    notes: ['Your agency’s latest status'],
+    // "Listed", and for everybody alike: a newer status whose report is sealed is left out without a word.
+    notes: ['Newest status listed for your agency'],
   };
 }
 

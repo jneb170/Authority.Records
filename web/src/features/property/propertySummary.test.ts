@@ -18,8 +18,8 @@ const item = (over: object = {}) =>
     createdAtUtc: '2026-01-01T12:00:00',
     ...over,
   }) as unknown as PropertyItem;
-const onReports = (involvements: object[] | null) =>
-  ({ status: 'read', data: { involvements } }) as unknown as PropertyWords['reports'];
+const onReports = (involvements: object[] | null, withheldReportTypes: string[] = []) =>
+  ({ status: 'read', data: { involvements, withheldReportTypes } }) as unknown as PropertyWords['reports'];
 const theft = {
   ownerType: 'Incident',
   ownerId: 'i1',
@@ -33,7 +33,8 @@ const say = (of = item(), reports: PropertyWords['reports'] = onReports([])) =>
   propertySummary(of, {
     reports,
     when: (utc) => `at ${utc.slice(0, 10)}`,
-    dateOf: (utc) => `on ${utc.slice(0, 10)}`,
+    switchedOffModules: ['citations'],
+    dateOf: (utc) => `the day ${utc.slice(0, 10)}`,
   });
 const cell = (label: string, of = item(), reports?: PropertyWords['reports']) =>
   say(of, reports).cells.find((c) => c.label === label);
@@ -76,7 +77,7 @@ describe('a property item’s header', () => {
     });
     expect(cell('When', item(), onReports([{ ...theft, roleLabel: null, involvedOn: null }]))).toMatchObject({
       lines: ['Role not in your list'],
-      notes: ['Newest report you can open: Incident 26-004583', 'Added to it on 2026-11-21'],
+      notes: ['Newest report you can open: Incident 26-004583', 'Added to it the day 2026-11-21'],
     });
   });
 
@@ -90,14 +91,28 @@ describe('a property item’s header', () => {
   });
 
   it('says when the item was entered without a report to name, and never that it is on none', () => {
-    const entered = { label: 'When', lines: ['at 2026-01-01'], notes: ['Entered in the index'] };
-    for (const reports of [onReports([]), onReports(null), { status: 'notAllowed' } as Source<never>])
-      expect(cell('When', item(), reports)).toEqual(entered);
+    expect(cell('When')).toEqual({ label: 'When', lines: ['at 2026-01-01'], notes: ['Entered in the index'] });
     expect(cell('When', item({ enteredByYourAgency: false, createdAtUtc: null }))).toMatchObject({
       lines: ['Entered by another agency in your jurisdiction'],
       muted: true,
     });
     expect(cell('When', item({ createdAtUtc: null }))).toMatchObject({ lines: ['Entered by your agency'] });
+  });
+
+  it('says which reports are withheld when it has none to name, as the reports part does', () => {
+    const notes = (reports: PropertyWords['reports']) => {
+      const when = cell('When', item(), reports);
+      return when && 'notes' in when ? when.notes : undefined;
+    };
+    const arrests = 'Arrests are withheld: your roles cannot read them.';
+    expect(notes(onReports([], ['Arrest']))).toEqual(['Entered in the index', arrests]);
+    expect(notes(onReports(null, ['Arrest', 'Citation']))).toEqual([
+      'Entered in the index',
+      `${arrests} Citations are switched off for this agency.`,
+    ]);
+    expect(notes({ status: 'notAllowed' })).toEqual(['Entered in the index', 'Your role cannot read reports']);
+    // The newest one it can name is said to be only that.
+    expect(notes(onReports([theft], ['Arrest']))).toEqual(['Newest report you can open: Incident 26-004583']);
   });
 
   it('says that the reports are loading or could not be read', () => {

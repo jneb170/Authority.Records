@@ -3,6 +3,7 @@
 // not be read, is said to be so and never "none". No identifier is here (they stay in Identification), and nothing of
 // warrants or protection orders, whose own sections say what may be hidden and what to do next.
 import type { Location } from '../../api/lookups';
+import { locationLine, locationSub } from '../../components/LocationPicker';
 import type { SummaryCell } from '../../components/RecordSummary';
 import type { Source } from '../../components/sourceState';
 import { whereCell } from '../../components/summaryCells';
@@ -21,13 +22,20 @@ export interface NameWords {
   today: string;
   /** An instant on the agency's clock. */
   when: (utc: string) => string;
-  /** The primary photo of the Photos card; undefined when there is none, or the user may not see photos. */
-  photo: string | undefined;
+  /**
+   * The photo of the Photos card to show: its primary one, else its first. The server leaves out a photo this user may
+   * not see without saying so, so the first is not called the primary. Undefined when there is none.
+   */
+  photo: { src: string; isPrimary: boolean } | undefined;
   /** Undefined when the name has no primary address. */
   address: Source<Location> | undefined;
 }
 
-function personCell(name: Name, { title, label, today, photo }: NameWords): SummaryCell {
+const imageOf = ({ photo, title }: NameWords) =>
+  photo && { src: photo.src, alt: `${photo.isPrimary ? 'Primary photo' : 'Photo'} of ${title}` };
+
+function personCell(name: Name, words: NameWords): SummaryCell {
+  const { label, today } = words;
   const born = calendarDate(name.dateOfBirth);
   const died = calendarDate(name.deceasedDate);
   // A living person's age is today's; a deceased one's is counted to the day they died, never on to today.
@@ -45,18 +53,19 @@ function personCell(name: Name, { title, label, today, photo }: NameWords): Summ
         label(NamePicklists.race, name.raceId) ?? 'Race not recorded',
       ].join(', '),
     ],
-    image: photo ? { src: photo, alt: `Primary photo of ${title}` } : undefined,
+    image: imageOf(words),
   };
 }
 
-function organizationCell(name: Name, { title, organizationType, photo }: NameWords): SummaryCell {
+function organizationCell(name: Name, words: NameWords): SummaryCell {
+  const { organizationType } = words;
   const closed = calendarDate(name.closedOn);
   return {
     label: 'Who',
     lines: [organizationType ?? 'Type not recorded'],
     muted: !organizationType,
     notes: closed ? [`Closed on ${formatDate(closed)}`] : [],
-    image: photo ? { src: photo, alt: `Primary photo of ${title}` } : undefined,
+    image: imageOf(words),
   };
 }
 
@@ -71,7 +80,7 @@ function descriptionCell(name: Name, { label }: NameWords): SummaryCell {
   ].filter(Boolean);
   return first
     ? { label: 'What', lines: [first], notes: others }
-    : { label: 'What', lines: ['No physical description recorded'], muted: true };
+    : { label: 'What', lines: ['Height, weight, hair and eyes not recorded'], muted: true };
 }
 
 function phoneCell(name: Name): SummaryCell {
@@ -94,11 +103,20 @@ function whenCell(name: Name, { when }: NameWords): SummaryCell {
   };
 }
 
+/**
+ * The primary address, in the words of the Addresses card: the street, the city and the ZIP. Never the place's name or its
+ * description: beside this person's name, a name the server withheld in one of them would say who it stands for.
+ */
 function addressCell({ address }: NameWords): SummaryCell | undefined {
   if (!address) return { label: 'Where', lines: ['No primary address'], muted: true };
-  const cell = whereCell(address);
-  if (!cell || cell.loading || address.status !== 'read') return cell;
-  return { ...cell, notes: [...(cell.notes ?? []), 'Primary address'] };
+  if (address.status !== 'read') return whereCell(address);
+  const line = locationLine(address.data);
+  return {
+    label: 'Where',
+    lines: [line || 'No street address listed'],
+    muted: !line,
+    notes: [locationSub(address.data), 'Primary address'].filter(Boolean),
+  };
 }
 
 export function nameSummary(name: Name, words: NameWords) {

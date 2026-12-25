@@ -580,7 +580,7 @@ export function OwnersSection({
         <ProblemMessage error={error} action="Could not change the person link" onDismiss={() => setError(undefined)} />
       )}
       {sorted.length === 0 ? (
-        <p className={styles.muted}>No owner or other person is linked to this vehicle.</p>
+        <p className={styles.muted}>No owner or other person is listed for this vehicle.</p>
       ) : (
         <ul className={styles.entries} aria-labelledby="vehicle-people">
           {sorted.map((l) => (
