@@ -943,6 +943,8 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         // The order's own row says that a victim on its report has a pseudonym, and the person it protects is that victim.
         var (victim, protectedReport, _) = await VictimAsync();
         var restrained = await CreateNameAsync("Restrainedman", "Rob", Adult);
+        // The order names a second record of theirs, merged into theirs below.
+        var entered = await CreateNameAsync(Surname, "Alma", Adult);
         var options = await Send(new GetProtectionOrderOptionsQuery());
         // A day back: for some hours after UTC midnight the agency is still on the day before, and a received date after its today is refused.
         var received = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
@@ -954,12 +956,13 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             IssuedOn = received.AddDays(-1),
             ReceivedOn = received,
             ReceivedFrom = ProtectionOrderSource.Magistrate,
-            Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, victim)],
+            Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, entered)],
             Conditions = [new(options.Conditions.Single(c => c.Value == NcicProtectionOrderConditions.StayAway).Id, ConditionAppliesTo.RestrainedPerson, "500 feet")],
             Places = [],
         };
         var order = (await Send(new CreateProtectionOrderCommand(details, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))))).Id;
         await Send(new LinkProtectionOrderRecordsCommand(order, protectedReport, null));
+        await Send(new MergeNamesCommand(victim, entered, [], "Same person: fingerprints match"));
         foreach (var nameId in new[] { victim, restrained })
             Assert.Single(await Send(new GetProtectionOrdersForNameQuery(nameId)) ?? []);
         // Two lists that found the order first, whose rows are filed under it: one of the orders on the victim, and one of all.
@@ -979,6 +982,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
                 Assert.Contains(found, r => r.VictimPseudonymWithheld);
                 Assert.All(found, r => Assert.Equal((AuditSubjects.ProtectionOrder, order), (r.RecordType, r.AggregateId)));
                 AssertOnlyTheListByAPersonIsWithheld(found, nameof(GetProtectionOrdersPageQuery), victim);
+                Assert.True(Assert.Single(found, r => r.ActionType == "PartyNameMoved").NameDetailsWithheld);
             }
     }
 }

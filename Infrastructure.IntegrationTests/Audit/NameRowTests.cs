@@ -41,8 +41,7 @@ public sealed class NameRowTests
         "NameLinkMovedDomainEvent.FromNameId", "NameLinkMovedDomainEvent.ToNameId",
         "InvolvementLinkedDomainEvent.IndexEntryId", "InvolvementUnlinkedDomainEvent.IndexEntryId",
         "ReportPersonDetailsUpdatedDomainEvent.NameId", "ReportPersonSnapshotRefreshedDomainEvent.NameId",
-        // The parties of an order, the subject of a warrant and the people of a vehicle, each shown by its own page.
-        "ProtectionOrderPartyNameMovedDomainEvent.FromNameId", "ProtectionOrderPartyNameMovedDomainEvent.ToNameId",
+        // The subject of a warrant and the people of a vehicle, each shown by its own page.
         "WarrantSubjectMovedDomainEvent.FromNameId", "WarrantSubjectMovedDomainEvent.ToNameId",
         "VehiclePersonLinkedDomainEvent.NameId", "VehiclePersonLinkMovedDomainEvent.FromNameId", "VehiclePersonLinkMovedDomainEvent.ToNameId",
     ];
@@ -161,10 +160,10 @@ public sealed class NameRowTests
         AuditKind[] lists = [AuditKind.Search, AuditKind.List, AuditKind.Export];
         var requests = typeof(GetNamesPageQuery).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<AuditedAttribute>() is { } audited && lists.Contains(audited.Kind) && audited.Subject != AuditSubjects.Name)
-            .Where(t => t.GetProperties().Any(p => p.Name.EndsWith("NameId", StringComparison.Ordinal)))
+            .Where(t => t.GetProperties().Any(p => p.Name.EndsWith("NameId", StringComparison.Ordinal) || p.Name.EndsWith("NameIds", StringComparison.Ordinal)))
             .Select(t => t.Name)
             .Except(AuditLogNameRows.NameLookups);
-        // The contacts of a person: the row is withheld with a contact that hides them from the reader, as every row that found one is.
+        // The contacts of a person are typed as the name's (IAuditSubjectSource), whatever the list found.
         Assert.Equal(AuditLogNameRows.ListsByAPerson.Append(nameof(GetFieldContactsForNameQuery)).Order(), requests.Order());
 
         var isAbout = AuditLogNameRows.AboutAName(Array.Empty<Guid>().AsQueryable()).Compile();
@@ -183,6 +182,7 @@ public sealed class NameRowTests
             Assert.True(isAbout(Row(request, string.Empty, $"{{\"{asked}\":\"{Guid.NewGuid()}\",\"SortField\":\"num\"}}")));
             Assert.False(isAbout(Row(request, type, "{\"SortField\":\"num\"}")));
         }
+        Assert.True(isAbout(Row(nameof(GetActiveWarrantsForNamesQuery), string.Empty, $"{{\"NameIds\":[\"{Guid.NewGuid()}\"]}}")));
     }
 
     [Fact]

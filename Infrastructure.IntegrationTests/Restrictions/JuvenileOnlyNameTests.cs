@@ -726,6 +726,34 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(orderId)))!.IssuingCourtName);
     }
 
+    /// <summary>
+    /// A Super user, to whom the juvenile's rows say only who read what and when, is not told by an order's number that the order is about them. The
+    /// order's own rows are found.
+    /// </summary>
+    [Fact]
+    public async Task An_orders_number_finds_for_a_super_user_no_row_of_the_hidden_name_that_lists_it()
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        ActAsReader(Reader.Holder);
+        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(people.Juvenile)) ?? []);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.ProtectionOrders.Where(o => o.Id == orderId).Select(o => o.RecordNumber).SingleAsync();
+
+        ActAs(Holder, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked) => (await Send(new GetSuperAuditLogsQuery(asked))).Items;
+        Assert.Contains(await RowsAsync(new(RecordType: "Name", PageSize: 200)),
+            r => r.AggregateId == people.Juvenile && r.EventType == nameof(GetProtectionOrdersForNameQuery) && r.RecordRestricted);
+        foreach (var type in new[] { "ProtectionOrder", null })
+        {
+            var found = await RowsAsync(new(RecordNumber: number, SubjectRecordType: type, PageSize: 200));
+            Assert.NotEmpty(found);
+            Assert.All(found, r => Assert.Equal(("ProtectionOrder", orderId), (r.RecordType, r.AggregateId)));
+        }
+    }
+
     /// <summary>An active warrant on <paramref name="subject"/>, entered by records staff who qualify for Juvenile.</summary>
     private async Task<Guid> WarrantOnAsync(Guid subject)
     {

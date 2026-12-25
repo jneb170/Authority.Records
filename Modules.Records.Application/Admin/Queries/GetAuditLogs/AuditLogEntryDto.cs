@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
 /// <param name="NameDetailsWithheld">True when the row is about a name record, a file, photo, merge, possible duplicate or
-/// proposed update of one, a search of the name or the location index, or a change to a location (a refused one too, when it is filed under one), and the reader may not see every
+/// proposed update of one, a search of the name or the location index, a list of another index asked for by a person's record, a party of a protection order moved
+/// to another name, or a change to a location (a refused one too, when it is filed under one), and the reader may not see every
 /// protected victim's true name (the owner's rulings of 22 and 24 December 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; the number and
 /// link of a row that has one stay, but on a search, which would show the first name it found. A merge's, a possible
 /// duplicate's, a photo's or a file's has none: only its text said which name. The same for every name and every location, so it does not say that
