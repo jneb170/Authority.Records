@@ -268,9 +268,11 @@ public sealed class SearchAllTests : MasterIndexHarness
     [Fact]
     public async Task With_a_kind_a_group_counts_to_the_cap_and_a_page_past_it_or_past_any_number_is_empty()
     {
-        await using (var db = CreateDb())
+        // Ten to a save: one save of all of them took minutes, its cost growing far faster than the number of reports.
+        foreach (var batch in Enumerable.Range(1, SearchAllHandler.KindCap + 1).Chunk(10))
         {
-            for (var i = 1; i <= SearchAllHandler.KindCap + 1; i++)
+            await using var db = CreateDb();
+            foreach (var i in batch)
             {
                 db.Incidents.Add(new IncidentFactory().Create(new CreateIncidentRequest
                 {

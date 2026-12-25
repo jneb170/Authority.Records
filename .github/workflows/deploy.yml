@@ -378,10 +378,10 @@ jobs:
           retention-days: 3
 
   # ─────────────────────────────────────────────
-  # Job 1b – Integration tests (sharded across 5 parallel runners, SQLite + PostgreSQL)
+  # Job 1b – Integration tests (sharded across 6 parallel runners, SQLite + PostgreSQL)
   # ─────────────────────────────────────────────
   integration-tests:
-    name: Integration tests (${{ matrix.shard }}/5)
+    name: Integration tests (${{ matrix.shard }}/6)
     needs: [changes, build]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -389,7 +389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - uses: actions/checkout@v7
@@ -412,7 +412,7 @@ jobs:
           name: test-bin-integration
           path: Infrastructure.IntegrationTests/bin/Release/net10.0
 
-      - name: Run Integration tests (shard ${{ matrix.shard }}/5)
+      - name: Run Integration tests (shard ${{ matrix.shard }}/6)
         env:
           AUTHORITY_TEST_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: |
@@ -420,7 +420,7 @@ jobs:
           test -n "$AUTHORITY_TEST_POSTGRES"
           python3 scripts/ci/run-test-shard.py \
             Infrastructure.IntegrationTests/bin/Release/net10.0/Infrastructure.IntegrationTests.dll \
-            ${{ matrix.shard }} 5 --strategy=balanced
+            ${{ matrix.shard }} 6 --strategy=balanced
 
   # ─────────────────────────────────────────────
   # Job 1c – UI & API host tests (sharded across 3 parallel runners, SQLite + PostgreSQL)
