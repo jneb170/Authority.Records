@@ -17,6 +17,10 @@ namespace Modules.Records.Application.Cases.Commands.StartCaseFiling;
 /// Nothing goes to the prosecutor until the case is filed. For the case's primary investigator, or a
 /// supervisor or admin. Returns the filing id.
 /// </summary>
+/// <param name="DefendantNameId">
+/// A person on the report or the subject of an arrest linked to it. Empty for a victim whose name the caller may not see
+/// (roadmap 1.27): they are taken from <paramref name="ArrestId"/>, or from the filing refiled.
+/// </param>
 /// <param name="ArrestId">The defendant's arrest linked to the incident, when there is one.</param>
 /// <param name="RefilesFilingId">A filing the prosecutor returned, when this sends the case again.</param>
 [RequiresPermission(Permissions.CaseWork)]
@@ -39,7 +43,7 @@ public sealed class StartCaseFilingValidator : AbstractValidator<StartCaseFiling
     public StartCaseFilingValidator()
     {
         RuleFor(x => x.CaseId).NotEmpty();
-        RuleFor(x => x.DefendantNameId).NotEmpty().WithMessage("Choose the defendant.");
+        // None is sent for a defendant the caller is not shown by name (roadmap 1.27), so the handler asks for one.
         RuleFor(x => x.ProsecutorOfficeId).NotEmpty().WithMessage("Choose the prosecutor's office.");
         RuleFor(x => x.CustodyStatus).Must(CaseFilings.IsCustodyStatus).WithMessage("Say whether the defendant is in custody.");
         RuleFor(x => x.Charges).NotEmpty().WithMessage("Add at least one charge from the charge catalog.")
@@ -74,7 +78,7 @@ public sealed class StartCaseFilingHandler(
         // retired, as may the defendant's arrest's.
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,
-            request.CustodyStatus, request.Charges, cancellationToken, refiles: refiles);
+            request.CustodyStatus, request.Charges, currentUser, cancellationToken, refiles: refiles);
 
         var now = DateTime.UtcNow;
         var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);

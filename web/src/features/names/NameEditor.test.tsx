@@ -230,7 +230,8 @@ async function show(shown: Name = base) {
   );
   await screen.findByRole('heading', {
     level: 1,
-    name: shown.nameType === 'Business' ? shown.lastOrBusinessName : 'Carter, Marcus',
+    // The end of the heading: the record's number is before it.
+    name: new RegExp(`${shown.nameType === 'Business' ? shown.lastOrBusinessName : 'Carter, Marcus'}$`),
   });
 }
 
@@ -438,7 +439,7 @@ describe('the name editor', () => {
         <NameScreen id={base.id} />
       </QueryClientProvider>,
     );
-    await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' });
+    await screen.findByRole('heading', { level: 1, name: /Quick Stop, LLC$/ });
     await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
     expect(screen.getByRole('button', { name: /Name type/ })).toBeDisabled();
     expect(screen.getByText(/An organization with a type or a closed date cannot become a person/)).toBeInTheDocument();
@@ -690,7 +691,7 @@ describe('the name editor', () => {
     );
     await act(() => client.invalidateQueries({ queryKey: ['names', 'detail', base.id] }));
     expect(await screen.findByText(/Could not load the name/)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeNull();
   });
 
   it('shows a refused delete as a problem and stays on the name', async () => {
@@ -729,7 +730,7 @@ describe('the name editor', () => {
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
     await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
     expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeInTheDocument();
     expect(blocker.shouldBlock()).toBe(false);
   });
 
@@ -743,7 +744,7 @@ describe('the name editor', () => {
       new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
     );
     await u.click(screen.getByRole('button', { name: /^Save/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Cartwright, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Cartwright, Marcus$/ })).toBeInTheDocument();
     const shown = await screen.findByText('The newest version of this name is shown.');
     await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
@@ -772,7 +773,7 @@ describe('the name editor', () => {
     expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
     // Once it is, it is shown and said.
     await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
   });
@@ -799,7 +800,7 @@ describe('the name editor', () => {
     expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
     // The read after the refusal is the newer one.
     await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
   });
 
@@ -866,7 +867,7 @@ describe('the name editor', () => {
     record = { ...base, lastOrBusinessName: 'Carver', version: 'v3' } as Name;
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
     await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     const shown = screen.getByText('The newest version of this name is shown.');
     await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
@@ -1276,7 +1277,8 @@ describe('the addresses under the lock', () => {
     user.permissions = [...allPermissions, 'location.read'];
     saveName.mockResolvedValue({ ...housed, primaryLocationId: null });
     const u = await open(housed);
-    expect(await screen.findByText('100 Main St')).toBeInTheDocument();
+    const picker = screen.getByRole('button', { name: 'Clear the primary address' }).parentElement as HTMLElement;
+    expect(await within(picker).findByText('100 Main St')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Clear the primary address' }));
     expect(screen.getByRole('combobox', { name: 'Primary address' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: /^Save/ }));

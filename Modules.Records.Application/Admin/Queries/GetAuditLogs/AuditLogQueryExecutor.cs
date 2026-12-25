@@ -771,7 +771,8 @@ internal static class AuditLogQueryExecutor
         List<Guid> PartIds(string type) => parts.Where(r => r.RecordType == type).Select(r => r.AggregateId).Distinct().ToList();
         var caseIds = PartIds(AuditSubjects.Case);
         var taskOrActivityIds = PartIds(AuditSubjects.CaseTask).Concat(PartIds(AuditSubjects.CaseActivity)).ToList();
-        var filingIds = PartIds(AuditSubjects.CaseFiling);
+        // A filing's change row is typed Case too, and that of one moved to another name (NameLinkMovedDomainEvent) has no incident in it.
+        var filingIds = PartIds(AuditSubjects.CaseFiling).Concat(caseIds).ToList();
         var narrativeIds = PartIds(AuditSubjects.Narrative);
         var involvementIds = PartIds(AuditSubjects.Involvement);
         var mugshotIds = PartIds(AuditSubjects.Mugshot);
@@ -1242,10 +1243,10 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// The sealed records closed to a reader (<see cref="AgencyScopeExtensions.SealsClosedTo"/>) as a row can name them, and what is theirs:
-    /// their evidence, its holds, their releases, requests and prints, and their cases.
+    /// their evidence, its holds, their releases, requests and prints, their cases and the filings on those.
     /// </summary>
     /// <param name="Ids">Their ids.</param>
-    /// <param name="Written">Their ids as a row's content has them, but a case's, whose rows are stamped with its report.</param>
+    /// <param name="Written">Their ids as a row's content has them, but a case's and a filing's, whose rows are stamped with its report.</param>
     /// <param name="AgencyId">The reader's agency.</param>
     /// <param name="Numbers">The numbers of those of that agency, by type.</param>
     /// <param name="SayingNumber">The rows that say one of their numbers as <see cref="SayingSealedNumberAsync"/> has it, a search of no agency
@@ -1373,7 +1374,11 @@ internal static class AuditLogQueryExecutor
             .Where(o => o.SubjectId != null && evidence.Contains(o.SubjectId.Value)).Select(o => o.Id).ToListAsync(cancellationToken);
         ids.AddRange([.. evidence, .. holds, .. releases, .. prints]);
         var written = ids.Select(id => id.ToString("D")).ToList();
+        // A filing's row has the filing's id, typed as a case's or as its own: one that says no incident (a filing moved to another name) is found by it.
+        var filings = await db.CaseFilings.IgnoreQueryFilters(TenantFilters).AsNoTracking()
+            .Where(f => ids.Contains(f.IncidentId)).Select(f => f.Id).ToListAsync(cancellationToken);
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
+        ids.AddRange(filings);
         return new SealedNames(ids, written, access.AgencyId,
             numbers.Where(n => n.AgencyId == access.AgencyId).ToLookup(n => n.Type, n => n.Number),
             [.. FilteredByOneOf(numbers, reads, access), .. NamingOneOf(numbers, naming.Select(n => (n.Id, n.RecordType, n.Number)))], access.UserId);

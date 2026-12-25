@@ -148,8 +148,9 @@ public sealed class RecordVisibilityCoverageTests
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
         // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it, and a case task's
         // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it. And
-        // the report an item of evidence was taken in from, to withhold the rows about evidence of a sealed one (roadmap 1.20).
-        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 13,
+        // the report an item of evidence was taken in from, to withhold the rows about evidence of a sealed one (roadmap 1.20), and a sealed
+        // report's filings, to keep their rows from being found.
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 14,
         // The retention queue tells who manages the field contacts' retention how many expired ones are restricted from them, and nothing else of
         // them (roadmap 1.17, D17); a sealed one never expires, so it is not in the count.
         ["FieldContacts/Queries/FieldContactRetentionQueries.cs"] = 1,
@@ -175,6 +176,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
+        // Which arrests the filings of an incident name, read to decide whether their arrestee is a victim with a pseudonym (roadmap 1.27).
+        ["Cases/Filing/CaseFilingPseudonyms.cs"] = 1,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
         ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
         ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,
