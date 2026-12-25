@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.Reports;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
@@ -126,6 +127,30 @@ public sealed class PostgresPublicOutputTests : IDisposable
         await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, new DateOnly(Day.Year, 11, 1));
     }
 
+    /// <summary>Roadmap 1.12, D24: the same by the agency's beats, once their layer is chosen.</summary>
+    [PostgresFact]
+    public async Task By_the_agencys_beats_the_blotter_and_the_area_table_are_prepared_on_postgres()
+    {
+        await PostgresAreas.LayerAsync(Database, usableInPublicOutputs: true,
+            "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"C\":\"7\",\"N\":\"Downtown\"},"
+            + "\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-98,30],[-97,30],[-97,31],[-98,31],[-98,30]]]}}]}");
+        var incidentId = await SeedAsync(coordinates: "30.27, -97.74");
+        await using (var app = Database.CreateAppContext())
+        {
+            app.AgencyConfigurations.AddRange(
+                new AgencyConfiguration(Database.TenantId, Database.AgencyId, ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat),
+                new AgencyConfiguration(Database.TenantId, Database.AgencyId, ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.Area));
+            await app.SaveChangesAsync();
+        }
+
+        var person = Assert.Single(Assert.Single((await PrepareBlotterAsync([])).Rows, r => r.RecordId == incidentId).HeldPeople).Key;
+        var blotter = await PrepareBlotterAsync([person]);
+        Assert.Equal("Beat 7", Assert.Single(blotter.Rows, r => r.RecordId == incidentId).Printed.Where);
+        // The incident waits for its person's age, so no table places it; the table is read by beat all the same.
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, new DateOnly(Day.Year, 12, 1))).Table;
+        Assert.Contains("No beat recorded", table.Columns.Select(c => c.Label));
+    }
+
     /// <summary>A report and an arrest on <see cref="Day"/>, both still drafts.</summary>
     private async Task SeedDraftsAsync()
     {
@@ -177,7 +202,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
     }
 
     /// <summary>An incident on <see cref="Day"/> with an offense against property and an adult victim, and an arrest on it.</summary>
-    private async Task<Guid> SeedAsync()
+    private async Task<Guid> SeedAsync(string? coordinates = null)
     {
         var context = new Editor(Preparer);
         var zone = AgencyTimeZone.FromConfigValue(null);
@@ -185,7 +210,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         Guid incidentId;
         await using (var app = Database.CreateAppContext())
         {
-            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
+            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701", coordinates: coordinates);
             app.Locations.Add(location);
 
             var incident = new IncidentFactory().Create(new CreateIncidentRequest

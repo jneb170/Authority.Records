@@ -34,6 +34,9 @@ internal sealed class ReportRunContext
     /// <summary>The areas asked for, normalised as the fact rows store them (D6); empty for every area.</summary>
     public IReadOnlyList<string> Areas { get; init; } = [];
 
+    /// <summary>The layer <see cref="Areas"/> are codes of (1.12, D24); null where they are ZIP codes and cities.</summary>
+    public Guid? AreaLayerId => Parameters.AreaLayerId;
+
     /// <summary>The codes asked for, upper-cased; empty for every code.</summary>
     public IReadOnlyList<string> Codes { get; init; } = [];
 
@@ -75,7 +78,7 @@ internal sealed class ReportRunContext
         var readiness = await ReportFactsReadiness.EnsureReadableAsync(db, agencyId, cancellationToken);
         db.SetCommandTimeout(TimeSpan.FromSeconds(ReportLimits.TimeoutSeconds));
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), settings.TimeZone));
+        var today = settings.Today(nowUtc);
 
         return new ReportRunContext
         {
@@ -93,7 +96,7 @@ internal sealed class ReportRunContext
             Readiness = readiness,
             Units = await UnitsAsync(db, agencyId, parameters.OwningUnitIds, "Parameters." + nameof(ReportParameters.OwningUnitIds), cancellationToken),
             Areas = parameters.Areas
-                .SelectMany(a => new[] { AreaKeys.Zip(a), AreaKeys.City(a) })
+                .SelectMany(a => parameters.AreaLayerId is null ? new[] { AreaKeys.Zip(a), AreaKeys.City(a) } : [AreaKeys.Code(a)])
                 .OfType<string>()
                 .Distinct(StringComparer.Ordinal)
                 .ToList(),

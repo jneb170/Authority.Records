@@ -615,11 +615,11 @@ public sealed class PublicOutputRulesTests
     {
         var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
             ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking");
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("or where its offense is not settled", StringComparison.Ordinal));
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip), n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip), n => n.Contains("or where its offense is not settled", StringComparison.Ordinal));
         var described = settings with { BlotterChargeWording = ReportSettingValues.CatalogDescription };
-        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("an arrest's charge", StringComparison.Ordinal));
-        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("not settled", StringComparison.Ordinal));
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described, PublicAreas.ByZip), n => n.Contains("an arrest's charge", StringComparison.Ordinal));
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described, PublicAreas.ByZip), n => n.Contains("not settled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -628,7 +628,7 @@ public sealed class PublicOutputRulesTests
         var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
             ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking") { BlotterNeutralChargeLabel = "Charge withheld" };
 
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings),
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip),
             n => n.Contains("\"Charge withheld\", with its level", StringComparison.Ordinal));
     }
 
@@ -642,12 +642,12 @@ public sealed class PublicOutputRulesTests
         Assert.Equal(expected, MediaBlotter.WhenText(new DateOnly(2026, 12, 2), hour, estimated: false, precision));
 
     [Theory]
-    [InlineData(ReportSettingValues.HundredBlock, "1200 block of N Main St", "78701", "1200 block of N Main St")]
-    [InlineData(ReportSettingValues.HundredBlock, null, "78701", "ZIP code 78701")]
-    [InlineData(ReportSettingValues.Area, "1200 block of N Main St", "78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.HundredBlock, "1200 block of N Main St", "ZIP code 78701", "1200 block of N Main St")]
+    [InlineData(ReportSettingValues.HundredBlock, null, "ZIP code 78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.Area, "1200 block of N Main St", "ZIP code 78701", "ZIP code 78701")]
     [InlineData(ReportSettingValues.HundredBlock, null, null, null)]
-    public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? zip, string? expected) =>
-        Assert.Equal(expected, MediaBlotter.Masked(block, zip, precision));
+    public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? area, string? expected) =>
+        Assert.Equal(expected, MediaBlotter.Masked(block, area, precision));
 
     [Theory]
     [InlineData(true, true, null, true)]     // derived yes

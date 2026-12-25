@@ -57,6 +57,7 @@ const catalog: ReportCatalog = {
       dateBases: [],
       defaultGrouping: 'Year',
       takesAreas: true,
+      areaLayers: [],
       codesAre: 'NIBRS Group A offense codes',
     },
   ],

@@ -1083,6 +1083,12 @@ public static class ConfigurationKeys
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 
     /// <summary>
+    /// What public outputs give as a place's area (roadmap 1.12, D24): <c>Zip</c>, its ZIP code, or a kind of the agency's own layers
+    /// (<see cref="AreaLayerKinds"/>).
+    /// </summary>
+    public const string PublicAreaLayer = "PublicAreaLayer";
+
+    /// <summary>
     /// NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)), which it cannot
     /// remove. Default <c>370</c> (the owner's ruling of 6 December), which it may take out.
     /// </summary>

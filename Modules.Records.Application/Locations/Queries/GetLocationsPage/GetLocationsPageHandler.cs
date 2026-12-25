@@ -54,6 +54,16 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
             query = query.Where(l => l.Kind == request.Kind);
         if (request is { NearLatitude: { } latitude, NearLongitude: { } longitude, RadiusMeters: { } radius })
             query = query.Where(LocationFilters.Within(latitude, longitude, radius));
+        if (request is { AreaLayerId: { } layerId, AreaCode: { } typedCode })
+        {
+            // The caller's own agency's layers only: another's beats are not theirs to look up locations by, though the index is shared.
+            var agencyId = _tenantProvider.GetAgencyId();
+            var code = typedCode.Trim().ToLowerInvariant();
+            var inArea = _dbContext.LocationAreaAssignments
+                .Where(a => a.AgencyId == agencyId && a.LayerId == layerId && a.AreaCode != null && a.AreaCode.ToLower() == code)
+                .Select(a => a.LocationId);
+            query = query.Where(l => inArea.Contains(l.Id));
+        }
 
         if (!string.IsNullOrWhiteSpace(request.City))
         {

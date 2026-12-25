@@ -41,6 +41,13 @@ public sealed record ReportSettings(
     /// <summary>The agency's time zone: the calendar a run's dates and "today" are read in (D3).</summary>
     public TimeZoneInfo TimeZone { get; init; } = AgencyTimeZone.FromConfigValue(null);
 
+    /// <summary>The agency's date at <paramref name="nowUtc"/>.</summary>
+    public DateOnly Today(DateTime nowUtc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), TimeZone));
+
+    /// <summary>What public outputs give as a place's area (1.12, D24): <see cref="ReportSettingValues.ZipArea"/> or one of <see cref="AreaLayerKinds"/>.</summary>
+    public string PublicAreaLayer { get; init; } = ReportSettingValues.ZipArea;
+
     /// <summary>The Cases setting a case's "no recent activity" is measured against when a report runs (D9).</summary>
     public int CaseStalledAfterDays { get; init; } = ConfigurationKeys.DefaultCaseStalledAfterDays;
 
@@ -88,6 +95,7 @@ public sealed record ReportSettings(
             settings.Effective(ConfigurationKeys.BlotterMarking) ?? ConfigurationKeys.DefaultBlotterMarking)
         {
             TimeZone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+            PublicAreaLayer = settings.Effective(ConfigurationKeys.PublicAreaLayer) ?? ReportSettingValues.ZipArea,
             CaseStalledAfterDays = int.TryParse(settings.Effective(ConfigurationKeys.CaseStalledAfterDays), out var stalled) && stalled is >= 1 and <= 365
                 ? stalled
                 : ConfigurationKeys.DefaultCaseStalledAfterDays,
@@ -123,6 +131,10 @@ public static class ReportSettingValues
     public const string HundredBlock = "HundredBlock";
     public const string Area = "Area";
     public static readonly IReadOnlyList<string> LocationPrecisions = [HundredBlock, Area];
+
+    // PublicAreaLayer (1.12, D24).
+    public const string ZipArea = "Zip";
+    public static readonly IReadOnlyList<string> PublicAreaChoices = [ZipArea, .. AreaLayerKinds.All];
 
     // BlotterTimePrecision (D38).
     public const string ToTheHour = "Hour";

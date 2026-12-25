@@ -176,9 +176,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
         ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,
         ["Printing/Reports/PrintCaseReportCommand.cs"] = 1,
-        // The report facts are built in system mode from a case already read (roadmap 1.21); what a report shows is
-        // filtered when it runs (ReportFactVisibility).
-        ["Reports/Facts/ReportFactBuilder.cs"] = 1,
+        // The report facts are built in system mode from a case, or a report and its areas (1.12, D24), already read (roadmap
+        // 1.21); what a report shows is filtered when it runs (ReportFactVisibility).
+        ["Reports/Facts/ReportFactBuilder.cs"] = 2,
         // Name merges move every link on every record, as D44 requires, and count what the reviewer is shown through
         // NameMergeLinkView; a name's filings are shown only for incidents read through WhereVisibleTo.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,

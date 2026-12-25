@@ -7,8 +7,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
@@ -1131,6 +1133,177 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12, D24: an agency that chose its beats has them where its outputs gave the ZIP code, by kind and code, on the blotter's rows
+    /// and as the area table's columns. A report outside every beat prints no area, rather than the one area that would say it is outside them.
+    /// </summary>
+    [Fact]
+    public async Task With_beats_chosen_the_blotter_and_the_area_table_give_the_beat_in_place_of_the_zip_code()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Main,,1200,1299,Both,Austin,78701,11\nMaple,,4500,4599,Both,Austin,78702,2\n");
+        var (start, occurred) = LastMonth();
+        var main = await LocationAsync("1234", "Main", "78701");
+        var maple = await LocationAsync("4521", "Maple", "78702");
+        var oak = await LocationAsync("300", "Oak", "78702");
+        var burglary = await IncidentAsync("26-917001", main, occurred, ("220", Plain()));
+        await OpenAsync(burglary);
+        var assault = await IncidentAsync("26-917002", maple, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        var outside = await IncidentAsync("26-917003", oak, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(outside);
+        var outsideTheft = await IncidentAsync("26-917004", oak, occurred, ("23H", Plain()));
+        await OpenAsync(outsideTheft);
+        var arrest = await ArrestAsync(await CreateNameAsync("BOUVIER", "JACQUELINE", new DateTime(1975, 5, 5)), "AR-17", main,
+            [await ChargeAsync("22990001", "BURGLARY OF BUILDING", "220", OffenseLevel.StateJailFelony)], burglary);
+        await AreaWorkerAsync();
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+
+        var byBlock = await PrepareBlotterAsync(await ApprovedDateAsync(burglary));
+        Assert.Equal(["1200 block of Main", "Beat 2", null, "300 block of Oak", "1200 block of Main"],
+            new[] { burglary, assault, outside, outsideTheft, arrest }.Select(id => Row(byBlock, id).Printed.Where));
+        const string explained = "The area is the agency's beat that the report's location was in on the day it happened, by the boundaries in force that " +
+                                 "day or, for a day before there were any, the first there were.";
+        Assert.Contains(explained, byBlock.Notes);
+
+        await SetAsync(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.Area);
+        var byArea = await PrepareBlotterAsync(await ApprovedDateAsync(burglary));
+        Assert.Equal(["Beat 11", "Beat 2", null, null, "Beat 11"],
+            new[] { burglary, assault, outside, outsideTheft, arrest }.Select(id => Row(byArea, id).Printed.Where));
+        Assert.DoesNotContain("ZIP", PrintedText(byArea), StringComparison.Ordinal);
+
+        await SetAsync(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.HundredBlock);
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
+        // The assault outside the beats has no place on the blotter, so it is not in the table; the theft has its block.
+        Assert.Equal([("2", "Beat 2"), ("11", "Beat 11"), ("none", "No beat recorded"), ("total", "Total")], table.Columns.Select(c => (c.Key, c.Label)));
+        Assert.Equal([1, 1, 1, 3], table.Total!.Cells.Select(c => c.Value));
+        Assert.Contains(explained, table.Counting, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZIP", table.Counting, StringComparison.Ordinal);
+    }
+
+    /// <summary>The ZIP code stands until the choice can be kept, and nothing an output says of it changes.</summary>
+    [Theory]
+    [InlineData("not chosen")]
+    [InlineData("not marked as usable")]
+    [InlineData("reports not gone over")]
+    [InlineData("dated ahead")]
+    [InlineData("two layers")]
+    [InlineData("another kind")]
+    public async Task Until_one_usable_layer_of_the_kind_is_ready_the_zip_code_is_given(string why)
+    {
+        const string lines = "Maple,,4500,4599,Both,Austin,78702,2\n";
+        await BeatLayerAsync("Patrol beats", usable: why != "not marked as usable", firstPass: why != "reports not gone over", lines,
+            on: why == "dated ahead" ? new(2099, 1, 1) : null);
+        if (why == "two layers")
+            await BeatLayerAsync("Night beats", usable: true, firstPass: true, lines);
+        var (start, occurred) = LastMonth();
+        var assault = await IncidentAsync("26-918001", await LocationAsync("4521", "Maple", "78702"), occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        var date = await ApprovedDateAsync(assault);
+        var before = await PrepareBlotterAsync(date);
+        if (why != "not chosen")
+            await SetAsync(ConfigurationKeys.PublicAreaLayer, why == "another kind" ? AreaLayerKinds.District : AreaLayerKinds.Beat);
+
+        var blotter = await PrepareBlotterAsync(date);
+        Assert.Equal("ZIP code 78702", Row(blotter, assault).Printed.Where);
+        Assert.Equal(before.Notes, blotter.Notes);
+        Assert.DoesNotContain(blotter.Notes, n => n.Contains("boundaries", StringComparison.Ordinal));
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
+        Assert.Equal(["ZIP code 78702", "No ZIP code recorded", "Total"], table.Columns.Select(c => c.Label));
+        Assert.Contains("The area is the ZIP code of the report's location.", table.Counting, StringComparison.Ordinal);
+    }
+
+    /// <summary>A blotter prepared by ZIP code is not issued once the agency's outputs go by beats: it would not say what the agency chose.</summary>
+    [Fact]
+    public async Task A_blotter_prepared_before_beats_were_chosen_is_prepared_again()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Maple,,4500,4599,Both,Austin,78702,2\n");
+        var assault = await IncidentAsync("26-919001", await LocationAsync("4521", "Maple", "78702"), ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        await AreaWorkerAsync();
+        await TodaysApprovalsClosedAsync();
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(assault));
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version))));
+        Assert.Equal(PublicOutputCodes.Changed, refused.Code);
+    }
+
+    /// <summary>
+    /// What was issued cannot be recalled, so nothing is prepared or issued by beats while a beat it would print is being worked out again: after a
+    /// report's place was corrected, or a re-derive was asked for. By ZIP code none of it matters.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_is_issued_by_beats_while_the_reports_beats_are_being_worked_out()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Maple,,4500,4599,Both,Austin,78702,2\n");
+        var place = await LocationAsync("4521", "Maple", "78702");
+        var elsewhere = await LocationAsync("300", "Oak", "78702");
+        var assault = await IncidentAsync("26-920001", place, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        await AreaWorkerAsync();
+        await TodaysApprovalsClosedAsync();
+        var date = await ApprovedDateAsync(assault);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        await QueueAsync(elsewhere);
+        var blotter = await PrepareBlotterAsync(date);
+        Assert.Equal("Beat 2", Row(blotter, assault).Printed.Where);
+
+        await QueueAsync(place);
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(() => PrepareBlotterAsync(date));
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, ReportSettingValues.ZipArea);
+        Assert.Equal("ZIP code 78702", Row(await PrepareBlotterAsync(date), assault).Printed.Where);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        await AreaWorkerAsync();
+        blotter = await PrepareBlotterAsync(date);
+
+        ActAs(UserA, AgencyA);
+        await using (var db = CreateDb())
+        {
+            var layer = await db.AreaLayers.SingleAsync();
+            await Send(new RederiveAreaStampsCommand(layer.Id, date.AddDays(-30), date, "A beat was drawn wrong."));
+        }
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
+        await AreaWorkerAsync();
+        await FactsReadyAsync();
+        await IssueAsync();
+
+        async Task QueueAsync(Guid location)
+        {
+            await using var db = CreateDb();
+            db.AreaWorkQueue.Add(new(JurisdictionId, location, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        async Task IssueAsync()
+        {
+            ActAs(UserB, AgencyA);
+            ActInRole(RoleNames.Command);
+            await Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version)));
+        }
+    }
+
+    /// <summary>A layer of beats by street, with boundaries in force, and the background job's passes over the agency's reports.</summary>
+    private async Task BeatLayerAsync(string name, bool usable, bool firstPass, string lines, DateOnly? on = null)
+    {
+        var layer = (await Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, name, null, usable))).Id;
+        var draft = await Send(new ImportAreaVersionCommand(layer, on ?? new(2020, 1, 1), "AddressRanges", "beats.csv",
+            Encoding.UTF8.GetBytes("StreetName,StreetType,FromNumber,ToNumber,Side,City,Zip,AreaCode\n" + lines)));
+        await Send(new ActivateAreaVersionCommand(layer, draft.Version.Id));
+        if (firstPass)
+            await AreaWorkerAsync();
+    }
+
+    private async Task AreaWorkerAsync()
+    {
+        var (user, agency, permissions) = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        await using (var db = CreateDb())
+            Assert.Empty((await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default)).Failures);
+        ActAs(user, agency);
+        ActWith(permissions);
+    }
+
+    /// <summary>
     /// The owner's ruling of 6 December (ruling 1), for a day whose blotter was issued: the area table counts what that blotter
     /// printed in full with a place, whatever happened since. A protection a report gains later never moves it out of a later
     /// table, which would tie the issued row to that protection; and a held row its preparer confirmed counts.
@@ -1972,6 +2145,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
     {
         var location = new LocationFactory().Create(JurisdictionId, street, "Austin", streetNumber: number, zip: zip);
         await using var db = CreateDb();
+        await LocationMatchKeyBuilder.SetAsync(db, location, default);
         db.Locations.Add(location);
         await db.SaveChangesAsync();
         return location.Id;

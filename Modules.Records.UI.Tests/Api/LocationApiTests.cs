@@ -305,6 +305,8 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal([corner], await FoundAsync(new { addressContains = "Vexley Ave & Quorndon St" }));
         Assert.Equal([corner], await FoundAsync(new { kind = "Intersection", addressContains = "quorndon" }));
         Assert.Equal([low], await FoundAsync(new { placeName = "quill works" }));
+        // By an area of a layer the agency does not have, nothing: the filter reached the list.
+        Assert.Empty(await FoundAsync(new { addressContains = "quorndon", areaLayerId = Guid.NewGuid(), areaCode = "11" }));
         // Nearest first when there is a point, and as asked when the request says how.
         Assert.Equal([high, low], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200 }));
         Assert.Equal([low, high], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200, descending = true }));
@@ -328,6 +330,8 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      (new { nearLatitude = 35.12, radiusMeters = 100 }, "nearLongitude"),
                      (new { nearLatitude = 35.12, nearLongitude = -101.45, radiusMeters = 9_000 }, "radiusMeters"),
                      (new { sort = "distance" }, "sortField"),
+                     (new { areaLayerId = Guid.NewGuid() }, "areaCode"),
+                     (new { areaCode = "11" }, "areaLayerId"),
                  })
         {
             var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/locations/search", body), HttpStatusCode.BadRequest);

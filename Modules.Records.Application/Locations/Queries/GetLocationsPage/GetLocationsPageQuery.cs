@@ -24,6 +24,8 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 /// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
 /// <param name="NearLatitude">With <paramref name="NearLongitude"/> and <paramref name="RadiusMeters"/>: locations that have a point within
 /// that distance of this one, which <see cref="LocationListSortFields.Distance"/> then sorts by.</param>
+/// <param name="AreaLayerId">With <paramref name="AreaCode"/>: the locations that are in that area of the agency's layer today (roadmap 1.12), by
+/// the rows the background job keeps, so a location saved a moment ago may be missing for some seconds.</param>
 [RequiresPermission(Permissions.LocationRead)]
 [Audited(AuditKind.List)]
 public sealed record GetLocationsPageQuery(
@@ -43,7 +45,9 @@ public sealed record GetLocationsPageQuery(
     [property: AuditRedact(AuditMask.FreeText)] string? CrossStreetContains = null,
     double? NearLatitude = null,
     double? NearLongitude = null,
-    int? RadiusMeters = null)
+    int? RadiusMeters = null,
+    Guid? AreaLayerId = null,
+    [property: AuditKeep] string? AreaCode = null)
     : IRequest<PagedResult<LocationDto>>;
 
 /// <summary>The columns the Locations list sorts by, whose values match the list's column keys, and the distance from the point asked about.</summary>

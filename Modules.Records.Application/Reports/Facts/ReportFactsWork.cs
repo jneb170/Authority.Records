@@ -396,6 +396,16 @@ internal static class ReportFactsRefresh
                 .Where(f => agencies.Contains(f.AgencyId) && !cases.Any(c => c.Id == f.CaseId))
                 .Select(f => new StaleRecord(f.AgencyId, f.CaseId)));
 
+        // The areas of a record that is gone altogether (1.12 PR 6b): an order carried out by an older program, after a rollback, did not know them.
+        // Its own rows are gone, so nothing above finds it.
+        var areas = db.ReportFactAreas.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(a => agencies.Contains(a.AgencyId));
+        await AddAsync(ReportFactRecordTypes.Incident, Gone(ReportFactRecordTypes.Incident, incidents.Select(i => i.Id)));
+        await AddAsync(ReportFactRecordTypes.Arrest, Gone(ReportFactRecordTypes.Arrest, arrests.Select(a => a.Id)));
+        await AddAsync(ReportFactRecordTypes.Citation, Gone(ReportFactRecordTypes.Citation, citations.Select(c => c.Id)));
+
         return stale;
+
+        IQueryable<StaleRecord> Gone(string type, IQueryable<Guid> records) =>
+            areas.Where(a => a.RecordType == type && !records.Contains(a.RecordId)).Select(a => new StaleRecord(a.AgencyId, a.RecordId));
     }
 }

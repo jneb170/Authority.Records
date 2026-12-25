@@ -471,6 +471,8 @@ public sealed record FindNameMatchesRequest(
 /// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
 /// <param name="NearLatitude">The point to look around, with nearLongitude and radiusMeters: all three or none.</param>
 /// <param name="RadiusMeters">10 to 5,000.</param>
+/// <param name="AreaLayerId">One of the agency's area layers (<c>GET /api/v1/area-layers</c>), with areaCode: the locations in that area today.</param>
+/// <param name="AreaCode">The area's code, such as a beat's, in either case.</param>
 public sealed record LocationSearchRequest(
     string? AddressContains = null,
     string? City = null,
@@ -488,7 +490,9 @@ public sealed record LocationSearchRequest(
     string? CrossStreetContains = null,
     double? NearLatitude = null,
     double? NearLongitude = null,
-    int? RadiusMeters = null)
+    int? RadiusMeters = null,
+    Guid? AreaLayerId = null,
+    string? AreaCode = null)
 {
     internal GetLocationsPageQuery ToQuery()
     {
@@ -498,7 +502,8 @@ public sealed record LocationSearchRequest(
             Blank(AddressContains), Blank(City), StateId, Blank(Zip), Blank(CommonPlaceName),
             sort, Descending ?? sort != LocationListSortFields.Distance,
             Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
-            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreetContains), NearLatitude, NearLongitude, RadiusMeters);
+            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreetContains), NearLatitude, NearLongitude, RadiusMeters,
+            AreaLayerId, Blank(AreaCode));
 
         static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }

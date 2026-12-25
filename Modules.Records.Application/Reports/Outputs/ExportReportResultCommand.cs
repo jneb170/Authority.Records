@@ -309,10 +309,12 @@ public sealed class ExportReportResultHandler(
 
     private async Task<ReportExport> StandardAsync(ExportReportResultCommand request, ReportPrinter printer, CancellationToken cancellationToken)
     {
-        var report = StandardReports.Find(request.Report.StandardKey)!;
         var parameters = request.Parameters!;
         // The run the screen sends: its permissions, choices, visibility and limits, and the same evaluation (D1, D10).
-        var result = await sender.Send(new RunStandardReportQuery(report.Key, parameters), cancellationToken);
+        var result = await sender.Send(new RunStandardReportQuery(request.Report.StandardKey!, parameters), cancellationToken);
+        // The run has refused a layer that it could not count by: here they only name what it was asked for.
+        var report = StandardReports.Find(request.Report.StandardKey)!
+            .With(await ReportAreaLayers.ReadAsync(db, tenant.GetAgencyId(), inForceBy: null, cancellationToken));
         var description = ReportOutputLayout.Describe(result, report, parameters);
         var prefix = report.Key;
 
