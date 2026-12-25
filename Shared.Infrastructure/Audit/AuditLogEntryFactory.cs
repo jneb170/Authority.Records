@@ -1237,6 +1237,10 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason, tokenizer)}", AuditMessageMaxLength));
 
+            // Who said that a shared location is right (roadmap 1.12, D8, D23): its own act, told from a change of what the location says.
+            case LocationVerifiedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.Location, "Verified", "Location verified.");
+
             // Hazard notes on a place (roadmap 1.12, D17, D23): the writing agency's own trail. The remarks can hold a gate code, so they are in no
             // message; the payload keeps them, masked as typed text, since what officers were told of a place can matter later.
             case PremiseNoteWrittenDomainEvent:

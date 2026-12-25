@@ -88,6 +88,9 @@ public sealed record LocationDto(
     /// <summary>Unverified, or Verified when a person has confirmed the location (D8).</summary>
     public string VerificationStatus { get; init; } = LocationVerificationStatuses.Unverified;
 
+    /// <summary>When a person last confirmed it; null while it is unverified. Who did is not told, here or by <see cref="ModifiedBy"/>: the audit log has it.</summary>
+    public DateTime? VerifiedAtUtc { get; init; }
+
     /// <summary>In decimal degrees, with <see cref="Longitude"/>: both or neither. <see cref="Coordinates"/> is the same point as text (D4, D10).</summary>
     public double? Latitude { get; init; }
 

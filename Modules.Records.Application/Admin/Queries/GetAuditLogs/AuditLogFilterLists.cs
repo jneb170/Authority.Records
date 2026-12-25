@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -80,7 +81,15 @@ internal sealed record AuditLogFilterLists(List<string> Severities, List<string>
 
         async Task AddAsync(IQueryable<AuditLogReadModel> some)
         {
-            foreach (var row in await some.Select(x => new { x.Severity, x.RecordType, x.ActionType }).Distinct().ToListAsync(cancellationToken))
+            // A read of the location review queue has a type only where it listed a place, which the log tells nobody (AuditLogLocationReviews), so it offers none.
+            foreach (var row in await some
+                .Select(x => new
+                {
+                    x.Severity,
+                    RecordType = x.EventType == AuditLogLocationReviews.Request && x.Outcome == AuditOutcomes.Succeeded ? string.Empty : x.RecordType,
+                    x.ActionType,
+                })
+                .Distinct().ToListAsync(cancellationToken))
             {
                 severities.Add(row.Severity);
                 types.Add(row.RecordType);

@@ -88,7 +88,8 @@ public sealed class AuditLogFilterListsTests : AuditLogOfRecordsHarness
         }
         static List<string> Of(IEnumerable<string> values) => values.Distinct().Order(StringComparer.Ordinal).ToList();
         var told = rows.Where(r => r.RecordType != AuditLogQueryExecutor.SealedRecordType).ToList();
-        return (Of(rows.Select(r => r.Severity)), Of(told.Select(r => r.RecordType)), Of(told.Select(r => r.ActionType)));
+        // A row about no record has no type, and no filter finds the rows without one: it is not offered.
+        return (Of(rows.Select(r => r.Severity)), Of(told.Select(r => r.RecordType).Where(type => type.Length > 0)), Of(told.Select(r => r.ActionType)));
     }
 
     /// <summary>

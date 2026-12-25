@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
@@ -139,8 +140,12 @@ public sealed class NameRowTests
             .Select(t => t.Name);
 
         // Not by a typed name: the first is asked for by its organization's id, so it is typed as a name; the second by its location's;
-        // the third takes nothing and lists every location.
-        string[] nothingTyped = [nameof(GetOrganizationPeopleQuery), nameof(GetLocationOrganizationsQuery), nameof(GetLocationsByJurisdictionQuery)];
+        // the third takes nothing and lists every location; the fourth takes the reasons to review one, which are no name.
+        string[] nothingTyped =
+        [
+            nameof(GetOrganizationPeopleQuery), nameof(GetLocationOrganizationsQuery), nameof(GetLocationsByJurisdictionQuery),
+            nameof(GetLocationReviewQueueQuery),
+        ];
         Assert.Equal(AuditLogNameRows.NameLookups.Concat(nothingTyped).Order(), requests.Order());
     }
 
