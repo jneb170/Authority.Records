@@ -40,6 +40,18 @@ internal static partial class AuditLogStateReports
     internal static readonly string[] ForOneReport = [nameof(RecordNibrsSubmissionOutcomeCommand), nameof(RecordNibrsStateCopyCommand)];
 
     /// <summary>
+    /// The requests that record by hand, outside a submission, what the state did with one report. One is refused while the report is in a submission the state
+    /// has not answered, and its row names the record: why it was refused says which submission the record is in (<see cref="SaysWhyRefused"/>).
+    /// </summary>
+    internal static readonly string[] ByHandOfOneReport = [nameof(RecordNibrsAcceptanceCommand), nameof(RecordNibrsDeletionCommand)];
+
+    /// <summary>
+    /// The requests for many reports at once that have a row of their own only when they changed none, since the change's row says the rest: that there is such a
+    /// row would say that none could be accepted, or that none of those the state has differs from its record.
+    /// </summary>
+    internal static readonly string[] OnlyWhenNoneChanged = [nameof(AcceptRemainingNibrsItemsCommand), nameof(RecheckNibrsReportsCommand)];
+
+    /// <summary>
     /// The lists of a submission's reports and of those waiting for one. Such a list has a row for each page that was looked at, filed under the first report on
     /// it, and under nothing when it was empty: the rows of a long list are told from those of a short one with no word of their text.
     /// </summary>
@@ -79,11 +91,11 @@ internal static partial class AuditLogStateReports
 
     private static readonly Func<AuditLogReadModel, bool> SaysHowManyOf = SaysHowMany.Compile();
 
-    private static readonly string[] NotListed = [.. ForOneReport, .. ListsOfReports];
+    private static readonly string[] NotListed = [.. ForOneReport, .. ListsOfReports, .. OnlyWhenNoneChanged];
 
     /// <summary>
-    /// <paramref name="query"/> without the rows that say by their own number how many reports there were: those written once for each report, and those of
-    /// <see cref="ListsOfReports"/>. A refused attempt at either stays.
+    /// <paramref name="query"/> without the rows that say by their own number how many reports there were: those written once for each report, those of
+    /// <see cref="ListsOfReports"/>, and those there are <see cref="OnlyWhenNoneChanged"/>. A refused attempt at any stays.
     /// </summary>
     public static IQueryable<AuditLogReadModel> WithoutThoseToCount(IQueryable<AuditLogReadModel> query) =>
         query.Where(x => !OneForEachReport.Contains(x.EventType)
@@ -122,14 +134,16 @@ internal static partial class AuditLogStateReports
     }
 
     /// <summary>
-    /// Whether <paramref name="row"/> is of something refused to a submission, or of a refused look at its reports, whose payload may say why by its code: that
-    /// every report in it is held, that one is held for a court order, or that the state's answer has errors in it. That it was refused is told, as the row's outcome.
+    /// Whether <paramref name="row"/> is of something refused to a submission or to one of the reports, or of a refused look at them, whose payload may say why
+    /// by its code: that every report in it is held, that one is held for a court order, that the state's answer has errors in it, or that the record is in a
+    /// submission the state has not answered (<see cref="ByHandOfOneReport"/>). That it was refused is told, as the row's outcome.
     /// </summary>
     public static bool SaysWhyRefused(AuditLogReadModel row) => IsWhyRefused(row);
 
     private static readonly Expression<Func<AuditLogReadModel, bool>> WhyRefused = x =>
         x.Category != AuditCategories.Change && x.Outcome != AuditOutcomes.Succeeded
-        && (x.RecordType == AuditSubjects.NibrsSubmission || (x.RequestName != null && OfManyReports.Contains(x.RequestName)));
+        && (x.RecordType == AuditSubjects.NibrsSubmission
+            || (x.RequestName != null && (OfManyReports.Contains(x.RequestName) || ByHandOfOneReport.Contains(x.RequestName))));
 
     private static readonly Func<AuditLogReadModel, bool> IsWhyRefused = WhyRefused.Compile();
 

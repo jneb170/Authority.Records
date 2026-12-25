@@ -66,4 +66,14 @@ public sealed class StateReportRowTests
 
         Assert.Equal(showing.Order(StringComparer.Ordinal), AuditLogStateReports.ForOneReport.Order(StringComparer.Ordinal));
     }
+
+    [Fact]
+    public void Every_command_about_the_report_of_one_record_says_nothing_of_why_it_was_refused()
+    {
+        var ofOne = Requests()
+            .Where(r => r.Kind == AuditKind.Change && r.Type.GetProperties().Any(p => p.PropertyType == typeof(NibrsReportSourceKind)))
+            .Select(r => r.Type.Name);
+
+        Assert.Equal(ofOne.Order(StringComparer.Ordinal), AuditLogStateReports.ByHandOfOneReport.Order(StringComparer.Ordinal));
+    }
 }

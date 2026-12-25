@@ -321,8 +321,7 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         {
             AsReader(role);
             var shown = Assert.Single((await ReadAsync()).Items, x => x.Id == opened.Id);
-            Assert.Equal(string.Empty, shown.Payload);
-            Assert.DoesNotContain("1 more", shown.Message, StringComparison.Ordinal);
+            Assert.Equal((AuditLogStateReports.WithheldMessage, string.Empty), (shown.Message, shown.Payload));
             Assert.Equal((null, null, Guid.Empty), (shown.RecordNumber, shown.NavigationUrl, shown.AggregateId));
             Assert.Equal((opened.UserId, opened.OccurredOnUtc, opened.EventType, opened.CorrelationId), (shown.UserId, shown.OccurredOnUtc, shown.EventType, shown.CorrelationId));
             foreach (var number in numbers)
@@ -330,6 +329,99 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
                 foreach (var type in new[] { AuditSubjects.Incident, null })
                     Assert.DoesNotContain((await ReadAsync(new(RecordNumber: number, SubjectRecordType: type))).Items, x => x.Id == opened.Id);
             }
+        }
+    }
+
+    /// <summary>
+    /// The entry of a restricted record that a file opened is filed under the first of them. That the record was deleted since, which is why its report is one to
+    /// delete, or that a victim on it has a pseudonym, would say which it is, and of what kind.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nothing_marked_on_the_restricted_record_a_file_opened_shows_on_its_entry(bool deleted)
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(3)), "26-R001");
+        if (!deleted)
+        {
+            await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
+            var victim = await CreateNameAsync("Marlowe", "Dana", new DateTime(1980, 6, 1));
+            var involvement = await Send(new LinkNameInvolvementCommand(
+                InvolvementOwnerTypes.Incident, robbery, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+            await Send(new RecordVictimPseudonymCommand(involvement, "D.M.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+        }
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, robbery, RestrictionCategories.Sensitive, "Informant."));
+        AsAdmin();
+        var submission = await PrepareAsync();
+        AsClerk();
+        await Send(new GetNibrsSubmissionFileQuery(submission.Id));
+        if (deleted)
+        {
+            await using var db = CreateDb();
+            Assert.Equal(1, await db.Incidents.Where(i => i.Id == robbery).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true)));
+        }
+
+        AsReaderWhoWorksOnThem(RoleNames.Command);
+        var whole = Assert.Single((await ReadAsync()).Items, x => x.EventType == IRestrictedRecordAccessLog.Opened);
+        Assert.True(deleted ? whole.RecordDeleted : whole.VictimPseudonymWithheld);
+        foreach (var role in new[] { RoleNames.Command, RoleNames.Auditor })
+        {
+            AsReader(role);
+            var shown = Assert.Single((await ReadAsync()).Items, x => x.Id == whole.Id);
+            Assert.Equal((AuditLogStateReports.WithheldMessage, string.Empty), (shown.Message, shown.Payload));
+            Assert.Equal((false, false, false), (shown.RecordDeleted, shown.RecordRestricted, shown.VictimPseudonymWithheld));
+        }
+    }
+
+    /// <summary>
+    /// What the state did with a report is refused by hand while the report is in a submission it has not answered. The entry names the record, and why it was
+    /// refused would say that the record is in the month's file.
+    /// </summary>
+    [Fact]
+    public async Task Why_an_acceptance_or_a_deletion_by_hand_was_refused_is_withheld()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(3)), "26-0001");
+        await PrepareAsync();
+        AsClerk();
+        var fingerprint = (await Send(new GetIncidentNibrsQuery(robbery))).ReportStatus!.CurrentFingerprint!;
+        const string pending = "nibrs.report.pending-at-state";
+        Assert.Equal(pending, (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, robbery, fingerprint, AcceptedOn, null)))).Code);
+        Assert.Equal(pending, (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, robbery, AcceptedOn)))).Code);
+
+        foreach (var request in new[] { nameof(RecordNibrsAcceptanceCommand), nameof(RecordNibrsDeletionCommand) })
+        {
+            AsReaderWhoWorksOnThem(RoleNames.Command);
+            var whole = Assert.Single((await ReadAsync()).Items, x => x.EventType == request);
+            Assert.Equal((AuditOutcomes.Rejected, robbery), (whole.Outcome, whole.AggregateId));
+            Assert.Contains(pending, whole.Payload, StringComparison.Ordinal);
+            AsReader(RoleNames.Command);
+            Assert.Equal(whole with { Payload = string.Empty }, Assert.Single((await ReadAsync()).Items, x => x.Id == whole.Id));
+            AsReader();
+            Assert.Equal(string.Empty, Assert.Single((await ReadAsync()).Items, x => x.Id == whole.Id).Payload);
+        }
+    }
+
+    /// <summary>Such a request has an entry of its own only when it changed no report, so that there is one would say that there was none to change.</summary>
+    [Fact]
+    public async Task A_request_for_all_the_reports_that_changed_none_is_not_listed()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var (submission, _, _) = await WorkedAsync(Month, 2);
+        AsClerk();
+        Assert.Equal(0, (await Send(new AcceptRemainingNibrsItemsCommand(submission.Id, StateReportedNothingElse: true))).AcceptedCount);
+        Assert.Equal(0, (await Send(new RecheckNibrsReportsCommand())).Changed);
+
+        foreach (var request in new[] { nameof(AcceptRemainingNibrsItemsCommand), nameof(RecheckNibrsReportsCommand) })
+        {
+            AsReaderWhoWorksOnThem();
+            Assert.Single((await ReadAsync()).Items, x => x.EventType == request);
+            AsReader();
+            Assert.DoesNotContain((await ReadAsync()).Items, x => x.EventType == request);
         }
     }
 

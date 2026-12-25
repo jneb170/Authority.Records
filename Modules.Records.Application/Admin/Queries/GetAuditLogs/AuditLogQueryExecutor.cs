@@ -107,12 +107,16 @@ internal static class AuditLogQueryExecutor
                 var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld, whoMayOpen) = shownAs[x.Id];
                 if (isSealed)
                     return AsSealed(x, ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames));
+                // Filed under one of the reports to the state: every such row reads alike. The record's number beside the request would say that it is
+                // in the month's file, and what is marked on it (deleted, restricted, a victim's pseudonym) would narrow which it is.
+                var underAReport = !toldHowMany && AuditLogStateReports.FiledUnderAReport(x);
+                if (underAReport)
+                    linked = withheld = restricted = pseudonym = foundWithheld = whoMayOpen = false;
                 // Filed under the first name it found, which is never a protected victim where they were left out.
                 var filedUnderAFind = aboutName && AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType);
                 var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
                 var notWhy = !toldHowMany && AuditLogStateReports.SaysWhyRefused(x);
-                // Under none either: a report's number beside the request would say that the record is in the month's file.
-                var underNone = filedUnderAFind || (!toldHowMany && AuditLogStateReports.FiledUnderAReport(x));
+                var underNone = filedUnderAFind || underAReport;
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
