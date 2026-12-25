@@ -140,6 +140,33 @@ internal static class FieldContactRules
             && (kinds.Contains(c.Kind) || (notableStops && c.IsNotableStop)));
     }
 
+    /// <summary>How long the agency keeps its contacts (D19), by its settings.</summary>
+    public static FieldContactRetention RetentionOf(AgencySettings settings) => new(
+        FieldContactSettings.RetentionMonths(settings.Effective(ConfigurationKeys.FieldContactRetentionMonths)),
+        FieldContactSettings.JuvenileRetentionMonths(settings.Effective(ConfigurationKeys.FieldContactJuvenileRetentionMonths)),
+        AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
+
+    /// <summary>
+    /// Refuses to save a contact whose date is already past the agency's retention period (D19) and that nothing keeps: it would be on no
+    /// list the moment it is saved, and a mistyped year is what most often makes one.
+    /// </summary>
+    public static async Task EnsureNotPastRetentionAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (!access.FieldContactCutoffs.IsPast(contact.ContactedAtUtc, juvenile: false))
+            return;
+        // A court order's mark keeps one too, as WhereNotExpired has it; only who may open such a contact gets here.
+        const int courts = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
+        if (await db.RestrictedRecords.AnyAsync(r => r.RecordId == contact.Id && (r.Restrictions & courts) != 0, cancellationToken))
+            return;
+        var today = access.FieldContactCutoffs.Today;
+        if (access.FieldContactKeeping is { } keeping
+            && (await keeping.LiveLinks.AnyAsync(l => l.FieldContactId == contact.Id, cancellationToken)
+                || await keeping.Holds.AnyAsync(h => h.FieldContactId == contact.Id && h.ReleasedAtUtc == null && h.ReviewOn >= today, cancellationToken)))
+            return;
+        throw FieldContact.Invalid("The contact's date is before the time the agency keeps field contacts for. Check the year.");
+    }
+
     public static string ReviewMode(AgencySettings settings) => FieldContactSettings.Review(settings.Effective(ConfigurationKeys.FieldContactReview));
 
     /// <summary>

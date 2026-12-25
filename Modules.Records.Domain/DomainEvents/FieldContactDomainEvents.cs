@@ -61,3 +61,14 @@ public sealed record FieldContactUnlinkedDomainEvent(
 /// </summary>
 public sealed record FieldContactPersonMovedDomainEvent(
     Guid FieldContactId, Guid? MergeId, string? MoveReason, Guid MovedByUserId) : DomainEvent;
+
+/// <summary>
+/// The contact was put on hold past its retention period (D19) until <paramref name="ReviewOn"/>, a day on the agency's calendar.
+/// <paramref name="HoldReason"/> is typed text, scrubbed in the audit row.
+/// </summary>
+public sealed record FieldContactHoldPlacedDomainEvent(
+    Guid FieldContactId, Guid HoldId, DateOnly ReviewOn, string HoldReason, Guid PlacedByUserId) : DomainEvent;
+
+/// <summary>A hold on the contact was released (D19). <paramref name="ReleaseReason"/> is typed text, scrubbed in the audit row.</summary>
+public sealed record FieldContactHoldReleasedDomainEvent(
+    Guid FieldContactId, Guid HoldId, string ReleaseReason, Guid ReleasedByUserId) : DomainEvent;

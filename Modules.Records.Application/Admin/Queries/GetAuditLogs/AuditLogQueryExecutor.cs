@@ -52,6 +52,10 @@ internal static class AuditLogQueryExecutor
         query = await AuditLogRestrictionRows.WithoutThoseOfTheirRecordsAsync(db, query, reader, cancellationToken);
         // What a jail says of our arrests, which the interface's own pages keep from who is not told of court orders.
         query = await AuditLogInterfaceCalls.WithoutThoseAboutOurRecordsAsync(db, query, reader, connectors, cancellationToken);
+        // How many reports the agency sends the state, which a submission's own page tells only to who works on them.
+        var toldHowMany = AuditLogStateReports.MayBeToldHowMany(currentUser);
+        if (!toldHowMany)
+            query = AuditLogStateReports.WithoutThoseToCount(query);
 
         // Every row this reader may see, before any filter: where a change row's request is looked up (AccessOutcome), so
         // what is shown beside a row never comes from a row the reader could not list (D20).
@@ -81,7 +85,11 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, closed, identifierTokens, cancellationToken);
+        // What the page withholds is found by no search of the text.
+        if (!toldHowMany && (identifierTokens is not null || !string.IsNullOrWhiteSpace(request.SearchText)))
+            query = AuditLogStateReports.WithoutThoseWithheld(query, ofThePayload: identifierTokens is not null);
+
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, closed, toldHowMany, identifierTokens, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
         // repeats nor skips a row.
         var (rows, totalCount, pageNumber) = await ApplySorting(query, request)
@@ -99,26 +107,34 @@ internal static class AuditLogQueryExecutor
                 var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld, whoMayOpen) = shownAs[x.Id];
                 if (isSealed)
                     return AsSealed(x, ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames));
+                // Filed under one of the reports to the state: every such row reads alike. The record's number beside the request would say that it is
+                // in the month's file, and what is marked on it (deleted, restricted, a victim's pseudonym) would narrow which it is.
+                var underAReport = !toldHowMany && AuditLogStateReports.FiledUnderAReport(x);
+                if (underAReport)
+                    linked = withheld = restricted = pseudonym = foundWithheld = whoMayOpen = false;
                 // Filed under the first name it found, which is never a protected victim where they were left out.
                 var filedUnderAFind = aboutName && AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType);
+                var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
+                var notWhy = !toldHowMany && AuditLogStateReports.SaysWhyRefused(x);
+                var underNone = filedUnderAFind || underAReport;
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
                     x.Severity,
                     x.RecordType,
-                    withheld || filedUnderAFind ? null : linked ? link!.RecordNumber : x.RecordNumber,
-                    withheld || filedUnderAFind || restricted || !linked ? null : link!.NavigationUrl,
+                    withheld || underNone ? null : linked ? link!.RecordNumber : x.RecordNumber,
+                    withheld || underNone || restricted || !linked ? null : link!.NavigationUrl,
                     x.ActionType,
                     AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                     x.JurisdictionId,
-                    filedUnderAFind ? Guid.Empty : x.AggregateId,
-                    x.AggregateVersion,
+                    underNone ? Guid.Empty : x.AggregateId,
+                    notHowMany is null ? x.AggregateVersion : 0,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage
-                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : x.Message,
-                    shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
+                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notHowMany ?? x.Message,
+                    shownAs[x.Id].TextWithheld || notHowMany is not null || notWhy || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted || foundWithheld || whoMayOpen,
                     pseudonym,
@@ -391,6 +407,7 @@ internal static class AuditLogQueryExecutor
         RecordAccess reader,
         AuditLogPseudonyms pseudonyms,
         SealedNames? closed,
+        bool toldHowMany,
         IReadOnlyList<string>? identifierTokens,
         CancellationToken cancellationToken)
     {
@@ -414,6 +431,9 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
+            // Nor does a number find a row that does not show it.
+            if (!toldHowMany)
+                query = AuditLogStateReports.WithoutThoseFiledUnderAReport(query);
             var recordNumber = request.RecordNumber.Value;
             var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
             var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
@@ -451,7 +471,13 @@ internal static class AuditLogQueryExecutor
                 .SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofTheirOwn)).Select(s => s.AuditEntryId);
             var listingRows = ofTheirOwn.Count == 0 ? ofAnyRow : ofOthers.Count == 0 ? ofOwnRow : ofAnyRow.Concat(ofOwnRow);
             var listed = seen.Count > 0;
-            var notByWhatTheyList = pseudonyms.WithholdsNameRows ? AuditLogNameRows.ListWhatTheyMatched : [];
+            // Nor does a report's number find the state's file it was in, to who is not told how many were: SeenInFullAsync asks
+            // what is restricted, not what the reader's role may read, so somebody who may open no report could try every number.
+            string[] notByWhatTheyList =
+            [
+                .. pseudonyms.WithholdsNameRows ? AuditLogNameRows.ListWhatTheyMatched : [],
+                .. toldHowMany ? [] : AuditLogStateReports.OfManyReports,
+            ];
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType))
@@ -1602,6 +1628,7 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.FieldContactReadModels, static (q, a) => a.CanReadFieldContacts && a.AgencyId != Guid.Empty
                     ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id, x => x.OwningUnitId)
                         .WhereInReadScope(a, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
+                        .WhereNotExpired(a, x => x.Id, x => x.ContactedAtUtc)
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),

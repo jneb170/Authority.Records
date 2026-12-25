@@ -2,8 +2,9 @@
 // (roadmap 1.3R PR 10), and is not asked for once the contact is deleted.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
 import type { FieldContact } from './api';
 import { contact, contactOptions } from './testData';
 
@@ -30,7 +31,15 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(contactOptions()),
   }),
 }));
-vi.mock('./FieldContactEditor', () => ({ FieldContactEditor: () => null }));
+// The page's header is given to the editor, which puts its lock and messages in it.
+vi.mock('./FieldContactEditor', () => ({
+  FieldContactEditor: ({ header, lead }: { header: (notices: ReactNode) => ReactNode; lead: ReactNode }) => (
+    <>
+      {header(<p>Lock</p>)}
+      <div data-testid="under">{lead}</div>
+    </>
+  ),
+}));
 // The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
 vi.mock('../../components/RestrictionsPanel', () => ({
   RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
@@ -58,7 +67,32 @@ describe('the field contact’s page', () => {
 
     answer = contact({ isDeleted: true });
     mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Field contact #70001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Field contact #70001 Detention' }),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('restrictions')).toBeNull();
+  });
+
+  it('says who, what, when and where, with the lock and a returned contact’s reason above them', async () => {
+    answer = contact();
+    const shown = mount();
+    const cells = await waitFor(() => {
+      const found = shown.container.querySelector('[data-record-summary]');
+      if (!found) throw new Error('no header yet');
+      return found;
+    });
+    const isAbove = (text: string) =>
+      Boolean(screen.getByText(text).compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(isAbove('Lock')).toBe(true);
+    // Not returned: where it stands is under the header.
+    expect(within(screen.getByTestId('under')).getByRole('heading', { name: 'Status' })).toBeInTheDocument();
+    expect((await axe(shown.container)).violations).toEqual([]);
+    shown.unmount();
+
+    answer = contact({ returnReason: 'Say why he was stopped.' });
+    const returned = mount();
+    expect(await screen.findByText('Say why he was stopped.')).toBeInTheDocument();
+    expect(within(screen.getByTestId('under')).queryByRole('heading', { name: 'Status' })).toBeNull();
+    expect((await axe(returned.container)).violations).toEqual([]);
   });
 });

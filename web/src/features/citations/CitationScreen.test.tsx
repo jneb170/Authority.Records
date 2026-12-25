@@ -3,7 +3,7 @@
 // words, and no section for a record type the user cannot read.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
@@ -267,7 +267,7 @@ describe('the citation record', () => {
   it("checks the defendant's warrants, as the classic page's line did, only for a reader of warrants and names", async () => {
     warrantsAsked.length = 0;
     const view = mount();
-    await screen.findByRole('heading', { level: 1, name: 'Citation TX-0001' });
+    await screen.findByRole('heading', { level: 1, name: /^Citation TX-0001 Speeding 15 over$/ });
     expect(screen.queryByRole('heading', { name: 'Warrants on the defendant' })).toBeNull();
     view.unmount();
     user = { ...user, permissions: [...user.permissions, 'warrant.read', 'name.read'] };
@@ -278,7 +278,7 @@ describe('the citation record', () => {
 
   it('links to the state’s printed citation in both sizes, in a new tab, only where the state has one', async () => {
     const view = mount();
-    await screen.findByRole('heading', { level: 1, name: 'Citation TX-0001' });
+    await screen.findByRole('heading', { level: 1, name: /^Citation TX-0001 Speeding 15 over$/ });
     expect(screen.queryByRole('link', { name: /^Print citation/ })).toBeNull();
     view.unmount();
     settings.hasStateCitationForm = true;
@@ -301,16 +301,38 @@ describe('the citation record', () => {
 
   it('shows the citation as written, the snapshot as cited, and the SSN as masked by the server', async () => {
     const { container } = mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Citation TX-0001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /^Citation TX-0001 Speeding 15 over$/ }),
+    ).toBeInTheDocument();
     const defendant = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
     expect(within(defendant).getByText('Reyes')).toBeInTheDocument();
     expect(within(defendant).getByText('***-**-1234')).toBeInTheDocument();
-    expect(await screen.findByText('Municipal Court')).toBeInTheDocument();
+    expect(await screen.findAllByText('Municipal Court')).toHaveLength(2);
     // The ethnicity is shown beside the race, by the agency's labels.
     expect(within(defendant).getByText('White')).toBeInTheDocument();
     expect(within(defendant).getByText('Hispanic or Latino')).toBeInTheDocument();
     expect(screen.getByText('Ready to issue.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says who, what, when and where at the top, as the parts below word it', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'picklist.read', 'location.read'] };
+    const { container } = mount();
+    const summary = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>('[data-record-summary]');
+      if (!found || found.querySelector('[aria-busy]')) throw new Error('still loading');
+      return found;
+    });
+    expect(
+      within(summary)
+        .getAllByRole('term')
+        .map((t) => t.textContent),
+    ).toEqual(['Who', 'What', 'When', 'Where']);
+    expect(within(summary).getByText('Reyes, Ana')).toBeInTheDocument();
+    expect(within(summary).getByText('Appear by Dec 15, 2026, 09:00 America/Chicago')).toBeInTheDocument();
+    expect(within(summary).getByText('Nov 20, 2026, 14:05 America/Chicago')).toBeInTheDocument();
+    // Read once for the header and the section.
+    expect(await screen.findByRole('region', { name: 'Place' })).toBeInTheDocument();
   });
 
   it('renders no section for a record type the user cannot read, never "none"', async () => {

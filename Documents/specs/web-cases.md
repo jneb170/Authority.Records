@@ -215,7 +215,9 @@ opened"). This route and the report section need `incident.read`; without it the
 found" and the case page leaves out the report and supplements. A 404 on the id route is "Page not
 found".
 
-Page order, as the classic page:
+Page order, as the classic page, but for roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)): the header
+also says who, what, when and where, and the approval banner and the still-cleared warning (3) stand in it, above those four
+and the summary card:
 
 1. **Header:** "Case {incident number}", the status badge (text), "Awaiting approval", the incident's
    summary, the link "Incident {n}" (the React incident screen), and **Print** (`DownloadButtons`, the case report).

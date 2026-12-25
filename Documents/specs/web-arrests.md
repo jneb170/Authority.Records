@@ -297,12 +297,12 @@ The header and the sections, on wide screens a two-column layout with a sticky s
 column:
 
 - **Header:**
-  - eyebrow "Arrest · #n";
-  - title: the arrestee's name from the snapshot, else `suspectName`, else "Arrest #n";
+  - who, what, when and where, since roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)): the heading is
+    "Arrest #n" and the charge, and the arrestee's name (from the snapshot, else `suspectName`) is under Who;
   - meta: arrest #, arrested at with zone, status, "Final" when finalized, and the lock badge;
   - actions: "Related records" (classic, for `records.read`) and "Open in the classic view" (gone with the classic page in
     classic retirement B11b).
-  - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove are on the Photos card
+  - The primary mugshot is shown under Who, read-only. Upload, make primary and remove are on the Photos card
     since classic B11a.
 - **Details:**
   - Arrest number: text, at most 50 (the column; the validators have no rule, see [API gaps](#api-gaps)). Blank is

@@ -21,12 +21,12 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Field contacts (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>, D24) over HTTP. Enter, read,
 /// list, search, export, correct under the record lock, submit, review and return, link, delete and restore, the lock steps, what
-/// a form offers, and the contacts linked to an incident, arrest or citation or on a name, vehicle or location. Each endpoint sends the application's own request, so
+/// a form offers, the retention queue and holds, and the contacts linked to an incident, arrest or citation or on a name, vehicle or location. Each endpoint sends the application's own request, so
 /// permissions, whose contact it is to change, validation, the demo quota, the audit and lock ownership are the server's.
 /// </summary>
 /// <remarks>
 /// <para>A contact is its agency's only: another agency's, a deleted one (except on restore), and one restricted from the
-/// caller are a 404 on every route. A contact the caller may see but not change now is a 403 that says whose it is to change.
+/// caller are a 404 on every route, and so is an expired one but on the retention queue's and the holds'. A contact the caller may see but not change now is a 403 that says whose it is to change.
 /// With the module switched off its permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
 /// <para>Nothing a contact says about a person travels in a URL, so a search is a <c>POST</c>. A change answers where the contact stands
 /// (<see cref="FieldContactSavedDto"/>), not what it says. Only the contact's own view names everyone on it; a row names one
@@ -50,6 +50,18 @@ public static class FieldContactApiEndpoints
             .WithSummary("The field contacts waiting for you to review, the longest waiting first")
             .WithDescription("Needs fieldcontact.review. Your own contacts, and those you submitted, wait for another reviewer and are not here, "
                 + "unless the agency lets authors approve their own reports.");
+        contacts.MapGet("/retention-queue", RetentionQueueAsync).Produces<FieldContactRetentionQueueDto>()
+            .WithSummary("The field contacts past their retention period, or on hold, a page at a time")
+            .WithDescription("Needs fieldcontact.manage. A contact expires when its period (the agency's FieldContactRetentionMonths, or the shorter of that and "
+                + "FieldContactJuvenileRetentionMonths for a juvenile's) is past and nothing keeps it: no hold in force, no incident, arrest or citation it is tied to "
+                + "that is not deleted, no court order. It is then on no other list, search or page, for anyone; nothing is removed by itself. view=Expired (as when left out) lists "
+                + "those, the oldest first, deleted ones included; restrictedCount says how many more are restricted from you. view=Held lists the contacts with a hold "
+                + "nobody released, deleted ones included, those whose review date is past or comes first leading. hold is the one that lasts longest; isInForce false says that its review date is past, so it keeps nothing. "
+                + "periodEndsOn is the last day of the contact's period.");
+        contacts.MapGet("/retention-queue/{id:guid}", QueuedAsync).Produces<FieldContactDto>()
+            .WithSummary("One field contact of the retention queue, expired or on hold")
+            .WithDescription("Needs fieldcontact.manage. The contact as GET /field-contacts/{id} gives one, with no steps: from here only a hold can be placed on it or released. "
+                + "It opens any contact on either view of the queue; a 404 for one that is on neither. An expired contact, and one on hold that is deleted, may open nowhere else.");
         contacts.MapPost("/search", (FieldContactSearchRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToQuery(), ct))
             .Produces<PagedResult<FieldContactListItemDto>>()
             .WithSummary("Find field contacts by a person, a plate, a vehicle or a place, a page at a time, newest first")
@@ -152,6 +164,21 @@ public static class FieldContactApiEndpoints
             .WithSummary("Restore a deleted field contact")
             .WithDescription("Needs fieldcontact.delete.");
 
+        contacts.MapPost("/{id:guid}/holds", (Guid id, PlaceFieldContactHoldRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new PlaceFieldContactHoldCommand(id, request.Reason ?? string.Empty, request.ReviewOn ?? default), ct))
+            .Produces<FieldContactHoldSavedDto>()
+            .WithSummary("Keep a field contact past its retention period, until a review date")
+            .WithDescription("Needs fieldcontact.manage, and the reason. reviewOn is the last day it holds, on the agency's calendar, today to twelve months ahead "
+                + "(field-contact.hold); after it the hold keeps nothing. A contact may have several holds: to keep it longer, place another. An expired contact can be held too, and is back "
+                + "where it was. Needs no edit lock. A contact's holds are in retention on its view, for holders of fieldcontact.manage.");
+        contacts.MapDelete("/{id:guid}/holds/{holdId:guid}", (Guid id, Guid holdId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReasonRequest? request,
+                    ISender sender, CancellationToken ct) =>
+                sender.Send(new ReleaseFieldContactHoldCommand(id, holdId, request?.Reason ?? string.Empty), ct))
+            .Produces<FieldContactHoldSavedDto>()
+            .WithSummary("Release a hold on a field contact, with the reason")
+            .WithDescription("Needs fieldcontact.manage. isExpired in the answer says that nothing keeps the contact now that its period is past, so only the retention queue opens it. "
+                + "One already released is refused (field-contact.hold).");
+
         contacts.MapGet("/{id:guid}/lock", (Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
                 ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct))
             .Produces<RecordLockResponse>()
@@ -245,6 +272,7 @@ public static class FieldContactApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<FieldContactKind>());
         options.Converters.Add(new JsonStringEnumConverter<FieldContactStatus>());
         options.Converters.Add(new JsonStringEnumConverter<FieldContactPersonRole>());
+        options.Converters.Add(new JsonStringEnumConverter<FieldContactRetentionView>());
     }
 
     /// <summary>The contact as a lock refusal names it: its holder now, or not found for a caller who may not see it.</summary>
@@ -261,6 +289,14 @@ public static class FieldContactApiEndpoints
 
     private static Task<PagedResult<FieldContactListItemDto>> ReviewQueueAsync(int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
         sender.Send(new GetFieldContactReviewQueueQuery(pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static Task<FieldContactRetentionQueueDto> RetentionQueueAsync(
+        FieldContactRetentionView? view, int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetFieldContactRetentionQueueQuery(
+            view ?? FieldContactRetentionView.Expired, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static async Task<IResult> QueuedAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetFieldContactForRetentionQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetFieldContactByIdQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();

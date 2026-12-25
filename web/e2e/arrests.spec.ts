@@ -227,7 +227,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await page.reload();
   const linked = page.getByRole('list', { name: 'Incidents this arrest is linked to' });
   await expect(linked.getByRole('link', { name: incident.label })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  await expect(page.locator('[data-record-summary]')).toContainText('Reyes');
   noErrors();
 });
 
@@ -522,7 +522,7 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
 
   await page.getByRole('button', { name: /^Create the arrest/ }).click();
   await expect(page.getByText(/^Arrest #\d+ created\./)).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  await expect(page.locator('[data-record-summary]')).toContainText('Reyes');
   await expect(page.getByRole('region', { name: 'Custody' }).getByText('Allen Police Department')).toBeVisible();
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
   await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();

@@ -186,6 +186,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         // One re-derive of a layer's areas waits at a time; those carried out, and the layer's first pass, are kept beside it
         // (roadmap 1.12 PR 6a, D22).
         Assert.Equal("(\"CompletedAtUtc\" IS NULL)", predicates["IX_AreaStampRuns_OneWaiting"]);
+        // Whether a field contact past its period is on hold is asked of every contact listed: only a hold not released can keep one; the
+        // released ones are kept beside them (roadmap 1.17 PR 6a, D19).
+        Assert.Equal("(\"ReleasedAtUtc\" IS NULL)", predicates["IX_FieldContactHolds_FieldContactId_ReviewOn"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -220,6 +223,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
             "(\"CompletedAtUtc\" IS NULL)",
+            "(\"ReleasedAtUtc\" IS NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

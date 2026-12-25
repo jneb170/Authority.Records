@@ -130,12 +130,14 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         using var officer = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
         using var neighbour = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
         var surname = UniqueWord();
+        // Days ago, so that it is never past the agency's retention period (D19).
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-10).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
         var reason = (await JsonAsync(await officer.GetAsync("/api/v1/field-contacts/options"))).GetProperty("reasons")[0];
         var contact = await JsonAsync(await officer.PostAsync("/api/v1/field-contacts", new
         {
             details = new
             {
-                kind = "Consensual", reasonId = reason.GetProperty("id").GetGuid(), contactedAt = "2026-07-14T22:30:00-05:00",
+                kind = "Consensual", reasonId = reason.GetProperty("id").GetGuid(), contactedAt = $"{day}T22:30:00-05:00",
                 locationId = await CreateLocationAsync(officer), persons = new[] { new { role = "Contacted", nameId = await CreatePersonAsync(officer, surname) } },
             },
         }), HttpStatusCode.Created);
@@ -144,7 +146,7 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         var found = await SearchAsync(officer, new { term });
         var row = Assert.Single(Items(found, SearchKinds.FieldContact));
-        Assert.Equal((id, $"#{term}", "2026-07-14", "Draft"), (row.GetProperty("recordId").GetGuid(), row.GetProperty("title").GetString(),
+        Assert.Equal((id, $"#{term}", day, "Draft"), (row.GetProperty("recordId").GetGuid(), row.GetProperty("title").GetString(),
             row.GetProperty("date").GetString(), row.GetProperty("status").GetString()));
         Assert.Equal(["Consensual encounter", reason.GetProperty("label").GetString()], row.GetProperty("details").EnumerateArray().Select(d => d.GetString()));
         Assert.DoesNotContain(surname, found.GetRawText(), StringComparison.OrdinalIgnoreCase);

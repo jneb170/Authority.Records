@@ -474,6 +474,11 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 | Nightly reset (`.github/workflows/demo-reset.yml`) | Runs the `deploy.sh` **already on the host** through `run-detached.sh` from `master`; the undo step's quote was fixed in PR 2. Since PR 5 the reset reads the image from the running container and sets `.env` back to it, and a failed pull puts `.env` back | Unchanged |
 | Development (`dotnet run`) | SQLite files from `appsettings.Development.defaults.json`; SQL Server is the default in `Shared.Infrastructure/appsettings.json` (PR 6 made PostgreSQL the default; PR 7 deleted the SQL Server settings) | PostgreSQL through user secrets or environment variables |
 
+**JIT is off for the app's sessions** (`DatabaseProviderResolver.WithoutJit`, 1.17 PR 6a): the connection adds `-c jit=off` to its `Options`,
+unless the connection string's own `Options` name `jit`. The visibility tests make a list's estimated cost cross the JIT thresholds at a few
+thousand rows, and compiling took seconds where the reading takes 40 ms **[run]**. A pooler between the app and the server may refuse a
+startup option: PgBouncer passes over it with `ignore_startup_parameters = options`, and the role then needs `jit = off` **[unverified]**.
+
 The app started in the Production configuration on PostgreSQL with `EnsureCreated()`,
 seeded the demo agency, answered `/health` as healthy, and `scripts/demo-browser/smoke.js`
 passed every page at both widths, flagging only its deliberate 404 **[run]**. The log

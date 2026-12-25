@@ -416,7 +416,7 @@ describe('the arrest record', () => {
 
   it('shows the arrest as recorded: its time on the clock with its zone, the SSN only as the mask', async () => {
     const { container } = mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Doe, John' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Arrest #30001/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Arrested at' })).toHaveValue('Nov 20, 2026, 14:30 CST');
     expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-1234');
     expect(screen.getByRole('textbox', { name: 'Age at arrest (computed)' })).toHaveValue('35');
@@ -428,6 +428,64 @@ describe('the arrest record', () => {
     expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
     expect(container.querySelector(`a[href="/arrests/${base.recordNumber}"]`)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says the charge, then who, what, when and where, at the top', async () => {
+    record = { ...base, locationId: locA, primaryMugshotUrl: '/mugshots/1' };
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    const { container } = mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Arrest #30001 Robbery' })).toBeInTheDocument();
+    const cells = container.querySelector('[data-record-summary]') as HTMLElement;
+    expect(await within(cells).findByText('100 Main St')).toBeInTheDocument();
+    expect(within(cells).getByText('Doe, John')).toBeInTheDocument();
+    expect(within(cells).getByRole('img', { name: 'Mugshot of Doe, John' })).toBeInTheDocument();
+    expect(await within(cells).findByText('Where the person went is not recorded')).toBeInTheDocument();
+    expect(within(cells).getByText('Nov 20, 2026, 14:30 CST')).toBeInTheDocument();
+    expect(document.title).toBe('Doe, John — Authority Records');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  const reviewOf = (reviewStatus: string, canApprove: boolean) =>
+    ({
+      reviewStatus,
+      reviewStatusLabel: reviewStatus,
+      approvalRequired: true,
+      pendingReviewId: null,
+      history: [],
+      amendments: [],
+      actions: { canSubmit: false, canApproveNow: false, canApprove, canReturn: false, canWithdraw: false },
+    }) as never;
+  const isAbove = async (container: HTMLElement) => {
+    const review = await screen.findByRole('heading', { name: /^Supervisor review/ });
+    const cells = container.querySelector('[data-record-summary]') as Element;
+    return Boolean(review.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+
+  it('keeps a review with something left to do above the four, and an approval with nothing left below them', async () => {
+    reviewAnswer = reviewOf('Pending', true);
+    const waiting = mount();
+    expect(await isAbove(waiting.container)).toBe(true);
+    waiting.unmount();
+
+    reviewAnswer = reviewOf('Approved', false);
+    const settled = mount();
+    expect(await isAbove(settled.container)).toBe(false);
+  });
+
+  it('leaves a review used above the four where it is once approved, so nothing open in it closes', async () => {
+    const history = [{ reviewId: 'r1', submittedAtUtc: '2026-11-21T10:00:00', outcomeLabel: 'Waiting' }];
+    reviewAnswer = { ...(reviewOf('Pending', false) as object), history };
+    const { container } = mount();
+    const list = (await screen.findByText('Review history (1)')).closest('details') as HTMLDetailsElement;
+    await userEvent.click(within(list).getByText('Review history (1)'));
+    reviewAnswer = { ...(reviewOf('Approved', false) as object), history };
+    await act(() => client.invalidateQueries({ queryKey: ['arrests'] }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Supervisor review/ })).toHaveTextContent('Approved'),
+    );
+    expect(await isAbove(container)).toBe(true);
+    expect(list).toBeInTheDocument();
+    expect(list.open).toBe(true);
   });
 
   it('shows the arrest’s restrictions in its header', async () => {
