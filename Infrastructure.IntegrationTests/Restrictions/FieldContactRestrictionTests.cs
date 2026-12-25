@@ -826,6 +826,8 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
 
         public DateOnly TodayIn(Guid agencyId) => DateOnly.FromDateTime(DateTime.UtcNow);
 
+        public FieldContactCutoffs FieldContactCutoffs(Guid agencyId) => Modules.Records.Domain.FieldContacts.FieldContactCutoffs.Never;
+
         public bool NondisclosureByPermissionOnly(Guid agencyId) => false; // the setting's default
 
         public void Invalidate(Guid agencyId) { }

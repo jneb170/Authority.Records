@@ -1583,6 +1583,11 @@ internal static partial class AuditLogEntryFactory
             case FieldContactUnlinkedDomainEvent contactUnlinked:
                 return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Unlinked",
                     $"Field contact unlinked from {LinkedReport(contactUnlinked.LinkedRecordType)}.");
+            case FieldContactHoldPlacedDomainEvent held:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "HoldPlaced",
+                    $"Field contact put on hold until {held.ReviewOn:yyyy-MM-dd}.");
+            case FieldContactHoldReleasedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "HoldReleased", "Hold on a field contact released.");
             case FieldContactPersonMovedDomainEvent { MergeId: null }:
                 return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
                     "A person on the field contact relinked to another name.");

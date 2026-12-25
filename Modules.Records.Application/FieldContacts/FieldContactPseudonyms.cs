@@ -144,8 +144,9 @@ internal static class FieldContactPseudonyms
         if (found.Count == 0)
             return new HashSet<Guid>();
         var screens = await ScreensAsync(db, user, found.Select(c => c.Id).ToList(), cancellationToken);
-        // Why its lock was taken over is not on its page, so what that keeps back is not asked.
-        return found.Where(c => Withholds(screens(c.Id), c, [])).Select(c => c.Id).ToHashSet();
+        // Why its lock was taken over is not on its page, so what that keeps back is not asked; why it was put on hold is.
+        var holds = await HoldReasonsAsync(db, found.Select(c => c.Id).ToList(), cancellationToken);
+        return found.Where(c => Withholds(screens(c.Id), c, holds[c.Id])).Select(c => c.Id).ToHashSet();
     }
 
     /// <summary>What each of <paramref name="contacts"/> is shown under: every incident its own view and its row are.</summary>
@@ -192,10 +193,10 @@ internal static class FieldContactPseudonyms
         if (pseudonyms.IsEmpty)
             return new HashSet<(string, Guid)>();
         var under = await UnderAsync(db, [contact], cancellationToken);
-        var takeovers = await LockTakeoverRows.ReasonsAsync(db, [contact.Id], cancellationToken);
+        var beside = await ReasonsBesideAsync(db, [contact.Id], cancellationToken);
         bool Holds(FieldContactLink tie) => under(tie).Any(incident => tie.RecordType == InvolvementOwnerTypes.Incident
             ? !pseudonyms.For(incident).SeesTrueName
-            : Withholds(pseudonyms.For(incident), contact, takeovers[contact.Id]) && !contact.Links.Any(other => other != tie && under(other).Contains(incident)));
+            : Withholds(pseudonyms.For(incident), contact, beside[contact.Id]) && !contact.Links.Any(other => other != tie && under(other).Contains(incident)));
         return contact.Links.Where(Holds).Select(l => (l.RecordType, l.RecordId)).ToHashSet();
     }
 
@@ -237,8 +238,8 @@ internal static class FieldContactPseudonyms
         var under = await UnderAsync(db, contacts, cancellationToken);
         var leaves = contacts.ToDictionary(c => c, c => incidentIds
             .Where(id => !c.Links.Any(l => l.RecordId != recordId && under(l).Contains(id))).ToList());
-        var takeovers = await LockTakeoverRows.ReasonsAsync(db, contacts.Select(c => c.Id).ToList(), cancellationToken);
-        var holding = contacts.Where(c => leaves[c].Any(id => Withholds(pseudonyms.For(id), c, takeovers[c.Id]))).Select(c => c.Id).ToList();
+        var beside = await ReasonsBesideAsync(db, contacts.Select(c => c.Id).ToList(), cancellationToken);
+        var holding = contacts.Where(c => leaves[c].Any(id => Withholds(pseudonyms.For(id), c, beside[c.Id]))).Select(c => c.Id).ToList();
         if (holding.Count > 0)
             return holding;
         foreach (var contact in contacts)
@@ -257,14 +258,33 @@ internal static class FieldContactPseudonyms
         db.FieldContacts.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(c => holding.Contains(c.Id) && !c.IsDeleted, cancellationToken);
 
     /// <summary>
+    /// The reasons typed about each of the contacts that are kept beside it, by its id, whatever the caller may read of them: only to decide,
+    /// never to show. Why its lock was taken over (<see cref="LockTakeoverRows.ReasonsAsync"/>): whoever lost it is told that under the same
+    /// pseudonyms (<c>GetLockTakeoverNoticeHandler</c>), and the audit log withholds it. And why it was put on hold or let go
+    /// (<see cref="HoldReasonsAsync"/>), which its page and the retention queue show under them.
+    /// </summary>
+    private static async Task<ILookup<Guid, string>> ReasonsBesideAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> contacts, CancellationToken cancellationToken)
+    {
+        var takeovers = await LockTakeoverRows.ReasonsAsync(db, contacts, cancellationToken);
+        var holds = await HoldReasonsAsync(db, contacts, cancellationToken);
+        return contacts.SelectMany(id => takeovers[id].Concat(holds[id]), (id, reason) => (id, reason)).ToLookup(r => r.id, r => r.reason);
+    }
+
+    /// <summary>The reasons typed on the holds of each of the contacts, released ones included (D19).</summary>
+    private static async Task<ILookup<Guid, string>> HoldReasonsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> contacts, CancellationToken cancellationToken) =>
+        (await db.FieldContactHolds.AsNoTracking().Where(h => contacts.Contains(h.FieldContactId))
+            .Select(h => new { h.FieldContactId, h.Reason, h.ReleaseReason }).ToListAsync(cancellationToken))
+        .SelectMany(h => new[] { h.Reason, h.ReleaseReason }, (h, reason) => (h.FieldContactId, reason))
+        .Where(r => !string.IsNullOrEmpty(r.reason)).ToLookup(r => r.FieldContactId, r => r.reason!);
+
+    /// <summary>
     /// Whether the contact, shown under <paramref name="screen"/>, keeps anything from the caller: a person, a vehicle, or a victim's details in a
     /// text or on someone else's copy.
     /// </summary>
-    /// <param name="takeoverReasons">
-    /// Why its lock was taken over (<see cref="LockTakeoverRows.ReasonsAsync"/>): whoever lost it is told that under the same pseudonyms
-    /// (<c>GetLockTakeoverNoticeHandler</c>), and the audit log withholds it.
-    /// </param>
-    private static bool Withholds(ScreenSubstitution screen, FieldContact contact, IEnumerable<string> takeoverReasons)
+    /// <param name="reasonsBeside">The reasons typed about the contact that are kept beside it (<see cref="ReasonsBesideAsync"/>).</param>
+    private static bool Withholds(ScreenSubstitution screen, FieldContact contact, IEnumerable<string> reasonsBeside)
     {
         if (screen.IsNothing || screen.SeesTrueName)
             return false;
@@ -274,7 +294,7 @@ internal static class FieldContactPseudonyms
             contact.StopData?.ContrabandDescription, contact.StopData?.OffenseText,
             .. contact.Persons.Select(p => p.DescriptionAtTime), .. contact.Actions.Select(a => a.Basis),
             .. contact.Vehicles.SelectMany(v => new[] { v.Description, v.Snapshot?.Features }),
-            .. takeoverReasons,
+            .. reasonsBeside,
         ];
         return texts.Any(screen.MatchesText)
             || contact.Persons.Any(p => ShownAs(screen, p) is { Hide: true }

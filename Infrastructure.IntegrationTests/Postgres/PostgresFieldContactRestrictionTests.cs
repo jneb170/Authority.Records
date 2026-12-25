@@ -87,7 +87,8 @@ public sealed class PostgresFieldContactRestrictionTests : IDisposable
             Database.AgencyId, Officer, permissions.Contains, null,
             p => !permissions.Contains(p) ? null : p == Permissions.FieldContactRead ? contactScope : PermissionScope.Agency,
             // Officer works North, in a division that holds North and South.
-            () => new ScopeUnits(true, [North], [North, South]))));
+            () => new ScopeUnits(true, [North], [North, South]),
+            fieldContactCutoffs: () => new FieldContactRetention(36, 12, TimeZoneInfo.Utc).At(DateTime.UtcNow))));
 
     [PostgresFact]
     public async Task A_contact_follows_its_restriction_and_the_readers_scope_and_a_childs_name_follows_the_contact_on_postgres()

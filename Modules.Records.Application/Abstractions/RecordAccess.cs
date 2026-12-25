@@ -1,6 +1,7 @@
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Abstractions;
 
@@ -91,7 +92,9 @@ public sealed class RecordAccess
         Lazy<ScopeUnits>? scopeUnits = null,
         RecordUnitSources? recordUnits = null,
         Func<string, PermissionScope?>? scopeOf = null,
-        bool everything = false)
+        bool everything = false,
+        Lazy<FieldContactCutoffs>? fieldContactCutoffs = null,
+        FieldContactKeepingSources? fieldContactKeeping = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -122,10 +125,16 @@ public sealed class RecordAccess
         RecordUnits = recordUnits;
         _scopeOf = scopeOf ?? HeldAgencyWide;
         _everything = everything;
+        _fieldContactCutoffs = fieldContactCutoffs ?? UnknownCutoffs;
+        FieldContactKeeping = fieldContactKeeping;
     }
 
     // Nobody in particular reads (AllOf): nothing is hidden, a name on another agency's sealed record included.
     private readonly bool _everything;
+
+    private readonly Lazy<FieldContactCutoffs> _fieldContactCutoffs;
+    private static readonly Lazy<FieldContactCutoffs> UnknownCutoffs = new(FieldContactCutoffs.Unknown);
+    private static readonly Lazy<FieldContactCutoffs> NoCutoffs = new(FieldContactCutoffs.Never);
 
     // The scope at which the user's roles hold a permission, before OrganizationScope applies (PR 5, third part).
     private readonly Func<string, PermissionScope?> _scopeOf;
@@ -361,12 +370,13 @@ public sealed class RecordAccess
         IQueryable<RecordAccessGrant> grants,
         IQueryable<RecordAccessListEntry>? accessLists = null,
         IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null,
-        RecordUnitSources? recordUnits = null) =>
+        RecordUnitSources? recordUnits = null,
+        FieldContactKeepingSources? fieldContactKeeping = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
             CanReadVehicles, CanReadCalls, CanReadFieldContacts, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists,
             juvenileOnlyNames,
-            _readScopes, _scopeUnits, recordUnits, _scopeOf, _everything);
+            _readScopes, _scopeUnits, recordUnits, _scopeOf, _everything, _fieldContactCutoffs, fieldContactKeeping);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -447,6 +457,23 @@ public sealed class RecordAccess
     /// <summary>Deleted field contacts (D30; roadmap 1.17, D10): <see cref="Permissions.FieldContactDelete"/> with the read.</summary>
     public bool CanSeeDeletedFieldContacts => (_deleted & DeletedRecordTypes.FieldContacts) != 0;
 
+    /// <summary>
+    /// When the agency's field contacts pass their retention period (roadmap 1.17, D19): one past it that nothing keeps is on no list,
+    /// search or page for anyone, whatever they hold (D17), but the retention queue (<c>AgencyScopeExtensions.ReadExpired</c>). Asked
+    /// only when contacts are read.
+    /// </summary>
+    public FieldContactCutoffs FieldContactCutoffs => _fieldContactCutoffs.Value;
+
+    /// <summary>
+    /// Whether the user answers for the retention of the agency's field contacts (roadmap 1.17, D17): <see cref="Permissions.FieldContactManage"/>
+    /// for the whole agency, the only scope a role may hold it at, beside the read. Only they are shown an expired contact.
+    /// </summary>
+    public bool ManagesFieldContactRetention =>
+        CanReadFieldContacts && AgencyId != Guid.Empty && ScopeFor(Permissions.FieldContactManage) == PermissionScope.Agency;
+
+    /// <summary>Where the holds and ties that keep a contact past its period are read; null outside a database context.</summary>
+    public FieldContactKeepingSources? FieldContactKeeping { get; }
+
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
     /// <param name="scopeOf">
@@ -464,9 +491,14 @@ public sealed class RecordAccess
     /// asked on first use and only for a user without <see cref="Permissions.RestrictedNondisclosure"/>. When null, the setting is
     /// not known and such a record is closed to them (fails closed).
     /// </param>
+    /// <param name="fieldContactCutoffs">
+    /// When the agency's field contacts pass their retention period now (<see cref="IUserOrganization.FieldContactCutoffs"/>), asked for
+    /// when contacts are first read. When null they are not known, and only a contact that a report or a court order keeps is read (fails closed).
+    /// </param>
     public static RecordAccess For(
         Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,
-        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null, Func<bool>? nondisclosureByPermissionOnly = null)
+        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null, Func<bool>? nondisclosureByPermissionOnly = null,
+        Func<FieldContactCutoffs>? fieldContactCutoffs = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
@@ -583,7 +615,8 @@ public sealed class RecordAccess
             readScopes: readScopes,
             scopeUnits: units,
             // Any permission's scope, for the checks a command's own permission takes (PR 5, third part); as Held above.
-            scopeOf: permission => hasPermission(permission) ? Held(permission, true) : null);
+            scopeOf: permission => hasPermission(permission) ? Held(permission, true) : null,
+            fieldContactCutoffs: fieldContactCutoffs is null ? null : new Lazy<FieldContactCutoffs>(fieldContactCutoffs));
     }
 
     /// <summary>
@@ -593,7 +626,7 @@ public sealed class RecordAccess
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
         new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
-            QualifiesEverywhere, everything: true);
+            QualifiesEverywhere, everything: true, fieldContactCutoffs: NoCutoffs);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,
@@ -718,6 +751,12 @@ public sealed record RecordUnitSources(
     IQueryable<ArrestReadModel> Arrests,
     IQueryable<CitationReadModel> Citations,
     IQueryable<FieldContactReadModel> FieldContacts);
+
+/// <summary>
+/// What keeps a field contact past its retention period (roadmap 1.17, D19), in the context an access was taken from: the holds
+/// placed on contacts, and the contacts tied to a report that is not deleted.
+/// </summary>
+public sealed record FieldContactKeepingSources(IQueryable<FieldContactHold> Holds, IQueryable<FieldContactLiveLink> LiveLinks);
 
 /// <summary>Supplies the current user's <see cref="RecordAccess"/> to the database context.</summary>
 public interface IRecordAccessContext
