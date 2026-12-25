@@ -19,7 +19,8 @@ internal sealed record AuditLogFilterLists(List<string> Severities, List<string>
     /// The lists of <paramref name="rows"/>, the same as each column's distinct values, without reading every row for each: that took seconds in a
     /// log of a million, on every look at it. Some recent rows are read first. Then, of the values that the log holds and those rows did not show,
     /// only the rows that hold one are read, found by the columns' indexes: rare ones, and those whose every row is left out for this reader. When
-    /// they are most of the log (one category is looked at), or the agency has few rows of a long log, the database reads what is least, once.
+    /// they are most of the log (one category is looked at), or the agency has few rows of a long log, the database reads what is least, once, or twice
+    /// for a severity not seen yet where some rows are shown without their type.
     /// </summary>
     /// <param name="rows">The rows the reader may see, in the view they chose.</param>
     /// <param name="sayingTheirType">
@@ -41,7 +42,11 @@ internal sealed record AuditLogFilterLists(List<string> Severities, List<string>
             (x.OccurredOnUtc >= from && x.OccurredOnUtc <= to)
             || (x.OccurredOnUtc >= weekFrom && x.OccurredOnUtc <= weekTo)
             || (x.OccurredOnUtc >= monthFrom && x.OccurredOnUtc <= monthTo);
-        await AddAsync(rows.Where(recent), sayingTheirType.Where(recent));
+        // Where every row says its type, one statement asks for all three columns.
+        var allSayTheirType = ReferenceEquals(rows, sayingTheirType);
+        if (!allSayTheirType)
+            await AddSeveritiesAsync(rows.Where(recent));
+        await AddAsync(sayingTheirType.Where(recent));
 
         // Read after those rows, so each of their values is among them.
         var allSeverities = await db.AuditLogValuesAsync(x => x.Severity, cancellationToken);
@@ -50,10 +55,13 @@ internal sealed record AuditLogFilterLists(List<string> Severities, List<string>
         var otherSeverities = allSeverities.Where(v => !severities.Contains(v)).ToList();
         var otherTypes = allTypes.Where(v => !types.Contains(v)).ToList();
         var otherActions = allActions.Where(v => !actions.Contains(v)).ToList();
+        if (!allSayTheirType && otherSeverities.Count > 0)
+        {
+            await AddSeveritiesAsync(rows.Where(x => otherSeverities.Contains(x.Severity)));
+            otherSeverities = [];
+        }
         if (otherSeverities.Count + otherTypes.Count + otherActions.Count > 0)
-            await AddAsync(
-                rows.Where(x => otherSeverities.Contains(x.Severity) || otherTypes.Contains(x.RecordType) || otherActions.Contains(x.ActionType)),
-                sayingTheirType.Where(x => otherTypes.Contains(x.RecordType) || otherActions.Contains(x.ActionType)));
+            await AddAsync(sayingTheirType.Where(x => otherSeverities.Contains(x.Severity) || otherTypes.Contains(x.RecordType) || otherActions.Contains(x.ActionType)));
 
         return new AuditLogFilterLists(
             allSeverities.Where(severities.Contains).ToList(), allTypes.Where(types.Contains).ToList(), allActions.Where(actions.Contains).ToList());
@@ -67,21 +75,14 @@ internal sealed record AuditLogFilterLists(List<string> Severities, List<string>
             return (first ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), last); // all of them, when there are no more
         }
 
-        async Task AddAsync(IQueryable<AuditLogReadModel> some, IQueryable<AuditLogReadModel> someSayingTheirType)
-        {
-            if (ReferenceEquals(rows, sayingTheirType))
-            {
-                foreach (var row in await some.Select(x => new { x.Severity, x.RecordType, x.ActionType }).Distinct().ToListAsync(cancellationToken))
-                {
-                    severities.Add(row.Severity);
-                    types.Add(row.RecordType);
-                    actions.Add(row.ActionType);
-                }
-                return;
-            }
+        async Task AddSeveritiesAsync(IQueryable<AuditLogReadModel> some) =>
             severities.UnionWith(await some.Select(x => x.Severity).Distinct().ToListAsync(cancellationToken));
-            foreach (var row in await someSayingTheirType.Select(x => new { x.RecordType, x.ActionType }).Distinct().ToListAsync(cancellationToken))
+
+        async Task AddAsync(IQueryable<AuditLogReadModel> some)
+        {
+            foreach (var row in await some.Select(x => new { x.Severity, x.RecordType, x.ActionType }).Distinct().ToListAsync(cancellationToken))
             {
+                severities.Add(row.Severity);
                 types.Add(row.RecordType);
                 actions.Add(row.ActionType);
             }
