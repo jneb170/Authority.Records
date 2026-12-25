@@ -385,6 +385,20 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.Forbidden, (await analyst.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Gone" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await analyst.GetAsync($"{path}?includePast=true")).StatusCode);
 
+        // To another agency of the jurisdiction the place is there and the note is not; to another jurisdiction neither is.
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        Assert.Empty((await ReadAsync(otherAgency)).GetProperty("notes").EnumerateArray());
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
+        foreach (var refused in new[]
+        {
+            await otherAgency.PutAsync($"{path}/{id}", new { categoryCode = "Dog", remarks = "No dog", expectedVersion = version }),
+            await otherAgency.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours" }),
+            await outsider.GetAsync(path),
+            await outsider.PostAsync(path, new { categoryCode = "Dog", sourceType = "Officer" }),
+            await outsider.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "Not ours" }),
+        })
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.NotFound)));
+
         var noReason = await Problem.ReadAsync(await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { }), HttpStatusCode.BadRequest);
         Assert.True(noReason.GetProperty("errors").TryGetProperty("Reason", out _));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.SendAsync(HttpMethod.Delete, $"{path}/{id}", new { reason = "They moved out" })).StatusCode);
@@ -392,7 +406,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var removed = Assert.Single((await ReadAsync(officer, "?includePast=true")).GetProperty("notes").EnumerateArray());
         Assert.Equal(("Removed", "They moved out"), (removed.GetProperty("state").GetString(), removed.GetProperty("removedReason").GetString()));
 
-        // Neither a note nor a place that is not there, nor another jurisdiction's.
+        // A note and a place that are not there.
         foreach (var gone in new[]
         {
             await officer.SendAsync(HttpMethod.Delete, $"{path}/{Guid.NewGuid()}", new { reason = "Gone" }),

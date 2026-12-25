@@ -15,9 +15,11 @@ using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
+using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -40,7 +42,7 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 /// returns nothing: null, an empty list, a result with nothing in it, or a not-found or unauthorized refusal (roadmap
 /// 1.3, D5 and issue #118). The queries are found by reflection, so a new parent-id query is covered as soon as it
 /// exists. Agency B's records carry children (charges, people, narratives, photos, NIBRS segments, a case and its
-/// log) so a query that forgot to check its parent would hand them over; agency A holds nothing, so anything that
+/// log, a hazard note on its place) so a query that forgot to check its parent would hand them over; agency A holds nothing, so anything that
 /// comes back is agency B's. Queries by a shared index record's id (a person, place or item only agency B's records
 /// name) are checked the same way for the agency records they show, except those that answer with the index record
 /// itself, which is jurisdiction-wide by design (D29) and listed in <see cref="SharedIndexQueries"/>.
@@ -122,7 +124,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
             "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
             "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
-            "GetNameLinksQuery",
+            "GetNameLinksQuery", "GetPremiseNotesQuery",
         }, seenByB);
 
         ActAs(UserA, AgencyA);
@@ -200,7 +202,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
             "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
             "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
-            "GetNameLinksQuery", "GetNameProfileQuery",
+            "GetNameLinksQuery", "GetNameProfileQuery", "GetPremiseNotesQuery",
         }, seenBefore);
 
         ActWith(null);
@@ -366,6 +368,9 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
                 return s.Length == 0;
             case IEnumerable items:
                 return !items.Cast<object?>().Any();
+            // It always says which place it is of, by the id it was asked with and the number the jurisdiction shares: it is empty when it holds no note.
+            case PremiseNotesDto notes:
+                return IsEmpty(notes.Notes) && IsEmpty(notes.Shared);
         }
 
         var type = value.GetType();
@@ -387,7 +392,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     /// <summary>
     /// Agency B's report with everything that hangs off it: a NIBRS offense, offender and victim, a narrative, a person,
     /// a charge, then opened with a case and a log entry; an arrest and a citation linked to it, each with a charge and
-    /// a narrative, and a photo on the arrest.
+    /// a narrative, and a photo on the arrest; and its hazard note on the place, which it shares with nobody (the default).
     /// </summary>
     private async Task<ParentRecords> SeedAgencyBAsync()
     {
@@ -463,6 +468,8 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         var caseId = await Send(new OpenCaseCommand(incident.Id));
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "BRAVO interview", null));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.PremiseHazard));
+        await Send(new WritePremiseNoteCommand(locationId, "Dog", "BRAVO dog", PremiseNoteSources.Officer));
 
         return new ParentRecords(incident.Id, arrestId, citationId, caseId, cfs, personId, locationId);
     }
@@ -471,7 +478,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     /// Agency A's records for the deleted-parent pass: a report to delete with everything that hangs off it (NIBRS
     /// segments, a narrative, a person, a charge, a case and its log) and a live arrest and citation on it; a draft arrest
     /// and citation to delete, each with a charge and a narrative (and a photo on the arrest), on a live report at the
-    /// place to delete; and the person to delete, named by the live arrest and on the live report.
+    /// place to delete, which has a hazard note; and the person to delete, named by the live arrest and on the live report.
     /// </summary>
     private async Task<ParentRecords> SeedAgencyAParentsToDeleteAsync()
     {
@@ -556,6 +563,8 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         var caseId = await Send(new OpenCaseCommand(doomed.Id));
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "ALPHA interview", null));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.PremiseHazard));
+        await Send(new WritePremiseNoteCommand(locationId, "Dog", "ALPHA dog", PremiseNoteSources.Officer));
 
         return new ParentRecords(doomed.Id, doomedArrestId, doomedCitationId, caseId, cfs, personId, locationId);
     }
