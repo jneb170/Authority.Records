@@ -5,8 +5,8 @@ namespace Shared.Infrastructure;
 /// <summary>
 /// The range a background job's times from host settings have to be in. A time <see cref="Task.Delay(TimeSpan)"/> refuses
 /// (below zero, or past about 49 days) ends the job until the next restart while the host stays up, and a zero interval has it
-/// run without a break. So a time outside its range is logged and the job's own default is used instead: these jobs are
-/// upkeep, and a mistake in their settings does not keep the host from starting.
+/// run without a break. So a time outside its range is logged and the job's own default is used instead. A setting that is
+/// not a time at all is not seen here: binding it fails when the host starts.
 /// </summary>
 internal static class HostedJobTime
 {
