@@ -61,12 +61,13 @@ public static class SignInHostSettings
     /// Each setting of this server looser than the policy, and what the server does about it, in words for its log. Empty in Development.
     /// With the demo on there is always one: anybody may look round without an account.
     /// </summary>
-    public static IReadOnlyList<string> LooserThanPolicy(IServiceProvider services) => LooserThanPolicy(
+    /// <param name="countDemo">False leaves the demo out, for somebody it is no news to.</param>
+    public static IReadOnlyList<string> LooserThanPolicy(IServiceProvider services, bool countDemo = true) => LooserThanPolicy(
         services.GetRequiredService<IOptions<SignInSecurityOptions>>().Value,
-        services.GetRequiredService<IOptions<DemoModeOptions>>().Value.Enabled,
+        countDemo && services.GetRequiredService<IOptions<DemoModeOptions>>().Value.Enabled,
         services.GetService<IHostEnvironment>());
 
-    /// <inheritdoc cref="LooserThanPolicy(IServiceProvider)"/>
+    /// <inheritdoc cref="LooserThanPolicy(IServiceProvider, bool)"/>
     internal static IReadOnlyList<string> LooserThanPolicy(SignInSecurityOptions options, bool demo, IHostEnvironment? environment)
     {
         if (!HoldsLockout(environment))

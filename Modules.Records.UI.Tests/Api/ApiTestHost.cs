@@ -169,13 +169,13 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// names another. With an authenticator key unless <paramref name="enrolMfa"/> is false.
     /// </summary>
     public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true,
-        Guid? jurisdictionId = null)
+        Guid? jurisdictionId = null, string? email = null)
     {
         await EnsureAgencyAsync(agencyId ?? AgencyA, jurisdictionId);
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        var email = $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@api-tests.example";
+        email ??= $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@api-tests.example";
         var user = new ApplicationUser
         {
             UserName = email,

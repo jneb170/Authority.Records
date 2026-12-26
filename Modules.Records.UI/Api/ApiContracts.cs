@@ -133,8 +133,8 @@ public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, strin
 /// account belongs to that are active and in its jurisdiction. Empty for a Super user.
 /// </param>
 /// <param name="SignInSettingsBelowPolicy">
-/// This server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo, and the user is an
-/// administrator who should know. False for everybody else, whatever the server's settings.
+/// This server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo (no news to the demo's own
+/// administrator), and the user is an administrator who should know. False for everybody else, whatever the server's settings.
 /// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,

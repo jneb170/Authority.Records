@@ -446,7 +446,7 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Turn the demo off:** `Demo__Enabled=false`. An agency's server must. Its demo accounts are then ordinary ones: they need a
   second factor, and at the next start every demo visitor is signed out, and the shared account can lock and loses its published
   password. While the demo is on, administrators see a banner on every page of the app that the server's sign-in settings do not
-  meet the CJIS Security Policy.
+  meet the CJIS Security Policy; only the demo's own administrator (`admin@demo.authorityrecords.dev`) does not.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
   run **Actions → Demo reset → Run workflow**.

@@ -431,10 +431,12 @@ public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : 
         Assert.Equal(expected, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
-    [Fact]
-    public async Task Its_administrators_are_told()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(DemoUserDefaults.AdminEmail)] // Told of every looser setting but the demo itself.
+    public async Task Its_administrators_are_told(string? email)
     {
-        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, email: email));
 
         Assert.Contains("\"signInSettingsBelowPolicy\":true", await client.Http.GetStringAsync("/api/v1/auth/me"));
     }

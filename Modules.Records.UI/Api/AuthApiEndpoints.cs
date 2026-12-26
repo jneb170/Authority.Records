@@ -493,11 +493,16 @@ public static class AuthApiEndpoints
             Agencies: (active?.Agencies ?? [])
                 .Select(a => new AgencyChoiceResponse(a.Id, a.Name, a.Code, a.Id == home))
                 .ToArray(),
-            // Those who can have it put right, and never a demo visitor, who came to the demo it is about (roadmap 1.5 PR 7a, D18).
+            // Those who can have it put right, and never a demo visitor, who came to the demo it is about (roadmap 1.5 PR 7a, D18). The
+            // demo's own administrator, an account only the seeder makes, is told of every setting but the demo itself: a server that
+            // runs the demo on purpose shows it without a warning, and an agency's own administrators are still told it was left on.
             SignInSettingsBelowPolicy: !isDemo
                 && (Holds(Permissions.AdminConfig) || Holds(Permissions.AdminUsers) || Holds(Permissions.SuperJurisdictions))
-                && SignInHostSettings.LooserThanPolicy(host).Count > 0);
+                && SignInHostSettings.LooserThanPolicy(host, countDemo: !IsDemoAdministrator(user)).Count > 0);
     }
+
+    private static bool IsDemoAdministrator(ClaimsPrincipal user) =>
+        string.Equals(user.FindFirst(ClaimTypes.Email)?.Value, Demo.DemoUserDefaults.AdminEmail, StringComparison.OrdinalIgnoreCase);
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>
         Guid.TryParse(user.FindFirst(type)?.Value, out var id) ? id : null;

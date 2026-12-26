@@ -2,9 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Account;
 
@@ -142,6 +146,24 @@ public sealed class DemoSignInPageAuditTests(DemoSignInPageAuditTests.SharedDemo
         var me = await client.Http.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/auth/me", ApiClient.Json);
 
         Assert.Equal(told, me.GetProperty("signInSettingsBelowPolicy").GetBoolean());
+    }
+
+    /// <summary>The demo is shown without a warning to the account that exists only to run it. <c>LooseHostSignInTests</c>: any other setting still warns it.</summary>
+    [Fact]
+    public async Task The_demo_s_own_administrator_is_not_told_that_the_demo_is_on()
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var admin = (await users.FindByEmailAsync(DemoUserDefaults.AdminEmail))!; // The seeder's, with a password and a key to sign in with.
+        admin.PasswordHash = users.PasswordHasher.HashPassword(admin, ApiTestHost.Password);
+        Assert.True((await users.ResetAuthenticatorKeyAsync(admin)).Succeeded);
+        Assert.True((await users.SetTwoFactorEnabledAsync(admin, true)).Succeeded);
+        using var client = await host.SignedInAsync(new TestAccount(Guid.Parse(admin.Id), admin.Email!, "Demo Admin", await users.GetAuthenticatorKeyAsync(admin)));
+
+        var me = await client.Http.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/auth/me", ApiClient.Json);
+
+        Assert.Contains(Permissions.AdminConfig, me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.False(me.GetProperty("signInSettingsBelowPolicy").GetBoolean());
     }
 
     /// <summary>The demo on, with visitor accounts off: every click signs in to the one demo account.</summary>

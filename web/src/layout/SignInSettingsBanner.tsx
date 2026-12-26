@@ -1,6 +1,7 @@
 // The banner that tells an administrator this server has a sign-in setting looser than the CJIS Security Policy, or runs the public
-// demo (roadmap 1.5 PR 7a, D18). The server decides whom it is for (CurrentUserResponse.SignInSettingsBelowPolicy). Not
-// dismissible: it goes when the settings are put right. Which settings they are is in the server's log, not here.
+// demo (roadmap 1.5 PR 7a, D18). The server decides whom it is for (CurrentUserResponse.SignInSettingsBelowPolicy); the demo's own
+// administrator is not told of the demo. Not dismissible: it goes when the settings are put right. Which settings they are is in
+// the server's log, not here.
 import { AlertTriangle } from 'lucide-react';
 import type { CurrentUser } from '../auth/session';
 import styles from './NoAgencyBanner.module.css';
