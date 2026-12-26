@@ -10,6 +10,7 @@ import { useController, useForm, type Control, type FieldErrors } from 'react-ho
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useShownOnce } from '../../auth/activeAgency';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ArrowLeft, ArrowRight, Building2, Check } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -596,6 +597,8 @@ function SetupDone({
   defaults: SetupDefaults;
   onAnother: () => void;
 }) {
+  // The password, or why there is none, and what setup stored cannot be read again.
+  useShownOnce();
   // The page changed under the user: the new heading takes the focus, as after a navigation.
   useEffect(() => {
     document.querySelector<HTMLElement>('[data-page-heading]')?.focus();

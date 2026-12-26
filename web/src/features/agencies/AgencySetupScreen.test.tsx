@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { followAgencyChange, page, resetActiveAgencyForTests } from '../../auth/activeAgency';
 import { expectSecretKeptNowhere, watchConsole } from '../../test/secretKeptNowhere';
 import type { SetupDefaults, SetupRegionValue } from './api';
 
@@ -484,6 +485,28 @@ describe('the agency setup wizard', () => {
       });
       expect(client.getQueryState(['agencies', 'setup-defaults'])?.status).toBe('error');
       expect(screen.getByText(PASSWORD)).toBeInTheDocument();
+    });
+
+    it('keeps the temporary password on screen when the session moves into the new agency by itself', async () => {
+      // Somebody who never chose an agency works in the first by name, which the new one may be (ActiveAgency.Resolve).
+      setUpAgency.mockResolvedValue(
+        agencySetUp({ administrator: { id: 'u1', temporaryPassword: PASSWORD }, administratorNotCreated: null }),
+      );
+      const load = vi.spyOn(page, 'load').mockImplementation(() => {});
+      const u = userEvent.setup();
+      const { client } = show();
+      await toReviewWith(u);
+      await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+      expect(await screen.findByText(PASSWORD)).toBeInTheDocument();
+
+      act(() => followAgencyChange(client, '11111111-1111-4111-8111-111111111111'));
+      expect(load).not.toHaveBeenCalled();
+      expect(screen.getByText(PASSWORD)).toBeInTheDocument();
+
+      await u.click(screen.getByRole('button', { name: 'Set up another agency' }));
+      expect(load).toHaveBeenCalledExactlyOnceWith(window.location.href);
+      load.mockRestore();
+      resetActiveAgencyForTests();
     });
 
     it('says when the agency is set up and the account was not made', async () => {
