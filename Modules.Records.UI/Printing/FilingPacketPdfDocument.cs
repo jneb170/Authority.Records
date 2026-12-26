@@ -198,34 +198,44 @@ public sealed class FilingPacketPdfDocument : IDocument
         col.Item().Element(x => Fields(x, _p.Officers.Select(o => (o.Role, o.Name)).ToArray()));
     });
 
-    /// <summary>Four lines, as most arrests have.</summary>
-    private const float RecordRowHeight = 48;
-
     private void OtherRecords(IContainer c, IReadOnlyList<FilingPacketRecord> records) => c.Column(col =>
     {
         col.Item().Element(x => Section(x, _p.Arrest is null ? "Arrests and citations on the report" : "Other arrests and citations on the report"));
-        col.Item().Table(t =>
+        // A table for each record, under one header: the cells of a table's row break over two pages each on its own.
+        col.Item().Decoration(d =>
         {
-            t.ColumnsDefinition(cd =>
+            d.Before().Table(t =>
             {
-                cd.RelativeColumn(1.5f);
-                cd.RelativeColumn(1.7f);
-                cd.RelativeColumn(1.5f);
-                cd.RelativeColumn(2);
-                cd.RelativeColumn(1.7f);
-                cd.RelativeColumn(2.6f);
+                Columns(t);
+                foreach (var header in new[] { "Record", "Person", "Date", "Place", "Officer", "Charges" })
+                    HeaderCell(t.Cell(), header);
             });
-            HeaderRow(t, "Record", "Person", "Date", "Place", "Officer", "Charges");
-            foreach (var record in records)
+            d.Content().Column(rows =>
             {
-                // A row starts on the next page rather than leave its last lines there.
-                Cell(t).EnsureSpace(RecordRowHeight).Text(FilingRecordKinds.Title(record.Kind, record.Number) + (record.Note is { } note ? $"\n{note}" : "")).FontSize(SmallSize);
-                Cells(t,
-                    record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
-                    record.Charges.Count == 0 ? "—" : string.Join("\n", record.Charges));
-            }
+                foreach (var record in records)
+                    rows.Item().EnsureSpace(RecordHeight).Table(t =>
+                    {
+                        Columns(t);
+                        Cells(t,
+                            FilingRecordKinds.Title(record.Kind, record.Number) + (record.Note is { } note ? $"\n{note}" : ""), record.Person, record.Date, record.Place ?? "—",
+                            record.Officer ?? "—", record.Charges.Count == 0 ? "—" : string.Join("\n", record.Charges));
+                    });
+            });
+        });
+
+        static void Columns(TableDescriptor t) => t.ColumnsDefinition(cd =>
+        {
+            cd.RelativeColumn(1.5f);
+            cd.RelativeColumn(1.7f);
+            cd.RelativeColumn(1.5f);
+            cd.RelativeColumn(2);
+            cd.RelativeColumn(1.7f);
+            cd.RelativeColumn(2.6f);
         });
     });
+
+    /// <summary>One that is lower than this is never split over two pages. One with a long list of charges can be.</summary>
+    private const float RecordHeight = 120;
 
     // A packet stored before files were part of one (roadmap 1.8, D26) has no such section, and its PDF reads as it did.
     private int AfterFiles => _p.Attachments is null ? 3 : 4;
@@ -503,9 +513,12 @@ public sealed class FilingPacketPdfDocument : IDocument
         t.Header(h =>
         {
             foreach (var header in headers)
-                h.Cell().Background(Shade).BorderBottom(1).BorderColor(Rule).Padding(3).Text(header).Bold().FontSize(SmallSize);
+                HeaderCell(h.Cell(), header);
         });
     }
+
+    private static void HeaderCell(IContainer cell, string header) =>
+        cell.Background(Shade).BorderBottom(1).BorderColor(Rule).Padding(3).Text(header).Bold().FontSize(SmallSize);
 
     private static IContainer Cell(TableDescriptor t) => t.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(3);
 

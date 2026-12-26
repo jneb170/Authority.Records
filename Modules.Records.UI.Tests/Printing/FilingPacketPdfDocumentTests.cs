@@ -211,6 +211,41 @@ public class FilingPacketPdfDocumentTests
         Assert.DoesNotContain("OtherRecords", Packet(preview: false).Serialize());
     }
 
+    [Fact]
+    public void An_arrest_in_the_list_is_on_one_page_under_the_headings()
+    {
+        var packet = Packet(preview: false) with
+        {
+            OtherRecords = [.. Enumerable.Range(100, 24).Select(n => new FilingPacketRecord(
+                Guid.NewGuid(), FilingRecordKinds.Arrest, $"AR-{n}", $"PERSON-{n}", 10000 + n, "11/17/2026 12:40", "400 Birchwood Ln", "Riley Ashgrove",
+                [.. Enumerable.Range(1, n % 5 + 1).Select(c => $"CHARGE-{n}-{c}")], $"NOTE-{n}"))],
+        };
+
+        using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());
+        var pages = document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))).ToList();
+
+        var with = pages.Where(p => p.Contains("PERSON-")).ToList();
+        Assert.True(with.Count > 1);
+        Assert.All(with, p => Assert.Contains("Record Person Date Place Officer Charges", p));
+        Assert.All(packet.OtherRecords, r =>
+        {
+            var page = Assert.Single(with, p => p.Contains(r.Person));
+            Assert.All([r.Number, r.Note!, .. r.Charges], text => Assert.Contains(text, page));
+        });
+    }
+
+    /// <summary>One whose charges are longer than a page breaks: a packet that cannot be made cannot be sent.</summary>
+    [Fact]
+    public void An_arrest_with_more_charges_than_a_page_holds_is_printed()
+    {
+        var text = Text(Packet(preview: false) with
+        {
+            OtherRecords = [new(Guid.NewGuid(), FilingRecordKinds.Arrest, "AR-1", "LEE, Morgan", 10007, "11/17/2026 12:40", null, null, [.. Enumerable.Range(1, 200).Select(c => $"CHARGE-{c}.")])],
+        });
+
+        Assert.All(Enumerable.Range(1, 200), c => Assert.Contains($"CHARGE-{c}.", text));
+    }
+
     [Theory]
     [InlineData("26-000123", "26-000123-filing-1-disclosure-1")]
     [InlineData("../..\\x:\n26 é", "x__26-filing-1-disclosure-1")]
