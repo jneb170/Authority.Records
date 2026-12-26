@@ -157,7 +157,7 @@ internal static class OfficeDocumentCheck
     {
         private const long MaxInflated = 100L * 1024 * 1024;
 
-        /// <summary>The most entries. A package has about five, and each takes a moment however little it holds.</summary>
+        /// <summary>The most entries, folders among them. A package has about five, and each takes a moment however little it holds.</summary>
         private const int MaxEntries = 50_000;
 
         private long _inflated;
@@ -166,7 +166,7 @@ internal static class OfficeDocumentCheck
         public void Add(ZipPackage package)
         {
             _inflated += package.Entries.Sum(e => e.Size);
-            _entries += package.Entries.Count;
+            _entries += package.ListedCount;
             if (_entries > MaxEntries || _inflated > MaxInflated)
                 throw new InvalidDataException("The document's drawings carry too much.");
         }

@@ -10,6 +10,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -172,7 +173,7 @@ public sealed class CourtOrderAfterCommit(
                     await services.GetRequiredService<IMugshotStorageService>().DeleteAsync(file.Key, cancellationToken);
                     break;
                 case CourtOrderPendingFile.RecordFileStore:
-                    await services.GetRequiredService<IRecordFileStore>().DeleteAsync(file.Key, cancellationToken);
+                    await services.GetRequiredService<IRecordFileStore>().DeleteWhereverAsync(file.Key, cancellationToken);
                     break;
                 default:
                     throw new InvalidOperationException("A store this version does not know.");
@@ -183,20 +184,20 @@ public sealed class CourtOrderAfterCommit(
             throw new IOException("The file is still there after it was deleted.");
     }
 
-    /// <summary>Whether the file is in its store.</summary>
+    /// <summary>Whether the file is in its store, an attachment's also where the sweep for leftover files sets them aside (roadmap 1.8, D15).</summary>
     internal static Task<bool> ExistsAsync(IServiceProvider services, string store, string key, CancellationToken cancellationToken) =>
         InStoreAsync(store, async () =>
         {
-            var file = store switch
+            switch (store)
             {
-                CourtOrderPendingFile.MugshotStore => await services.GetRequiredService<IMugshotStorageService>().OpenReadAsync(key, cancellationToken),
-                CourtOrderPendingFile.RecordFileStore => await services.GetRequiredService<IRecordFileStore>().OpenReadAsync(key, cancellationToken),
-                _ => throw new InvalidOperationException("A store this version does not know."),
-            };
-            if (file is null)
-                return false;
-            await file.DisposeAsync();
-            return true;
+                case CourtOrderPendingFile.MugshotStore:
+                    await using (var photograph = await services.GetRequiredService<IMugshotStorageService>().OpenReadAsync(key, cancellationToken))
+                        return photograph is not null;
+                case CourtOrderPendingFile.RecordFileStore:
+                    return await services.GetRequiredService<IRecordFileStore>().HoldsAnywhereAsync(key, cancellationToken);
+                default:
+                    throw new InvalidOperationException("A store this version does not know.");
+            }
         });
 
     /// <summary>
