@@ -44,6 +44,8 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
     page.on('dialog', (d) => { events.push(`dialog: ${d.message()}`); d.accept(); });
 
     await page.goto(`${BASE}/Account/Login`);
+    // Where the server asks for a tick on its notice (Authentication:LogonNotice:Acknowledgement = Checkbox), as a user would.
+    for (const tick of await page.locator('input[name="NoticeAcknowledged"]').all()) await tick.check();
     if (login === 'demo') {
       await Promise.all([
         page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 10000 }).catch(() => {}),
@@ -56,7 +58,7 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
       await page.fill('input[name="Input.Password"]', login.password);
       await Promise.all([
         page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 10000 }).catch(() => {}),
-        page.click('button:has-text("Sign In")'),
+        page.click('button:has-text("Sign in")'),
       ]);
       await page.waitForLoadState('load');
       await page.waitForTimeout(300);

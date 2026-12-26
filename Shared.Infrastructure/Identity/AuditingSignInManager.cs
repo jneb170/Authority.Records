@@ -140,6 +140,21 @@ public sealed class AuditingSignInManager(
         return new Restore(() => EndedBecause.Value = previous);
     }
 
+    /// <summary>The logon notice the sign-in in progress acknowledged (<see cref="LogonNotice.Version"/>).</summary>
+    private static readonly AsyncLocal<string?> AcknowledgedNotice = new();
+
+    /// <summary>
+    /// Marks the sign-in step the caller is about to make as the one that acknowledged the logon notice
+    /// <paramref name="version"/> (roadmap 1.5 PR 4, D10; CJIS AC-8), so its row names it: <c>SecondFactorRequired</c> when a
+    /// code follows, otherwise <c>SignIn</c>. The second step has its own request, and its row names none.
+    /// </summary>
+    public static IDisposable AcknowledgingNotice(string version)
+    {
+        var previous = AcknowledgedNotice.Value;
+        AcknowledgedNotice.Value = version;
+        return new Restore(() => AcknowledgedNotice.Value = previous);
+    }
+
     public override async Task<SignInResult> PasswordSignInAsync(
         string userName, string password, bool isPersistent, bool lockoutOnFailure)
     {
@@ -163,7 +178,7 @@ public sealed class AuditingSignInManager(
         if (result.RequiresTwoFactor)
         {
             await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, "PasswordSignIn", user,
-                "Password accepted; a second factor is required.");
+                "Password accepted; a second factor is required.", noticeVersion: AcknowledgedNotice.Value);
         }
         return result;
     }
@@ -318,7 +333,8 @@ public sealed class AuditingSignInManager(
                 : "Signed in without a password.";
             try
             {
-                await audit.RecordAsync(AuthenticationActions.SignIn, "SignInWithClaims", user, attribution, how, sessionId, issuesSession: true);
+                await audit.RecordAsync(AuthenticationActions.SignIn, "SignInWithClaims", user, attribution, how, sessionId, issuesSession: true,
+                    AcknowledgedNotice.Value);
             }
             catch (AuditUnavailableException)
             {
