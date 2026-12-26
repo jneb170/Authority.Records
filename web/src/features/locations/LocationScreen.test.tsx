@@ -27,6 +27,7 @@ let record: Location;
 let readHeld: Promise<void> | undefined;
 
 const saveLocation = vi.fn();
+const findMatches = vi.fn();
 const deleteLocation = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
 
@@ -96,6 +97,12 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve({}),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  premiseTypesQuery: { queryKey: ['nibrs-code-lists'], queryFn: () => Promise.reject(new Error('refused')) },
+  locationMatchesQuery: (request: unknown) => ({
+    queryKey: ['locations', 'matches', request],
+    queryFn: () => findMatches(request) as unknown,
+    enabled: request !== undefined,
+  }),
   saveLocation: (...args: unknown[]) => saveLocation(...args) as unknown,
   deleteLocation: (...args: unknown[]) => deleteLocation(...args) as unknown,
 }));
@@ -137,6 +144,8 @@ beforeEach(() => {
   steps.length = 0;
   readHeld = undefined;
   saveLocation.mockReset();
+  findMatches.mockReset();
+  findMatches.mockResolvedValue([]);
   deleteLocation.mockReset();
   navigate.mockClear();
 });
@@ -167,10 +176,211 @@ describe('LocationScreen', () => {
     }
   });
 
-  it('does not offer to modify a location of a kind the form cannot save (1.12 PR 2)', async () => {
-    show({ ...base, kind: 'Intersection' } as Location);
-    expect(await screen.findByText(/not a street address, so it cannot be edited here yet/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Modify/ })).not.toBeInTheDocument();
+  it('shows only what is recorded while reading, and only the fields of the kind while editing (1.12 PR 8)', async () => {
+    show({
+      ...base,
+      kind: 'Intersection',
+      streetNumber: null,
+      streetAddress: '15th',
+      crossStreetName: 'K',
+      commonPlaceName: null,
+      streetLine: '15th St & K Ave',
+    } as Location);
+    expect(await screen.findByRole('textbox', { name: 'Cross street name' })).toHaveValue('K');
+    expect(screen.getByText('Intersection')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'ZIP' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Coordinates' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Not entered yet' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    expect(screen.getByRole('radio', { name: 'Intersection' })).toBeChecked();
+    expect(screen.queryByRole('textbox', { name: /Street #/ })).not.toBeInTheDocument();
+    // What is empty is one line, and opens with the focus in its first field.
+    await userEvent.click(screen.getByRole('button', { name: 'Add coordinates' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Latitude' })).toHaveFocus());
+    await userEvent.paste('33.0198, -96.6989');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Longitude' })).toHaveValue('-96.6989'));
+    expect(screen.getByRole('textbox', { name: 'Latitude' })).toHaveValue('33.0198');
+    expect(screen.getByText('Typed in.')).toBeInTheDocument();
+  });
+
+  it('says what a change of kind will not keep', async () => {
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Intersection' }));
+    expect(screen.getByText('Not kept with this kind of location: Street #.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Street address' }));
+    expect(screen.queryByText(/Not kept with this kind/)).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Street #/ })).toHaveValue('100');
+  });
+
+  it('turns two streets typed in one box into an intersection when asked', async () => {
+    show({ ...base, streetNumber: null, streetAddress: 'Fifteenth & K' } as Location);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Record both streets' }));
+    expect(screen.getByRole('radio', { name: 'Intersection' })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Cross street/ })).toHaveFocus());
+    expect(screen.getByRole('textbox', { name: /Cross street/ })).toHaveValue('K');
+    expect(screen.getByRole('textbox', { name: /Street name/ })).toHaveValue('Fifteenth');
+  });
+
+  it('keeps coordinate text nobody can read until it is taken away, which is not offered for a withheld one', async () => {
+    const unread = {
+      ...base,
+      coordinates: 'behind the store',
+      latitude: null,
+      coordinatesUnreadable: true,
+    } as Location;
+    show(unread);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    expect(screen.getByText('behind the store')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Take this text away/ }));
+    saveLocation.mockResolvedValue({ ...unread, coordinates: null });
+    await userEvent.click(screen.getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
+    expect((saveLocation.mock.calls[0] as [string, unknown])[1]).toMatchObject({
+      dismissUnreadCoordinates: true,
+      latitude: null,
+    });
+    cleanup();
+
+    show({ ...unread, coordinates: '[Withheld] driveway' } as Location);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    expect(screen.getByText('[Withheld] driveway')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Take this text away/ })).not.toBeInTheDocument();
+  });
+
+  it('saves a named place that came without a name, and does not point at it', async () => {
+    const nameless = { ...base, kind: 'NamedPlace', commonPlaceName: null, placeNames: [] } as unknown as Location;
+    show(nameless);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    expect(screen.getByRole('textbox', { name: 'Place name' })).toHaveValue('');
+    await userEvent.type(screen.getByRole('textbox', { name: /City/ }), ' Hills');
+    saveLocation.mockResolvedValue(nameless);
+    await userEvent.click(screen.getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
+    expect(document.body).not.toHaveTextContent(/withheld|hidden|protected/i);
+  });
+
+  it('looks in the index only when the address changes, and saves a match only once it is confirmed', async () => {
+    const match = {
+      locationId: '22222222-2222-4222-8222-222222222222',
+      recordNumber: 5001,
+      kind: 'Address',
+      streetLine: '100 Elm',
+      unit: null,
+      city: 'Austin',
+      zip: null,
+      placeNames: ['The Annex'],
+      isDeleted: false,
+      score: 70,
+      strength: 3,
+      hasConflicts: true,
+      evidence: [
+        { code: 'street', strength: 3, points: 70, description: 'Same street and number' },
+        { code: 'zip', strength: 0, points: -10, description: 'ZIP code differs' },
+      ],
+    };
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('textbox', { name: /City/ }));
+    await userEvent.tab();
+    expect(findMatches).not.toHaveBeenCalled();
+    findMatches.mockResolvedValue([match]);
+    const street = screen.getByRole('textbox', { name: /Street name/ });
+    await userEvent.clear(street);
+    await userEvent.type(street, 'Elm');
+    expect(findMatches).not.toHaveBeenCalled();
+    await userEvent.tab();
+    const panel = await screen.findByRole('region', { name: 'May already be in the index' });
+    expect(findMatches).toHaveBeenCalledWith(
+      expect.objectContaining({ streetAddress: 'Elm', excludeLocationId: base.id }),
+    );
+    expect(panel).toHaveTextContent('The Annex · #5001 · Strong match');
+    expect(panel).toHaveTextContent('Against: ZIP code differs');
+
+    const { ApiProblem } = await import('../../api/problems');
+    saveLocation.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'location.possible-duplicate', matches: [match] } as never),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    const heading = await screen.findByRole('heading', { name: 'Is it one of these?' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    expect(screen.getByText('Tick the box to confirm that you have checked.')).toBeInTheDocument();
+    expect(saveLocation).toHaveBeenCalledTimes(1);
+    // The review is of this address: another kind of place ends it.
+    await userEvent.click(screen.getByRole('radio', { name: 'Coordinates only' }));
+    expect(screen.queryByRole('heading', { name: 'Is it one of these?' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Street address' }));
+    expect(screen.queryByRole('heading', { name: 'Is it one of these?' })).not.toBeInTheDocument();
+    saveLocation.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'location.possible-duplicate', matches: [match] } as never),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await screen.findByRole('heading', { name: 'Is it one of these?' });
+    await userEvent.click(screen.getByRole('checkbox', { name: /I have checked/ }));
+    saveLocation.mockResolvedValue({ ...base, streetAddress: 'Elm' });
+    const askedBefore = findMatches.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(3));
+    expect((saveLocation.mock.calls[2] as [string, unknown])[1]).toMatchObject({
+      checkMatches: true,
+      confirmedDifferentFrom: [match.locationId],
+    });
+    // Once as each kind of place was left; the save asks nothing more.
+    await waitFor(() => expect(steps).toContain('release'));
+    expect(findMatches).toHaveBeenCalledTimes(askedBefore);
+  });
+
+  it('forgets the matches of an edit that was discarded', async () => {
+    const { ApiProblem } = await import('../../api/problems');
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Street name/ }), ' Street');
+    saveLocation.mockRejectedValueOnce(
+      new ApiProblem(409, {
+        code: 'location.possible-duplicate',
+        matches: [{ locationId: 'm', recordNumber: 5001, placeNames: [], evidence: [], strength: 3 }],
+      } as never),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await screen.findByRole('heading', { name: 'Is it one of these?' });
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard and release' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    expect(screen.getByRole('textbox', { name: /Street name/ })).toHaveValue('Main');
+    expect(screen.queryByRole('heading', { name: 'Is it one of these?' })).not.toBeInTheDocument();
+  });
+
+  it('splits a pair typed by hand only on leaving the box, and keeps an emptied description on screen', async () => {
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add coordinates' }));
+    const latitude = screen.getByRole('textbox', { name: 'Latitude' });
+    await userEvent.type(latitude, '33.0198, -96.6989');
+    expect(latitude).toHaveValue('33.0198, -96.6989');
+    await userEvent.tab();
+    await waitFor(() => expect(latitude).toHaveValue('33.0198'));
+    expect(screen.getByRole('textbox', { name: 'Longitude' })).toHaveValue('-96.6989');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Described place' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Description/ }), 'Silo');
+    await userEvent.click(screen.getByRole('radio', { name: 'Street address' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: /Description/ }));
+    expect(screen.getByRole('textbox', { name: /Description/ })).toBeInTheDocument();
+  });
+
+  it('reads a comma typed for the decimal point as a mistake, not as both coordinates', async () => {
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add coordinates' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Latitude' }), '33.0198');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Longitude' }), '-96,6989');
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Longitude: Enter decimal degrees');
+    expect(screen.getByRole('textbox', { name: 'Latitude' })).toHaveValue('33.0198');
+    expect(saveLocation).not.toHaveBeenCalled();
   });
 
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {
@@ -191,9 +401,7 @@ describe('LocationScreen', () => {
 
     expect(street).toHaveValue('Main Street');
     // The field the user did not touch shows what the other user saved.
-    await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: /Common place name/ })).toHaveValue('Municipal Building'),
-    );
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Place name/ })).toHaveValue('Municipal Building'));
     expect(blocker.shouldBlock()).toBe(true);
 
     saveLocation.mockResolvedValue({ ...newer, streetAddress: 'Main Street', version: 'v3' });
@@ -205,7 +413,9 @@ describe('LocationScreen', () => {
     expect(body.expectedVersion).toBe(base.version);
     expect(body.streetAddress).toBe('Main Street');
     // A field the user did not touch goes back as the newest read has it.
-    expect(body.commonPlaceName).toBe('Municipal Building');
+    expect(body.placeNames).toEqual(['Municipal Building']);
+    // The server is asked to look for the changed address in the index.
+    expect(body).toMatchObject({ kind: 'Address', checkMatches: true, confirmedDifferentFrom: [] });
   });
 
   it('follows a newer read while nothing is changed', async () => {
@@ -216,7 +426,7 @@ describe('LocationScreen', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: /Street name/ })).toHaveValue('Main Avenue'));
     expect(blocker.shouldBlock()).toBe(false);
 
-    await userEvent.type(screen.getByRole('textbox', { name: /Common place name/ }), ' annex');
+    await userEvent.type(screen.getByRole('textbox', { name: /Place name/ }), ' annex');
     saveLocation.mockResolvedValue(newer);
     await userEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
@@ -263,4 +473,15 @@ describe('LocationScreen', () => {
     expect(steps).toEqual(['lock', 'release', 'delete']);
     expect(saveLocation).not.toHaveBeenCalled();
   });
+});
+
+it('drops the last kind’s errors when another kind is chosen', async () => {
+  show(base);
+  await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+  await userEvent.clear(screen.getByRole('textbox', { name: /Street name/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Street name: Enter the street name.');
+  await userEvent.click(screen.getByRole('radio', { name: 'Coordinates only' }));
+  await waitFor(() => expect(document.body).not.toHaveTextContent('Enter the street name.'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Latitude: Enter the latitude and longitude.');
 });

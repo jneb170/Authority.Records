@@ -1,26 +1,47 @@
-// The place and notes section: common place name, coordinates, the one-line full address and comments.
-// Lengths are CreateLocationCommandValidator's. The server refuses new coordinates that are no point but keeps recorded ones it
-// cannot read, so the form has no rule of its own (the screen shows a hint when they do not read as latitude and longitude).
+// What the place is called and known by: its names (roadmap 1.12, D6: the first is the one shown first, at most ten), its description,
+// the one-line full address and the comments. Lengths are CreateLocationCommandValidator's and LocationRules'.
+import { z } from 'zod';
 import { maxLength, maxLengthShown } from './rules';
+
+const maxNames = 10;
+const nameLength = 250;
+
+/** One name a line, blank lines left out. */
+export const nameLines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .filter(Boolean);
 
 export const placeSection = {
   id: 'place',
-  title: 'Place and notes',
   shape: {
-    commonPlaceName: maxLength(250),
-    coordinates: maxLengthShown(100),
+    commonPlaceName: maxLength(nameLength),
+    otherNames: z
+      .string()
+      .refine(
+        (v) => nameLines(v).length < maxNames,
+        `A location has at most ${maxNames} names, the place name included.`,
+      )
+      .refine(
+        (v) => nameLines(v).every((n) => n.length <= nameLength),
+        `Each name must be ${nameLength} characters or fewer.`,
+      ),
+    placeDescription: maxLengthShown(500),
     address: maxLengthShown(500),
     comments: maxLengthShown(500),
   },
   labels: {
-    commonPlaceName: 'Common place name',
-    coordinates: 'GPS coordinates',
+    commonPlaceName: 'Place name',
+    otherNames: 'Other names',
+    placeDescription: 'Description of the place',
     address: 'Full address',
     comments: 'Comments',
   },
   serverFields: {
     commonplacename: 'commonPlaceName',
-    coordinates: 'coordinates',
+    placenames: 'commonPlaceName',
+    placedescription: 'placeDescription',
     address: 'address',
     comments: 'comments',
   },
