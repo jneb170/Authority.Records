@@ -128,8 +128,40 @@ public sealed class AudioFileCheckTests
         await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("udta", Box("meta", movie))])]);
         await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("mvex", Track("vide"))])]);
         // Wherever the pieces the file is read in are cut.
-        for (var before = 64 * 1024 - 24; before <= 64 * 1024; before++)
-            await RefusedAsync([.. file, .. Box("moov", sound), .. Box("udta", [.. new byte[before], .. movie])]);
+        var formats = movie.AsSpan().IndexOf("stsd"u8);
+        for (var before = 64 * 1024 - 8; before <= 64 * 1024 + 8; before++)
+            await RefusedAsync([.. file, .. Box("moov", sound), .. Box("udta", [.. new byte[before - formats], .. movie])]);
+    }
+
+    [Theory]
+    [InlineData(0xFFFFFFFF)]
+    [InlineData(0x00FFFFFF)]
+    [InlineData(0x20202020)]
+    [InlineData(8)]
+    [InlineData(0)]
+    public async Task A_hidden_movie_is_found_whatever_length_it_says_it_has(uint length)
+    {
+        // Players read a box that says it is longer than the one it is in as far as that one goes.
+        byte[] Lying(string type, byte[] content)
+        {
+            var box = Box(type, content);
+            BinaryPrimitives.WriteUInt32BigEndian(box, length);
+            return box;
+        }
+
+        var sound = Track("soun");
+        var file = FileType("M4A ");
+        var movie = Lying("moov", [.. Box("mvhd", new byte[100]), .. Lying("trak", Track("vide")[8..])]);
+
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("udta", movie)])]);
+        await RefusedAsync([.. file, .. Box("moov", sound), .. Box("udta", movie)]);
+        await RefusedAsync([.. file, .. Box("moov", Box("trak", [.. sound[8..], .. Box("udta", movie)]))]);
+        await RefusedAsync([.. file, .. Box("free", movie), .. Box("moov", sound)]);
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("free", movie)])]);
+        // A second list of formats for the track itself, a compressed movie, and one in another file.
+        await RefusedAsync([.. file, .. Box("moov", Box("trak", [.. Box("udta", Lying("stsd", new byte[44])), .. sound[8..]]))]);
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("udta", Lying("cmov", [.. Box("dcom", "zlib"u8.ToArray()), .. Lying("cmvd", new byte[40])]))])]);
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("udta", Lying("rmra", Lying("rmda", Lying("rdrf", new byte[20]))))])]);
     }
 
     [Fact]
@@ -137,9 +169,17 @@ public sealed class AudioFileCheckTests
     {
         var file = FileType("M4A ");
         // A title, the sound itself, and what an editor left of an old movie in space it marked free.
-        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("moov", [.. Track("soun"), .. Box("udta", Box("data", [.. "DJ Smoove, soundtrak 1"u8]))])]);
+        foreach (var title in new[] { "DJ Smoove, soundtrak 1", "hoover statement", "trak 01", "moov" })
+        {
+            // As a recorder writes one: its kind, and four bytes of zeros for the language, just before the text.
+            var tags = Box("meta", [0, 0, 0, 0, .. Box("ilst", Box("\u00A9nam", Box("data", [0, 0, 0, 1, 0, 0, 0, 0, .. Encoding.ASCII.GetBytes(title)])))]);
+            await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("moov", [.. Track("soun"), .. Box("udta", tags)])]);
+        }
+
         await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("mdat", Box("moov", Track("vide"))), .. Box("moov", Track("soun"))]);
         await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("free", [.. Box("mvhd", new byte[100]), .. Track("soun")]), .. Box("moov", Track("soun"))]);
+        // A track taken out by calling its box free.
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("moov", [.. Track("soun"), .. Box("free", Track("vide")[8..])])]);
     }
 
     /// <summary>A second of silence at 8 kHz.</summary>

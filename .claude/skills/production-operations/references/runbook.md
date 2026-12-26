@@ -633,6 +633,7 @@ older version leaves alone. (Tried on the demo's data on 25 December 2026, the v
 | `… keeps from the public are without its mark, as after a restored backup …` (error, or critical when they could not be hidden either), or `Court order …, which keeps records from the public, could not be held against its journal …` (error) | An order of nondisclosure lost its marks with a restored database, and they could not be put on again. The order removed nothing: delete nothing. See the same section |
 | `The file store has … attachment files, and the database has no attachment at all …`, or `… attachment files have no attachment in the database, more than crashes leave …` (critical) | The app runs on a database that was restored or reset, or on the wrong one. None was set aside. See "Leftover attachment files" |
 | `Set aside … attachment files that no attachment in the database names …` (warning) | An upload stored its file and the app stopped before it saved the record, or the file could not be deleted after a save that failed; or the databases were put back to an earlier time, by a restore **or a roll back**, and the files are the agency's own. See "Leftover attachment files" before you delete any |
+| `… attachment files that no attachment names are set aside, waiting for a person.` (warning, once a day) | Files set aside on an earlier day are still there. It stops when a person has dealt with each: "Leftover attachment files" |
 | `The attachment file … could not be moved to …` (error) | A file is there under both names, or the folder cannot be written to. See "Leftover attachment files" |
 | `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
 | `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
@@ -791,7 +792,7 @@ after a save that failed, a file is left that no record names and nobody can see
 `AttachmentOrphanSweeper` (roadmap 1.8 PR 3b) moves such files, at least 24 hours old, from `/data/uploads/attachments/att/` to
 `/data/uploads/attachments/quarantine/leftover/att/`, under the same folders and name. **It never deletes one: that is a person's decision.**
 
-**Look at what is set aside**, from `/opt/authority-records`. Nothing printed means there is nothing:
+**Look at what is set aside**, from `/opt/authority-records`. Nothing printed, or `No such file or directory` where no file was ever set aside, means there is nothing:
 
 ```bash
 docker compose exec -T app find /data/uploads/attachments/quarantine/leftover -type f -printf '%TY-%Tm-%Td %TH:%TM  %s bytes  %P\n'
@@ -846,9 +847,15 @@ perhaps the only copies of its photographs. Delete none until the agency has gon
   ```
 
   The agency adds the files it needs again, and the rest is dealt with as above.
-- **"could not be moved" in the log**, again each day: the file is most often in both places, as when an older copy of the uploads was laid over the volume after a sweep. It counts toward the 10,
-  and the commands above leave it alone. Compare the two (`docker compose exec -T app cmp <one> <the other>`, from `/data/uploads/attachments`). If they are the same, delete the one under `quarantine/leftover/`, and the
-  next sweep sets the other aside. If they are not, keep both and find out why.
+- **"could not be moved" in the log**, again each day: the file is most often in both places, as when an older copy of the uploads was laid over the volume after a sweep.
+  The commands above leave it alone. Compare the two, with the two names from the log:
+
+  ```bash
+  docker compose exec -T -w /data/uploads/attachments app cmp att/<…>/<name> quarantine/leftover/att/<…>/<name> && echo the same
+  ```
+
+  If they are the same, delete the one under `quarantine/leftover/`. Where the line says that the file could not be moved **to `att/…`**, a record names it and has it again: that is all. Where it says **to
+  `quarantine/leftover/…`**, no record does: such a file counts toward the 10, and the next sweep sets it aside. If they are not the same, keep both and find out why.
 
 A file that a court order removes is never set aside: the order deletes it, and tries again until it is gone (`"CourtOrderPendingFiles"`). An order also deletes a file that
 had been set aside before, so do not rename or move files in this folder.

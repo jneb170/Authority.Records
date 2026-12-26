@@ -48,14 +48,18 @@ internal sealed class ZipPackage
 
     private readonly Stream _content;
 
-    private ZipPackage(Stream content, IReadOnlyList<Entry> entries)
+    private ZipPackage(Stream content, IReadOnlyList<Entry> entries, int listed)
     {
         _content = content;
         Entries = entries;
+        ListedCount = listed;
     }
 
     /// <summary>The files in the package, in the order they are stored; folders are left out.</summary>
     public IReadOnlyList<Entry> Entries { get; }
+
+    /// <summary>How many entries the directory lists, folders among them: what reading it took.</summary>
+    public int ListedCount { get; }
 
     /// <summary>
     /// One file in the package.
@@ -116,7 +120,7 @@ internal sealed class ZipPackage
                 entries.Add(new Entry(entry.Name, dataStart, entry.StoredSize, entry.Size, entry.Deflated));
         }
 
-        return new ZipPackage(content, entries);
+        return new ZipPackage(content, entries, stored.Count);
     }
 
     /// <summary>

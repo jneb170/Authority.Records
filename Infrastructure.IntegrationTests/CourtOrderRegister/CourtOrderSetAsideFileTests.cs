@@ -112,7 +112,7 @@ public sealed class CourtOrderSetAsideFileTests : CourtOrderRestoreHarness
         try
         {
             using var sweeper = new AttachmentOrphanSweeper(
-                Provider.GetRequiredService<IServiceScopeFactory>(), RecordFiles, Options.Create(new AttachmentOrphanSweeperOptions()), _swept);
+                Provider.GetRequiredService<IServiceScopeFactory>(), RecordFiles, Options.Create(new AttachmentOrphanSweeperOptions()), TimeProvider.System, _swept);
             return await sweeper.RunOnceAsync(CancellationToken.None);
         }
         finally

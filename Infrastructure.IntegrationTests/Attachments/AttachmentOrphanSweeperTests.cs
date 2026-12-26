@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Infrastructure.IntegrationTests.CourtOrderRegister;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -60,7 +61,8 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         // The next sweep finds nothing to do, and leaves what is set aside to a person.
         Assert.Equal(new AttachmentOrphanSweep(0, 0, 0, StoodDown: false), await SweepAsync());
         Assert.Equal(after.Keys.Order(StringComparer.Ordinal), _store.Files.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(LogLevel.Information, _log.Lines[^1].Level);
+        Assert.Equal(LogLevel.Warning, _log.Lines[^1].Level);
+        Assert.StartsWith("2 attachment files", _log.Lines[^1].Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
     [InlineData("Interval", "00:00:00")]
     [InlineData("Interval", "60.00:00:00")]
     [InlineData("Interval", "48:00:00")] // .NET reads 48 days
-    public void A_time_that_would_stop_the_host_or_never_rest_is_refused_at_the_start(string setting, string value)
+    public void A_time_that_would_end_the_sweeps_or_never_rest_is_refused_at_the_start(string setting, string value)
     {
         using var provider = Registered(new() { [$"AttachmentOrphanSweeper:{setting}"] = value });
 
@@ -198,6 +200,46 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
             var options = provider.GetRequiredService<IOptions<AttachmentOrphanSweeperOptions>>().Value;
             return (options.Enabled, options.InitialDelay, options.Interval);
         }
+    }
+
+    [Fact]
+    public async Task It_runs_by_itself_after_the_first_wait_and_again_after_each_interval()
+    {
+        await AttachmentAsync(AgencyA);
+        ActAs(Guid.Empty, Guid.Empty);
+        var time = new Waits();
+        using var sweeper = Sweeper(new AttachmentOrphanSweeperOptions(), time);
+        await sweeper.StartAsync(CancellationToken.None);
+
+        var file = await FileAsync();
+        var first = await time.NextAsync();
+        Assert.Equal((TimeSpan.FromHours(1), true), (first.Length, _store.Files.ContainsKey(file)));
+
+        first.End();
+        var second = await time.NextAsync(); // it waits again once it has swept
+        Assert.Equal((TimeSpan.FromDays(1), true), (second.Length, _store.Files.ContainsKey(SetAside(file))));
+
+        file = await FileAsync();
+        second.End();
+        await time.NextAsync();
+        Assert.Contains(SetAside(file), _store.Files.Keys);
+        await sweeper.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Turned_off_it_ends_before_it_looks_at_a_file()
+    {
+        await AttachmentAsync(AgencyA);
+        var file = await FileAsync();
+        ActAs(Guid.Empty, Guid.Empty);
+        var time = new Waits();
+        using var sweeper = Sweeper(new AttachmentOrphanSweeperOptions { Enabled = false, InitialDelay = TimeSpan.Zero }, time);
+
+        await sweeper.StartAsync(CancellationToken.None);
+        await sweeper.ExecuteTask!.WaitAsync(Waits.Guard); // running, it would now wait for the next day
+
+        Assert.Contains(file, _store.Files.Keys);
+        Assert.Empty(_log.Lines);
     }
 
     [Fact]
@@ -280,13 +322,41 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         ActAs(Guid.Empty, Guid.Empty);
         try
         {
-            using var sweeper = new AttachmentOrphanSweeper(
-                Provider.GetRequiredService<IServiceScopeFactory>(), _store, Options.Create(new AttachmentOrphanSweeperOptions()), _log);
+            using var sweeper = Sweeper(new AttachmentOrphanSweeperOptions(), TimeProvider.System);
             return await sweeper.RunOnceAsync(CancellationToken.None);
         }
         finally
         {
             ActAs(userId, agencyId);
+        }
+    }
+
+    private AttachmentOrphanSweeper Sweeper(AttachmentOrphanSweeperOptions options, TimeProvider time) =>
+        new(Provider.GetRequiredService<IServiceScopeFactory>(), _store, Options.Create(options), time, _log);
+
+    /// <summary>A clock whose waits end when the test says so.</summary>
+    private sealed class Waits : TimeProvider
+    {
+        /// <summary>Against a test that hangs: no wait here takes any time.</summary>
+        public static readonly TimeSpan Guard = TimeSpan.FromMinutes(2);
+
+        private readonly Channel<Wait> _waits = Channel.CreateUnbounded<Wait>();
+
+        /// <summary>The next wait that begins.</summary>
+        public Task<Wait> NextAsync() => _waits.Reader.ReadAsync().AsTask().WaitAsync(Guard);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var wait = new Wait(dueTime, () => callback(state));
+            Assert.True(_waits.Writer.TryWrite(wait));
+            return wait;
+        }
+
+        public sealed record Wait(TimeSpan Length, Action End) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 

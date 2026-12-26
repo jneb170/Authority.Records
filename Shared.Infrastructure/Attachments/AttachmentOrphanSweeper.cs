@@ -12,7 +12,8 @@ namespace Shared.Infrastructure.Attachments;
 
 /// <summary>
 /// Settings for <see cref="AttachmentOrphanSweeper"/>, section <c>AttachmentOrphanSweeper</c>. A time out of its range stops the start
-/// and says so: <see cref="Task.Delay(TimeSpan)"/> refuses a negative or a very long one, which would stop the host once it runs.
+/// and says so: <see cref="Task.Delay(TimeSpan)"/> refuses a negative or a very long one, and the sweep would then end for good behind one
+/// line in the log, with the app running on.
 /// </summary>
 public sealed class AttachmentOrphanSweeperOptions
 {
@@ -73,6 +74,7 @@ public sealed class AttachmentOrphanSweeper(
     IServiceScopeFactory scopes,
     IRecordFileStore store,
     IOptions<AttachmentOrphanSweeperOptions> options,
+    TimeProvider time,
     ILogger<AttachmentOrphanSweeper> logger) : BackgroundService
 {
     /// <summary>How old a file must be to count.</summary>
@@ -93,11 +95,11 @@ public sealed class AttachmentOrphanSweeper(
             return;
         try
         {
-            await Task.Delay(options.Value.InitialDelay, stoppingToken);
+            await Task.Delay(options.Value.InitialDelay, time, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RunOnceAsync(stoppingToken);
-                await Task.Delay(options.Value.Interval, stoppingToken);
+                await Task.Delay(options.Value.Interval, time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -174,7 +176,8 @@ public sealed class AttachmentOrphanSweeper(
                 "Set aside {Count} attachment files that no attachment in the database names; {Waiting} are set aside in all. None was deleted: a person "
                 + "decides. See the runbook, \"Leftover attachment files\".", setAside, waiting);
         else if (waiting > 0)
-            logger.LogInformation("{Waiting} attachment files that no attachment names are set aside, waiting for a person.", waiting);
+            // A warning each day too: production logs nothing less, and only the log says that a person has something to do.
+            logger.LogWarning("{Waiting} attachment files that no attachment names are set aside, waiting for a person.", waiting);
         return new AttachmentOrphanSweep(leftover, setAside, putBack, StoodDown: false);
     }
 

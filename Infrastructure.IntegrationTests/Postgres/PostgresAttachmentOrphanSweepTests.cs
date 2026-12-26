@@ -39,7 +39,7 @@ public sealed class PostgresAttachmentOrphanSweepTests
 
         await using var services = new ServiceCollection().AddScoped(_ => database.CreateAppContext()).BuildServiceProvider();
         using var sweeper = new AttachmentOrphanSweeper(services.GetRequiredService<IServiceScopeFactory>(), store,
-            Options.Create(new AttachmentOrphanSweeperOptions()), NullLogger<AttachmentOrphanSweeper>.Instance);
+            Options.Create(new AttachmentOrphanSweeperOptions()), TimeProvider.System, NullLogger<AttachmentOrphanSweeper>.Instance);
         Assert.Equal(new AttachmentOrphanSweep(Leftover: 1, SetAside: 1, PutBack: 0, StoodDown: false), await sweeper.RunOnceAsync(CancellationToken.None));
 
         Assert.Equal(kept.Append(RecordFileQuarantine.LeftoverKeyOf(leftover)).Order(StringComparer.Ordinal), store.Files.Keys.Order(StringComparer.Ordinal));
