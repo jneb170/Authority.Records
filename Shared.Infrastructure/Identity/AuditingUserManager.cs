@@ -73,6 +73,17 @@ public sealed class AuditingUserManager(
     }
 
     /// <summary>
+    /// Reads the account again, so that a check in its turn (<see cref="AccountCheckGate"/>) starts from the failed tries counted
+    /// and the lockout set since it was first read, and can save its own.
+    /// </summary>
+    internal async Task ReadAgainAsync(ApplicationUser user)
+    {
+        var entry = services.GetRequiredService<AuthDbContext>().Entry(user);
+        if (entry.State != EntityState.Detached)
+            await entry.ReloadAsync(CancellationToken);
+    }
+
+    /// <summary>
     /// A new authenticator key's codes were never used, so the last step used goes with the key it was a code of (roadmap 1.5
     /// PR 5a, <see cref="RecordsAuthenticatorTokenProvider"/>): the new app's first code works at once, and an administrator's
     /// reset is a way back for an account whose stored step is ahead of the server's clock. After the save, so a reset that fails

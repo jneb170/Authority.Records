@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
@@ -26,6 +27,7 @@ public class UnlockModel(
     SessionReauthenticator sessions,
     SignInManager<ApplicationUser> signInManager,
     IAntiforgery antiforgery,
+    SignInThrottle throttle,
     ILogger<UnlockModel> logger) : PageModel
 {
     public const string PagePath = "/account/unlock";
@@ -75,13 +77,22 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        // Before anything is checked, counted apart from sign-in, so a flood there never keeps a session locked (1.5 PR 7a, D17).
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+        {
+            this.Refuse(attempt);
+            Input = new InputModel();
+            return await ShowAsync() ? Page() : SignIn();
+        }
+
         // A code may be used up whatever follows, so the box is empty for the next one: a field shows what was posted while
         // ModelState holds it.
         ModelState.Remove(CodeField);
         ReauthenticationOutcome outcome;
         try
         {
-            outcome = await sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None);
+            outcome = await attempt.WatchAsync(sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None));
         }
         catch (AuditUnavailableException)
         {
@@ -91,6 +102,7 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        attempt.GiveBackUnlessWrong(outcome);
         switch (outcome)
         {
             case ReauthenticationOutcome.Unlocked:

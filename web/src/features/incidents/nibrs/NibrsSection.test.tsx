@@ -179,10 +179,21 @@ const burglary = (over: Partial<NibrsOffense> = {}): NibrsOffense => ({
   ...over,
 });
 
+/**
+ * Waits for a save to be over. Its view shows before the section is free again, with the controls still disabled; the
+ * message comes as they are freed and takes the focus a frame later, and a list opened before that closes as it moves.
+ */
+async function saveSaid(message: string) {
+  const said = await screen.findByText(message);
+  await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
+}
+
 /** Opens the editor of the assault and types a location the save will send. */
 async function editAssault() {
   await userEvent.click(await screen.findByRole('button', { name: /Edit 13A Aggravated Assault/ }));
   const editor = screen.getByRole('region', { name: /13A Aggravated Assault/ });
+  // The editor takes the focus a frame after it opens; a list opened before that would close as it moves.
+  await waitFor(() => expect(editor).toContainElement(document.activeElement as HTMLElement));
   await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
   await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
   return editor;
@@ -475,11 +486,12 @@ describe('editing', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Not answered', 'None', 'Unknown']);
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
     expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null);
-    expect(await screen.findByText('Property involved in 220 Burglary/Breaking & Entering: None.')).toBeInTheDocument();
+    await saveSaid('Property involved in 220 Burglary/Breaking & Entering: None.');
 
     // The offense's own save never sends the answer (D16).
     await userEvent.click(screen.getByRole('button', { name: /Edit 220 Burglary/ }));
     const editor = screen.getByRole('region', { name: /220 Burglary/ });
+    await waitFor(() => expect(editor).toContainElement(document.activeElement as HTMLElement));
     await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
@@ -619,6 +631,7 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'Unknown' }));
     expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null);
+    await saveSaid('Property involved in 35A Drug/Narcotic Violations: Unknown.');
     await waitFor(() => expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown'));
 
     // Unknown cleared them on the server; a drug type stored meanwhile is kept by None.
@@ -626,6 +639,7 @@ describe('editing', () => {
     await userEvent.click(screen.getByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
     expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E']);
+    await saveSaid('Property involved in 35A Drug/Narcotic Violations: None.');
 
     // A refused save of the drug types shows the stored ones again, not the pick.
     calls.setPropertyLoss.mockRejectedValue(forbidden());
@@ -1101,6 +1115,8 @@ describe('a refusal', () => {
     show({ editing: true });
     await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
     await waitFor(() => expect(calls.addUnknownOffender).toHaveBeenCalled());
+    // The refused send is over once the section is free again; a press on a disabled button does nothing.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nothing known (00)' })).toBeEnabled());
     const editor = await editAssault();
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());

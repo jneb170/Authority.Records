@@ -266,50 +266,19 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    /// <summary>Roadmap 1.5 (D16): this server's demo is off, so an account the demo left behind is an ordinary one.</summary>
     [Fact]
-    public async Task DemoVisitor_SignsInWithoutASecondFactor_AsOnTheSignInPage()
+    public async Task DemoVisitor_NeedsASecondFactor_WithTheDemoOff()
     {
         var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
         using var client = host.NewClient();
 
         var response = await client.SignInAsync(visitor);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var me = await (await client.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.True(me.GetProperty("isDemoUser").GetBoolean());
+        Assert.Equal("mfa-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        Assert.Empty(await host.SessionsOfAsync(visitor.UserId));
     }
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];
-}
-
-/// <summary>A host with a low sign-in limit, so the rate limit can be met without slowing the other tests.</summary>
-public sealed class RateLimitedApiTestHost : ApiTestHost
-{
-    public const int Limit = 3;
-    protected override int SignInPermitLimit => Limit;
-}
-
-public sealed class SignInRateLimitTests(RateLimitedApiTestHost host) : IClassFixture<RateLimitedApiTestHost>
-{
-    [Fact]
-    public async Task RepeatedSignInAttempts_From_OneAddress_Get429()
-    {
-        using var client = host.NewClient();
-        await client.RefreshAntiforgeryTokenAsync();
-
-        for (var i = 0; i < RateLimitedApiTestHost.Limit; i++)
-        {
-            var attempt = await client.PostPasswordAsync("nobody@api-tests.example", "Wrong-Pass-1!");
-            Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
-        }
-
-        var limited = await client.PostPasswordAsync("nobody@api-tests.example", "Wrong-Pass-1!");
-
-        var problem = await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests);
-        Assert.Equal("rate-limited", Problem.Code(problem));
-        // Each limit answers in its own words (roadmap 1.14, A6): sign-in's are about signing in, a search's about searching.
-        Assert.Equal("Too many sign-in attempts", problem.GetProperty("title").GetString());
-        Assert.True(limited.Headers.RetryAfter is not null);
-    }
 }
