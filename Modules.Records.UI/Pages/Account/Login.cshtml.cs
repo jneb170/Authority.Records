@@ -83,6 +83,9 @@ public class LoginModel : PageModel
     /// </summary>
     public string? ReturnUrl { get; set; }
 
+    /// <summary>Whether the page answers a demo button that was refused, so its message belongs to that button.</summary>
+    public bool DemoRefused { get; private set; }
+
     /// <summary>Project panel shown beside the sign-in card (portfolio deployments).</summary>
     public AboutPanel About { get; private set; } = AboutPanel.Disabled;
 
@@ -164,6 +167,7 @@ public class LoginModel : PageModel
     public async Task<IActionResult> OnPostDemoAsync(string? returnUrl = null)
     {
         ReturnUrl = returnUrl;
+        DemoRefused = true; // The page is shown again only when the button is refused; otherwise the visitor is redirected.
 
         // A server with the demo switched off signs no one in without a password, whoever posts here.
         if (!Demo.DemoSignIn.IsOffered(_configuration))

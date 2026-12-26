@@ -5,7 +5,9 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Pages.Account;
 using Modules.Records.UI.Tests.Api;
+using global::Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Account;
 
@@ -211,7 +213,11 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         // that comes back is at the demo form's address.
         var refused = await SignInPageAuditTests.PostFormAsync(client, demo, ("NoticeVersion", ""));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
-        var response = await SubmitPasswordFormAsync(client, await refused.Content.ReadAsStringAsync(), demo, officer.Email, ApiTestHost.Password);
+        var html = await refused.Content.ReadAsStringAsync();
+        // Why it was refused is said once, at the top: on a phone the sign-in card is below the fold.
+        Assert.Equal(2, html.Split(LoginModel.NoticeNotShownMessage).Length);
+        Assert.True(html.IndexOf(LoginModel.NoticeNotShownMessage, StringComparison.Ordinal) < html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal));
+        var response = await SubmitPasswordFormAsync(client, html, demo, officer.Email, ApiTestHost.Password);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal(landing, response.Headers.Location?.OriginalString);

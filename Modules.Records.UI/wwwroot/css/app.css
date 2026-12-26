@@ -347,6 +347,12 @@ html, body {
     font-size: 0.88rem;
 }
 
+.ar-auth-validation-wide {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    background: #fdf3f3;
+}
+
 .ar-auth-validation ul {
     margin: 0;
     padding-left: 1.15rem;

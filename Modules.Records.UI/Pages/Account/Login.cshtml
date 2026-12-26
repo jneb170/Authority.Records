@@ -53,6 +53,11 @@
       <div class="ar-auth-layout @(Model.About.Enabled ? "ar-auth-layout-split" : "")">
         @if (Model.About.Enabled)
         {
+            @* Why the panel's own button was refused, at the top: on a phone the card's messages are below the fold. *@
+            @if (Model.DemoRefused)
+            {
+                <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide"></div>
+            }
             LogonNotice("ar-auth-logon-notice-wide");
             <section class="ar-auth-about" aria-labelledby="about-title">
                 <span class="ar-auth-about-eyebrow">Portfolio project &middot; Live demo</span>
@@ -138,7 +143,10 @@
 
                 @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
                 <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                    <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                    @if (!(Model.About.Enabled && Model.DemoRefused))
+                    {
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                    }
 
                     <div class="mb-3">
                         <label asp-for="Input.Email" class="form-label">Email</label>
