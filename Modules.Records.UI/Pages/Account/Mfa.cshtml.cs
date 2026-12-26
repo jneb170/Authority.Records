@@ -26,8 +26,10 @@ namespace Modules.Records.UI.Pages.Account;
 /// administrator's change (<see cref="PrivilegedFunctionCheck"/>, roadmap 1.5 PR 7b; CJIS IA-5 n): whoever sits down at a session
 /// left open could otherwise set up an app of their own. The password is given on <see cref="UnlockModel"/>'s page, which holds the
 /// limits on wrong tries and the lockout. Setting up the first app asks for nothing more: the sign-in that leads here gave it.
+/// The browser keeps no copy of the page, so its Back button does not show the recovery codes or the key again.
 /// </remarks>
 [Authorize]
+[ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 public class MfaModel : PageModel
 {
     public const string PagePath = "/account/mfa";

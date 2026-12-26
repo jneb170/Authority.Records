@@ -123,8 +123,11 @@ public sealed partial class ReplaceAuthenticatorTests(ApiTestHost host) : IClass
         using var client = await host.SignedInAsync(officer);
         var old = await GiveRecoveryCodesAsync(officer);
 
-        var page = await (await SignInPageAuditTests.PostFormAsync(client, NewCodes)).Content.ReadAsStringAsync();
+        var shown = await SignInPageAuditTests.PostFormAsync(client, NewCodes);
 
+        // Shown once: the browser keeps no copy for its Back button.
+        Assert.True(shown.Headers.CacheControl?.NoStore);
+        var page = await shown.Content.ReadAsStringAsync();
         Assert.Contains("New recovery codes generated.", page);
         var (key, codes) = await AuthenticatorAsync(officer);
         Assert.Equal(officer.AuthenticatorKey, key);
