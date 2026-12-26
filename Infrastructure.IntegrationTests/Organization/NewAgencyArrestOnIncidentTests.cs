@@ -83,7 +83,7 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
     private async Task<Guid> NameAsync()
     {
         var created = await Send(new CreateNameCommand(
-            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, null, null, null, null, null, null, null,
+            "Person", NextSurname(), "John", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null));
         return (await Send(new GetNameByRecordNumberQuery(created.RecordNumber)))!.Id;
     }
