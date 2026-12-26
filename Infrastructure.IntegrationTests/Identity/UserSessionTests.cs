@@ -126,7 +126,7 @@ public sealed class UserSessionTests : IDisposable
         Assert.True((await PasswordSignInAsync("officer@example.com")).RequiresTwoFactor);
         Assert.Empty(await RowsAsync());
 
-        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
 
         Assert.Equal("pwd otp", (await RowAsync(SessionOf(Cookie())!)).AuthenticationMethods);
     }
@@ -299,7 +299,7 @@ public sealed class UserSessionTests : IDisposable
         await CreateUserAsync("officer@example.com");
         var key = await EnrollAsync("officer@example.com");
         await PasswordSignInAsync("officer@example.com");
-        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
         var signedIn = Cookie()!;
         _clock.Now = Start.AddMinutes(5);
 
