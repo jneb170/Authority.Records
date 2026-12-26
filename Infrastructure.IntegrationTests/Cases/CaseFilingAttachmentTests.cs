@@ -368,6 +368,30 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
     }
 
     [Fact]
+    public async Task A_file_whose_title_names_a_duplicate_of_the_victims_name_record_is_withheld_like_the_rest()
+    {
+        var s = await CaseAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1983, 2, 17));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, s.IncidentId, duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await AddAsync(AttachmentOwnerTypes.Incident, s.IncidentId, "Statement of Alma Pseudovictim");
+        await PseudonymAsync(s);
+
+        ActWith(NonHolder);
+        var filingId = await DraftAsync(s);
+        Assert.DoesNotContain("Pseudovictim", Json(await FilingsAsync(s)));
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+        Assert.DoesNotContain("Pseudovictim", Json(await FilingsAsync(s)));
+        var copy = await DownloadAsync(filingId);
+        Assert.Empty(copy.Files);
+        Assert.Equal((AttachmentIndex.WithheldTitle, true), Assert.Single(copy.Packet.Attachments!.Select(a => (a.Title, a.IsWithheld))));
+        Assert.DoesNotContain("Pseudovictim", Json(copy.Manifest));
+
+        ActWith(Holder);
+        Assert.Equal(["Statement of Alma Pseudovictim"], (await DownloadAsync(filingId)).Manifest.Select(r => r[3]));
+    }
+
+    [Fact]
     public async Task A_pseudonym_recorded_after_a_disclosure_withholds_its_files_and_a_clearance_counts_for_the_title_it_was_given_to()
     {
         var s = await CaseAsync();
