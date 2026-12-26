@@ -410,6 +410,7 @@
         _acknowledging = null;
         _reason = string.Empty;
         _acknowledgeError = null;
+        _password.Clear();
     }
 
     private async Task AcknowledgeAsync(AuditAlertView alert)

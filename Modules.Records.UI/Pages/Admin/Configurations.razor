@@ -156,7 +156,7 @@ else if (_view is not null)
                                     {
                                         <span class="me-1 small">Reset to @Display(s, s.InheritedValue)?</span>
                                         <button class="btn btn-sm btn-danger me-1" @onclick="() => ResetAsync(s)">Reset<span class="visually-hidden"> @s.Title</span></button>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmResetKey = null">Cancel</button>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="CancelReset">Cancel</button>
                                     }
                                     else
                                     {
@@ -358,6 +358,13 @@ else if (_view is not null)
         _confirmation = null;
         _editingKey = null;
         _fieldError = null;
+        _password.Clear();
+    }
+
+    private void CancelReset()
+    {
+        _confirmResetKey = null;
+        _password.Clear();
     }
 
     private static HashSet<string> SplitCodes(string? value) =>

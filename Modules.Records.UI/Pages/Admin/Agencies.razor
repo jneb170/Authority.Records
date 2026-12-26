@@ -249,7 +249,11 @@ else
         _showSetup = true;
     }
 
-    private void CancelSetup() => _showSetup = false;
+    private void CancelSetup()
+    {
+        _showSetup = false;
+        _password.Clear();
+    }
 
     /// <summary>What the region leaves the agency to choose, as the guided setup says it (web/src/features/agencies/setupForm.ts).</summary>
     private static string FromRegionText(AgencySetupRegionValue value) => value switch
@@ -299,7 +303,12 @@ else
         _showForm = true;
     }
 
-    private void CancelForm() { _showForm = false; _editId = null; }
+    private void CancelForm()
+    {
+        _showForm = false;
+        _editId = null;
+        _password.Clear();
+    }
 
     private async Task SaveAsync()
     {

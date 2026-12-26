@@ -83,6 +83,14 @@ public sealed class PasswordNeededTests : IDisposable
         AssertAsked(page, "/super/jurisdictions");
         Assert.Equal("Travis County", page.Find("#jurisdictions-name").GetAttribute("value"));
 
+        // Given up: nothing is left to make again. The next one asks as the first did.
+        Button(page, "Cancel").Click();
+        AssertNotAsked(page);
+        Button(page, "New Jurisdiction").Click();
+        page.Find("#jurisdictions-name").Change("Travis County");
+        Button(page, "Save").Click();
+        AssertAsked(page, "/super/jurisdictions");
+
         _server.Confirmed = true;
         Button(page, "Save").Click();
         Assert.Equal(["CreateAsync"], _server.Made);
@@ -130,6 +138,10 @@ public sealed class PasswordNeededTests : IDisposable
         Button(page, "Save").Click();
         AssertAsked(page, "/admin/agencies");
         Assert.Equal("Central Police Department", page.Find("#agencies-name").GetAttribute("value"));
+        Button(page, "Cancel").Click();
+        AssertNotAsked(page);
+        Button(page, "✏ Edit").Click();
+        page.Find("#agencies-name").Change("Central Police Department");
 
         void Delete()
         {
@@ -158,6 +170,13 @@ public sealed class PasswordNeededTests : IDisposable
         _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/admin/configurations");
         var page = _context.Render<Configurations>();
         var field = $"#setting-{ConfigurationKeys.PrivilegedReauthenticationMinutes}";
+
+        Button(page, "Edit").Click();
+        page.Find(field).Input("5");
+        Button(page, "Save").Click();
+        AssertAsked(page, "/admin/configurations");
+        Button(page, "Cancel").Click();
+        AssertNotAsked(page);
 
         Button(page, "Edit").Click();
         page.Find(field).Input("5");
