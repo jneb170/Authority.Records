@@ -47,6 +47,20 @@ export const clerkGuide: Guide = {
       ],
     },
     {
+      id: 'check-locations',
+      title: 'Check the locations that need it',
+      steps: [
+        'Choose **Location review** in the menu. Each place says why it is listed and what settles it.',
+        'If the address is right as recorded, choose **Verify**.',
+        'Otherwise open the location and correct it.',
+        'For a hazard note, open the location. Choose **Still true** if it holds, **Change** to correct it, or **Remove** and say why it no longer holds.',
+      ],
+      notes: [
+        'A hazard note is about the place, such as a dog or a gate code. Do not name a person or a report in it.',
+        'A hazard note nobody reviews in time goes out of view until somebody does.',
+      ],
+    },
+    {
       id: 'review-what-dispatch-sent',
       title: 'Review what dispatch sent',
       steps: [

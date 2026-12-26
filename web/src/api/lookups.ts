@@ -8,7 +8,6 @@ import type { components } from './schema.gen';
 /** A charge as the catalogue search returns it (GET /charges). */
 export type Charge = components['schemas']['ChargeDto'];
 export type Location = components['schemas']['LocationDto'];
-export type LocationRequest = components['schemas']['LocationRequest'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The charge catalogue's search, as the charge picker asks it (SearchChargesQuery: active charges only). */
@@ -63,8 +62,6 @@ export const locationSearchQuery = (text: string, pageSize = 25) =>
     },
     staleTime: 30_000,
   });
-
-export const createLocation = (body: LocationRequest) => unwrap(() => api.POST('/api/v1/locations', { body }));
 
 /** One picklist's active items, in display order. */
 

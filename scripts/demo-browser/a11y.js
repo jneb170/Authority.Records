@@ -165,6 +165,14 @@ const DEFAULT_PAGES = [
     { route: '/app/locations/new', clicks: ['label:has-text("Intersection")'], as: 'new intersection' },
     { route: '/app/locations/new', clicks: ['label:has-text("Coordinates only")'], as: 'new coordinates-only location' },
     { route: '/app/locations/new', clicks: ['label:has-text("Named place")', 'button:has-text("Add coordinates")', 'button:has-text("Add premises")'], as: 'new named place' },
+    // Roadmap 1.12 PR 8b: every filter open, the review queue, the seeded apartment with a hazard note, its note's window, and the
+    // yard whose note is past its review (reached from the queue, which lists it first).
+    { route: '/app/locations', clicks: ['button:has-text("More filters")'], as: 'locations more filters' },
+    { route: '/app/locations/review', waitFor: '[role="row"][data-href]' },
+    { route: '/app/locations/review?show=notes', clicks: ['[role="row"][data-href]'], waitFor: 'button[aria-label^="Change the"]', as: 'location with a hazard note' },
+    { route: '/app/locations/review?show=notes', clicks: ['[role="row"][data-href]', 'button:has-text("Add a hazard note")'], waitFor: '[role="dialog"]', as: 'hazard note dialog' },
+    // The new-location window over a report, opened from what was typed in the picker.
+    { route: '/app/incidents/new', fills: [['#new-incident-locationId', '4521 Heron Ln']], clicks: ['[role="option"]:has-text("New location from")'], waitFor: '[role="dialog"] input', as: 'new location window' },
     { route: '/app/arrests' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing' },

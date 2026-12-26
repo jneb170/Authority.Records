@@ -991,7 +991,7 @@ function IncidentEditor({
                   linked={charges.error || !canReadCharges ? [] : charges.data}
                   staged={staged}
                   onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
-                  onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
+                  onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId, charges.data ?? []))}
                   onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
                   isEditing={editing}
                   canSearch={hasPermission(user, Permissions.chargeRead)}
