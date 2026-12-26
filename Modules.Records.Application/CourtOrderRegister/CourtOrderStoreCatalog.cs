@@ -249,9 +249,10 @@ public static class CourtOrderStoreCatalog
         Row("CaseFilingCharges", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
         Row("CaseFilingChecklistAnswers", CourtOrderStoreClass.PartOf, Cases, "Note").GoesWith("FilingId", "CaseFilings"),
         Row("CaseFilingDisclosures", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
-        // A file (1.8, D26) is deleted under a filing that stays when somebody decided that it goes; the packets that list it go with it.
+        // A file (1.8, D26) is deleted under a filing that stays when somebody decided that it goes; the packets that list it go with it. A booking photo goes
+        // with the last of its records, as do an arrest and a citation that a packet lists, and a packet that stays and lists it stops the order (CourtOrderRemoval.PacketsOfRecordsAsync).
         Row("CaseFilingDisclosedItems", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings")
-            .Stops("ItemId", "Narratives", "CaseActivities").GoesWith("ItemId", "Attachments"),
+            .Stops("ItemId", "Narratives", "CaseActivities").GoesWith("ItemId", "Attachments", "Mugshots", "Arrests", "Citations"),
 
         // ---- Part of a name record ----
         Row("NameMerges", CourtOrderStoreClass.PartOf, Names, "Reason", "UnmergeReason").GoesWith("SurvivorNameId").GoesWith("RetiredNameId"),

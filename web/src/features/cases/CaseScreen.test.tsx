@@ -526,13 +526,13 @@ describe('the case page', () => {
     // Of one the prosecutor has it is said here: a file held back since makes no disclosure by itself, so no form opens to say it.
     theFilings = filings({
       filings: [
-        { ...filed, notSent: ['1 file of arrest 26-000123', 'narratives and files on a record that I cannot read'] },
+        { ...filed, notSent: ['1 file of arrest 26-000123', 'a record that I cannot read, with its narratives and files'] },
       ],
     });
     const fourth = mount();
     const heldBack = (await screen.findByText('Held back from this filing')).parentElement;
     expect(heldBack).toHaveTextContent(
-      'Held back from this filing1 file of arrest 26-000123Narratives and files on a record that you cannot readA disclosure from here leaves it out. If any of it must be disclosed, arrange it with the records office.',
+      'Held back from this filing1 file of arrest 26-000123A record that you cannot read, with its narratives and filesA disclosure from here leaves it out. If any of it must be disclosed, arrange it with the records office.',
     );
     expect(screen.queryByRole('button', { name: /Disclose to prosecutor/ })).not.toBeInTheDocument();
     fourth.unmount();

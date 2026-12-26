@@ -152,13 +152,14 @@ turning a slice of it into a feature.
   supervisor or admin.
 - Disclosure tracking: the disclosable items are every narrative on the incident, every activity
   entry, struck ones included, every file on the case and on its incident (`CaseDisclosableItems`; files
-  since roadmap 1.8 PR 7b), and the narratives and files of the defendant's arrests on the report (its follow-up). Each disclosed item stores a content
+  since roadmap 1.8 PR 7b), and the narratives, files and booking photos of the report's arrests, citations and
+  property (`FilingRecords`; its two follow-ups say which stay out). Each disclosed item stores a content
   fingerprint (not the aggregate version, which locks also bump), so an edit or strike after sending
   shows as "changed since disclosure N". A supplemental disclosure sends everything not yet received;
   there is no picking.
 - The packet (`FilingPacket`) is built from the record (`FilingPacketBuilder`): cover sheet, defendant,
   custody, arrest, charges, offense, officers, the people on the report (victims marked protected,
-  under-17s marked juvenile), the narratives (the report's, then those of the defendant's arrests), the activity log,
+  under-17s marked juvenile), the narratives (the report's, then those of its arrests and citations), the activity log,
   the files, the checklist and the disclosure
   statement citing CCP art. 2A.209 and 39.14. It is stored as JSON with each disclosure
   (`CaseFilingPackets`) and the PDF (`FilingPacketPdfDocument`, `/cases/filings/{id}/packet`) is drawn
@@ -172,11 +173,12 @@ turning a slice of it into a feature.
   filing.
 - The packet lists the files with their SHA-256 and says which this disclosure sent; one ZIP holds the packet and
   those files (`ExportFilingPacketBundleCommand`). What a reader may not see is withheld from their copy each time
-  it is made (`FilingPacketFiles.ForReaderAsync`). The defendant's arrests on the report send their narratives and files too
-  (`FilingArrests`), and the cover and the officer's statement say what the packet does not hold (`FilingLeftOut`).
-  Detail: `Documents/specs/1.8-attachments.md`, "As built: PR 7b" and its follow-up.
-- Not built for filing: a per-offense checklist, the files of the report's citations, property, people, places and
-  vehicles and of other people's arrests (the statement excepts them), a structured (NIEM) export, court dispositions, co-defendant cross-references,
+  it is made (`FilingPacketFiles.ForReaderAsync`). The report's arrests and citations send their narratives and files too, its property
+  its files and each arrest its booking photos (`FilingRecords`; a juvenile's only when they are the defendant). The cover lists whose
+  each is, and the cover and the officer's statement say what the packet does not hold (`FilingLeftOut`).
+  Detail: `Documents/specs/1.8-attachments.md`, "As built: PR 7b" and its two follow-ups.
+- Not built for filing: a per-offense checklist, the files of the report's people, places and
+  vehicles (the statement excepts them), a structured (NIEM) export, court dispositions, co-defendant cross-references,
   the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
 - Exceptional clearance is built (roadmap 1.2): closing as "Cleared by exceptional means" clears the
   incident, and a holder of `incident.clear` sets or removes it directly only while the case is

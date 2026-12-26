@@ -24,50 +24,12 @@ namespace Infrastructure.IntegrationTests.Cases;
 
 /// <summary>
 /// What a filing packet carries of arrests (the owner's ruling of 26 December 2026: "Arrest info should obviously be there. This is Michael Morton law"):
-/// the narratives and files of the arrest the filing names and of its defendant's other arrests on the report. Somebody protected on another report of
+/// the narratives and files of the arrest the filing names and of the others on the report. Somebody protected on another report of
 /// the arrest is not told of; nothing goes of an arrest that a court closed; and the cover and the officer's statement say what is not in the packet.
 /// </summary>
 public sealed class CaseFilingArrestTests : FilingPacketHarness
 {
     private const string Number = "AR-26-CFA1";
-
-    /// <summary>Somebody who may open neither a sealed record nor one held for a court order.</summary>
-    private static readonly IReadOnlySet<string> NoCustodian = Without(Permissions.RestrictedSealed, Permissions.CourtOrderCarryOut);
-
-    /// <summary>What every cover and every first statement leaves out.</summary>
-    private const string NeverSent =
-        "other details of the report, the case and the arrests, such as booking, family violence and offense coding; "
-        + "what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report "
-        + "and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; "
-        + "what was deleted, or removed from a record, and is still held";
-    private const string OnEveryCover = $"Not in this packet: {NeverSent}. Ask the agency for it.";
-    private const string Excepted = $" have been disclosed to the District Attorney with this filing, except the following, which is not in this packet: {NeverSent}";
-
-    private async Task<Guid> NarrativeAsync(Guid arrestId, string title, string content)
-    {
-        var number = await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, title, content));
-        await using var db = CreateDb();
-        return await db.Narratives.Where(n => n.RecordNumber == number).Select(n => n.Id).SingleAsync();
-    }
-
-    private async Task<Guid> ArrestAsync(Guid nameId, string number, params Guid[] incidents)
-    {
-        await using var db = CreateDb();
-        var recordNumbers = await db.Incidents.Where(i => incidents.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync();
-        var arrest = await Send(new CreateArrestCommand(nameId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), recordNumbers, number));
-        return await db.Arrests.Where(a => a.RecordNumber == arrest).Select(a => a.Id).SingleAsync();
-    }
-
-    private Task<Guid> DraftWithoutArrestAsync(Setup s, Guid? defendant = null) =>
-        Send(new StartCaseFilingCommand(s.CaseId, defendant ?? s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-
-    private Task FileAsync(Guid filingId) => Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-
-    private Task DiscloseAsync(Guid filingId) => Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
-
-    private Task<FilingPacket> PacketAsync(Guid filingId, int? disclosure = 1) => Send(new ExportFilingPacketCommand(filingId, disclosure));
-
-    private async Task<CaseFilingDto> FilingAsync(Setup s, Guid filingId) => (await FilingsAsync(s)).Filings.Single(f => f.Id == filingId);
 
     /// <summary>Puts the suspect's arrest on a second report too, whose victim, Vera Hiddenvale unless they are called something else, has a pseudonym there.</summary>
     private async Task<(Guid IncidentId, Guid PseudonymId)> OnAnotherReportAsync(Setup s, bool withPseudonym = true, string last = "Hiddenvale")
@@ -80,17 +42,6 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         }
         return (incidentId, withPseudonym ? await PseudonymOnAsync(involvement) : involvement);
     }
-
-    private async Task<(Guid IncidentId, Guid Involvement)> ReportWithVictimAsync(string last)
-    {
-        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-CFB"));
-        var victim = await CreateNameAsync(last, "Vera", new DateTime(1995, 8, 9));
-        return (incidentId, await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))));
-    }
-
-    private Task<Guid> PseudonymOnAsync(Guid involvement) =>
-        Send(new RecordVictimPseudonymCommand(involvement, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
 
     [Fact]
     public async Task The_arrests_narratives_and_files_go_with_the_filing_and_the_cover_and_the_statement_say_what_does_not()
@@ -111,15 +62,15 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         _audit.Clear();
         var zip = await DownloadAsync(filingId);
 
-        Assert.Equal([("Original report", null), ("Probable cause", Number)], zip.Packet.Narratives.Select(n => (n.Title, n.Arrest?.Number)));
+        Assert.Equal([("Original report", null), ("Probable cause", Number)], zip.Packet.Narratives.Select(n => (n.Title, n.Record?.Number)));
         Assert.Equal("Found Suspectson with the pry bar.", zip.Packet.Narratives[1].Content);
-        Assert.Equal([("INC-A1", null), ($"{Number} ARR-A1", Number)], zip.Packet.Attachments!.Select(a => (a.Reference, a.Arrest?.Number)));
+        Assert.Equal([("INC-A1", null), ($"{Number} ARR-A1", Number)], zip.Packet.Attachments!.Select(a => (a.Reference, a.Record?.Number)));
         Assert.Equal(TestUploads.Jpeg(), zip.Files[$"{Number}-ARR-A1.jpg"]);
         Assert.Equal([Row(onReport), [$"{Number} ARR-A1", $"{Number}-ARR-A1.jpg", "Scene photograph", "Booking sheet", $"{onArrest.SizeBytes}", onArrest.Sha256!, ""]], zip.Manifest);
 
         Assert.Equal(OnEveryCover, Assert.Single(zip.Packet.Notices, n => n.StartsWith("Not in this packet", StringComparison.Ordinal)));
         Assert.EndsWith($"{Excepted}.", zip.Packet.Statement!.Text);
-        Assert.Null(zip.Packet.ArrestFiles);
+        Assert.Null(zip.Packet.LeftOut);
 
         // The row names each file and narrative that left, and the arrest once.
         var row = Exported();
@@ -154,37 +105,49 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
     }
 
     [Fact]
-    public async Task A_filing_sends_all_of_its_defendants_arrests_on_the_report_and_nobody_elses()
+    public async Task A_filing_sends_all_of_the_arrests_on_the_report_the_defendants_first_and_says_whose_when_where_by_whom_and_for_what_each_is()
     {
         var s = await CaseAsync();
         var bystander = await CreateNameAsync("Bystander", "Lee", new DateTime(1991, 3, 4));
+        var somebodyElses = await ArrestAsync(bystander, "AR-26-CFA0", s.IncidentId);
         var second = await ArrestAsync(s.SuspectId, "AR-26-CFA2", s.IncidentId);
-        var somebodyElses = await ArrestAsync(bystander, "AR-26-CFA3", s.IncidentId);
+        var bare = await ArrestAsync(bystander, "AR-26-CFA4", s.IncidentId); // with nothing of its own to send: the prosecutor is told of it
         await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
         await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
         await NarrativeAsync(second, "Second arrest", "Arrested again at the depot.");
         await AddAsync(AttachmentOwnerTypes.Arrest, somebodyElses, "Mug sheet", 7_000);
         await NarrativeAsync(somebodyElses, "Bystander's arrest", "Obstruction.");
+        await using (var db = CreateDb())
+        {
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, somebodyElses, s.ChargeId, UserA) );
+            await db.SaveChangesAsync();
+        }
 
-        // One that names an arrest sends the other one too: both are the defendant's, on this report.
+        // Whether it names an arrest or not.
         foreach (var named in new[] { false, true })
         {
             var filingId = named ? await DraftAsync(s) : await DraftWithoutArrestAsync(s);
             await FileAsync(filingId);
             _audit.Clear();
             var zip = await DownloadAsync(filingId);
-            Assert.Equal([$"{Number}-ARR-A1.jpg", "AR-26-CFA2-ARR-A1.jpg"], zip.Files.Keys.Order(StringComparer.Ordinal));
-            Assert.Equal(["Original report", "Second arrest"], zip.Packet.Narratives.Select(n => n.Title));
-            var stored = zip.Packet.Serialize();
-            Assert.All(new[] { "AR-26-CFA3", "Mug sheet", "Obstruction", "Bystander" }, theirs => Assert.DoesNotContain(theirs, stored));
-            Assert.Equal(new Guid?[] { s.ArrestId, second }.Order(), Ids(Exported(), AuditSubjects.Arrest).Order());
+            Assert.Equal(["AR-26-CFA0-ARR-A1.jpg", $"{Number}-ARR-A1.jpg", "AR-26-CFA2-ARR-A1.jpg"], zip.Files.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(["Original report", "Second arrest", "Bystander's arrest"], zip.Packet.Narratives.Select(n => n.Title));
+            Assert.Equal(new Guid?[] { s.ArrestId, second, somebodyElses, bare }.Order(), Ids(Exported(), AuditSubjects.Arrest).Order());
+
+            var others = zip.Packet.OtherRecords!;
+            Assert.Equal(named ? ["AR-26-CFA2", "AR-26-CFA0", "AR-26-CFA4"] : [Number, "AR-26-CFA2", "AR-26-CFA0", "AR-26-CFA4"], others.Select(r => r.Number));
+            var theirs = others.Single(r => r.Id == somebodyElses);
+            Assert.Equal((FilingRecordKinds.Arrest, "Bystander, Lee"), (theirs.Kind, theirs.Person));
+            Assert.Equal(["BURGLARY OF BUILDING, PC 30.02(c)(1)"], theirs.Charges);
+            Assert.NotEmpty(theirs.Date);
+            Assert.Contains(theirs.NameRecordNumber, Exported().Subjects.Where(x => x.RecordType == AuditSubjects.Name).Select(x => x.RecordNumber));
         }
 
-        // The other person's filing on the same case sends theirs.
+        // The other person's filing on the same case sends all of them too, theirs first.
         var against = await DraftWithoutArrestAsync(s, bystander);
         await FileAsync(against);
-        Assert.Equal(["AR-26-CFA3 ARR-A1"], (await PacketAsync(against)).Attachments!.Select(a => a.Reference));
-        Assert.Equal(["Original report", "Bystander's arrest"], (await PacketAsync(against)).Narratives.Select(n => n.Title));
+        Assert.Equal(["AR-26-CFA0 ARR-A1", $"{Number} ARR-A1", "AR-26-CFA2 ARR-A1"], (await PacketAsync(against)).Attachments!.Select(a => a.Reference));
+        Assert.Equal(["Original report", "Bystander's arrest", "Second arrest"], (await PacketAsync(against)).Narratives.Select(n => n.Title));
     }
 
     [Fact]
@@ -210,10 +173,10 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         db.NarrativeLinks.Add(new NarrativeLink(JurisdictionId, original, NarrativeOwnerTypes.Arrest, s.ArrestId, UserA, 1));
         await db.SaveChangesAsync();
         var filingId = await DraftAsync(s);
-        Assert.Null(Assert.Single((await PacketAsync(filingId, null)).Narratives).Arrest);
+        Assert.Null(Assert.Single((await PacketAsync(filingId, null)).Narratives).Record);
 
         await db.NarrativeLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident).ExecuteDeleteAsync();
-        Assert.Equal(Number, Assert.Single((await PacketAsync(filingId, null)).Narratives).Arrest!.Number);
+        Assert.Equal(Number, Assert.Single((await PacketAsync(filingId, null)).Narratives).Record!.Number);
         Assert.Contains("narrative", (await Assert.ThrowsAsync<InvalidOperationException>(() => FileAsync(filingId))).Message);
     }
 
@@ -233,7 +196,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
             ActWith(NonHolder);
         var filingId = await DraftAsync(s);
         var draft = await FilingAsync(s, filingId);
-        Assert.Equal([$"2 files of arrest {Number}", $"the details marked [Withheld] in the narratives of arrest {Number}"], draft.NotSent);
+        Assert.Equal([$"2 files of arrest {Number}", $"the details of arrest {Number} marked [Withheld]"], draft.NotSent);
         Assert.Equal(2, draft.DisclosableCount); // the two narratives
         await FileAsync(filingId);
 
@@ -249,10 +212,10 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var narrative = packet.Narratives[1];
         Assert.Equal(("[Withheld] and the pry bar", "Suspectson followed [Withheld] home, then Alma Pseudovictim."), (narrative.Title, narrative.Content));
         Assert.Empty(packet.Attachments!);
-        Assert.Equal((2, 0), Assert.Single(packet.ArrestFiles!.Select(a => (a.Count, a.Narratives))));
+        Assert.Equal((2, 0), Assert.Single(packet.LeftOut!.Select(a => (a.Files, a.Narratives))));
         Assert.Contains($"2 files of arrest {Number} are not in this packet. Ask the records office.", packet.Notices);
-        Assert.Contains($"Some details in the narratives of arrest {Number} are withheld and marked [Withheld]. Ask the records office.", packet.Notices);
-        Assert.EndsWith($"{Excepted}; 2 files of arrest {Number}; the details marked [Withheld] in the narratives of arrest {Number}.", packet.Statement!.Text);
+        Assert.Contains($"Some details of arrest {Number} are withheld and marked [Withheld]. Ask the records office.", packet.Notices);
+        Assert.EndsWith($"{Excepted}; 2 files of arrest {Number}; the details of arrest {Number} marked [Withheld].", packet.Statement!.Text);
 
         // Nothing waits. Once the other report protects nobody, the whole narrative and the files are what the prosecutor has not received.
         Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
@@ -263,13 +226,6 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var second = await PacketAsync(filingId, 2);
         Assert.Contains("followed Vera Hiddenvale home", Assert.Single(second.Narratives).Content);
         Assert.Equal(["New", "New"], second.Attachments!.Select(a => a.Status));
-    }
-
-    private async Task WithdrawAsync(Guid pseudonym)
-    {
-        await using var db = CreateDb();
-        var version = await db.VictimPseudonyms.Where(p => p.Id == pseudonym).Select(p => p.ContentVersion).SingleAsync();
-        await Send(new WithdrawVictimPseudonymCommand(pseudonym, version, "Recorded on the wrong report."));
     }
 
     [Fact]
@@ -313,7 +269,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Empty(copy.Files);
         Assert.All(new[] { copy.Packet.Serialize(), Json(copy.Manifest) }, text => Assert.DoesNotContain("Hiddenvale", text));
         Assert.Equal("Suspectson followed [V.H.] home.", copy.Packet.Narratives[1].Content);
-        Assert.Contains(FilingPacketArrests.ReplacedNotice, copy.Packet.Notices);
+        Assert.Contains(FilingPacketRecords.ReplacedNotice, copy.Packet.Notices);
         Assert.Contains(FilingPacketFiles.WithheldNotice(1), copy.Packet.Notices);
 
         ActWith(Holder);
@@ -322,7 +278,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Contains(pseudonym, Ids(Exported(), AuditSubjects.VictimPseudonym).OfType<Guid>());
         Assert.Equal("Suspectson followed Vera Hiddenvale home.", whole.Packet.Narratives[1].Content);
         Assert.Equal([$"{Number}-ARR-A1.jpg"], whole.Files.Keys);
-        Assert.DoesNotContain(FilingPacketArrests.ReplacedNotice, whole.Packet.Notices);
+        Assert.DoesNotContain(FilingPacketRecords.ReplacedNotice, whole.Packet.Notices);
     }
 
     [Theory]
@@ -397,7 +353,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
     {
         var s = await CaseAsync();
         await OnAnotherReportAsync(s);
-        var other = await CreateNameAsync("Hiddenvale", "Lee", new DateTime(1991, 3, 4)); // on this case by an arrest alone, so not named in its packets
+        var other = await CreateNameAsync("Hiddenvale", "Lee", null); // on this case by an arrest alone, and of unknown age: not named in its packets
         await ArrestAsync(other, "AR-26-CFA9", s.IncidentId);
         await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson was with Lee Hiddenvale.");
         var filingId = await FileAsync(s);
@@ -435,7 +391,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Empty((await DownloadAsync(filingId)).Files);
         ActWith(Holder);
         await NarrativeAsync(s.ArrestId, "Second statement", "Vera Hiddenvale called.");
-        Assert.Equal([$"1 file of arrest {Number}", $"the details marked [Withheld] in the narratives of arrest {Number}"], (await FilingAsync(s, filingId)).NotSent);
+        Assert.Equal([$"1 file of arrest {Number}", $"the details of arrest {Number} marked [Withheld]"], (await FilingAsync(s, filingId)).NotSent);
     }
 
     [Theory]
@@ -455,12 +411,12 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
 
         var filingId = await DraftWithoutArrestAsync(s);
         var shown = await FilingAsync(s, filingId);
-        Assert.Equal((1, "narratives and files on a record that I cannot read"), (shown.DisclosableCount, Assert.Single(shown.NotSent)));
+        Assert.Equal((1, "a record that I cannot read, with its narratives and files"), (shown.DisclosableCount, Assert.Single(shown.NotSent)));
         await FileAsync(filingId);
 
         var packet = await PacketAsync(filingId);
-        Assert.EndsWith($"{Excepted}; narratives and files on a record that I cannot read.", packet.Statement!.Text);
-        Assert.Contains("Narratives and files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.", packet.Notices);
+        Assert.EndsWith($"{Excepted}; a record that I cannot read, with its narratives and files.", packet.Statement!.Text);
+        Assert.Contains("A record that the officer who made this packet cannot read is not in it, with its narratives and files. Ask the agency for it.", packet.Notices);
         Assert.DoesNotContain("AR-26-CFA1", packet.Serialize());
         Assert.DoesNotContain("informant", packet.Serialize());
         Assert.Contains("that you can read", (await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId))).Message);
@@ -481,7 +437,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
         var naming = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, second, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
         var notNaming = await DraftWithoutArrestAsync(s);
-        Assert.Equal(3, (await FilingAsync(s, notNaming)).DisclosableCount);
+        Assert.Equal(5, (await FilingAsync(s, notNaming)).DisclosableCount); // the two arrests themselves among them
 
         if (isSealed)
             await SealAsync(RestrictableRecordTypes.Arrest, second);
@@ -519,7 +475,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         async Task SaysNothingAsync()
         {
             var told = await FilingAsync(s, notNaming);
-            Assert.Equal((1, 0), (told.DisclosableCount, told.NotSent.Count));
+            Assert.Equal((2, 0), (told.DisclosableCount, told.NotSent.Count)); // the report's narrative and the first arrest
         }
     }
 
@@ -550,7 +506,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         ActAs(UserA, AgencyA);
         ActWith(Holder);
         Assert.Equal(2, (await DownloadAsync(filingId)).Files.Count);
-        Assert.Equal((4, 2), Assert.Single((await FilingAsync(s, filingId)).Disclosures.Select(d => (d.ItemCount, d.FileCount))));
+        Assert.Equal((5, 2), Assert.Single((await FilingAsync(s, filingId)).Disclosures.Select(d => (d.ItemCount, d.FileCount)))); // the arrest itself is one
     }
 
     [Fact]
@@ -569,19 +525,19 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var filingId = await DraftWithoutArrestAsync(s);
         await FileAsync(filingId);
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, s.ArrestId, RestrictionCategories.Sensitive, "Informant."));
-        const string file = "1 file of arrest", details = "the details marked [Withheld] in the narratives of arrests";
+        const string file = "1 file of arrest", details = "the details of arrests";
 
         var sent = await PacketAsync(filingId);
-        Assert.Contains($"{file} {Number}; {details} {Number}, {Number}-B.", sent.Statement!.Text);
-        Assert.Equal(s.ArrestId, Assert.Single(sent.ArrestFiles!).ArrestId);
+        Assert.Contains($"{file} {Number}; {details} {Number}, {Number}-B marked [Withheld].", sent.Statement!.Text);
+        Assert.Equal(s.ArrestId, Assert.Single(sent.LeftOut!).Id);
 
         ActAs(UserB, AgencyA);
         ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
         _audit.Clear();
         var copy = (await DownloadAsync(filingId)).Packet;
-        Assert.Contains($"{file} [not shown]; {details} [not shown], {Number}-B.", copy.Statement!.Text);
+        Assert.Contains($"{file} [not shown]; {details} [not shown], {Number}-B marked [Withheld].", copy.Statement!.Text);
         Assert.Contains($"{file} [not shown] is not in this packet. Ask the records office.", copy.Notices);
-        Assert.Null(copy.ArrestFiles);
+        Assert.Null(copy.LeftOut);
         Assert.Contains("1 narrative on a record that whoever made this copy cannot open is left out of it. "
             + "Somebody who can must make the copy the prosecutor is given.", copy.Notices);
         Assert.DoesNotContain(Number, copy.Serialize().Replace($"{Number}-B", "", StringComparison.Ordinal));
@@ -624,7 +580,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         }
 
         // The count beside the disclosure and the copy it leads to agree.
-        Assert.Equal((3, 1), await SentAsync());
+        Assert.Equal((4, 1), await SentAsync()); // the arrest itself is one
         Assert.Single((await DownloadAsync(filingId)).Files);
         ActWith(Without(Permissions.ArrestDelete));
         Assert.Equal((1, 0), await SentAsync());
@@ -642,38 +598,33 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var filingId = await DraftWithoutArrestAsync(s);
         await FileAsync(filingId);
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, s.ArrestId, RestrictionCategories.Sensitive, "Informant."));
-        Assert.DoesNotContain(FilingPacketArrests.NumberNotice, (await PacketAsync(filingId)).Notices);
+        Assert.DoesNotContain(FilingPacketRecords.NotShownNotice, (await PacketAsync(filingId)).Notices);
 
         ActAs(UserB, AgencyA);
         ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
         var copy = await PacketAsync(filingId);
-        Assert.Contains(FilingPacketArrests.NumberNotice, copy.Notices);
+        Assert.Contains(FilingPacketRecords.NotShownNotice, copy.Notices);
         Assert.DoesNotContain(Number, copy.Serialize());
     }
 
     [Fact]
-    public async Task A_narrative_that_goes_with_another_arrest_is_no_news_of_one_the_officer_cannot_read()
+    public async Task An_arrest_with_nothing_on_it_that_the_officer_cannot_read_is_excepted_as_the_list_would_have_it()
     {
         var s = await CaseAsync();
-        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Found with the pry bar.");
         var second = await ArrestAsync(s.SuspectId, "AR-26-CFA2", s.IncidentId);
-        await using (var db = CreateDb())
-        {
-            db.NarrativeLinks.Add(new NarrativeLink(JurisdictionId, narrative, NarrativeOwnerTypes.Arrest, second, UserA, 1));
-            await db.SaveChangesAsync();
-        }
-        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, second, RestrictionCategories.Sensitive, "Informant."));
         ActAs(UserB, AgencyA);
         ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
         var filingId = await DraftWithoutArrestAsync(s);
         Assert.Empty((await FilingAsync(s, filingId)).NotSent);
+        Assert.Equal([Number, "AR-26-CFA2"], (await PacketAsync(filingId, null)).OtherRecords!.Select(r => r.Number));
 
         ActAs(UserA, AgencyA);
         ActWith(Holder);
-        await NarrativeAsync(second, "More", "Told by the informant.");
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, second, RestrictionCategories.Sensitive, "Informant."));
         ActAs(UserB, AgencyA);
         ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
-        Assert.Equal(["narratives and files on a record that I cannot read"], (await FilingAsync(s, filingId)).NotSent);
+        Assert.Equal(["a record that I cannot read, with its narratives and files"], (await FilingAsync(s, filingId)).NotSent);
+        Assert.Equal([Number], (await PacketAsync(filingId, null)).OtherRecords!.Select(r => r.Number));
     }
 
     [Theory]
@@ -750,14 +701,13 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         // Twenty now, and fourteen when the offense of the arrest the filing does not name was committed.
         var today = DateTime.UtcNow.Date;
         await using var db = CreateDb();
-        var second = await ArrestAsync(s.SuspectId, "AR-26-CFA2", s.IncidentId);
         await db.Names.Where(n => n.Id == s.SuspectId).ExecuteUpdateAsync(n => n.SetProperty(x => x.DateOfBirth, today.AddYears(-20)));
+        var filingId = await DraftAsync(s);
+        Assert.False((await PacketAsync(filingId, null)).Defendant.IsJuvenile);
+
+        var second = await ArrestAsync(s.SuspectId, "AR-26-CFA2", s.IncidentId);
         db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, second, s.ChargeId, UserA, offenseDate: DateOnly.FromDateTime(today.AddYears(-6))));
         await db.SaveChangesAsync();
-        var filingId = await DraftAsync(s);
-        Assert.False((await PacketAsync(filingId, null)).Defendant.IsJuvenile); // nothing of that arrest goes
-
-        await NarrativeAsync(second, "Second arrest", "An old matter.");
         Assert.True((await PacketAsync(filingId, null)).Defendant.IsJuvenile);
     }
 

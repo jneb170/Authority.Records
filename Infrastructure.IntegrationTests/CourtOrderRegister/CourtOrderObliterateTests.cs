@@ -650,7 +650,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
                 var sent = await before.CaseFilingPackets.AsNoTracking().SingleAsync(p => p.FilingId == others);
                 var packet = FilingPacket.Deserialize(sent.Content);
                 var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
-                var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+                var without = (packet with { OtherRecords = null, Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
                 Assert.NotEqual(sent.Content, without);
                 await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
             }
@@ -700,7 +700,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             Assert.Equal([theirs, door], packet.Attachments!.Select(a => a.Id));
             // As one that was sent before they were on the report, so that only the file can take it.
             var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
-            var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+            var without = (packet with { OtherRecords = null, Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
             await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
         }
         var orderId = await LogAsync(Today.AddDays(-5));
@@ -737,7 +737,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             var sent = await before.CaseFilingPackets.AsNoTracking().SingleAsync();
             var packet = FilingPacket.Deserialize(sent.Content);
             var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
-            var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+            var without = (packet with { OtherRecords = null, Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
             await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
         }
         var orderId = await LogAsync(Today.AddDays(-5));
