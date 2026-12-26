@@ -1,0 +1,140 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing;
+
+namespace Modules.Records.Application.Release.Pseudonyms;
+
+/// <summary>
+/// What the screens of a record that must say whom it is about show of the incidents it came from (<see cref="ScreenPseudonyms.ForNaming"/>).
+/// </summary>
+internal sealed class NamingScreen
+{
+    /// <summary>The record came from no incident with a pseudonym in force, or the agency's screens show true names.</summary>
+    public static readonly NamingScreen Nothing = new(ScreenSubstitution.Nothing, ScreenSubstitution.Nothing, new HashSet<Guid>());
+
+    private readonly IReadOnlySet<Guid> _hidden;
+
+    internal NamingScreen(ScreenSubstitution typed, ScreenSubstitution numbered, IReadOnlySet<Guid> hidden)
+    {
+        Typed = typed;
+        Numbered = numbered;
+        _hidden = hidden;
+    }
+
+    /// <summary>
+    /// How what somebody typed on the record is shown: with the details of the incidents' other victims replaced, those of the people the record names
+    /// as typed, and the number of an incident that it does not say it came from (<see cref="Hides(Guid)"/>) withheld.
+    /// </summary>
+    public ScreenSubstitution Typed { get; }
+
+    /// <summary>How a number that somebody typed is shown, which can be the report's: as <see cref="Typed"/>, but nothing else in it is replaced.</summary>
+    public ScreenSubstitution Numbered { get; }
+
+    /// <summary>
+    /// The record names a victim of this incident whose name is hidden from the caller there, so it does not say that it came from it: the two together
+    /// would say whom the pseudonym stands for.
+    /// </summary>
+    public bool Hides(Guid incidentId) => _hidden.Contains(incidentId);
+
+    /// <inheritdoc cref="Hides(Guid)"/>
+    public bool HidesAny(IEnumerable<Guid> incidentIds) => _hidden.Overlaps(incidentIds);
+}
+
+internal sealed partial class ScreenPseudonyms
+{
+    /// <summary>
+    /// What a record that names people to every reader shows of <paramref name="incidentIds"/>, the incidents it came from: a protection order, whose
+    /// protected person an officer who enforces it has to know (Family Code 86.001), or a warrant, which commands the arrest of the person it names.
+    /// A victim whom the record names is matched as anywhere else (<see cref="PseudonymSubstitution.VictimOf"/>). They stay named on it, and the incident
+    /// is hidden instead (<see cref="NamingScreen.Hides"/>); any other victim is replaced in what was typed on it, without the pseudonym where the
+    /// incident that gives it is hidden. For one who may see the names all is shown, and recorded on the audit row.
+    /// </summary>
+    /// <param name="people">Whom the record names, each to be asked about when the pseudonyms were loaded (<see cref="LoadAsync"/>).</param>
+    /// <param name="courtWords">What the record says in the court's words, which are never changed: a victim whose details they hold is named by it too.</param>
+    /// <param name="numbers">The incidents' numbers, by their ids: what gives one away while the incident is hidden.</param>
+    /// <param name="isTold">False where nothing is told yet, so that nothing is recorded.</param>
+    public NamingScreen ForNaming(
+        IEnumerable<Guid> incidentIds, IReadOnlyCollection<(Guid NameId, string? AsWritten, DateTime? Born)> people,
+        IReadOnlyCollection<string?> courtWords, IReadOnlyDictionary<Guid, string> numbers, bool isTold = true)
+    {
+        var ids = incidentIds.Where(_protecting.Contains).Distinct().ToList();
+        if (ids.Count == 0)
+            return NamingScreen.Nothing;
+        var named = new HashSet<Guid>();
+        var hidden = new HashSet<Guid>();
+        foreach (var id in ids)
+        {
+            var on = _pseudonyms.For(id);
+            if (_seenOn.Contains(id))
+            {
+                if (!isTold)
+                    continue;
+                var shown = For(id);
+                foreach (var person in people)
+                    shown.Person(person.NameId, person.AsWritten, person.Born);
+                foreach (var words in courtWords)
+                    shown.Text(words);
+                continue;
+            }
+            // A word somebody else on the incident has too names nobody by itself.
+            var here = people.Select(p => on.VictimOf(p.NameId, p.AsWritten, p.Born)).OfType<PrintPseudonyms.Victim>()
+                .Concat(on.Victims.Where(v => courtWords.Any(w => PseudonymSubstitution.Tells(v, w))))
+                .Select(v => v.Person).ToHashSet();
+            if (here.Count == 0)
+                continue;
+            hidden.Add(id);
+            named.UnionWith(here);
+        }
+        var said = ids.Where(id => !hidden.Contains(id)).SelectMany(id => _pseudonyms.For(id).Victims).Select(v => v.Person).ToHashSet();
+        var all = _pseudonyms.For(ids.Cast<Guid?>());
+        var names = people.SelectMany(p => _pseudonyms.NamesOf(p.NameId).Append(p.AsWritten)).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!).ToList();
+        var unsaid = all.Victims.Select(v => v.Person).Where(p => !said.Contains(p)).ToHashSet();
+        var hiddenNumbers = hidden.Where(numbers.ContainsKey).Select(id => numbers[id]).ToList();
+        return new NamingScreen(
+            new ScreenSubstitution(all.Naming(named, names, unsaid, hiddenNumbers), ids.All(_seenOn.Contains)),
+            new ScreenSubstitution(PseudonymSubstitution.Withholding(hiddenNumbers), seesTrueName: false), hidden);
+    }
+}
+
+/// <summary>
+/// The victim pseudonyms on the incidents that some records came from, by the links each record holds: to an incident, to an arrest or a citation on
+/// one, or to the case of one (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>).
+/// </summary>
+internal sealed class TiedPseudonyms(
+    ScreenPseudonyms screens, Func<string, Guid, IReadOnlyList<Guid>> incidentsOf, IReadOnlyDictionary<Guid, string> numbers)
+{
+    /// <param name="links">Every link that will be asked about.</param>
+    /// <param name="asking"><inheritdoc cref="PrintPseudonyms.LoadAsync" path="/param[@name='asking']"/></param>
+    public static async Task<TiedPseudonyms> LoadAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<(string RecordType, Guid RecordId)> links, IEnumerable<Guid> asking,
+        CancellationToken cancellationToken)
+    {
+        var incidentsOf = await PrintPseudonyms.IncidentsOfLinksAsync(db, links, cancellationToken);
+        var incidents = links.SelectMany(l => incidentsOf(l.RecordType, l.RecordId)).Cast<Guid?>().ToList();
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken, asking.Cast<Guid?>());
+        var numbers = screens.IsEmpty
+            ? new Dictionary<Guid, string>()
+            : await db.Incidents.AsNoTracking().ReadToDecide(db.Access).Where(i => incidents.Contains(i.Id) && i.IncidentNum != string.Empty)
+                .ToDictionaryAsync(i => i.Id, i => i.IncidentNum, cancellationToken);
+        return new TiedPseudonyms(screens, incidentsOf, numbers);
+    }
+
+    public ScreenPseudonyms Screens => screens;
+
+    /// <inheritdoc cref="ScreenPseudonyms.ForNaming"/>
+    public NamingScreen ForNaming(
+        IEnumerable<Guid> incidentIds, IReadOnlyCollection<(Guid NameId, string? AsWritten, DateTime? Born)> people,
+        IReadOnlyCollection<string?> courtWords, bool isTold) => screens.ForNaming(incidentIds, people, courtWords, numbers, isTold);
+
+    /// <summary>The incidents that the link leads to.</summary>
+    public IReadOnlyList<Guid> IncidentsOf(string recordType, Guid recordId) => incidentsOf(recordType, recordId);
+
+    /// <summary>The incidents that any of the links leads to.</summary>
+    public IReadOnlyList<Guid> IncidentsOf(IEnumerable<(string RecordType, Guid RecordId)> links) =>
+        links.SelectMany(l => incidentsOf(l.RecordType, l.RecordId)).Distinct().ToList();
+
+    /// <summary>One of the links leads to an incident on which a victim's name is hidden from the caller, whoever it is.</summary>
+    public bool HidesAnyone(IEnumerable<(string RecordType, Guid RecordId)> links) =>
+        IncidentsOf(links).Any(incident => screens.For(incident) is { IsNothing: false, SeesTrueName: false });
+}

@@ -110,9 +110,18 @@ public sealed class ReadToDecideCoverageTests
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
                 + "PseudonymsProtectingAsync's to pseudonym, incident and name ids (roadmap 1.8, D12 b); nothing of them is shown."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList"],
-                "The field contacts linked to an incident whose pseudonyms changed, or to an arrest or a citation on it, tracked so that their versions move with it (roadmap "
-                + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList", "whole rows: ToList"],
+                "The field contacts linked to an incident whose pseudonyms changed, or to an arrest or a citation on it, and the warrants that go with either or with its case, "
+                + "tracked so that their versions move with it (roadmap 1.17 PR 4b and 1.16): a form loaded before is then out of date. Only the version is written, and nothing "
+                + "of them is shown."),
+            ["Warrants/WarrantPseudonyms.cs"] = (["whole rows: ToList"],
+                "The warrants that go with an arrest or a citation that leaves an incident with pseudonyms (roadmap 1.16 and 1.27): whether one keeps something from the caller "
+                + "refuses the save, which says at most that there is one, and otherwise only their versions are written."),
+            ["ProtectionOrders/ProtectionOrderPseudonyms.cs"] = (["whole rows: ToList"],
+                "As the warrants above, the protection orders that go with an arrest that leaves such an incident (roadmap 1.18 and 1.27)."),
+            ["Common/Locks/GetLockTakeoverNotice/GetLockTakeoverNoticeHandler.cs"] = (["whole rows: FirstOrDefault", "whole rows: FirstOrDefault"],
+                "The warrant or the protection order whose lock was taken from the caller: whom it names and which records it goes with decide what is replaced in the reason "
+                + "they are told (roadmap 1.27); nothing of it is shown."),
             ["FieldContacts/FieldContactPseudonyms.cs"] = (["whole rows: ToList"],
                 "The field contacts linked to an arrest or a citation that leaves an incident with pseudonyms (the owner's rulings of 23 and 24 December 2026, 1.17): "
                 + "whether one keeps something from the caller refuses the save, which says at most that there is one, and otherwise only their versions are written."),
@@ -308,10 +317,10 @@ public sealed class ReadToDecideCoverageTests
             ["FieldContacts/FieldContactPseudonyms.cs"] = (2,
                 "The arrests on an incident whose pseudonym hides someone, to find the contacts that show it through them; and the contacts "
                 + "linked to an arrest or a citation that leaves such an incident, whose versions move with it or which refuse it without being named."),
-            ["Arrests/ArrestPseudonyms.cs"] = (1,
-                "Whether a field contact is linked to an arrest that leaves an incident with pseudonyms: whether there is anything to check."),
-            ["Citations/CitationPseudonyms.cs"] = (1,
-                "Whether a field contact is linked to a citation that leaves an incident with pseudonyms: whether there is anything to check."),
+            ["Arrests/ArrestPseudonyms.cs"] = (3,
+                "Whether a field contact, a warrant or a protection order goes with an arrest that leaves an incident with pseudonyms: whether there is anything to check."),
+            ["Citations/CitationPseudonyms.cs"] = (2,
+                "Whether a field contact or a warrant goes with a citation that leaves an incident with pseudonyms: whether there is anything to check."),
 
             // Prints and exports.
             ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,
@@ -323,9 +332,9 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["Printing/PrintPseudonyms.cs"] = (11,
+            ["Printing/PrintPseudonyms.cs"] = (12,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
-                + "records and field contacts have them, and the incidents a field contact's own links, arrests and citations lead to: the terms a "
+                + "records and field contacts have them, and the incidents a field contact's own links, arrests, citations and cases lead to: the terms a "
                 + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; the copies a linked arrest or citation made of "
                 + "somebody a row names by the record alone, to tell whether they are one of the victims; and which places are named or "
                 + "described in typed text, where the victims' names are replaced."),
@@ -347,6 +356,12 @@ public sealed class ReadToDecideCoverageTests
             ["Warrants/Queries/WarrantQueries.cs"] = (2, "Deceased subjects leave the worklist; merged names widen a search that WhereVisibleTo then filters."),
             ["Warrants/WarrantPresenter.cs"] = (3, "Deceased, the names of missing NCIC fields (to name readers) and whether a service needs review."),
             ["Warrants/WarrantRules.cs"] = (2, "The subject's birth date (juvenile) and death date (an advisory)."),
+            ["Warrants/WarrantPseudonyms.cs"] = (1,
+                "The warrants that go with an arrest or a citation that leaves an incident with pseudonyms (roadmap 1.27), whose versions move with it or which refuse it "
+                + "without being named."),
+            ["ProtectionOrders/ProtectionOrderPseudonyms.cs"] = (1, "The same of the protection orders that go with such an arrest."),
+            ["Common/Locks/GetLockTakeoverNotice/GetLockTakeoverNoticeHandler.cs"] = (2,
+                "Whom the warrant or the protection order names whose lock was taken over, and what it goes with: what is replaced in the reason its last holder is told (roadmap 1.27)."),
 
             // Release (roadmap 1.19) and victim pseudonyms (1.27).
             ["Release/Copies/IncidentReleaseBuilder.cs"] = (17,
@@ -357,7 +372,8 @@ public sealed class ReadToDecideCoverageTests
                 "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
                 + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests or citations, whose versions move with its pseudonyms."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (10, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts and the warrants linked to an incident, to its arrests or citations or to its case, whose versions move with its pseudonyms."),
+            ["Release/Pseudonyms/ScreenPseudonyms.Naming.cs"] = (1, "The number of a report that a warrant or a protection order does not say it goes with: withheld where somebody typed it on either (1.27)."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
             ["Release/Pseudonyms/ScreenPseudonyms.PlaceNames.cs"] = (18, "Merge links, where the protected people's addresses and records are (ids of locations), and their names: which of a place's names are left out of a screen, a list and a search, and what of its other words is replaced (1.12), and whether the audit row keeps what a holder typed. And where a person on a report, a field contact, an arrest or a citation lives, or which places a copy of their address says, with those places' names: the same for that copy, which the caller is shown."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),

@@ -8,6 +8,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.Citations;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -22,11 +23,13 @@ using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
@@ -62,7 +65,7 @@ internal static class AuditLogNameRows
 {
     /// <summary>The text shown instead of such a row's own, the same for every name.</summary>
     public const string WithheldMessage =
-        "This entry is about a name record or a change to a location, or is a search or list that could lead to a name. What it says is shown only to those who may see a protected victim's name.";
+        "This entry is about a name record, a change to a location, or something on a warrant or a protection order that could lead to a name, or is a search or list that could. What it says is shown only to those who may see a protected victim's name.";
 
     /// <summary>
     /// A name and the parts of one. A photo is always of a person, and one taken off its last name keeps nothing that says whose
@@ -115,15 +118,30 @@ internal static class AuditLogNameRows
     private const string AskedForByPeople = nameof(GetActiveWarrantsForNamesQuery.NameIds) + "\":[";
 
     /// <summary>
-    /// A party of an order moved to another name by a merge. An order's own rows say that a victim on its report has a pseudonym, and this one,
-    /// beside them, which names it has as a party.
+    /// A party of an order, or the person a warrant is for, moved to another name record: which names they are, and why, as somebody typed it.
     /// </summary>
-    private static readonly string OrderPartyMoved = AuditEventTypeFormatter.FromType(typeof(ProtectionOrderPartyNameMovedDomainEvent));
+    private static readonly string[] MovedOnAPaper =
+    [
+        AuditEventTypeFormatter.FromType(typeof(ProtectionOrderPartyNameMovedDomainEvent)), AuditEventTypeFormatter.FromType(typeof(WarrantSubjectMovedDomainEvent)),
+    ];
+
+    /// <summary>
+    /// The records that name a person to whoever reads them, a protected victim too, and then do not say which report they came from (<see cref="WarrantPseudonyms"/>,
+    /// <see cref="ProtectionOrderPseudonyms"/>). What the log would mark of one alone (that a victim on its report has a pseudonym) is withheld of all: why its lock was
+    /// taken over, as somebody typed it, and which incident or arrest an order arose from. The rest of their rows hold neither.
+    /// </summary>
+    private static readonly string[] Papers = [AuditSubjects.Warrant, AuditSubjects.ProtectionOrder];
+
+    private static readonly string OrderHistory = AuditEventTypeFormatter.FromType(typeof(ProtectionOrderHistoryRecordedDomainEvent));
+
+    /// <summary>How the payload of one says that the order arose from an incident, or from an arrest.</summary>
+    private const string FromAnIncident = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.IncidentId) + "\":\"";
+    private const string FromAnArrest = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.ArrestId) + "\":\"";
 
     /// <summary>
     /// The records whose number finds the rows about them and their like, and none of another kind of record that lists them, for a reader from whom a
-    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two. So would the row of whoever read
-    /// the orders on the person whom a protection order protects, beside the order's own row, which says that a victim on its report has a pseudonym.
+    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two. The row of whoever read
+    /// the orders on the person whom a protection order protects names that person by id.
     /// In the super-user's log their numbers never find a row that only lists them.
     /// </summary>
     internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem, AuditSubjects.ProtectionOrder];
@@ -140,7 +158,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// How the payload of a refused save says that it changed a text in which something is hidden from whoever sent it: a location's, or an address
-    /// that an arrest or a citation copied from one, or a name in the custody record of a juvenile's arrest.
+    /// that an arrest or a citation copied from one, a name in the custody record of a juvenile's arrest, or what was typed on a warrant.
     /// </summary>
     private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
 
@@ -161,6 +179,15 @@ internal static class AuditLogNameRows
 
     /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
     private const string RefusedToTakeACitationOff = "\"" + CitationPseudonyms.HeldCode + "\"";
+
+    /// <summary>
+    /// How it says that a warrant's link or person stays as it is, because somebody on a record it goes with, or would go with, is hidden from whoever sent it. The warrant names
+    /// its person, and an order whom it protects, so beside either the row would say who that is.
+    /// </summary>
+    private const string RefusedToChangeAWarrant = "\"" + WarrantPseudonyms.HeldCode + "\"";
+
+    /// <summary>As <see cref="RefusedToChangeAWarrant"/>, of a protection order.</summary>
+    private const string RefusedToChangeAnOrder = "\"" + ProtectionOrderPseudonyms.HeldCode + "\"";
 
     /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
     private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
@@ -218,6 +245,8 @@ internal static class AuditLogNameRows
     /// would take it away (<see cref="HiddenCustodyNameException"/>).</item>
     /// <item>Only an incident with a pseudonym holds an arrest or a citation on it, for what names the victim there or could (<see cref="ArrestPseudonyms"/>: any file, and a
     /// custody record's names that are withheld from the caller, whoever they are; <see cref="CitationPseudonyms"/>): one on another incident comes off.</item>
+    /// <item>Only a warrant or a protection order that goes with such an incident, or that somebody would link to one, is refused a change for it
+    /// (<see cref="WarrantPseudonyms"/>, <see cref="ProtectionOrderPseudonyms"/>).</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
@@ -232,7 +261,8 @@ internal static class AuditLogNameRows
         var files = FilesOnNames(db);
         return query.Where(x => !(x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Rejected
                 && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)
-                    || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)))
+                    || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)
+                    || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)
@@ -264,7 +294,8 @@ internal static class AuditLogNameRows
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
     /// index, or its list exported; a change to a location, its lock's included, or one that was refused (for the locations it matches, too, so
     /// the ids of those confirmed as other places are withheld with the names); a change to an agency's hazard note on one; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>);
-    /// a list of orders, property, vehicles or warrants asked for by a person's record (<see cref="ListsByAPerson"/>); a party of an order moved to another; about a file on one; saying that a name owns or is
+    /// a list of orders, property, vehicles or warrants asked for by a person's record (<see cref="ListsByAPerson"/>); a party of an order, or a warrant's person, moved to another, why the lock of either
+    /// was taken over, and what an order arose from (<see cref="Papers"/>); about a file on one; saying that a name owns or is
     /// the subject of what it is about; or, for a refused change or a comparison, listing a name among its records. A list of other records asked for by a
     /// person's typed name is theirs.
     /// </summary>
@@ -274,14 +305,18 @@ internal static class AuditLogNameRows
         var lookups = NameLookups;
         var vehicleLists = VehicleLists;
         var byAPerson = ListsByAPerson;
-        var partyMoved = OrderPartyMoved;
+        var moved = MovedOnAPaper;
+        var papers = Papers;
+        var orderHistory = OrderHistory;
         var others = OtherRecordTypes;
         var output = OutputRecorded;
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
             || (byAPerson.Contains(x.EventType) && (x.Payload.Contains(AskedForByAPerson) || x.Payload.Contains(AskedForByPeople)))
-            || x.EventType == partyMoved
+            || moved.Contains(x.EventType)
+            || (papers.Contains(x.RecordType) && x.ActionType == LockTakeoverRows.ActionType)
+            || (x.EventType == orderHistory && (x.Payload.Contains(FromAnIncident) || x.Payload.Contains(FromAnArrest)))
             || x.RecordType == AuditSubjects.PremiseNote
             || (x.RecordType == AuditSubjects.Location && x.EventType != output
                 && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))

@@ -600,7 +600,8 @@ internal sealed class PrintPseudonyms
     /// The incidents each of a field contact's links leads to, whatever the caller can see: the incident itself, or those the arrest
     /// (<see cref="IncidentsOfArrestsAsync"/>; the owner's ruling of 23 December 2026) or the citation (<see cref="IncidentsOfCitationsAsync"/>;
     /// his ruling of 24 December) is on, so a contact linked only to that record does not name the victim the incident protects. The citation's
-    /// own screens keep the true name (the ruling of 6 December 2026).
+    /// own screens keep the true name (the ruling of 6 December 2026). A warrant's or a protection order's links are read so too, a warrant's to a case
+    /// among them: the incident that the case is on (<see cref="TiedPseudonyms"/>).
     /// </summary>
     public static async Task<Func<string, Guid, IReadOnlyList<Guid>>> IncidentsOfLinksAsync(
         IApplicationDbContext db, IReadOnlyCollection<(string RecordType, Guid RecordId)> links, CancellationToken cancellationToken)
@@ -608,8 +609,14 @@ internal sealed class PrintPseudonyms
         IEnumerable<Guid> To(string recordType) => links.Where(l => l.RecordType == recordType).Select(l => l.RecordId);
         var arrests = await IncidentsOfArrestsAsync(db, To(InvolvementOwnerTypes.Arrest), cancellationToken);
         var citations = await IncidentsOfCitationsAsync(db, To(InvolvementOwnerTypes.Citation), cancellationToken);
+        var caseIds = To(AttachmentOwnerTypes.Case).Distinct().ToList();
+        var cases = caseIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Cases.AsNoTracking().ReadToDecide(db.Access).Where(c => caseIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         return (recordType, recordId) => recordType switch
         {
+            AttachmentOwnerTypes.Case => cases.TryGetValue(recordId, out var incidentId) ? [incidentId] : [],
             InvolvementOwnerTypes.Incident => [recordId],
             InvolvementOwnerTypes.Arrest => arrests[recordId],
             InvolvementOwnerTypes.Citation => citations[recordId],
@@ -692,6 +699,9 @@ internal sealed class PrintPseudonyms
 
     /// <inheritdoc cref="For(IEnumerable{Guid?})"/>
     public PseudonymSubstitution For(Guid? incidentId) => For([incidentId]);
+
+    /// <summary>What the name index calls the person now, of those asked about (<see cref="LoadAsync"/>) or on the incidents; none for anybody else.</summary>
+    internal IEnumerable<string> NamesOf(Guid nameId) => _called[(null, _survivorOf.GetValueOrDefault(nameId, nameId))].Select(c => c.Name);
 
     /// <summary>
     /// The incidents read on which the person <paramref name="nameId"/> names, resolved through merges, has a pseudonym in
@@ -887,6 +897,58 @@ internal sealed class PseudonymSubstitution
         _terms = victims.Values.SelectMany(v => v.Terms).ToList();
         _kept = victims.Values.SelectMany(v => v.Kept).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>
+    /// The same for a record that names people to every reader (<see cref="ScreenPseudonyms.ForNaming"/>): what its text says of <paramref name="named"/>, the
+    /// victims among them, stays as it was typed.
+    /// </summary>
+    /// <param name="names">
+    /// The names of everyone it names, victims or not. A part of a name that is all theirs stays where it is another victim's too, as in
+    /// <see cref="TextWithCodes"/>: "Harlowe is armed" on a warrant for Dale Harlowe is about him, and in place of his name the pseudonym, or a mark, would
+    /// put it on the victim, or say that she shares it. A victim's whole name never stays.
+    /// </param>
+    /// <param name="unsaid">The victims who are replaced without a pseudonym.</param>
+    /// <param name="numbers">The numbers of reports that the record does not say it goes with, each withheld: in a text it would say so.</param>
+    internal PseudonymSubstitution Naming(
+        IReadOnlySet<Guid> named, IReadOnlyCollection<string> names, IReadOnlySet<Guid> unsaid, IReadOnlyCollection<string> numbers)
+    {
+        var stays = names.Concat(_victims.Values.Where(v => named.Contains(v.Person)).SelectMany(v => v.FullNames)).ToHashSet(StringComparer.Ordinal);
+        return With(_victims.Values.Where(v => !named.Contains(v.Person)).Select(v => v with
+        {
+            NameCell = unsaid.Contains(v.Person) ? PrintPseudonyms.NameWithheld : v.NameCell,
+            ShowsPseudonym = v.ShowsPseudonym && !unsaid.Contains(v.Person),
+            Terms = stays.Aggregate((IReadOnlyCollection<ProtectedTerm>)v.Terms, (terms, name) => TermsBeside(terms, v.FullNames, name))
+                .Select(t => t.Replacement is not null && unsaid.Contains(v.Person) ? t with { Replacement = PrintPseudonyms.NameWithheld } : t).ToList(),
+        }).Concat(numbers.Count == 0 ? [] : [OfNumbers(numbers)]));
+    }
+
+    /// <summary>Only the numbers replaced.</summary>
+    internal static PseudonymSubstitution Withholding(IReadOnlyCollection<string> numbers) =>
+        numbers.Count == 0 ? Nothing : Nothing.With([OfNumbers(numbers)]);
+
+    /// <summary>Nobody, whose terms are the numbers, each found by its letters and digits, whatever is typed between them.</summary>
+    private static PrintPseudonyms.Victim OfNumbers(IEnumerable<string> numbers) => new(
+        Guid.Empty, PrintPseudonyms.NameWithheld, ShowsPseudonym: false,
+        numbers.Select(n => new ProtectedTerm(n, IsPhone: false, Replacement: null, IsVehicleNumber: true)).ToList(),
+        new HashSet<Guid>(), new HashSet<string>(), new HashSet<string>(), new HashSet<string>(), new HashSet<DateTime>(), new HashSet<string>(),
+        string.Empty, [], VictimVehicles.None);
+
+    /// <summary>
+    /// The same, but the victims' addresses stay: for a text that tells an officer where somebody wanted may be, where a street taken out would send
+    /// them there without the warning, or not at all.
+    /// </summary>
+    internal PseudonymSubstitution KeepingStreets() => _victims.Count == 0 ? this : With(_victims.Values.Select(v => v with
+    {
+        Terms = v.Terms.Where(t => t.IsExact || t.IsPhone || t.IsDate || t.IsVehicleNumber).ToList(),
+        LocationIds = new HashSet<Guid>(),
+        Streets = new HashSet<string>(),
+    }));
+
+    /// <summary>The text says something of the victim that nobody else here shares: their name, or a phone, a street line, a date of birth or a vehicle of theirs.</summary>
+    internal static bool Tells(PrintPseudonyms.Victim victim, string? text) =>
+        !string.IsNullOrEmpty(text) && PseudonymText.Substitute(text, victim.Terms.Where(t => !t.IsShared).ToList(), victim.Kept) != text;
+
+    private PseudonymSubstitution With(IEnumerable<PrintPseudonyms.Victim> victims) => new(victims.ToDictionary(v => v.Person), _survivorOf, _called);
 
     /// <summary>What a row prints for a pseudonym victim's date of birth, address or telephone number.</summary>
     public const string WithheldCell = "Withheld";

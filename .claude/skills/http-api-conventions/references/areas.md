@@ -88,8 +88,8 @@ The general rules in `SKILL.md` apply to all of them.
   offers it on the name's page) and is refused from a retired name (`name.merged`). Another
   agency's record, or one not there, is a 422 `name.link.not-found`. A caller without `records.pseudonym` moves
   nothing on an incident that hides a victim from them, whichever names they send: 422 `name.link.pseudonym`, or
-  `name.link.withheld` for an arrest or a citation whose incident they cannot open (a field contact's person is moved
-  as before). Its audit row is filed under
+  `name.link.withheld` for an arrest or a citation whose incident they cannot open, and for an order's party or a
+  warrant's subject (a field contact's person is moved as before). Its audit row is filed under
   the name moved from, and names the other name and the record.
 - **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
   Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)
@@ -151,8 +151,9 @@ The general rules in `SKILL.md` apply to all of them.
   stays and the rest of the save goes through. Citations follow the same rule on their create,
   save, link and unlink (1.25 slice D's PR). Nor is an arrest taken off an incident whose
   pseudonym hides something of the arrest's from the caller: 422 `arrest.pseudonym` (a narrative, a
-  file, a review comment, an amendment's or lock takeover's reason, or a field contact linked to it) or
-  `arrest.custody.pseudonym` (`ArrestPseudonyms`). A citation is refused so for a field contact linked to it alone:
+  file, a review comment, an amendment's or lock takeover's reason, or a field contact or a warrant that goes with it;
+  any protection order that arose from it holds it too) or
+  `arrest.custody.pseudonym` (`ArrestPseudonyms`). A citation is refused so for a field contact or a warrant that goes with it alone:
   422 `citation.pseudonym` (`CitationPseudonyms`).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a

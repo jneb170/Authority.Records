@@ -41,8 +41,7 @@ public sealed class NameRowTests
         "NameLinkMovedDomainEvent.FromNameId", "NameLinkMovedDomainEvent.ToNameId",
         "InvolvementLinkedDomainEvent.IndexEntryId", "InvolvementUnlinkedDomainEvent.IndexEntryId",
         "ReportPersonDetailsUpdatedDomainEvent.NameId", "ReportPersonSnapshotRefreshedDomainEvent.NameId",
-        // The subject of a warrant and the people of a vehicle, each shown by its own page.
-        "WarrantSubjectMovedDomainEvent.FromNameId", "WarrantSubjectMovedDomainEvent.ToNameId",
+        // The people of a vehicle, shown by its own page.
         "VehiclePersonLinkedDomainEvent.NameId", "VehiclePersonLinkMovedDomainEvent.FromNameId", "VehiclePersonLinkMovedDomainEvent.ToNameId",
     ];
 

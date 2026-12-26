@@ -23,6 +23,8 @@ internal sealed class ProtectionOrderPresenter
     private readonly Guid _viewerId;
     private readonly bool _seesJuveniles;
     private readonly IReadOnlySet<Guid> _juvenileOrders;
+    private readonly ProtectionOrderPseudonyms? _pseudonyms;
+    private readonly IReadOnlyDictionary<Guid, ProtectionOrder> _linkedFrom;
 
     private ProtectionOrderPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -33,8 +35,12 @@ internal sealed class ProtectionOrderPresenter
         DateOnly today,
         Guid viewerId,
         bool seesJuveniles,
-        IReadOnlySet<Guid> juvenileOrders)
+        IReadOnlySet<Guid> juvenileOrders,
+        ProtectionOrderPseudonyms? pseudonyms,
+        IReadOnlyDictionary<Guid, ProtectionOrder> linkedFrom)
     {
+        _pseudonyms = pseudonyms;
+        _linkedFrom = linkedFrom;
         _picklist = picklist;
         _names = names;
         _activeNameOf = activeNameOf;
@@ -56,11 +62,16 @@ internal sealed class ProtectionOrderPresenter
 
     public DateOnly Today => _today;
 
+    /// <param name="reader">
+    /// Who reads them, for what a victim's pseudonym hides from them (<see cref="ProtectionOrderPseudonyms"/>); null for rows of a list
+    /// (<see cref="ToListItem"/>), which say nothing of where an order came from and nothing that was typed on it.
+    /// </param>
     public static async Task<ProtectionOrderPresenter> LoadAsync(
         IApplicationDbContext db,
         ProtectionOrderAgency agency,
         IReadOnlyCollection<ProtectionOrder> orders,
         DateTime nowUtc,
+        ICurrentUserContext? reader,
         CancellationToken cancellationToken)
     {
         var picklistIds = orders.Select(o => o.TypeId)
@@ -125,9 +136,19 @@ internal sealed class ProtectionOrderPresenter
             .Select(o => o.Id)
             .ToHashSet();
 
+        // What another order says of its link to one of these is shown as that order shows it.
+        var linkedFromIds = reader is null ? [] : links.Incoming.Where(l => l.Note is not null).Select(l => l.FromOrderId).Distinct().ToList();
+        var linkedFrom = linkedFromIds.Count == 0
+            ? new Dictionary<Guid, ProtectionOrder>()
+            : await db.ProtectionOrders.AsNoTracking().WhereVisibleTo(access).Where(o => linkedFromIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, cancellationToken);
+        var pseudonyms = reader is null ? null : await ProtectionOrderPseudonyms.LoadAsync(db, reader, [.. orders, .. linkedFrom.Values], cancellationToken);
+
         return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc), access.UserId,
-            (access.Qualifies & RecordRestrictions.Juvenile) != 0, juvenileOrders);
+            (access.Qualifies & RecordRestrictions.Juvenile) != 0, juvenileOrders, pseudonyms, linkedFrom);
     }
+
+    private ProtectionOrderPseudonyms Pseudonyms =>
+        _pseudonyms ?? throw new InvalidOperationException("Only a list row can be shown of an order that was loaded without who reads it.");
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
 
@@ -152,6 +173,7 @@ internal sealed class ProtectionOrderPresenter
     {
         var (status, soon) = StatusOf(order);
         var masked = MasksJuvenile(order);
+        var shown = Pseudonyms.For(order);
         return new ProtectionOrderDto(
             order.Id,
             order.RecordNumber,
@@ -199,10 +221,12 @@ internal sealed class ProtectionOrderPresenter
             order.CreatedAt,
             order.ContentVersion,
             order.ServiceState(),
-            HistoryOf(order),
+            HistoryOf(order, shown),
             order.IncidentId is { } incidentId && _links.Incidents.TryGetValue(incidentId, out var incidentNumber)
+                && !shown.Hides(InvolvementOwnerTypes.Incident, incidentId)
                 ? new ProtectionOrderLinkedRecordDto(incidentId, incidentNumber) : null,
             order.ArrestId is { } arrestId && _links.Arrests.TryGetValue(arrestId, out var arrestNumber)
+                && !shown.Hides(InvolvementOwnerTypes.Arrest, arrestId)
                 ? new ProtectionOrderLinkedRecordDto(arrestId, arrestNumber) : null);
     }
 
@@ -222,35 +246,36 @@ internal sealed class ProtectionOrderPresenter
     public bool MentionsMaskedAddress(ProtectionOrder order, string? place) =>
         MasksJuvenile(order) && order.GetRestrainedAddress() is { Street: not null } home && PostalAddress.Mentions(place, home);
 
-    private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order) => new(
+    private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order, ProtectionOrderPseudonyms.Shown shown) => new(
         order.ServiceEntries.OrderBy(e => e.ServedOn).ThenBy(e => e.RecordedAtUtc).Select(e => new ProtectionOrderServiceEntryDto(
             e.Id, e.ModificationId, e.Outcome, e.ServedOn, e.ServedAtTime, e.MethodId, e.MethodId is { } m ? Label(m) : null,
             e.ServedByUserId, e.ServedByText,
-            PlaceWithheld(order, e) ? null : e.Place, PlaceWithheld(order, e),
-            e.Notes, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
+            PlaceWithheld(order, e) ? null : shown.Place(e.Place), PlaceWithheld(order, e),
+            shown.Text(e.Notes), e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e, shown))).ToList(),
         order.Modifications.OrderBy(m => m.ModifiedOn).ThenBy(m => m.RecordedAtUtc).Select(m => new ProtectionOrderModificationDto(
-            m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, m.Summary, m.RecordedByUserId, m.RecordedAtUtc,
-            WithdrawalOf(m))).ToList(),
+            m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, shown.Change(m.Summary), m.RecordedByUserId, m.RecordedAtUtc,
+            WithdrawalOf(m, shown))).ToList(),
         order.ExpiryChanges.OrderBy(c => c.RecordedAtUtc).Select(c => new ProtectionOrderExpiryChangeDto(
             c.Id, c.PreviousKind, c.PreviousExpiresOn, c.PreviousExpiresAtTime, c.NewKind, c.NewExpiresOn, c.NewExpiresAtTime,
-            c.Reason, c.ReceivedOn, c.ReceivedFrom, c.Note, c.RecordedByUserId, c.RecordedAtUtc)).ToList(),
-        order.CustodyNotices.OrderBy(n => n.OccurredOn).ThenBy(n => n.RecordedAtUtc).Select(CustodyOf).ToList(),
+            c.Reason, c.ReceivedOn, c.ReceivedFrom, shown.Text(c.Note), c.RecordedByUserId, c.RecordedAtUtc)).ToList(),
+        order.CustodyNotices.OrderBy(n => n.OccurredOn).ThenBy(n => n.RecordedAtUtc).Select(n => CustodyOf(n, shown)).ToList(),
         order.Terminations.OrderBy(t => t.RecordedAtUtc).Select(t => new ProtectionOrderTerminationDto(
             t.Id, t.Kind, t.EffectiveOn, t.ReceivedOn, t.ReceivedFrom, t.CourtText, t.SupersedingOrderId,
             t.SupersedingOrderId is { } superseding ? _links.OrderNumber(superseding) : null,
-            t.Note, t.RecordedByUserId, t.RecordedAtUtc, WithdrawalOf(t))).ToList(),
+            shown.Text(t.Note), t.RecordedByUserId, t.RecordedAtUtc, WithdrawalOf(t, shown))).ToList(),
         [
             .. order.RelatedOrders.Select(r => new ProtectionOrderRelatedOrderDto(
-                r.Id, r.OtherOrderId, _links.OrderNumber(r.OtherOrderId), r.Kind, Incoming: false, r.Note)),
+                r.Id, r.OtherOrderId, _links.OrderNumber(r.OtherOrderId), r.Kind, Incoming: false, shown.Text(r.Note))),
             .. _links.IncomingTo(order.Id).Select(r => new ProtectionOrderRelatedOrderDto(
-                r.LinkId, r.FromOrderId, r.FromRecordNumber, r.Kind, Incoming: true, r.Note)),
+                r.LinkId, r.FromOrderId, r.FromRecordNumber, r.Kind, Incoming: true,
+                r.Note is null || !_linkedFrom.TryGetValue(r.FromOrderId, out var from) ? null : Pseudonyms.For(from, isTold: false).Text(r.Note))),
         ]);
 
-    private static ProtectionOrderCustodyNoticeDto CustodyOf(ProtectionOrderCustodyNotice n) => new(
-        n.Id, n.Kind, n.OccurredOn, n.ReceivedOn, n.ReceivedFrom, n.Note, n.RecordedByUserId, n.RecordedAtUtc, WithdrawalOf(n));
+    private static ProtectionOrderCustodyNoticeDto CustodyOf(ProtectionOrderCustodyNotice n, ProtectionOrderPseudonyms.Shown shown) => new(
+        n.Id, n.Kind, n.OccurredOn, n.ReceivedOn, n.ReceivedFrom, shown.Text(n.Note), n.RecordedByUserId, n.RecordedAtUtc, WithdrawalOf(n, shown));
 
-    private static ProtectionOrderWithdrawalDto? WithdrawalOf(ProtectionOrderHistoryEntry entry) =>
-        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, entry.WithdrawReason ?? string.Empty) : null;
+    private static ProtectionOrderWithdrawalDto? WithdrawalOf(ProtectionOrderHistoryEntry entry, ProtectionOrderPseudonyms.Shown shown) =>
+        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, shown.Text(entry.WithdrawReason) ?? string.Empty) : null;
 
     /// <summary>
     /// D28: a merge leaves an order alone when both names were on it, so two of its parties can now be one person. Its
@@ -324,7 +349,7 @@ internal sealed class ProtectionOrderPresenter
             order.Places.Select(ToPlaceDto).ToList(),
             MergeAdvisories(order).ToList(),
             order.ServiceState(),
-            order.LatestCustodyNotice() is { } custody ? CustodyOf(custody) : null);
+            order.LatestCustodyNotice() is { } custody ? CustodyOf(custody, Pseudonyms.For(order, isTold: false)) : null);
     }
 
     private ProtectionOrderPartyDto ToPartyDto(ProtectionOrderParty party, bool withholdBirth)
