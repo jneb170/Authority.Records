@@ -37,8 +37,16 @@ namespace Modules.Records.UI.Api;
 // cleanly (IncidentDetails has required members; a date of birth is read as a calendar date), where the record's id
 // comes from the route rather than the body (the saves), or where it would let a client widen a query.
 
-/// <summary>Email and password, as on the sign-in page.</summary>
-public sealed record SignInRequest(string? Email, string? Password);
+/// <summary>Email and password, as on the sign-in page, and the user's acknowledgement of the notice shown before them.</summary>
+/// <param name="NoticeAcknowledged">
+/// Must be true: the user was shown <c>notice</c> from <c>GET /api/v1/auth/options</c> and went on (or ticked it, where
+/// <c>noticeAcknowledgement</c> is <c>checkbox</c>). CJIS AC-8, roadmap 1.5 PR 4.
+/// </param>
+/// <param name="NoticeVersion">
+/// Required: the <c>noticeVersion</c> the user was shown, which the sign-in's audit row keeps. Refused when the server's notice
+/// is another by now.
+/// </param>
+public sealed record SignInRequest(string? Email, string? Password, bool NoticeAcknowledged = false, string? NoticeVersion = null);
 
 /// <summary>A code from the authenticator app, or one of the recovery codes when <see cref="UseRecoveryCode"/> is set.</summary>
 public sealed record SecondFactorRequest(string? Code, bool UseRecoveryCode = false);
@@ -85,9 +93,21 @@ public sealed record ReauthenticateRequest(string? Password, string? Code);
 /// <summary>The antiforgery request token for the <see cref="HeaderName"/> header of every unsafe request.</summary>
 public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestToken);
 
-/// <summary>What the sign-in screen may offer. Anonymous, so it carries nothing else.</summary>
+/// <summary>What the sign-in screen may offer, and what it must show first. Anonymous, so it carries nothing else.</summary>
 /// <param name="DemoSignIn">Whether the public demo sign-in (a visitor account at the demo agency) is offered.</param>
-public sealed record SignInOptionsResponse(bool DemoSignIn);
+/// <param name="Notice">
+/// The notice to show before any field (CJIS AC-8, roadmap 1.5 PR 4): plain text, its paragraphs parted by a blank line.
+/// </param>
+/// <param name="NoticeVersion">Which text that is, sent back with the sign-in as <c>noticeVersion</c>.</param>
+/// <param name="NoticeAcknowledgement">
+/// <c>sign-in</c>: selecting the button acknowledges the notice, and a sentence beside the button says so. <c>checkbox</c>: the
+/// user ticks it first.
+/// </param>
+public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement)
+{
+    public const string BySigningIn = "sign-in";
+    public const string ByCheckbox = "checkbox";
+}
 
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
 /// <param name="AgencyId">

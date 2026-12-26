@@ -166,6 +166,9 @@ web/
 
 All of it goes through the existing API and pages; the shell adds no authentication rule.
 
+- **The notice** (roadmap 1.5 PR 4, CJIS AC-8): the anonymous `GET /api/v1/auth/options` gives its text, its version and
+  whether a tick is asked for. No field or button shows before it, a failed read offers "Try again", and both the password
+  and the demo sign-in send the version shown. `notice-not-acknowledged` (the text changed since) reads it again.
 - **Password**: `GET /api/v1/auth/antiforgery`, then `POST /api/v1/auth/sign-in` with the
   token. `second-factor-required` moves to the code step; `signed-in` stores the returned
   user in the session query and goes to the return path.

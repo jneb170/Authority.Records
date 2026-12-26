@@ -62,7 +62,7 @@ AC-14 asks for this list. The agency's security plan has to carry it.
 | Action | Why it needs no sign-in |
 |---|---|
 | Read `/health`, `/health/live` and `/health/ready` | Monitoring and the deploy check. They give a state and the released commit, no records and no error detail |
-| Open the sign-in pages and post a password, a code or a recovery code (`/account/login`, `/account/login-mfa`, and `sign-in`, `sign-in/mfa`, `options` and `antiforgery` under `/api/v1/auth`) | Signing in |
+| Open the sign-in pages, read the notice about using the system and post a password, a code or a recovery code (`/account/login`, `/account/login-mfa`, and `sign-in`, `sign-in/mfa`, `options` and `antiforgery` under `/api/v1/auth`) | Signing in |
 | Sign out | A session that has already ended can still be left |
 | See the access denied, error and not found pages | They say what went wrong, without record content |
 | Load styles, scripts, icons and the empty shell of the React pages (`/app/`) | The browser needs them before sign-in. Every request for data needs a session |
@@ -71,8 +71,6 @@ AC-14 asks for this list. The agency's security plan has to carry it.
 | Be told that a key is not valid (`/api/v1/systems`) | An outside system signs in with its connection's key on every call. Without a valid one it gets the same answer whatever was wrong, and learns no route |
 | Read `/.well-known/security.txt` | Anyone must be able to report a vulnerability. It gives the contact the installation publishes and a date, and is not there until one is set |
 | With the demo on only: enter the demo | Fictional data. Off for an agency |
-
-1.5 PR 4 adds the logon notice to this list.
 
 ## To confirm in the policy PDF
 

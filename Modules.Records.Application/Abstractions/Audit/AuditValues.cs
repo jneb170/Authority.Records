@@ -199,6 +199,12 @@ public static class AuthenticationActions
     public const string PasswordChangeRequired = "PasswordChangeRequired";
 
     /// <summary>
+    /// A sign-in that did not acknowledge the logon notice (roadmap 1.5 PR 4, D10; CJIS AC-8): a form with no tick where one is
+    /// asked for, one that showed another notice or none, or an API request that did not say so. No credential was checked.
+    /// </summary>
+    public const string NoticeNotAcknowledged = "NoticeNotAcknowledged";
+
+    /// <summary>
     /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address (an IPv6 one
     /// counts as its /64) and hour: a system signs on with every call it makes.
     /// </summary>

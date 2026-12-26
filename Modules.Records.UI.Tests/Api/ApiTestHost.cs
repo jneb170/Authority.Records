@@ -1190,11 +1190,20 @@ public sealed class ApiClient(HttpClient http) : IDisposable
         AntiforgeryToken = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("requestToken").GetString();
     }
 
+    /// <summary>The password step alone, for a user who was shown the server's notice and acknowledged it (roadmap 1.5 PR 4).</summary>
+    public async Task<HttpResponseMessage> PostPasswordAsync(string email, string password)
+    {
+        _noticeVersion ??= (await Http.GetFromJsonAsync<JsonElement>("/api/v1/auth/options", Json)).GetProperty("noticeVersion").GetString();
+        return await PostAsync("/api/v1/auth/sign-in", new { email, password, noticeAcknowledged = true, noticeVersion = _noticeVersion });
+    }
+
+    private string? _noticeVersion;
+
     /// <summary>Password, then the authenticator code when the account has one. Returns the last step's response.</summary>
     public async Task<HttpResponseMessage> SignInAsync(TestAccount account, string? password = null)
     {
         await RefreshAntiforgeryTokenAsync();
-        var response = await PostAsync("/api/v1/auth/sign-in", new { email = account.Email, password = password ?? ApiTestHost.Password });
+        var response = await PostPasswordAsync(account.Email, password ?? ApiTestHost.Password);
         if (response.StatusCode == HttpStatusCode.OK && await StatusOfAsync(response) == "second-factor-required")
         {
             await RefreshAntiforgeryTokenAsync();

@@ -66,6 +66,11 @@ export const ProblemCodes = {
    */
   sessionLocked: 'session-locked',
   signInFailed: 'sign-in-failed',
+  /**
+   * 400: the sign-in did not acknowledge the notice shown before it, or acknowledged one that has changed since (roadmap 1.5
+   * PR 4, CJIS AC-8). Nothing was checked: the screen reads the notice again and the user signs in again.
+   */
+  noticeNotAcknowledged: 'notice-not-acknowledged',
   forbidden: 'forbidden',
   mfaRequired: 'mfa-required',
   /**
