@@ -114,8 +114,10 @@ internal sealed class ProtectionOrderPseudonyms
             throw new DomainException(HeldCode, PeopleMessage);
     }
 
+    /// <summary>Line endings aside, which a form can change (<see cref="ScreenPseudonyms.Plain"/>).</summary>
     private static HashSet<string> NamesAndTerms(ProtectionOrder order) => order.Parties.Select(p => $"{p.Role}|{p.NameId}|{p.NameAsOnOrder}")
-        .Concat(order.Conditions.Select(c => $"{c.ConditionId}|{c.Details}")).Append(order.OtherTerms ?? string.Empty).ToHashSet(StringComparer.Ordinal);
+        .Concat(order.Conditions.Select(c => $"{c.ConditionId}|{ScreenPseudonyms.Plain(c.Details)}")).Append(ScreenPseudonyms.Plain(order.OtherTerms))
+        .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Of the links that the caller could be shown (<paramref name="shown"/>), those that they are, which a save may change, as

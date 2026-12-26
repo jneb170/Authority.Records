@@ -51,7 +51,10 @@ internal sealed partial class ScreenPseudonyms
     /// incident that gives it is hidden. For one who may see the names all is shown, and recorded on the audit row.
     /// </summary>
     /// <param name="people">Whom the record names, each to be asked about when the pseudonyms were loaded (<see cref="LoadAsync"/>).</param>
-    /// <param name="courtWords">What the record says in the court's words, which are never changed: a victim whose details they hold is named by it too.</param>
+    /// <param name="courtWords">
+    /// What the record says in the court's words, which are never changed. A victim whose whole name they give is named by it too. One of whom they tell something else, a
+    /// street or a first name, hides the incident as well, but is replaced in what was typed like any other, save for what the words tell.
+    /// </param>
     /// <param name="numbers">The incidents' numbers, by their ids: what gives one away while the incident is hidden.</param>
     /// <param name="isTold">False where nothing is told yet, so that nothing is recorded.</param>
     public NamingScreen ForNaming(
@@ -77,11 +80,11 @@ internal sealed partial class ScreenPseudonyms
                     shown.Text(words);
                 continue;
             }
-            // A word somebody else on the incident has too names nobody by itself.
             var here = people.Select(p => on.VictimOf(p.NameId, p.AsWritten, p.Born)).OfType<PrintPseudonyms.Victim>()
-                .Concat(on.Victims.Where(v => courtWords.Any(w => PseudonymSubstitution.Tells(v, w))))
+                .Concat(on.Victims.Where(v => courtWords.Any(w => PseudonymSubstitution.Names(v, w))))
                 .Select(v => v.Person).ToHashSet();
-            if (here.Count == 0)
+            // The court's words can tell who somebody is without the name, by where they live. A word somebody else on the incident has too tells nobody by itself.
+            if (here.Count == 0 && !on.Victims.Any(v => courtWords.Any(w => PseudonymSubstitution.Tells(v, w))))
                 continue;
             hidden.Add(id);
             named.UnionWith(here);
@@ -92,7 +95,7 @@ internal sealed partial class ScreenPseudonyms
         var unsaid = all.Victims.Select(v => v.Person).Where(p => !said.Contains(p)).ToHashSet();
         var hiddenNumbers = hidden.Where(numbers.ContainsKey).Select(id => numbers[id]).ToList();
         return new NamingScreen(
-            new ScreenSubstitution(all.Naming(named, names, unsaid, hiddenNumbers), ids.All(_seenOn.Contains)),
+            new ScreenSubstitution(all.Naming(named, names, unsaid, hiddenNumbers, courtWords), ids.All(_seenOn.Contains)),
             new ScreenSubstitution(PseudonymSubstitution.Withholding(hiddenNumbers), seesTrueName: false), hidden);
     }
 }

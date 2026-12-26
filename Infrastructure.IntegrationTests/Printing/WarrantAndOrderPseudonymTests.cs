@@ -246,6 +246,26 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         Assert.Null(shown.LinkedIncident);
     }
 
+    [Theory]
+    [InlineData("Stay 200 yards from 100 Larkspur Ln", "[Name withheld] was told at 100 Larkspur Ln, and [Name withheld]'s sister at [Withheld]")]
+    [InlineData("Nor go near Alma or her school", "[Name withheld] was told at [Withheld], and Alma's sister at [Withheld]")]
+    public async Task A_victim_whom_the_terms_tell_of_and_do_not_name_is_not_named_by_what_was_typed(string terms, string note)
+    {
+        var report = await ReportAsync();
+        await Send(new SaveNameAddressCommand(report.Victim, null, await CreateLocationAsync("Birchgrove Rd"), null, null, null));
+        var neighbor = await CreateNameAsync("Neighborly", "Nora", Adult);
+        var order = await OrderAsync(report.Suspect, neighbor, terms);
+        await Send(new RecordProtectionOrderCustodyNoticeCommand(order, new(ProtectionOrderCustodyKind.Released, DaysAgo(2), DaysAgo(2),
+            ProtectionOrderSource.OtherAgency, $"Alma Pseudovictim was told at {Street}, and Alma's sister at 100 Birchgrove Rd")));
+        await Send(new LinkProtectionOrderRecordsCommand(order, report.Incident, null));
+
+        ActWith(NonHolder);
+        var shown = await OrderShownAsync(order);
+        // The court's words are never changed, and would say who "A.B." is beside the link. What they tell of her stays, and her name does not.
+        Assert.Equal((terms, null), (shown.OtherTerms, shown.LinkedIncident));
+        Assert.Equal(note, shown.History.CustodyNotices.Single().Note);
+    }
+
     [Fact]
     public async Task What_another_order_says_of_its_link_is_shown_as_that_order_shows_it()
     {

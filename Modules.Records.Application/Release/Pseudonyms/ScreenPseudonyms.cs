@@ -457,11 +457,10 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary>Whether the text sent is the one shown, line endings and surrounding spaces aside, which a form can change.</summary>
-    internal static bool IsSentBack(string? shown, string? submitted)
-    {
-        static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
-        return Plain(shown) == Plain(submitted);
-    }
+    internal static bool IsSentBack(string? shown, string? submitted) => Plain(shown) == Plain(submitted);
+
+    /// <summary>The text without what a form can change of it by itself.</summary>
+    internal static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
 
     /// <summary>
     /// Gives a new content version to the incident and to every narrative shown under its pseudonyms (on the incident, or on

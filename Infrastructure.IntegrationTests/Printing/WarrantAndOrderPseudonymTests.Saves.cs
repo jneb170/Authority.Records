@@ -118,7 +118,7 @@ public sealed partial class WarrantAndOrderPseudonymTests
         var stranger = await CreateNameAsync("Wrong", "Guess", new DateTime(1970, 1, 1));
         var warrant = await LinkedWarrantAsync(report);
         var neighbor = await CreateNameAsync("Neighborly", "Nora", Adult);
-        var order = await OrderAsync(report.Suspect, neighbor);
+        var order = await OrderAsync(report.Suspect, neighbor, "Nor go near the school,\r\nnor the bus stop");
         await Send(new LinkProtectionOrderRecordsCommand(order, report.Incident, null));
         ActWith(NonHolder);
         var sent = SentBack(await WarrantShownAsync(warrant));
@@ -146,8 +146,9 @@ public sealed partial class WarrantAndOrderPseudonymTests
             answers.Add(await AnswerAsync(() => Send(new UpdateProtectionOrderCommand(order, guess))));
         Assert.Equal((ProtectionOrderPseudonyms.HeldCode, ProtectionOrderPseudonyms.PeopleMessage), Assert.Single(answers.Distinct()));
 
-        // The rest of an order is theirs to correct, and whoever may see the name corrects all of it.
-        await Send(new UpdateProtectionOrderCommand(order, await OrderNamingAsync(neighbor) with { JudgeName = "Hon. R. Sample" }));
+        // The rest of an order is theirs to correct (a form sends the terms back with its own line endings), and whoever may see the name corrects all of it.
+        await Send(new UpdateProtectionOrderCommand(order,
+            await OrderNamingAsync(neighbor, "Nor go near the school,\nnor the bus stop") with { JudgeName = "Hon. R. Sample" }));
         Assert.Equal("Hon. R. Sample", (await StoredOrderAsync(order)).JudgeName);
         ActWith(Holder);
         await Send(new UpdateProtectionOrderCommand(order, await OrderNamingAsync(neighbor, "Nor go near the school")));

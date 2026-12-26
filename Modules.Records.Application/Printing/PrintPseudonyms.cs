@@ -909,8 +909,10 @@ internal sealed class PseudonymSubstitution
     /// </param>
     /// <param name="unsaid">The victims who are replaced without a pseudonym.</param>
     /// <param name="numbers">The numbers of reports that the record does not say it goes with, each withheld: in a text it would say so.</param>
+    /// <param name="courtWords">What the record says in words that are never changed. What they say of a victim whom they do not name stays in the text too.</param>
     internal PseudonymSubstitution Naming(
-        IReadOnlySet<Guid> named, IReadOnlyCollection<string> names, IReadOnlySet<Guid> unsaid, IReadOnlyCollection<string> numbers)
+        IReadOnlySet<Guid> named, IReadOnlyCollection<string> names, IReadOnlySet<Guid> unsaid, IReadOnlyCollection<string> numbers,
+        IReadOnlyCollection<string?> courtWords)
     {
         var stays = names.Concat(_victims.Values.Where(v => named.Contains(v.Person)).SelectMany(v => v.FullNames)).ToHashSet(StringComparer.Ordinal);
         return With(_victims.Values.Where(v => !named.Contains(v.Person)).Select(v => v with
@@ -918,6 +920,7 @@ internal sealed class PseudonymSubstitution
             NameCell = unsaid.Contains(v.Person) ? PrintPseudonyms.NameWithheld : v.NameCell,
             ShowsPseudonym = v.ShowsPseudonym && !unsaid.Contains(v.Person),
             Terms = stays.Aggregate((IReadOnlyCollection<ProtectedTerm>)v.Terms, (terms, name) => TermsBeside(terms, v.FullNames, name))
+                .Where(t => t.IsShared || !courtWords.Any(words => Says(words, [t], v.Kept)))
                 .Select(t => t.Replacement is not null && unsaid.Contains(v.Person) ? t with { Replacement = PrintPseudonyms.NameWithheld } : t).ToList(),
         }).Concat(numbers.Count == 0 ? [] : [OfNumbers(numbers)]));
     }
@@ -945,8 +948,14 @@ internal sealed class PseudonymSubstitution
     }));
 
     /// <summary>The text says something of the victim that nobody else here shares: their name, or a phone, a street line, a date of birth or a vehicle of theirs.</summary>
-    internal static bool Tells(PrintPseudonyms.Victim victim, string? text) =>
-        !string.IsNullOrEmpty(text) && PseudonymText.Substitute(text, victim.Terms.Where(t => !t.IsShared).ToList(), victim.Kept) != text;
+    internal static bool Tells(PrintPseudonyms.Victim victim, string? text) => Says(text, victim.Terms.Where(t => !t.IsShared).ToList(), victim.Kept);
+
+    /// <summary>The text gives the victim's whole name, in either order.</summary>
+    internal static bool Names(PrintPseudonyms.Victim victim, string? text) =>
+        Says(text, victim.Terms.Where(t => t.IsExact && victim.FullNames.Contains(PrintPseudonyms.NameKey(t.Text))).ToList(), victim.Kept);
+
+    private static bool Says(string? text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlySet<string> kept) =>
+        !string.IsNullOrEmpty(text) && PseudonymText.Substitute(text, terms, kept) != text;
 
     private PseudonymSubstitution With(IEnumerable<PrintPseudonyms.Victim> victims) => new(victims.ToDictionary(v => v.Person), _survivorOf, _called);
 
