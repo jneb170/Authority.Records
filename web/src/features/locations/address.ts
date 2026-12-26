@@ -15,9 +15,13 @@ export function cityLine(location: Pick<Location, 'city' | 'zip'>, stateCode?: s
   return join(', ', [location.city, join(' ', [stateCode, location.zip])]);
 }
 
-/** The street line with the apartment or suite: "4521 N Maple Ave, Apt 4". */
-export function streetWithUnit(location: AddressParts & Pick<Location, 'aptSuite'>): string {
-  return join(', ', [streetLine(location), location.aptSuite]);
+/** "STE 400": the unit's type and number, as LocationAddressFormatter.Unit writes it; the number alone where nobody said what it numbers. */
+export const unitText = (location: Pick<Location, 'unitType' | 'aptSuite'>) =>
+  join(' ', [location.unitType, location.aptSuite]);
+
+/** The street line with the apartment or suite: "4521 N Maple Ave, APT 4". */
+export function streetWithUnit(location: AddressParts & Pick<Location, 'unitType' | 'aptSuite'>): string {
+  return join(', ', [streetLine(location), unitText(location)]);
 }
 
 function join(separator: string, parts: (string | null | undefined)[]) {

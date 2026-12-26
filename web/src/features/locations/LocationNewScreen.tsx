@@ -1,6 +1,6 @@
-// A new location for the Master Location Index, as LocationCreate.razor, with two workflow changes
-// (Documents/specs/web-locations.md, "New"): the index is searched for the address before it is created, and
-// "Save and new" keeps a clerk entering a batch of addresses on the form. No lock: nothing exists yet.
+// A new location for the Master Location Index (Documents/specs/web-locations.md, "New"): the kind first, then what that kind has; the
+// index is searched for the place before it is created, and "Save and new" keeps a clerk entering a batch of addresses on the form. No
+// lock: nothing exists yet.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -18,21 +18,30 @@ import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { LocationPicklists, createLocation, locationKeys, picklistQuery } from './api';
-import { setCreatedNotice } from './notices';
-import { LocationFields } from './LocationFields';
 import {
-  locationFormSchema,
+  LocationPicklists,
+  createLocation,
+  locationKeys,
+  picklistQuery,
+  type FindLocationMatchesRequest,
+  type LocationMatch,
+} from './api';
+import { setCreatedNotice } from './notices';
+import { LocationFields, firstField } from './LocationFields';
+import { LocationDuplicateReview, LocationMatches, locationDuplicates } from './LocationMatches';
+import {
+  locationFormSchemaFor,
   locationLabels,
   locationServerFields,
   locationValues,
   toLocationRequest,
   type LocationFormValues,
 } from './locationForm';
-import { PossibleMatches, matchQuery, type MatchCriteria } from './PossibleMatches';
+import { asksTheSame, useMatchRequest } from './useMatchRequest';
 import styles from './locations.module.css';
 
 const formId = 'new-location';
+const schema = locationFormSchemaFor({ needsNoName: false });
 
 export function LocationNewScreen() {
   const user = useCurrentUser();
@@ -66,48 +75,42 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
   const navigate = useNavigate();
   const blank = useMemo(() => ({ ...locationValues(), stateId: agencyStateId }), [agencyStateId]);
   const form = useForm<LocationFormValues>({
-    resolver: zodResolver(locationFormSchema),
+    resolver: zodResolver(schema),
     shouldFocusError: false,
     defaultValues: blank,
   });
   const { control, handleSubmit, reset, formState, getValues } = form;
+  const wasSubmitted = formState.isSubmitted;
 
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [created, setCreated] = useState<{ recordNumber?: number | undefined; id?: string | undefined }>();
-  const [criteria, setCriteria] = useState<MatchCriteria>({ streetNumber: '', streetAddress: '', city: '' });
+  // The check that stopped the last create, and what the user had pressed.
+  const [duplicates, setDuplicates] = useState<{
+    matches: LocationMatch[];
+    then: 'open' | 'new';
+    of: FindLocationMatchesRequest | undefined;
+  }>();
   // Counts the forms started with Save and new, so the map starts over with each one.
   const [formRound, setFormRound] = useState(0);
   const leaving = useRef(false);
 
-  const match = matchQuery(criteria);
+  const { request, fields, look, clear } = useMatchRequest(getValues, blank);
 
-  // The possible-match check runs when the user leaves a field that names the street or the city (a focusout
-  // listener on the fields' container, which takes no input of its own).
-  const fields = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const container = fields.current;
-    if (!container) return;
-    const onFieldExit = (event: FocusEvent) => {
-      const name = (event.target as HTMLInputElement | null)?.name;
-      if (name === 'streetNumber' || name === 'streetAddress' || name === 'city') {
-        const { streetNumber, streetAddress, city } = getValues();
-        setCriteria({ streetNumber, streetAddress, city });
-      }
-    };
-    container.addEventListener('focusout', onFieldExit);
-    return () => container.removeEventListener('focusout', onFieldExit);
-  }, [getValues]);
-
-  const save = (then: 'open' | 'new') =>
+  const save = (then: 'open' | 'new', confirmedDifferentFrom: string[] = []) =>
     handleSubmit(
       async (values) => {
         setSaveError(undefined);
         setUnplaced([]);
         setCreated(undefined);
         try {
-          const { location, recordNumber } = await createLocation(toLocationRequest(values));
+          const { location, recordNumber } = await createLocation({
+            ...toLocationRequest(values),
+            checkMatches: true,
+            confirmedDifferentFrom,
+          });
+          setDuplicates(undefined);
           await queryClient.invalidateQueries({ queryKey: locationKeys.all });
           if (then === 'open' && location) {
             leaving.current = true;
@@ -116,14 +119,17 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
             return;
           }
           // Save and new, or a create the role may not read back: a fresh form for the next address. A batch is
-          // usually one city, so city, state and country carry over, as the new form's defaults (not as edits).
-          const next = { ...locationValues(), city: values.city, stateId: values.stateId, countryId: values.countryId };
-          reset(next);
-          setCriteria({ streetNumber: '', streetAddress: '', city: '' });
+          // usually one kind in one city, so these carry over, as the new form's defaults (not as edits).
+          const { kind, city, stateId, county, countryId } = values;
+          reset({ ...locationValues(), kind, city, stateId, county, countryId });
+          clear();
           setFormRound((n) => n + 1);
           setCreated({ recordNumber: location?.recordNumber ?? recordNumber, id: location?.id });
-          document.getElementById(fieldId(formId, 'streetNumber'))?.focus();
+          document.getElementById(fieldId(formId, firstField[kind]))?.focus();
         } catch (e) {
+          const matches = locationDuplicates(e);
+          setDuplicates(matches && { matches, then, of: look() });
+          if (matches) return;
           const { handled, unplaced: rest } = applyServerErrors(
             e,
             form,
@@ -139,6 +145,8 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
       },
       () => setFailedSubmits((n) => n + 1),
     )();
+
+  const reviewing = duplicates && asksTheSame(duplicates.of, request) ? duplicates : undefined;
 
   const cancel = () => void navigate({ to: '/locations', search: {} });
 
@@ -167,11 +175,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
           <li aria-current="page">New location</li>
         </ol>
       </nav>
-      <PageHeader
-        eyebrow="Master Location Index"
-        title="New location"
-        meta="A verified address for incidents, arrests, citations and names. Search the index first: the form shows addresses it already has."
-      />
+      <PageHeader eyebrow="Master Location Index" title="New location" />
 
       {created && (
         <StatusMessage kind="success" dismissible>
@@ -204,6 +208,14 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
       />
 
       <div className={styles.newLayout}>
+        {reviewing && (
+          <LocationDuplicateReview
+            matches={reviewing.matches}
+            mode="create"
+            isSending={formState.isSubmitting}
+            onConfirm={(ids) => void save(reviewing.then, ids)}
+          />
+        )}
         <Form
           id={formId}
           label="New location"
@@ -213,22 +225,25 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
           }}
           className={styles.column}
         >
-          {/* Leaving the street or city field runs the possible-match check (PossibleMatches.tsx). */}
           <div ref={fields} className={styles.column}>
             <LocationFields
               formId={formId}
               control={control}
               isReadOnly={false}
               loaded={blank}
-              afterCity={<PossibleMatches query={match} />}
+              // Not beside the review, which lists them.
+              afterAddress={!reviewing && <LocationMatches request={request} />}
               mapResetKey={formRound}
               mapTitle="the new location"
-              onPlace={(fields) => {
-                for (const [key, value] of Object.entries(fields))
+              // React Hook Form checks again only the field that changed; another kind asks for other fields, so all of them are checked.
+              onKindChange={() => {
+                if (wasSubmitted) void form.trigger();
+                look();
+              }}
+              onFill={(filled) => {
+                for (const [key, value] of Object.entries(filled))
                   form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
-                // A map fill names the street and city too: look for them in the index.
-                const { streetNumber, streetAddress, city } = getValues();
-                setCriteria({ streetNumber, streetAddress, city });
+                look();
               }}
             />
           </div>

@@ -1,15 +1,22 @@
 import {
-  locationFormSchema,
+  kindHas,
+  locationFormSchemaFor,
   locationLabels,
   locationServerFields,
   locationValues,
-  coordinatesHint,
-  parseCoordinates,
+  matchRequest,
+  needsNoName,
+  notKept,
   toLocationRequest,
   toUpdateLocationRequest,
 } from './locationForm';
 import type { Location } from './api';
 import { serverFieldKey } from '../../components/form';
+import { locationKinds } from './sections/kind';
+import { looksSwapped, pastedPair, pointProblems, sourceText, typedPoint } from './sections/point';
+import { asIntersection, twoStreets } from './twoStreets';
+
+const locationFormSchema = locationFormSchemaFor({ needsNoName: false });
 
 const stored: Location = {
   id: '6f0c2f5e-0000-4000-8000-000000000001',
@@ -25,7 +32,10 @@ const stored: Location = {
   countryId: null,
   zip: '75074',
   aptSuite: null,
-  coordinates: '33.0198, -96.6989',
+  coordinates: '33.0198,-96.6989',
+  latitude: 33.0198,
+  longitude: -96.6989,
+  coordinateSource: 'Legacy',
   commonPlaceName: null,
   comments: 'Gate code with dispatch',
   address: null,
@@ -52,7 +62,8 @@ describe('location form', () => {
       streetNumber: 20,
       zip: 10,
       aptSuite: 50,
-      coordinates: 100,
+      county: 100,
+      placeDescription: 500,
       commonPlaceName: 250,
       comments: 500,
       address: 500,
@@ -71,21 +82,36 @@ describe('location form', () => {
     expect(locationFormSchema.safeParse({ ...shown, comments: `${shown.comments}x` }).success).toBe(false);
   });
 
-  it('round-trips a stored location: what the user did not touch goes back as loaded', () => {
+  it('round-trips a stored location: what the user did not touch goes back as loaded, every field of it', () => {
     const body = toLocationRequest(locationValues(stored), stored, () => false);
     expect(body).toEqual({
+      kind: 'Address',
       streetNumber: '4521',
       preDirectionId: stored.preDirectionId,
       streetAddress: 'Maple',
       streetTypeId: stored.streetTypeId,
       postDirectionId: null,
+      unitType: null,
       aptSuite: null,
+      crossPreDirectionId: null,
+      crossStreetName: null,
+      crossStreetTypeId: null,
+      crossPostDirectionId: null,
       city: 'Plano',
       stateId: stored.stateId,
       zip: '75074',
+      county: null,
       countryId: null,
-      commonPlaceName: null,
-      coordinates: '33.0198, -96.6989',
+      // Read from text before 1.12: taken back as that, for the same point only.
+      latitude: 33.0198,
+      longitude: -96.6989,
+      coordinateSource: 'Legacy',
+      coordinateAccuracyMeters: null,
+      geocodeQuality: null,
+      placeDescription: null,
+      placeNames: [],
+      premiseTypeCode: null,
+      floors: null,
       address: null,
       comments: 'Gate code with dispatch',
     });
@@ -126,41 +152,51 @@ describe('location form', () => {
     expect(body).toMatchObject({ streetAddress: 'Maple', zip: '75075' });
   });
 
-  it('sends neither the kind nor any field it does not show, so the server keeps them (1.12 PR 2)', () => {
-    // A location another client gave a county and a second name: a body with `kind` would replace the whole of it.
+  it('sends back what another client gave it, its other names and point source included', () => {
     const latest = {
       ...stored,
-      kind: 'Address',
+      kind: 'NamedPlace',
       county: 'Collin',
       unitType: 'STE',
       placeNames: ['City Hall', 'The Annex'],
+      premiseTypeCode: '11',
       floors: 3,
+      coordinateSource: 'Gps',
+      coordinateAccuracyMeters: 8,
     };
-    const save = toUpdateLocationRequest(
+    const body = toUpdateLocationRequest(
       { ...locationValues(latest), comments: 'Call first' },
       latest,
-      () => true,
+      (f) => f === 'comments',
       null,
     );
-    const create = toLocationRequest({ ...locationValues(), streetAddress: 'Main', city: 'Plano' });
-    for (const body of [save, create]) {
-      expect(Object.keys(body)).toEqual(expect.arrayContaining(['streetAddress', 'commonPlaceName']));
-      for (const field of [
-        'kind',
-        'crossPreDirectionId',
-        'crossStreetName',
-        'crossStreetTypeId',
-        'crossPostDirectionId',
-        'unitType',
-        'county',
-        'placeDescription',
-        'placeNames',
-        'premiseTypeCode',
-        'floors',
-      ]) {
-        expect(body).not.toHaveProperty(field);
-      }
-    }
+    expect(body).toMatchObject({
+      kind: 'NamedPlace',
+      county: 'Collin',
+      unitType: 'STE',
+      placeNames: ['City Hall', 'The Annex'],
+      premiseTypeCode: '11',
+      floors: 3,
+      coordinateSource: 'Gps',
+      coordinateAccuracyMeters: 8,
+      comments: 'Call first',
+      dismissUnreadCoordinates: false,
+    });
+  });
+
+  it('takes the names one a line, the place name first', () => {
+    const values = {
+      ...locationValues(stored),
+      commonPlaceName: 'Walgreens',
+      otherNames: 'Walgreens on Park\n\n Old drugstore ',
+    };
+    expect(toLocationRequest(values).placeNames).toEqual(['Walgreens', 'Walgreens on Park', 'Old drugstore']);
+    // Only the first was edited: the others are the newest read's.
+    const latest = { ...stored, placeNames: ['Walgreens', 'Eckerd'] };
+    expect(toLocationRequest(values, latest, (f) => f === 'commonPlaceName').placeNames).toEqual([
+      'Walgreens',
+      'Eckerd',
+    ]);
   });
 
   it('builds a new location from the values alone', () => {
@@ -175,7 +211,17 @@ describe('location form', () => {
       'StreetNumber',
       'Zip',
       'AptSuite',
+      'Kind',
+      'CrossStreetName',
+      'UnitType',
+      'County',
+      'Latitude',
+      'Longitude',
       'Coordinates',
+      'PlaceNames',
+      'PlaceDescription',
+      'PremiseTypeCode',
+      'Floors',
       'CommonPlaceName',
       'Comments',
       'Address',
@@ -187,24 +233,143 @@ describe('location form', () => {
   });
 });
 
-describe('coordinates', () => {
-  it('reads "latitude, longitude" in range and nothing else', () => {
-    expect(parseCoordinates('33.0198, -96.6989')).toEqual({ lat: 33.0198, lng: -96.6989 });
-    expect(parseCoordinates('33,-96')).toEqual({ lat: 33, lng: -96 });
-    expect(parseCoordinates('+33.0198, -96.')).toEqual({ lat: 33.0198, lng: -96 });
-    expect(parseCoordinates('91, 0')).toBeNull();
-    expect(parseCoordinates('behind the grain elevator')).toBeNull();
-    expect(parseCoordinates('')).toBeNull();
-    expect(parseCoordinates(null)).toBeNull();
+describe('the kinds of location', () => {
+  const refused = (values: Partial<ReturnType<typeof locationValues>>, nameless = false) =>
+    locationFormSchemaFor({ needsNoName: nameless })
+      .safeParse({ ...locationValues(), ...values })
+      .error?.issues.map((i) => i.path[0]);
+
+  it('asks for what each kind needs, as LocationRules.Check does', () => {
+    expect(refused({ kind: 'Address' })).toEqual(['streetAddress', 'city']);
+    expect(refused({ kind: 'Intersection' })).toEqual(['streetAddress', 'crossStreetName', 'city']);
+    expect(refused({ kind: 'NamedPlace' })).toEqual(['commonPlaceName', 'city']);
+    expect(refused({ kind: 'DescribedPlace' })).toEqual(['placeDescription', 'city']);
+    expect(refused({ kind: 'CoordinatesOnly' })).toEqual(['latitude']);
+    // A point stands in for the city where nobody knows it.
+    const point = { latitude: '33.0198', longitude: '-96.6989' };
+    expect(refused({ kind: 'DescribedPlace', placeDescription: 'Under the bridge', ...point })).toBeUndefined();
+    expect(refused({ kind: 'NamedPlace', commonPlaceName: 'Haggard Park', ...point })).toBeUndefined();
+    expect(refused({ kind: 'CoordinatesOnly', ...point })).toBeUndefined();
   });
 
-  it('has a hint for whatever the server would refuse, and none for a point', () => {
-    for (const taken of ['', '  ', '33.0198, -96.6989', '13.444, 144.794', '-14.271, -170.132', '0, -96.6989'])
-      expect(coordinatesHint(taken), taken).toBeUndefined();
-    expect(coordinatesHint('behind the grain elevator')).toMatch(/does not read/);
-    expect(coordinatesHint('-96.6989, 33.0198')).toMatch(/does not read/);
-    expect(coordinatesHint('-84.388, 33.749')).toMatch(/look swapped/);
-    expect(coordinatesHint('0, 0')).toMatch(/no position/);
-    expect(coordinatesHint('0.0000001, -0.0')).toMatch(/no position/);
+  it('does not ask for a name that a named place came without, and says nothing of why', () => {
+    const shown = { ...stored, kind: 'NamedPlace', placeNames: [], commonPlaceName: null };
+    expect(needsNoName(shown)).toBe(true);
+    expect(refused(locationValues(shown), true)).toBeUndefined();
+    expect(needsNoName({ ...shown, placeNames: ['City Hall'] })).toBe(false);
+    expect(needsNoName({ ...shown, kind: 'Address' })).toBe(false);
+    expect(needsNoName(undefined)).toBe(false);
+  });
+
+  it('leaves out of the save what the kind does not have, and says so before it', () => {
+    const values = { ...locationValues(stored), kind: 'Intersection' as const, crossStreetName: 'K', aptSuite: '4' };
+    expect(notKept(values)).toEqual(['Street #', 'Apt / suite']);
+    expect(toLocationRequest(values)).toMatchObject({
+      kind: 'Intersection',
+      streetNumber: null,
+      aptSuite: null,
+      address: null,
+      crossStreetName: 'K',
+    });
+    // Whatever is typed in a field that the kind lost stays in the form, and the next kind has it again.
+    expect(notKept({ ...values, kind: 'Address' })).toEqual(['Cross street name']);
+    for (const { id } of locationKinds) expect(kindHas(id, 'city'), id).toBe(true);
+  });
+
+  it('reads two streets typed in one box, and offers them as an intersection', () => {
+    for (const typed of ['15th St & K Ave', '15th St / K Ave', '15th St and K Ave', '15th St at K Ave'])
+      expect(twoStreets(typed), typed).toEqual(['15th St', 'K Ave']);
+    for (const typed of ['Main', 'Anderson', '15th St &', 'A & B & C']) expect(twoStreets(typed), typed).toBeNull();
+    const pick = (ids: string[]) => ids.map((value) => ({ id: value, value }));
+    const lists = { directions: pick(['N', 'E']), streetTypes: pick(['St', 'Ave']) };
+    expect(asIntersection({ ...locationValues(), streetAddress: 'E 15th St & K Ave' }, lists)).toMatchObject({
+      kind: 'Intersection',
+      preDirectionId: 'E',
+      streetAddress: '15th',
+      streetTypeId: 'St',
+      crossStreetName: 'K',
+      crossStreetTypeId: 'Ave',
+    });
+  });
+});
+
+describe('the point', () => {
+  const at = (latitude: string, longitude: string) => ({ latitude, longitude });
+
+  it('is two decimal numbers in range, or neither', () => {
+    expect(typedPoint(at('33.0198', ' -96.6989 '))).toEqual({ lat: 33.0198, lng: -96.6989 });
+    expect(pointProblems(at('', ' '))).toEqual([]);
+    for (const [bad, field] of [
+      [at('33.0198', ''), 'longitude'],
+      [at('', '-96.6989'), 'latitude'],
+      [at('33° 1.2', '-96.6989'), 'latitude'],
+      [at('1e1', '-96.6989'), 'latitude'],
+      [at('91', '0'), 'latitude'],
+      [at('33', '181'), 'longitude'],
+      [at('0', '-0.0'), 'latitude'],
+    ] as const) {
+      expect(pointProblems(bad).map((p) => p.field)).toEqual([field]);
+      expect(typedPoint(bad)).toBeUndefined();
+    }
+  });
+
+  it('is pasted as one text, and a swapped pair is noticed', () => {
+    expect(pastedPair(' 33.0198, -96.6989 ')).toEqual(at('33.0198', '-96.6989'));
+    for (const no of ['33.0198', '33.0198 -96', 'a, b', undefined]) expect(pastedPair(no)).toBeNull();
+    expect(looksSwapped(at('-84.388', '33.749'))).toBe(true);
+    expect(looksSwapped(at('13.444', '144.794'))).toBe(false);
+    expect(looksSwapped(at('33.0198', '-96.6989'))).toBe(false);
+  });
+
+  it('is sent with where it came from: the map while its numbers stand, typed once they are changed', () => {
+    const picked = {
+      ...locationValues(stored),
+      ...at('33.050000', '-96.700000'),
+      pointFrom: '33.05,-96.7',
+      pointSource: 'Geocoder',
+      pointQuality: 'Rooftop',
+    };
+    expect(toLocationRequest(picked, stored)).toMatchObject({
+      latitude: 33.05,
+      longitude: -96.7,
+      coordinateSource: 'Geocoder',
+      geocodeQuality: 'Rooftop',
+    });
+    expect(toLocationRequest({ ...picked, latitude: '33.06' }, stored)).toMatchObject({
+      latitude: 33.06,
+      coordinateSource: 'Typed',
+      geocodeQuality: null,
+    });
+    // The recorded point typed again is the recorded point.
+    expect(toLocationRequest({ ...picked, ...at('33.01980', '-96.6989') }, stored).coordinateSource).toBe('Legacy');
+    expect(toLocationRequest({ ...picked, ...at('', '') }, stored)).toMatchObject({
+      latitude: null,
+      longitude: null,
+      coordinateSource: null,
+    });
+    expect(sourceText('Geocoder', 'Interpolated', 30)).toBe(
+      'From an address search, estimated along the street, within 30 meters',
+    );
+  });
+});
+
+describe('what the index is asked for', () => {
+  const ask = (values: Partial<ReturnType<typeof locationValues>>) =>
+    matchRequest({ ...locationValues(), ...values }, 'x');
+
+  it('is nothing until the place can be told from others', () => {
+    expect(ask({ streetNumber: '100' })).toBeUndefined();
+    expect(ask({ streetAddress: 'Main' })).toBeUndefined();
+    expect(ask({ kind: 'Intersection', streetAddress: '15th', city: 'Plano' })).toBeUndefined();
+    expect(ask({ kind: 'NamedPlace', commonPlaceName: 'Haggard Park' })).toBeUndefined();
+    expect(ask({ kind: 'DescribedPlace', placeDescription: 'Under the bridge', city: 'Plano' })).toBeUndefined();
+    expect(ask({ kind: 'CoordinatesOnly', latitude: '33' })).toBeUndefined();
+    expect(ask({ streetAddress: 'Main', city: 'Plano' })).toMatchObject({
+      kind: 'Address',
+      streetAddress: 'Main',
+      city: 'Plano',
+      excludeLocationId: 'x',
+    });
+    expect(ask({ kind: 'CoordinatesOnly', latitude: '33', longitude: '-96' })).toMatchObject({ latitude: 33 });
   });
 });
