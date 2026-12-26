@@ -496,6 +496,10 @@ describe('lifting', () => {
       expect(await within(dialog).findByText('You can no longer open this incident.')).toBeInTheDocument();
       expect(within(dialog).getByText('Sensitive is lifted.')).toBeInTheDocument();
       expect(client.getQueryState(['incidents', 'detail', id])?.isInvalidated).toBe(false);
+      // The message is drawn a frame before focus returns to the dialog, and until then Escape never reaches it.
+      await waitFor(() =>
+        expect(within(dialog).getByRole('heading', { name: 'Who can open this incident' })).toHaveFocus(),
+      );
       await close();
       await waitFor(() => expect(client.getQueryState(['incidents', 'detail', id])?.isInvalidated).toBe(true));
     },
@@ -506,6 +510,10 @@ describe('the list', () => {
   const openList = async () => {
     const dialog = await opened('Who can open this');
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Change the list' }));
+    // The form moves the focus to its heading a frame later: typed before that, the text would lose it part way.
+    await waitFor(() =>
+      expect(within(dialog).getByRole('heading', { name: 'Who else can open this incident' })).toHaveFocus(),
+    );
     return dialog;
   };
 
