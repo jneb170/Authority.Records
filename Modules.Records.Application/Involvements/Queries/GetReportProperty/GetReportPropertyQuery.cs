@@ -181,7 +181,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
 
         // Victim pseudonyms (roadmap 1.27): an owner who is a victim with one in force, and their details in the text.
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
-        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken, asking: rows.Select(r => r.OwnerNameId))).For(incidents);
         if (screen.IsNothing)
             return rows;
         var vehicleOf = await VictimVehicles.OfPropertyAsync(_dbContext, itemIds, cancellationToken);

@@ -1089,7 +1089,13 @@ function FactsForm({
   // opened while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving
   // the screened remarks, or the missing owner, over the ones recorded, and the report's save meanwhile, by this user or
   // another, does not refuse it.
-  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  // Whether the owner came withheld is the opened entry's too: the form holds none then, and a later read that shows them
+  // (their name record was corrected) would have the save take them off the report.
+  const [opened] = useState(() => ({
+    facts: factsSnapshot(entry),
+    version: entry.incidentVersion ?? null,
+    ownerWithheld: entry.ownerWithheld ?? false,
+  }));
   const queryClient = useQueryClient();
   const { control, handleSubmit, formState } = form;
   // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: the form never had one.
@@ -1110,7 +1116,7 @@ function FactsForm({
         await saveReportFacts(
           incidentId,
           entry.involvementId,
-          toFacts(v, entry.propertyDescriptionCode),
+          toFacts(v, entry.propertyDescriptionCode, opened.ownerWithheld),
           now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
         );
         await onSaved();

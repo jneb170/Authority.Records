@@ -329,7 +329,14 @@ describe('IncidentVehiclesSection', () => {
     expect(callsOf('saveVehicleFacts')[0]).toEqual([
       'inc-1',
       'inv-1',
-      expect.objectContaining({ driverNameId: null, plateId: 'p1', noPlateSeen: false, isCommercial: true }),
+      expect.objectContaining({
+        driverNameId: null,
+        driverWithheld: true,
+        ownerWithheld: false,
+        plateId: 'p1',
+        noPlateSeen: false,
+        isCommercial: true,
+      }),
       'iv-1',
     ]);
   });
@@ -359,6 +366,8 @@ describe('IncidentVehiclesSection', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
     await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
     expect(callsOf('saveVehicleFacts')[0]?.[3]).toBe('iv-1');
+    // Nor does it take the driver off where only their name record changed, which leaves the version as it was.
+    expect(callsOf('saveVehicleFacts')[0]?.[2]).toMatchObject({ driverNameId: null, driverWithheld: true });
   });
 
   async function chooseByNumber(u: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {

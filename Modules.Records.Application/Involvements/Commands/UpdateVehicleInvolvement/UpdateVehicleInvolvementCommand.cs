@@ -83,23 +83,16 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
         // replaced are kept as recorded, or refused if changed.
         var submitted = request.Facts;
         if (vehicleHidden && submitted.PlateId is not null)
-            throw Withheld(nameof(submitted.PlateId), PseudonymScreens.VehicleWithheldMessage);
+            throw new ValidationException([new FluentValidation.Results.ValidationFailure(
+                $"{nameof(request.Facts)}.{nameof(submitted.PlateId)}", PseudonymScreens.VehicleWithheldMessage)]);
         if (keepsPlate)
             submitted = submitted with { PlateId = involvement.PlateId };
-        if (involvement.DriverNameId is { } driver && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, driver, cancellationToken))
-        {
-            if (submitted.DriverNameId is not null)
-                throw Withheld(nameof(submitted.DriverNameId), PseudonymScreens.LinkWithheldMessage);
-            submitted = submitted with { DriverNameId = driver };
-        }
-        if (involvement.OwnerNameId is { } owner && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
-        {
-            if (submitted.OwnerNameId is not null)
-                throw Withheld(nameof(submitted.OwnerNameId), PseudonymScreens.LinkWithheldMessage);
-            submitted = submitted with { OwnerNameId = owner };
-        }
         submitted = submitted with
         {
+            DriverNameId = await ScreenPseudonyms.PersonToSaveAsync(_dbContext, _currentUser, incidents, involvement.DriverNameId, submitted.DriverNameId,
+                submitted.DriverWithheld, $"{nameof(request.Facts)}.{nameof(submitted.DriverNameId)}", cancellationToken),
+            OwnerNameId = await ScreenPseudonyms.PersonToSaveAsync(_dbContext, _currentUser, incidents, involvement.OwnerNameId, submitted.OwnerNameId,
+                submitted.OwnerWithheld, $"{nameof(request.Facts)}.{nameof(submitted.OwnerNameId)}", cancellationToken),
             Damage = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Damage, submitted.Damage,
                 $"{nameof(request.Facts)}.{nameof(submitted.Damage)}", cancellationToken),
             Remarks = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Remarks, submitted.Remarks,
@@ -117,7 +110,4 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
                 other.ChangePlateSeen(plate, userId);
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
     }
-
-    private static ValidationException Withheld(string property, string message) =>
-        new([new FluentValidation.Results.ValidationFailure($"{nameof(UpdateVehicleInvolvementCommand.Facts)}.{property}", message)]);
 }

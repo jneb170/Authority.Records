@@ -224,10 +224,11 @@ internal static class EvidenceDispositionTermsCheck
     /// state's law asks for is taken only from an agency such a law applies to.
     /// </summary>
     /// <param name="current">The terms they replace: a value switched off since may stay.</param>
+    /// <param name="items">What the request is of (<see cref="EvidenceRecipients.RequireAsync"/>).</param>
     /// <returns>The terms, whom a return goes back to by the record a merge left; and their name as it is now, for the terms to keep.</returns>
     public static async Task<(EvidenceDispositionTerms Terms, string? RecipientName)> CheckedAsync(IApplicationDbContext db, ICurrentUserContext user,
         AgencySettings settings, Guid agencyId, Guid jurisdictionId, EvidenceDispositionKind kind,
-        EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, DateOnly today, CancellationToken cancellationToken)
+        EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, IEnumerable<EvidenceItem> items, DateOnly today, CancellationToken cancellationToken)
     {
         if (kind == EvidenceDispositionKind.Retain && terms.ReviewOn is null)
             terms = terms with { ReviewOn = today.AddYears(1) };
@@ -254,7 +255,7 @@ internal static class EvidenceDispositionTermsCheck
             throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
         if (terms.RecipientNameId is not { } nameId)
             return (terms, null);
-        var recipient = await EvidenceRecipients.RequireAsync(db, user, jurisdictionId, nameId, cancellationToken);
+        var recipient = await EvidenceRecipients.RequireAsync(db, user, jurisdictionId, nameId, items, cancellationToken);
         return (terms with { RecipientNameId = recipient.NameId }, recipient.Name);
     }
 }

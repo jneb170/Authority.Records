@@ -185,6 +185,9 @@ internal sealed class CaseReportBuilder(
         if (sections.Contains(PrintSections.Filings))
         {
             var filings = await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken);
+            // A filing keeps no copy of its defendant: they are asked about by their record, as the case page asks (CaseFilingPseudonyms.Shown).
+            var defendants = pseudonyms.IsNothing ? pseudonyms
+                : await p.PseudonymsAsync([s.IncidentId], cancellationToken, asking: (filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId));
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
             // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
             // to decide: the list leaves out one the printer may not see.
@@ -207,7 +210,7 @@ internal sealed class CaseReportBuilder(
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
-                        (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId)) ?? f.DefendantName ?? "Not shown")
+                        (defendants.VictimOf(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId))?.NameCell ?? f.DefendantName ?? "Not shown")
                             + (IsJuvenile(f.Id, f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),

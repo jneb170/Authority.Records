@@ -178,7 +178,8 @@ public sealed class GetCourtOrderClosesWithHandler(
     /// </summary>
     private async Task RecordShownAsync(IReadOnlyList<CourtOrderClosingReportDto> reports, CancellationToken cancellationToken)
     {
-        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, reports.Select(r => (Guid?)r.IncidentId), cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, reports.Select(r => (Guid?)r.IncidentId), cancellationToken,
+            asking: reports.SelectMany(r => r.OtherPeople ?? []).Select(p => (Guid?)p.NameId));
         foreach (var report in reports)
         {
             var scope = trail.OpenScope();

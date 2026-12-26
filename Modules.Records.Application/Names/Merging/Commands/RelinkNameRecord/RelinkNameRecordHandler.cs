@@ -292,7 +292,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     || await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.FromNameId, cancellationToken))
                     throw NotFound();
                 disposition.RequireSeesAll();
-                var recipient = await EvidenceRecipients.FindAsync(_db, _currentUser, jurisdictionId, target.Id, cancellationToken)
+                var recipient = await EvidenceRecipients.FindForAsync(_db, _currentUser, jurisdictionId, target.Id, disposition.Seen.Values, cancellationToken)
                     ?? throw new DomainException("name.link.target", "The name to move the record to was not found.");
                 var now = DateTime.UtcNow;
                 disposition.Request.RelinkRecipient(request.FromNameId, recipient.NameId, recipient.Name, reason,

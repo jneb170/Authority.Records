@@ -74,9 +74,7 @@ internal sealed record VictimVehicles(
     public static async Task<IReadOnlyList<(Guid NameId, Guid Person)>> DuplicatesAsync(
         IApplicationDbContext db, IReadOnlyList<KnownAs> people, CancellationToken cancellationToken)
     {
-        var known = people.SelectMany(p => p.Names.Where(n => !string.IsNullOrWhiteSpace(n.First))
-            .SelectMany(n => MatchNormalizer.NameForms(n.Last).Select(last => (p.Person, p.Births, Last: last, First: MatchNormalizer.Name(n.First)))))
-            .Where(n => n.First.Length > 0).ToList();
+        var known = Keys(people);
         if (known.Count == 0)
             return [];
         var lasts = known.Select(n => n.Last).Distinct().ToList();
@@ -85,11 +83,30 @@ internal sealed record VictimVehicles(
             .Where(k => k.NameType == NameTypes.Person && !k.IsUnidentified && lasts.Contains(k.LastNameKey) && k.FirstNameKey != null && firsts.Contains(k.FirstNameKey))
             .Select(k => new { k.NameId, k.LastNameKey, k.FirstNameKey, k.DateOfBirth }).ToListAsync(cancellationToken);
         return records.SelectMany(k => known
-                .Where(n => n.Last == k.LastNameKey && n.First == k.FirstNameKey
-                    && (k.DateOfBirth is not { } born || n.Births.Count == 0 || n.Births.Contains(born.Date)))
+                .Where(n => n.Last == k.LastNameKey && n.First == k.FirstNameKey && IsBorn(n.Births, k.DateOfBirth))
                 .Select(n => (k.NameId, n.Person)))
             .Distinct().ToList();
     }
+
+    /// <summary>As <see cref="DuplicatesAsync"/>, for the name records that reports made <paramref name="copies"/> of, by what each copy says.</summary>
+    public static IReadOnlyList<(Guid NameId, Guid Person)> DuplicatesAmong(
+        IReadOnlyList<KnownAs> people, IEnumerable<(Guid? NameId, string? Last, string? First, DateTime? Born)> copies)
+    {
+        var known = Keys(people).ToLookup(n => (n.Last, n.First));
+        return copies.Where(c => c.NameId is not null && !string.IsNullOrWhiteSpace(c.First))
+            .SelectMany(c => MatchNormalizer.NameForms(c.Last).SelectMany(last => known[(last, MatchNormalizer.Name(c.First))])
+                .Where(n => IsBorn(n.Births, c.Born)).Select(n => (c.NameId!.Value, n.Person)))
+            .Distinct().ToList();
+    }
+
+    /// <summary>The names of <paramref name="people"/> as the name index matches them: those with a first name, since a surname alone names nobody.</summary>
+    private static List<(Guid Person, IReadOnlySet<DateTime> Births, string Last, string First)> Keys(IReadOnlyList<KnownAs> people) =>
+        people.SelectMany(p => p.Names.Where(n => !string.IsNullOrWhiteSpace(n.First))
+            .SelectMany(n => MatchNormalizer.NameForms(n.Last).Select(last => (p.Person, p.Births, Last: last, First: MatchNormalizer.Name(n.First)))))
+            .Where(n => n.First.Length > 0).ToList();
+
+    /// <summary>The date of birth does not show somebody else.</summary>
+    private static bool IsBorn(IReadOnlySet<DateTime> births, DateTime? born) => born is not { } day || births.Count == 0 || births.Contains(day.Date);
 
     /// <summary>The vehicles of each victim in <paramref name="personOf"/>, which gives the person each name record stands for.</summary>
     public static async Task<IReadOnlyDictionary<Guid, VictimVehicles>> OfAsync(

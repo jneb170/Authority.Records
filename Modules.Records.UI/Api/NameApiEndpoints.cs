@@ -61,7 +61,7 @@ public static class NameApiEndpoints
         names.MapGet("/{id:guid}/last-report", GetLastReportAsync).Produces<NameLastReportDto>()
             .WithSummary("The newest report of your agency, among those you may open, that names the person or organization")
             .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there "
-                + "is no other (isVoided). lastReport is null when there is none, and never says whether one was left out: one you may not "
+                + "is no other (isVoided). lastReport is null when there is none to name, and never says whether one was left out: one you may not "
                 + "open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them "
                 + "only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as "
                 + "name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot "

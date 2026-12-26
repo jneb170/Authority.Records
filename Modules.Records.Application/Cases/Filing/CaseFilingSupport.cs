@@ -121,7 +121,7 @@ public static class CaseFilingSupport
 
         var pseudonyms = currentUser is null
             ? CaseFilingPseudonyms.Nothing
-            : await CaseFilingPseudonyms.LoadAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+            : await CaseFilingPseudonyms.LoadAsync(db, currentUser, caseRecord.IncidentId, cancellationToken, alsoAsking: defendantNameId);
         Task<bool> IsHiddenAsync(Guid nameId) => pseudonyms.HidesAsync(db, nameId, cancellationToken);
 
         // The defendant of the draft being changed stays, hidden from this caller: none sent keeps them, and any id is refused
