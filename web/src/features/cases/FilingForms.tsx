@@ -51,6 +51,7 @@ import {
   ownDefendant,
   shownName,
 } from './filingDefendants';
+import { filesText, someoneElseDownloads } from './filingFiles';
 import { addDays } from './performedAt';
 import styles from './caseScreen.module.css';
 
@@ -637,7 +638,7 @@ function ActFormBody({
     caseNumber: `Prosecutor's number, filing ${filing.number}`,
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
   const lead = {
-    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${data.disclosableCount} ${data.disclosableCount === 1 ? 'narrative or log entry' : 'narratives and log entries'} (struck entries included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
+    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${data.disclosableCount} ${data.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
     disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything not yet disclosed goes; nothing is held back.`,
     decide: 'What the prosecutor decided. A return can become a task for the investigator.',
     caseNumber: "The prosecutor's own case or cause number for this filing. Leave it empty to clear it.",
@@ -674,6 +675,15 @@ function ActFormBody({
           {blocked
             ? 'Your agency requires every item to be answered first: edit the draft.'
             : 'The packet will list them as not answered.'}
+        </StatusMessage>
+      )}
+      {(kind === 'file' || kind === 'disclose') && data.withheldFileCount > 0 && (
+        <StatusMessage
+          kind="warning"
+          title={`${filesText(data.withheldFileCount)} on this case may name a protected victim`}
+        >
+          {data.withheldFileCount === 1 ? 'It goes' : 'They go'} to the prosecutor like the rest, and your copy of the
+          packet leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
         </StatusMessage>
       )}
       <Form id={`${formId}-form`} label={title} onSubmit={(e) => void submit(e)} className={styles.stepForm}>
