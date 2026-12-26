@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -35,6 +36,7 @@ public sealed class SecondFactorHardeningTests : IDisposable
     private readonly RecordingAuthenticationService _auth = new();
     private readonly CapturingAuditWriter _audit = new();
     private readonly PhoneClock _clock = new() { Now = Start };
+    private readonly AfterASave _afterASave = new();
 
     public SecondFactorHardeningTests()
     {
@@ -42,7 +44,7 @@ public sealed class SecondFactorHardeningTests : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddHttpContextAccessor();
-        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection).AddInterceptors(_afterASave));
         services.AddKeyedSingleton<TimeProvider>(RecordsAuthenticatorTokenProvider.ClockKey, _clock);
         services.AddRecordsIdentity();
         services.AddSingleton<IAuditWriter>(_audit);
@@ -216,6 +218,41 @@ public sealed class SecondFactorHardeningTests : IDisposable
     }
 
     [Fact]
+    public async Task A_used_code_checked_while_the_key_is_replaced_is_refused()
+    {
+        var key = await EnrolledAsync();
+        var code = Totp.Code(key, Start);
+        Assert.True((await SignInAsync(code)).Succeeded);
+        _auth.Clear();
+        await PasswordStepAsync();
+
+        // The key is replaced, and its last step forgotten, once this request has read the old key and before it stores the step.
+        _clock.Meanwhile = () => EnrolAsync();
+        Assert.False((await CodeStepAsync(code)).Succeeded);
+
+        Assert.Null(_clock.Meanwhile);
+        Assert.Null(_auth.Principal(IdentityConstants.ApplicationScheme));
+        Assert.Null((await StoredAsync()).LastAuthenticatorStep);
+        Assert.Equal("Sign-in refused: the code was right, but the account changed while it was checked.", _audit.Entries[^1].Message);
+    }
+
+    [Fact]
+    public async Task A_reset_that_fails_leaves_the_used_code_used()
+    {
+        var key = await EnrolledAsync();
+        using var early = _provider.CreateScope();
+        var (earlyUsers, earlyUser) = await LoadAsync(early);
+        Assert.True((await SignInAsync(Totp.Code(key, Start))).Succeeded);
+        await RecoveryCodeAsync();
+
+        // The account was saved since it was read, so Identity refuses the reset.
+        Assert.False((await earlyUsers.ResetAuthenticatorKeyAsync(earlyUser)).Succeeded);
+
+        Assert.Equal(StepAt(Start), (await StoredAsync()).LastAuthenticatorStep);
+        Assert.False((await SignInAsync(Totp.Code(key, Start))).Succeeded);
+    }
+
+    [Fact]
     public async Task A_step_ahead_of_the_servers_clock_refuses_codes_until_a_new_authenticator()
     {
         // The server's clock ran an hour ahead, then was put right.
@@ -303,6 +340,29 @@ public sealed class SecondFactorHardeningTests : IDisposable
         await SetActiveAsync(true);
         await PasswordStepAsync();
         Assert.True((await RecoverAsync(code)).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_right_recovery_code_refused_because_the_account_changed_is_not_recorded_as_wrong()
+    {
+        await EnrolledAsync();
+        var code = await RecoveryCodeAsync();
+        await PasswordStepAsync();
+        await RecoverAsync("WRONG-CODE0");
+
+        // Another save (somebody's wrong password for the account) lands between the code's use and the count starting again,
+        // which Identity then refuses.
+        _afterASave.Then = async () =>
+        {
+            using var scope = _provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.ConcurrencyStamp, "saved meanwhile"));
+        };
+        Assert.False((await RecoverAsync(code)).Succeeded);
+
+        Assert.Null(_afterASave.Then);
+        Assert.Null(_auth.Principal(IdentityConstants.ApplicationScheme));
+        Assert.Equal("Sign-in refused: the code was right, but the account changed while it was checked.", _audit.Entries[^1].Message);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -433,7 +493,35 @@ public sealed class SecondFactorHardeningTests : IDisposable
     {
         public DateTimeOffset Now { get; set; }
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        /// <summary>What another request does, once, at the moment a code is checked: its key was read, its step is not stored.</summary>
+        public Func<Task>? Meanwhile { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Meanwhile is { } other)
+            {
+                Meanwhile = null;
+                Task.Run(other).GetAwaiter().GetResult();
+            }
+            return Now;
+        }
+    }
+
+    /// <summary>What another request does, once, right after the next save.</summary>
+    private sealed class AfterASave : SaveChangesInterceptor
+    {
+        public Func<Task>? Then { get; set; }
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (Then is { } other)
+            {
+                Then = null;
+                await other();
+            }
+            return result;
+        }
     }
 
     /// <summary>Keeps the last ticket signed in per scheme, standing in for the browser's cookies.</summary>

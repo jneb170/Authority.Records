@@ -346,8 +346,8 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      Five wrong passwords, authenticator codes or recovery codes lock the account until an administrator releases it. A
-      host setting can loosen the limit.
+      Five wrong passwords, authenticator codes or recovery codes lock the account until an administrator releases it.
+      Wrong ones sent at the same moment can count as one, and a host setting can loosen the limit.
     closed_by: [1.5 PR 7a]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
@@ -1378,7 +1378,13 @@ controls:
     title: Feedback is obscured while signing in
     cloud: both
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      Passwords are masked. The authenticator code and the recovery code are shown as they are typed, which gives nothing
+      away once the code is accepted, since each works a single time. One that was refused with a wrong password, or by a
+      locked account, was not used: an authenticator code then works for another minute or so, a recovery code until it is
+      used or replaced.
+    closed_by: [unplanned]
     evidence:
       - code: Modules.Records.UI/Pages/Account/Login.cshtml#type="password"
       - test: SecondFactorHardeningTests.A_code_signs_in_once
@@ -1658,7 +1664,7 @@ controls:
     cloud: both
     hands: [application]
     status: partly
-    stops_at: A host setting can raise the limit.
+    stops_at: A host setting can raise the limit, and wrong tries sent at the same moment can count as one.
     closed_by: [1.5 PR 7a]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt

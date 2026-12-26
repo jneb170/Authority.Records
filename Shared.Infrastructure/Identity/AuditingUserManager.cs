@@ -75,8 +75,9 @@ public sealed class AuditingUserManager(
     /// <summary>
     /// A new authenticator key's codes were never used, so the last step used goes with the key it was a code of (roadmap 1.5
     /// PR 5a, <see cref="RecordsAuthenticatorTokenProvider"/>): the new app's first code works at once, and an administrator's
-    /// reset is a way back for an account whose stored step is ahead of the server's clock. After the save, and only the step
-    /// read before it, so no code is ever accepted twice.
+    /// reset is a way back for an account whose stored step is ahead of the server's clock. After the save, so a reset that fails
+    /// leaves used codes used, and only the step read before it, so a code of the new key accepted meanwhile stays used. A code
+    /// of the old key still being checked is refused by the security stamp the reset changes.
     /// </summary>
     public override async Task<IdentityResult> ResetAuthenticatorKeyAsync(ApplicationUser user)
     {
@@ -85,6 +86,15 @@ public sealed class AuditingUserManager(
         var result = await base.ResetAuthenticatorKeyAsync(user);
         if (result.Succeeded && before is { } step)
             await RecordsAuthenticatorTokenProvider.ForgetStepAsync(accounts, user.Id, step);
+        return result;
+    }
+
+    /// <summary>A right recovery code is told to whoever watches (<see cref="RecordsAuthenticatorTokenProvider.Watch"/>).</summary>
+    public override async Task<IdentityResult> RedeemTwoFactorRecoveryCodeAsync(ApplicationUser user, string code)
+    {
+        var result = await base.RedeemTwoFactorRecoveryCodeAsync(user, code);
+        if (result.Succeeded)
+            RecordsAuthenticatorTokenProvider.NoteRecoveryCodeRight();
         return result;
     }
 

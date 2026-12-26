@@ -24,6 +24,8 @@ namespace Shared.Infrastructure.Identity;
 /// <b>Of requests with one code at once, one is accepted.</b> The step is stored by one conditional update, which the database
 /// decides on the row: whoever updates no row is refused. The column is written nowhere else (EF Core leaves it out of every
 /// save, <see cref="AuthDbContext"/>), so an account read before a code was used and saved after it cannot put the old step back.
+/// The update also asks for the security stamp the account was read with, which a new key changes: a code checked against the
+/// old key while the key is replaced, and its last step forgotten, is refused.
 /// </para>
 /// </remarks>
 public sealed class RecordsAuthenticatorTokenProvider(
@@ -53,8 +55,10 @@ public sealed class RecordsAuthenticatorTokenProvider(
         /// <summary>The code was right for a step in the window, but that step or a later one was used already.</summary>
         public bool AlreadyUsed { get; internal set; }
 
-        /// <summary>The code was accepted, and is spent.</summary>
-        public bool Accepted { get; internal set; }
+        /// <summary>
+        /// The code, or the recovery code, was right and not used before: accepted, unless the account changed at that moment.
+        /// </summary>
+        public bool Right { get; internal set; }
 
         public void Dispose() => Watching.Value = _outer;
     }
@@ -65,6 +69,13 @@ public sealed class RecordsAuthenticatorTokenProvider(
         var check = new CodeCheck();
         Watching.Value = check;
         return check;
+    }
+
+    /// <summary>A recovery code was right, and is spent (<see cref="AuditingUserManager"/>).</summary>
+    internal static void NoteRecoveryCodeRight()
+    {
+        if (Watching.Value is { } check)
+            check.Right = true;
     }
 
     public override async Task<bool> ValidateAsync(string purpose, string token, UserManager<ApplicationUser> manager, ApplicationUser user)
@@ -91,26 +102,20 @@ public sealed class RecordsAuthenticatorTokenProvider(
             return false;
 
         var stored = await accounts.Users
-            .Where(u => u.Id == user.Id && (u.LastAuthenticatorStep == null || u.LastAuthenticatorStep < accepted))
+            .Where(u => u.Id == user.Id && u.SecurityStamp == user.SecurityStamp
+                && (u.LastAuthenticatorStep == null || u.LastAuthenticatorStep < accepted))
             .ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)accepted));
-        var check = Watching.Value;
-        if (stored == 1)
-        {
-            if (check is not null)
-                check.Accepted = true;
-            return true;
-        }
-
-        if (check is not null)
-            check.AlreadyUsed = true;
+        var last = stored == 1 ? accepted : await LastStepAsync(accounts, user.Id);
+        if (Watching.Value is { } check)
+            (check.AlreadyUsed, check.Right) = (stored == 0 && last >= accepted, stored == 1 || last is null || last < accepted);
 
         // Refused by a step still to come: the server's clock was ahead when that code was accepted, and has been put right.
-        if (await LastStepAsync(accounts, user.Id) is { } last && last > now + Window)
+        if (last > now + Window)
         {
             logger.LogWarning("User {UserId}'s last authenticator code was accepted at a time this server's clock has not reached, " +
                 "so their codes are refused until it does. A recovery code still works, and so does a new authenticator.", user.Id);
         }
-        return false;
+        return stored == 1;
     }
 
     /// <summary>The step of the last code <paramref name="userId"/> used, as the database holds it; null when none was.</summary>

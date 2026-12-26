@@ -725,8 +725,8 @@ public sealed class AuditingSignInManager(
     /// </summary>
     private static string WhyRefused(RecordsAuthenticatorTokenProvider.CodeCheck check, string wrong) =>
         check.AlreadyUsed ? "the authenticator code, or a later one, had already been used"
-        // Accepted, and so spent, but another request changed the account before this sign-in was done with it.
-        : check.Accepted ? "the code was right, but the account changed while it was checked"
+        // Another request changed the account before this sign-in was done with it (a new authenticator, or a count of tries).
+        : check.Right ? "the code was right, but the account changed while it was checked"
         : wrong;
 
     private Task RecordRefusalAsync(ApplicationUser user, SignInResult result, bool wasLockedOut, string step, string wrong)
