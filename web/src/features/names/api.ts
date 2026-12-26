@@ -53,6 +53,7 @@ export const nameKeys = {
   list: (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
     ['names', 'list', params, dobFrom, dobTo] as const,
   detail: (id: string) => ['names', 'detail', id] as const,
+  lastReport: (id: string) => ['names', 'last-report', id] as const,
   /** Set once this screen deleted the name (`markNameDeleted`); never fetched. */
   deleted: (id: string) => ['names', 'deleted', id] as const,
 };
@@ -200,6 +201,17 @@ export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
     queryFn: ({ signal }) => readName(id, signal),
+  });
+
+/**
+ * The newest report of the user's agency that names the person or organization, among those the user may open (GET
+ * /names/{id}/last-report, which needs records.read too).
+ */
+export const nameLastReportQuery = (id: string) =>
+  queryOptions({
+    queryKey: nameKeys.lastReport(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/names/{id}/last-report', { signal, params: { path: { id } } })),
   });
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];

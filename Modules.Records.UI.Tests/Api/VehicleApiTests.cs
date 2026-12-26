@@ -436,6 +436,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var all = await JsonAsync(await officer.GetAsync($"/api/v1/vehicles/{id}/reports"));
         Assert.Single(all.GetProperty("involvements").EnumerateArray());
         Assert.Empty(all.GetProperty("withheldReportTypes").EnumerateArray());
+        Assert.Equal(incident, all.GetProperty("lastReport").GetProperty("reportId").GetGuid());
 
         // Reports and property readable, arrests not: the reader's agency's incident is listed, and arrests are named as
         // withheld.
@@ -460,6 +461,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var none = await JsonAsync(await neither.GetAsync($"/api/v1/vehicles/{id}/reports"));
         Assert.Equal(JsonValueKind.Null, none.GetProperty("involvements").ValueKind);
         Assert.Equal(JsonValueKind.Null, none.GetProperty("propertyInvolvements").ValueKind);
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("lastReport").ValueKind);
         Assert.Equal(["Incident", "Arrest", "Citation"], none.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
 
         // Without property.read too, but with citation.read: the citations come through their links, so they are not withheld.

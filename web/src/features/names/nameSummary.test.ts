@@ -1,5 +1,6 @@
 // The words of a name's header (roadmap 4.13 PR 3): each cell for what the server gave, and for what it did not.
 import type { Location } from '../../api/lookups';
+import type { LastReport, ReportsRead } from '../../components/reportWords';
 import type { Read, Source } from '../../components/sourceState';
 import type { Name } from './api';
 import { nameSummary, type NameWords } from './nameSummary';
@@ -33,6 +34,17 @@ const person = (over: object = {}) =>
 const organization = (over: object = {}) =>
   person({ nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null, dateOfBirth: null, ...over });
 
+const report: LastReport = {
+  reportType: 'Incident',
+  reportId: 'i1',
+  recordNumber: 100,
+  reportNumber: '26-004583',
+  date: '2026-11-20',
+  isVoided: false,
+};
+const onReports = (lastReport: LastReport | null, withheldReportTypes: string[] = []): Read<ReportsRead> =>
+  read({ lastReport, withheldReportTypes });
+
 const say = (name = person(), over: Partial<NameWords> = {}) =>
   nameSummary(name, {
     title: 'Carter, Marcus',
@@ -41,6 +53,10 @@ const say = (name = person(), over: Partial<NameWords> = {}) =>
     today: '2026-12-24',
     when: (utc) => `at ${utc.slice(0, 10)}`,
     photo: undefined,
+    reports: onReports(null),
+    canReadProperty: true,
+    canReadVehicles: true,
+    switchedOffModules: ['citations'],
     address: home,
     ...over,
   });
@@ -116,14 +132,64 @@ describe('a name’s header', () => {
     expect(cell('What', organization())).toMatchObject({ lines: ['No phone number recorded'], muted: true });
   });
 
-  it('says when the name was first recorded, and last changed if it was', () => {
+  it('says when they were last on a report the user can open, and when the name was first recorded', () => {
+    expect(cell('When', person(), { reports: onReports(report) })).toEqual({
+      label: 'When',
+      lines: ['Nov 20, 2026'],
+      notes: ['Last on a report you can open: Incident 26-004583', 'First recorded in the index at 2026-01-01'],
+    });
+    expect(cell('When', person(), { reports: onReports({ ...report, isVoided: true }) })).toMatchObject({
+      notes: [
+        'Last on a report you can open: Incident 26-004583 (voided)',
+        'First recorded in the index at 2026-01-01',
+      ],
+    });
+    // A type the role cannot read is not a hint that the date is not the last: the line says "you can open" already.
+    expect(cell('When', person(), { reports: onReports({ ...report, reportNumber: null }, ['Arrest']) })).toMatchObject(
+      { notes: ['Last on a report you can open: Incident 100', 'First recorded in the index at 2026-01-01'] },
+    );
+  });
+
+  it('says when the name was first recorded, and last changed if it was, without a report to name', () => {
     expect(cell('When')).toMatchObject({
       lines: ['at 2026-01-01'],
-      notes: ['First recorded in the index', 'Last changed at 2026-01-02'],
+      notes: ['First recorded in the index', 'Last changed at 2026-01-02', 'No report listed'],
     });
     expect(cell('When', person({ updatedAtUtc: '2026-01-01T12:00:00' }))).toMatchObject({
-      notes: ['First recorded in the index'],
+      notes: ['First recorded in the index', 'No report listed'],
     });
+  });
+
+  it('says why it names no report where it was not told, and nothing that hints at a hidden one', () => {
+    const notes = (reports: Source<ReportsRead>) => {
+      const when = cell('When', person({ updatedAtUtc: '2026-01-01T12:00:00' }), { reports });
+      return when && 'notes' in when ? when.notes?.slice(1) : undefined;
+    };
+    expect(notes({ status: 'notAllowed' })).toEqual(['Your role cannot read reports']);
+    expect(notes({ status: 'failed' })).toEqual(['Your agency’s reports could not be read']);
+    expect(notes({ status: 'notRead' })).toEqual([]);
+    expect(cell('When', person(), { reports: { status: 'loading' } })).toEqual({ label: 'When', loading: true });
+    const arrests = 'Arrests are withheld: your roles cannot read them.';
+    expect(notes(onReports(null, ['Arrest']))).toEqual(['No report listed', arrests]);
+    // Nothing was looked at: not "no report listed".
+    expect(notes(onReports(null, ['Incident', 'Arrest', 'Citation']))).toEqual([
+      'Incidents and arrests are withheld: your roles cannot read them. Citations are switched off for this agency.',
+    ]);
+  });
+
+  it('says that the role cannot read a part of a report that can name them, only where there is no report to name', () => {
+    const reader = (canReadProperty: boolean, canReadVehicles: boolean, reports = onReports(null)) => {
+      const when = cell('When', person({ updatedAtUtc: '2026-01-01T12:00:00' }), {
+        canReadProperty,
+        canReadVehicles,
+        reports,
+      });
+      return when && 'notes' in when ? when.notes?.slice(1) : undefined;
+    };
+    expect(reader(false, true)).toEqual(['No report listed', 'Your role cannot read property on reports']);
+    expect(reader(false, false)).toEqual(['No report listed', 'Your role cannot read property or vehicles on reports']);
+    expect(reader(false, false, onReports(report))).toEqual(['First recorded in the index at 2026-01-01']);
+    expect(reader(false, false, onReports(null, ['Incident', 'Arrest', 'Citation']))).toHaveLength(1);
   });
 
   it('says where, or why it cannot', () => {

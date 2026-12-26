@@ -130,6 +130,8 @@ vi.mock('./merges/mergesApi', async (original) => ({
 // The photos and what was read, for the header (roadmap 4.13): each is asked for once, whoever shows it.
 let photos: unknown[] = [];
 let reads: string[] = [];
+/** The newest report that names them (GET /names/{id}/last-report). */
+let lastReport: unknown = null;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
@@ -144,6 +146,13 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       reads.push('photos');
       return Promise.resolve(photos);
+    },
+  }),
+  nameLastReportQuery: (id: string) => ({
+    queryKey: ['names', 'last-report', id],
+    queryFn: () => {
+      reads.push('last report');
+      return Promise.resolve({ lastReport, withheldReportTypes: [] });
     },
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
@@ -197,12 +206,21 @@ describe('the header (roadmap 4.13)', () => {
   afterEach(() => {
     user.permissions = allPermissions;
     photos = [];
+    lastReport = null;
   });
   const cells = (container: HTMLElement) => container.querySelector('[data-record-summary]') as HTMLElement;
 
   it('says who, what, when and where, from the reads of the cards below, and passes axe', async () => {
     user.permissions = [...allPermissions, 'location.read'];
     photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
+    lastReport = {
+      reportType: 'Incident',
+      reportId: 'i',
+      recordNumber: 100,
+      reportNumber: '26-004583',
+      date: '2026-11-20',
+      isVoided: false,
+    };
     const { container } = show({ ...base, primaryLocationId: home, heightInches: 71 } as Name);
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Person No. 10000 Carter, Marcus' }),
@@ -219,17 +237,20 @@ describe('the header (roadmap 4.13)', () => {
     expect(
       await within(cells(container)).findByRole('img', { name: 'Primary photo of Carter, Marcus' }),
     ).toHaveAttribute('src', '/mugshots/p');
-    expect([...reads].sort()).toEqual(['address', 'photos']);
+    expect(await within(cells(container)).findByText('Nov 20, 2026')).toBeInTheDocument();
+    expect(cells(container)).toHaveTextContent('Last on a report you can open: Incident 26-004583');
+    expect([...reads].sort()).toEqual(['address', 'last report', 'photos']);
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('says that a role cannot read locations, and shows no photo the Photos card withholds', async () => {
+  it('says that a role cannot read locations or reports, and shows no photo the Photos card withholds', async () => {
     user.permissions = allPermissions.filter((p) => p !== 'records.read');
     photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
     const { container } = show({ ...base, primaryLocationId: home, primaryMugshotUrl: '/mugshots/p' } as Name);
     await screen.findByRole('heading', { level: 1 });
     expect(cells(container)).toHaveTextContent('Your role cannot read locations');
     expect(within(cells(container)).queryByRole('img')).toBeNull();
+    expect(cells(container)).toHaveTextContent('Your role cannot read reports');
     expect(screen.getAllByText('Your role cannot read locations')).toHaveLength(2);
     expect(reads).toEqual([]);
   });
