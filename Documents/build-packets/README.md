@@ -244,7 +244,7 @@ Counts are packets whose "Files" list names the file.
 | Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 30 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 6, 7, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 4 | 1.5 PR 6b, 8; 1.3R PR 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) |
 | `web/openapi/v1.json` | 46 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) |
-| `Modules.Records.UI/Api/ApiContracts.cs` | 26 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25; 1.5 PR 7a |
+| `Modules.Records.UI/Api/ApiContracts.cs` | 26 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25 |
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it). 1.6 PR 4 (4b) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
@@ -360,7 +360,6 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
 | [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
-| [1.5-pr7a](1.5-pr7a.md) | sign-in throttling and host settings | M | Opus `xhigh` |  | nothing unmerged (best after 3a and 6b) |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
 

@@ -107,6 +107,8 @@ builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
 
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();
+// Roadmap 1.5 PR 7a (D17): one audit row for each address and minute whose sign-in tries were refused. In the host that serves sign-in.
+builder.Services.AddHostedService<SignInThrottleRecorder>();
 
 // #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
 // before those columns existed, in each agency's current zone. It runs in the background once the app has
@@ -261,6 +263,11 @@ foreach (var problem in app.Services.GetRequiredService<Microsoft.Extensions.Opt
 {
     app.Logger.LogWarning("{Problem}", problem);
 }
+// Roadmap 1.5 PR 7a (D18): so is each sign-in setting looser than the CJIS Security Policy. A warning, not critical: CI runs with some.
+foreach (var looser in SignInHostSettings.LooserThanPolicy(app.Services))
+{
+    app.Logger.LogWarning("Below the CJIS Security Policy: {Setting}", looser);
+}
 
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
 app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -313,7 +320,8 @@ app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), pe
 });
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
-// Only endpoints that name a policy (the API's sign-in, and the search's two at once per user) are limited.
+// Only endpoints that name a policy (such as the search's two at once per user) are limited here. Sign-in, unlock and set-password count
+// wrong tries themselves, pages and API alike (SignInThrottle, roadmap 1.5 PR 7a).
 app.UseRateLimiter();
 app.UseAntiforgery();
 
@@ -512,6 +520,11 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
         // The host disposes the database contexts the history writes through: wait (briefly) for it to see the stop and finish its step.
         app.Lifetime.ApplicationStopping.Register(() => history?.Wait(TimeSpan.FromSeconds(20)));
     }
+}
+else
+{
+    // Roadmap 1.5 PR 7a (D16): with the demo off, accounts and sessions left from when it was on have no exemption.
+    await DemoSeeder.RetireAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"));
 }
 
 app.Run();

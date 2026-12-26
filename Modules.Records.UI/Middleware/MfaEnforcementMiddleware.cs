@@ -15,8 +15,10 @@ namespace Modules.Records.UI.Middleware;
 /// (<c>mfa-required</c>), whatever its method.
 /// </summary>
 /// <remarks>
-/// Demo accounts are exempt: their sign-in is public by design, and a second factor on a shared
-/// account would lock every other visitor out. Runs after authentication, before authorization.
+/// Demo accounts are exempt while the server runs the demo (<c>Demo:Enabled</c>; roadmap 1.5, D16): their sign-in is
+/// public by design, and a second factor on a shared account would lock every other visitor out. <c>RequireMfa=false</c>
+/// excuses only a browser on this machine (<see cref="SignInHostSettings.RequiresSecondFactor"/>, D18). Runs after
+/// authentication, before authorization.
 /// </remarks>
 public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<SignInSecurityOptions> options, IConfiguration configuration)
 {
@@ -35,6 +37,7 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
         "/error",
     ];
 
+    private readonly bool _demoEnabled = Demo.DemoSignIn.IsOffered(configuration);
     private readonly string _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
 
     public Task InvokeAsync(HttpContext context)
@@ -64,13 +67,11 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
 
     private bool MustEnroll(HttpContext context)
     {
-        if (!options.Value.RequireMfa)
-            return false;
-
         var user = context.User;
         if (user.Identity?.IsAuthenticated != true
             || SignInSecurityOptions.IsMultiFactorSession(user)
-            || DemoUserMatching.IsDemoPrincipal(user, _demoEmail))
+            || DemoUserMatching.IsExemptAsDemo(user, _demoEnabled, _demoEmail)
+            || !SignInHostSettings.RequiresSecondFactor(context, options.Value))
             return false;
 
         // Stylesheets, scripts and images are public (anonymous visitors get them too) and the

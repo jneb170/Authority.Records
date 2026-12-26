@@ -17,7 +17,7 @@ public class SystemsApiHost : ApiTestHost
     public const int RefusedPerMinute = 6;
     public const int RequestsPerMinute = 12;
 
-    private const string AddressHeader = "X-Test-Client-Address";
+    internal const string AddressHeader = "X-Test-Client-Address";
     private int _addresses;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -73,7 +73,8 @@ public class SystemsApiHost : ApiTestHost
         return id;
     }
 
-    private sealed class ClientAddress : IStartupFilter
+    /// <summary>Gives a request the client address its <see cref="AddressHeader"/> names.</summary>
+    internal sealed class ClientAddress : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
