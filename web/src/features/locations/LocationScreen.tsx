@@ -117,8 +117,9 @@ function LocationEditor({
   );
 
   const editing = lock.mode === 'editing';
-  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. */
-  const [verifying, setVerifying] = useState(false);
+  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. Of one location: this editor is not remounted for another. */
+  const [verifyingId, setVerifyingId] = useState<string>();
+  const verifying = verifyingId === location.id;
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -467,7 +468,9 @@ function LocationEditor({
         // Not beside an edit: what is confirmed is the record as it was read, and a save that moves the place takes it back.
         canVerify={canModify && !editing && lock.mode !== 'acquiring' && !heldByOther && !unsaved}
         isVerifying={verifying}
-        onVerifying={setVerifying}
+        onVerifying={(isVerifying) =>
+          setVerifyingId((id) => (isVerifying ? location.id : id === location.id ? undefined : id))
+        }
       />
 
       <LockBanner
@@ -565,7 +568,7 @@ function LocationEditor({
             <Button
               variant="danger"
               className={styles.asideAction}
-              isDisabled={deleting || saving}
+              isDisabled={deleting || saving || verifying}
               onPress={() => setConfirmDelete(true)}
             >
               <Trash2 aria-hidden="true" />

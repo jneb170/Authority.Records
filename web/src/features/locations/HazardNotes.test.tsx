@@ -19,7 +19,7 @@ vi.mock('../../auth/session', () => ({
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
 }));
 const { HazardNotes } = await import('./HazardNotes');
-const { locationLockRoutes } = await import('./api');
+const { locationLockRoutes, writesWithoutLock } = await import('./api');
 
 const note = (over: Partial<PremiseNote>) =>
   ({
@@ -242,7 +242,8 @@ it('asks for a citation by its record number, and says that it is not the number
 });
 
 it('a note is written while the place is edited without renewing its lock', () => {
-  const { writesWithoutLock } = locationLockRoutes('loc');
   expect(['/premise-notes', '/premise-notes/n1'].map(writesWithoutLock)).toEqual([true, true]);
+  // The same function each time: the lock's hold is dropped and taken again whenever it changes.
+  expect(locationLockRoutes('loc').writesWithoutLock).toBe(writesWithoutLock);
   expect(['', '/verify', '/premise-notes-x'].map(writesWithoutLock)).toEqual([false, false, false]);
 });

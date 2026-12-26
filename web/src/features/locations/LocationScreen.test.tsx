@@ -464,8 +464,27 @@ describe('LocationScreen', () => {
     expect(saveLocation).toHaveBeenCalledTimes(1);
   });
 
-  // The order only: that the delete also waits for the lock's hold on other writes to end (an effect cleanup, which
-  // act() flushes here before any await resumes) is the e2e test's, 'deleting a location returns to the list'.
+  it('another location opened while one is verified can be edited at once', async () => {
+    verifyLocation.mockReturnValue(new Promise<void>(() => {}));
+    const events = userEvent.setup();
+    record = base;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (id: string) => (
+      <QueryClientProvider client={client}>
+        <LocationScreen id={id} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(base.id));
+    await events.click(await screen.findByRole('button', { name: 'Verify' }));
+    const other = { ...base, id: '22222222-2222-4222-8222-222222222222', recordNumber: 5001 };
+    client.setQueryData(['locations', 'detail', other.id], other);
+    record = other;
+    rerender(page(other.id));
+    expect(await screen.findByText('Location · #5001')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeEnabled();
+  });
+
   it('starts no edit while Verify holds the lock, which it lets go at its end', async () => {
     let finish = () => {};
     verifyLocation.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
@@ -473,6 +492,7 @@ describe('LocationScreen', () => {
     show(base);
     await events.click(await screen.findByRole('button', { name: 'Verify' }));
     expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Delete/ })).toBeDisabled();
     await events.keyboard('{Alt>}m{/Alt}');
     expect(steps).toEqual([]);
     finish();
@@ -482,6 +502,8 @@ describe('LocationScreen', () => {
     expect(screen.queryByRole('button', { name: /^Verify/ })).not.toBeInTheDocument();
   });
 
+  // The order only: that the delete also waits for the lock's hold on other writes to end (an effect cleanup, which
+  // act() flushes here before any await resumes) is the e2e test's, 'deleting a location returns to the list'.
   it('deletes while editing only once the lock is released, then leaves for the list', async () => {
     show(base);
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

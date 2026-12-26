@@ -63,11 +63,16 @@ export function stageAdd(staged: StagedCharges, charge: Charge, linked: readonly
   return { ...staged, add: [...staged.add, charge] };
 }
 
-/** Removes a charge: a staged one is dropped, a linked one is staged for removal. */
-export function stageRemove(staged: StagedCharges, chargeId: string): StagedCharges {
-  if (staged.add.some((c) => c.id === chargeId)) return { ...staged, add: staged.add.filter((c) => c.id !== chargeId) };
-  if (staged.remove.includes(chargeId)) return staged;
-  return { ...staged, remove: [...staged.remove, chargeId] };
+/** Removes a charge: a staged one is dropped, a linked one is staged for removal; one that is both (somebody else added it) is both. */
+export function stageRemove(
+  staged: StagedCharges,
+  chargeId: string,
+  linked: readonly RecordCharge[] = [],
+): StagedCharges {
+  const isStaged = staged.add.some((c) => c.id === chargeId);
+  const add = isStaged ? staged.add.filter((c) => c.id !== chargeId) : staged.add;
+  if (isStaged && !linked.some((c) => c.chargeId === chargeId)) return { ...staged, add };
+  return { add, remove: staged.remove.includes(chargeId) ? staged.remove : [...staged.remove, chargeId] };
 }
 
 /** Undoes a staged removal. */

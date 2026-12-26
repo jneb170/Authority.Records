@@ -34,6 +34,8 @@ describe('offenses staged for the save', () => {
       ['a', 'linked'],
       ['t', 'linked'],
     ]);
+    // One press removes it: the row on screen is the linked one.
+    expect(toChargeChanges(stageRemove(s, 't', saved))).toEqual({ add: [], remove: ['t'] });
   });
 
   it('removes a linked charge on the save, and drops a staged one at once', () => {

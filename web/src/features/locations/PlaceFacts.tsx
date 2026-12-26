@@ -67,8 +67,10 @@ export function PlaceFacts({
       // After a refusal too: the record that was changed meanwhile, or is held now, is shown as it is.
       await refreshLocations(queryClient);
       onVerifying(false);
-      // The button was off meanwhile, which can lose the focus.
-      focusIfLost(() => section.current?.querySelector('button') ?? document.querySelector<HTMLElement>('h1'));
+      // The button was off meanwhile, which can lose the focus. Not where another location is on screen by now.
+      focusIfLost(
+        () => section.current && (section.current.querySelector('button') ?? document.querySelector<HTMLElement>('h1')),
+      );
     }
   };
 

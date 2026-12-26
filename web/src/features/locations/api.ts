@@ -216,13 +216,18 @@ export const saveLocation = async (id: string, body: UpdateLocationRequest) => {
   return isLocation(saved) ? saved : undefined;
 };
 
+/**
+ * Hazard notes are the agency's own and take no lock on the shared location: while the screen edits, one goes out without first renewing
+ * the lock, so a lapsed lock never stops a warning. One function for every render: the lock's hold is taken again when it changes.
+ */
+export const writesWithoutLock = (subPath: string) => /^\/premise-notes(\/|$)/.test(subPath);
+
 export const locationLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/locations/${encodeURIComponent(id)}/lock`,
-  // Hazard notes are the agency's own and take no lock on the shared location: a lock lost meanwhile must not stop one.
-  writesWithoutLock: (subPath: string) => /^\/premise-notes(\/|$)/.test(subPath),
+  writesWithoutLock,
 });
 
 /** Soft delete (needs location.delete; refused while another user holds the lock). The location then reads as 404. */
