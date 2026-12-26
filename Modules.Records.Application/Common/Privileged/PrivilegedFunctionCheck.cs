@@ -40,7 +40,8 @@ public sealed class PrivilegedFunctionCheck(ISessionGate gate, ReauthenticationU
     /// Runs <paramref name="function"/>, or throws <see cref="ReauthenticationRequiredException"/> before it starts when the password
     /// is needed again. A session that is locked or has ended is refused as the session gate refuses it.
     /// </summary>
-    public async Task<T> RunAsync<T>(Func<Task<T>> function, CancellationToken cancellationToken = default)
+    /// <param name="saysNo">Whether what the function returned is a refusal, for one that says no without an exception.</param>
+    public async Task<T> RunAsync<T>(Func<Task<T>> function, CancellationToken cancellationToken = default, Func<T, bool>? saysNo = null)
     {
         if (Inside.Value)
             return await function();
@@ -54,7 +55,10 @@ public sealed class PrivilegedFunctionCheck(ISessionGate gate, ReauthenticationU
         Inside.Value = true;
         try
         {
-            return await function();
+            var result = await function();
+            if (spent is { } unused && saysNo?.Invoke(result) == true)
+                uses.GiveBack(unused.SessionId, unused.AuthenticatedUtc);
+            return result;
         }
         catch (Exception exception) when (spent is { } check && WasRefused(exception))
         {

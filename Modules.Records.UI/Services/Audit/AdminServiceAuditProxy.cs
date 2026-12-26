@@ -106,7 +106,8 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
     private async Task<T> GatedCallAsync<T>(MethodInfo method, Func<Task<T>> call)
     {
         if (!IsRead(method))
-            return await _privileged.RunAsync(call);
+            // The services answer a refusal with their result, not an exception.
+            return await _privileged.RunAsync(call, saysNo: result => Outcome(result, isRead: false, readsOneRecord: false).Outcome != AuditOutcomes.Succeeded);
 
         await _gate.EnsureOpenAsync();
         return await call();

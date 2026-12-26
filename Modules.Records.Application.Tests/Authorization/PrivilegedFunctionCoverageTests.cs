@@ -1,4 +1,6 @@
+using System.Reflection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -61,9 +63,13 @@ public sealed class PrivilegedFunctionCoverageTests
     [Fact]
     public void Reading_never_asks()
     {
-        // By name and by what it is audited as: a read whose name does not end in "Query" would be found here.
-        Assert.All(CommandAuthorizationCoverageTests.RequestTypes().Where(IsRead), t => Assert.False(IsPrivileged(t), $"{t.Name} is a read."));
-        Assert.All(CommandAuthorizationCoverageTests.RequestTypes().Where(IsPrivileged), t => Assert.False(IsRead(t)));
+        // By name, and by what it is audited as: a read whose name does not end in "Query" is found by the second.
+        AuditKind[] changes = [AuditKind.Admin, AuditKind.Change, AuditKind.AuditRead];
+        Assert.All(CommandAuthorizationCoverageTests.RequestTypes().Where(IsPrivileged), t =>
+        {
+            Assert.False(IsRead(t), $"{t.Name} is a read.");
+            Assert.Contains(t.GetCustomAttribute<AuditedAttribute>()!.Kind, changes);
+        });
     }
 
     [Fact]

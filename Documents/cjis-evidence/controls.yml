@@ -1407,8 +1407,10 @@ controls:
     stops_at: >-
       A session ends after 12 hours and when a person changes the account's roles or credentials. A role given for
       dates that starts or ends by its date changes what the session may do at once but waits for the 12 hours before
-      it asks for a sign-in; whether that is enough is a question for Texas DPS. An administrator's change asks for
-      the password again when it was given more than 15 minutes ago, or sooner where an agency says so.
+      it asks for a sign-in; whether that is enough is a question for Texas DPS. A change of accounts, roles, agencies,
+      units, or the sign-in or audit settings asks for the password again when it was given more than 15 minutes ago,
+      or sooner where an agency says so. The agency's other settings do not ask, among them which roles may see
+      restricted juvenile records.
     closed_by: [unplanned]
     evidence:
       - test: PrivilegedFunctionCoverageTests.Every_change_under_a_privileged_permission_asks_for_the_password_again

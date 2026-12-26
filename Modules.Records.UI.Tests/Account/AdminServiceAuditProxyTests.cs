@@ -483,15 +483,33 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         }, default);
     }
 
+    [Fact]
+    public async Task At_zero_a_change_the_service_refuses_leaves_the_check_unspent()
+    {
+        // The services say no with a result, not an exception (a failed IdentityResult, a false): the person corrects it and sends
+        // it again without another password, as after a request's refusal.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var users = Users(Super(), gate: new Session(DateTime.UtcNow) { Window = TimeSpan.Zero, SignedIn = DateTime.UtcNow.AddMinutes(-5) });
+
+        Assert.False((await users.UnlockAsync(Guid.NewGuid().ToString())).Succeeded);
+        Assert.True((await users.UnlockAsync(user.Id)).Succeeded);
+
+        await Assert.ThrowsAsync<ReauthenticationRequiredException>(() => users.UnlockAsync(user.Id));
+    }
+
     /// <summary>An open session whose password was given at <paramref name="authenticatedUtc"/>.</summary>
     private sealed class Session(DateTime authenticatedUtc) : ISessionGate
     {
+        public TimeSpan Window { get; init; } = TimeSpan.FromMinutes(15);
+
+        public DateTime SignedIn { get; init; } = authenticatedUtc;
+
         public Task<SessionGateResult> CheckAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new SessionGateResult(SessionGateStatus.Open, authenticatedUtc)
             {
                 SessionId = "session",
-                SignedInUtc = authenticatedUtc,
-                PrivilegedWindow = TimeSpan.FromMinutes(15),
+                SignedInUtc = SignedIn,
+                PrivilegedWindow = Window,
             });
     }
 
