@@ -162,8 +162,8 @@ public static class LocationApiEndpoints
             .WithSummary("The hazard notes on the location: your agency's, the most dangerous kind first, and those other agencies share")
             .WithDescription("Roadmap 1.12. state is Current, DueForReview (its review day is past, and it is still shown), Lapsed (nobody reviewed it for "
                 + "the agency's PremiseNoteLapseDays after that: out of view) or Removed. includePast=true lists the last two of your agency's as well, and needs "
-                + "location.write. The report a note was learned from is told only where you can open it and are shown who its victims are; otherwise sourceType "
-                + "alone says that it was a report. shared holds what the jurisdiction's other agencies let be known (their PremiseNotesSharedInJurisdiction): "
+                + "location.write. The report a note was learned from is told only where you can open it, and no victim's name is hidden from you on it or on an "
+                + "incident you can open that it is linked to; otherwise sourceType alone says that it was a report. shared holds what the jurisdiction's other agencies let be known (their PremiseNotesSharedInJurisdiction): "
                 + "never who wrote a note or where it was learned. A protected person's name in a note is replaced, as in the location's comments.");
         locations.MapPost("/{id:guid}/premise-notes", WritePremiseNoteAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Write a hazard note on the location for your agency (a dog, a gate code); 201 with the note's id")

@@ -482,7 +482,13 @@ describe('LocationScreen', () => {
     rerender(page(other.id));
     expect(await screen.findByText('Location · #5001')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Verify' })).toBeEnabled();
+
+    // Verified too, it does not open the first again, whose Verify has not ended.
+    await events.click(screen.getByRole('button', { name: 'Verify' }));
+    record = base;
+    rerender(page(base.id));
+    expect(await screen.findByText(`Location · #${base.recordNumber}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
   });
 
   it('starts no edit while Verify holds the lock, which it lets go at its end', async () => {

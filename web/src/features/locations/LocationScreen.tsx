@@ -117,9 +117,9 @@ function LocationEditor({
   );
 
   const editing = lock.mode === 'editing';
-  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. Of one location: this editor is not remounted for another. */
-  const [verifyingId, setVerifyingId] = useState<string>();
-  const verifying = verifyingId === location.id;
+  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. By location: this editor is not remounted for another. */
+  const [verifyingIds, setVerifyingIds] = useState<readonly string[]>([]);
+  const verifying = verifyingIds.includes(location.id);
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -469,7 +469,7 @@ function LocationEditor({
         canVerify={canModify && !editing && lock.mode !== 'acquiring' && !heldByOther && !unsaved}
         isVerifying={verifying}
         onVerifying={(isVerifying) =>
-          setVerifyingId((id) => (isVerifying ? location.id : id === location.id ? undefined : id))
+          setVerifyingIds((ids) => (isVerifying ? [...ids, location.id] : ids.filter((id) => id !== location.id)))
         }
       />
 

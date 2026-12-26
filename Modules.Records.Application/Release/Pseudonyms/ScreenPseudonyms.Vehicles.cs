@@ -65,7 +65,7 @@ internal sealed partial class ScreenPseudonyms
     /// leads to its incident.
     /// <para>
     /// An incident the caller cannot open, for whatever reason, does not count (the owner's ruling of 26 December 2026): the arrest's and the citation's
-    /// own pages do not say that there is one, and a source kept back would, and that it protects a victim. So the incidents are those that
+    /// own pages do not name it or say that it is there, and a source kept back would, and that it protects a victim. So the incidents are those that
     /// <see cref="AgencyRecordAccess"/> would open, a deleted one for whoever may still see it, unlike those a contact or a print is shown under
     /// (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>), which hide a name whatever the caller can see.
     /// </para>
