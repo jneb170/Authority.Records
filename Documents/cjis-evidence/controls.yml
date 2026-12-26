@@ -102,6 +102,7 @@ controls:
     evidence:
       - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
       - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
+      - test: AgencySetupApiTests.The_first_administrator_is_made_with_a_temporary_password_shown_once_and_can_only_set_their_own
       - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
       - test: AccessReviewApiTests.The_review_reads_what_the_agencys_people_hold_with_its_days_and_shows_no_email
 
@@ -1448,7 +1449,8 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      A new or reset account gets a generated temporary password, shown once and changed at first use. (For a
+      A new or reset account, an agency's first administrator included, gets a generated temporary password, shown once
+      and changed at first use. (For a
       jurisdiction's administrator the Super user types it, and it is changed at first use too.) An outside system's key
       is shown once, kept as a hash, and revoked at once. Authenticator keys and recovery codes of people are stored in
       clear in the accounts database, and checking who the person is before a reset is the agency's procedure.
@@ -1456,6 +1458,7 @@ controls:
     evidence:
       - test: UserAdministrationApiTests.A_new_account_gets_a_temporary_password_shown_once_never_in_a_later_read_the_list_or_the_audit_trail
       - test: UserAdministrationApiTests.No_route_takes_a_password_an_administrator_chose
+      - test: AgencySetupApiTests.The_first_administrator_is_made_with_a_temporary_password_shown_once_and_can_only_set_their_own
       - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
       - test: InterfaceKeyFlowTests.A_key_is_in_the_answer_that_made_it_and_only_its_hash_is_kept
       - test: InterfaceKeyFlowTests.Revoking_stops_a_key_and_leaves_room_for_the_next

@@ -23,9 +23,9 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It holds exactly the files its reader could download one by one: one on an arrest they may not open is not even listed (<see cref="FilingPacketArrests"/>); one that may name a protected victim (D12) is in it only
+/// It holds exactly the files its reader could open one by one: one on a record they may not open is not even listed (<see cref="FilingPacketRecords"/>); one that may name a protected victim (D12), or a booking photo of one, is in it only
 /// for a holder of <c>records.pseudonym</c> over the report, whose row names each pseudonym in force; one removed since, only for a
-/// holder of <c>records.delete</c> (D8); one a scan has not passed, for nobody (D18). The manifest says of each file left out that it
+/// holder of <c>records.delete</c> (D8), and a photo taken off its arrest, for nobody; one a scan has not passed, for nobody (D18). The manifest says of each file left out that it
 /// is, and why. A draft has sent nothing, so it has no files to hand out.
 /// </para>
 /// <para>
@@ -74,6 +74,7 @@ public sealed class ExportFilingPacketBundleHandler(
     ITenantProvider tenantProvider,
     ICurrentUserContext currentUser,
     IRecordFileStore store,
+    IMugshotStorageService images,
     AttachmentIntegrityAlarm alarm,
     IOutputBuffer buffer,
     IFilingPacketRenderer renderer) : IRequestHandler<ExportFilingPacketBundleCommand, FilingPacketBundle>
@@ -95,13 +96,14 @@ public sealed class ExportFilingPacketBundleHandler(
             throw new UnauthorizedAccessException("You don't have permission to open the files on this case. Ask someone who has to download them.");
 
         var (packet, listed, leftOut) = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
+        var decided = packet.Serialize();
         var sent = listed.Where(f => f.Row.IsSent).ToList();
         if (sent.Count == 0)
             throw new InvalidOperationException("That disclosure has no files for you to download. Print its packet instead.");
 
         var included = sent.Where(f => !leftOut.ContainsKey(f.Row.Id)).ToList();
         // The packet says of itself which files may name a protected victim; the rest of what the ZIP lacks, here.
-        if (sent.Count(f => f is not { File: not null, Withheld: true } && leftOut.ContainsKey(f.Row.Id)) is > 0 and var missing)
+        if (sent.Count(f => !IsVictims(f) && leftOut.ContainsKey(f.Row.Id)) is > 0 and var missing)
             packet = packet with
             {
                 Notices = [.. packet.Notices, $"{(missing == 1 ? "1 file is" : $"{missing} files are")} listed and not in this download: {ManifestName} says why."],
@@ -110,7 +112,7 @@ public sealed class ExportFilingPacketBundleHandler(
         var stem = packet.FileNameStem();
         var pdf = renderer.Render(packet);
         var manifest = Csv.Write(ManifestHeaders, sent.Select(f => Line(f, leftOut.GetValueOrDefault(f.Row.Id))), numericColumns: ManifestNumbers);
-        var expected = included.Sum(f => f.File!.SizeBytes + OverheadBytesPerFile) + pdf.Length + manifest.Length + (2 * OverheadBytesPerFile);
+        var expected = included.Sum(f => (f.File?.SizeBytes ?? f.Row.SizeBytes ?? 0) + OverheadBytesPerFile) + pdf.Length + manifest.Length + (2 * OverheadBytesPerFile);
         var output = buffer.TryCreate(expected)
             ?? throw new InvalidOperationException(
                 $"The server does not have the room to put {AttachmentIndex.Size(expected)} of files together. Download them one at a time from "
@@ -124,19 +126,24 @@ public sealed class ExportFilingPacketBundleHandler(
                 foreach (var file in included)
                 {
                     // One whose row went meanwhile has lost its bytes to whatever took it: no fault of the store's, and no alarm.
-                    if (!await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync(a => a.Id == file.Row.Id, cancellationToken))
+                    if (!await IsHeldAsync(file, cancellationToken))
                         throw ChangedMeanwhile();
                     // As they are stored: photos, PDFs, office files, sound and video are compressed already.
                     await using var entry = await zip.CreateEntry(file.Row.FileName!, CompressionLevel.NoCompression).OpenAsync(cancellationToken);
-                    await AttachmentServing.CopyIntoAsync(
-                        entry, store, alarm, file.File!, file.Row.Sha256, nameof(ExportFilingPacketBundleCommand), cancellationToken);
+                    if (file.Photo is { } photo)
+                        await AttachmentServing.CopyPhotoIntoAsync(
+                            entry, images, alarm, photo, file.Row.Record!.Id, DisclosablePhoto.ReferenceOf(photo.Id), file.Row.Sha256!, file.Row.SizeBytes!.Value,
+                            nameof(ExportFilingPacketBundleCommand), cancellationToken);
+                    else
+                        await AttachmentServing.CopyIntoAsync(
+                            entry, store, alarm, file.File!, file.Row.Sha256, nameof(ExportFilingPacketBundleCommand), cancellationToken);
                 }
             }
             output.Position = 0;
 
-            // Every narrative and file the packet has, not only the files in the ZIP: its PDF was made before the copying.
+            // All that the packet says, not only the files in the ZIP: its PDF was made before the copying.
             var now = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
-            if (!packet.Narratives.SequenceEqual(now.Packet.Narratives)
+            if (decided != now.Packet.Serialize()
                 || !listed.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
                     .SequenceEqual(now.Listed.Select(f => (f.Row, now.LeftOut.GetValueOrDefault(f.Row.Id)))))
                 throw ChangedMeanwhile();
@@ -147,7 +154,7 @@ public sealed class ExportFilingPacketBundleHandler(
             return new FilingPacketBundle(output, output.Length, $"{stem}.zip",
             [
                 .. FilingPacketExports.RecordsIn(caseRecord, filing, packet),
-                .. included.Select(f => AuditSubject.ById(AuditSubjects.Attachment, f.Row.Id)),
+                .. included.Select(f => AuditSubject.ById(f.Row.IsPhoto ? AuditSubjects.Mugshot : AuditSubjects.Attachment, f.Row.Id)),
             ]);
         }
         catch
@@ -156,6 +163,13 @@ public sealed class ExportFilingPacketBundleHandler(
             throw;
         }
     }
+
+    /// <summary>Withheld as one that may name a protected victim, which the packet says of itself.</summary>
+    private static bool IsVictims(FilingPacketFile file) => file.Withheld && (file.File is not null || file.Photo is not null);
+
+    private Task<bool> IsHeldAsync(FilingPacketFile file, CancellationToken cancellationToken) => file.Row.IsPhoto
+        ? db.MugshotLinks.AnyAsync(l => l.MugshotId == file.Row.Id && l.OwnerId == file.Row.Record!.Id, cancellationToken)
+        : db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync(a => a.Id == file.Row.Id, cancellationToken);
 
     private static InvalidOperationException ChangedMeanwhile() =>
         new("The files changed while they were being put together. Download them again.");
@@ -185,7 +199,9 @@ public sealed class ExportFilingPacketBundleHandler(
         {
             string? why = file switch
             {
-                { File: null } => "The agency no longer holds this file.",
+                // Taking a photo off its arrest destroys the image.
+                { Row.IsPhoto: true, Photo: null, Withheld: false } => "Removed from the record since it was sent.",
+                { File: null, Photo: null } => "The agency no longer holds this file.",
                 { Withheld: true } => "Somebody who may see protected victims' names must download the packet to include it.",
                 { File.OwnerType: AttachmentOwnerTypes.Incident } when !seesIncident => "The report it is on cannot be opened.",
                 { File.OwnerType: AttachmentOwnerTypes.Case } when !seesCase => "The case it is on cannot be opened.",

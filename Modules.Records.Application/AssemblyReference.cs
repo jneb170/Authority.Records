@@ -25,8 +25,8 @@ namespace Modules.Records.Application
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
                 // request is rejected before any validation or handler work.
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
-                // A privileged function asks for the password again unless it was given a few minutes ago (roadmap 1.5 PR 7b,
-                // D19): after the permission, so who may not do it is refused and not asked, and before any work.
+                // A privileged function asks for the password again unless it was given within the minutes the user's
+                // agencies allow (roadmap 1.5 PR 7b, D19): after the permission, so who may not do it is refused, not asked, and before any work.
                 cfg.AddOpenBehavior(typeof(ReauthenticationBehavior<,>));
                 // A command on existing records is refused unless its permission's scope covers each (roadmap 1.3, PR 5).
                 cfg.AddOpenBehavior(typeof(RecordScopeBehavior<,>));
@@ -50,6 +50,9 @@ namespace Modules.Records.Application
             services.AddTransient<FieldContacts.FieldContactPresenter>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
+            // An account made and given its roles by those rules, for the Users page and an agency's setup (roadmap 1.5 PR 9).
+            services.AddTransient<Users.UserAccountOpening>();
+            services.AddTransient<Configurations.Setup.FirstAdministratorAccount>();
             // And those of the roles given in one agency for dates (roadmap 1.3R PR 5b), by the same rules.
             services.AddTransient<Roles.RoleAssignmentRequests>();
             services.AddTransient<Roles.Queries.GetUserRoleAssignments.UserRoleReading>();

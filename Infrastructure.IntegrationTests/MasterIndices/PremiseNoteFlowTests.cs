@@ -4,7 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
@@ -13,6 +16,7 @@ using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -183,12 +187,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         var place = await PlaceAsync();
         var incident = await CreateIncidentAsync();
         var note = await WriteAsync(place, "Dog", null, incident);
-        async Task<(string, string?, Guid?)> SourceAsync()
-        {
-            var shown = Assert.Single((await ReadAsync(place)).Notes);
-            return (shown.SourceType, shown.SourceOwnerType, shown.SourceOwnerId);
-        }
-        Assert.Equal((PremiseNoteSources.Report, InvolvementOwnerTypes.Incident, incident), await SourceAsync());
+        Assert.Equal((PremiseNoteSources.Report, InvolvementOwnerTypes.Incident, incident), await SourceAsync(place));
 
         await using (var db = CreateDb())
         {
@@ -197,13 +196,13 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         }
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(Permissions.All.Except([Permissions.RestrictedJuvenile]).ToHashSet());
-        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync());
+        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync(place));
         // Nor may they name it as the source of another, or learn that it is there.
         Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => WriteAsync(place, "Dog", null, incident))).Message);
 
         // Whoever cannot read any report is told no more, and a review by them keeps the source.
         ActWith(new HashSet<string> { Permissions.LocationRead, Permissions.LocationWrite });
-        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync());
+        Assert.Equal((PremiseNoteSources.Report, null, null), await SourceAsync(place));
         await ChangeAsync(place, Assert.Single((await ReadAsync(place)).Notes));
         await using (var db = CreateDb())
             Assert.Equal(incident, (await db.PremiseNotes.IgnoreQueryFilters().SingleAsync(n => n.Id == note)).SourceOwnerId);
@@ -338,9 +337,15 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         await Send(new SaveNameAddressCommand(victim, null, place, null, null, null));
         await Send(new ReleaseNameLockCommand(victim));
         var incident = await CreateIncidentAsync();
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await ProtectAsync(incident, victim, "A.B.");
         return (place, incident);
+    }
+
+    /// <summary>Puts the person on the incident as a victim with a pseudonym.</summary>
+    private async Task ProtectAsync(Guid incident, Guid victim, string pseudonym)
+    {
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
     }
 
     [Fact]
@@ -400,56 +405,230 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         Assert.Equal("Ask Alma Quellinger to hold the dog", Assert.Single((await ReadAsync(place)).Shared).Remarks);
     }
 
+    /// <summary>An arrest or a citation with nobody protected of its own, on <paramref name="primaryIncident"/> where one is given (an arrest's alone).</summary>
+    private async Task<Guid> ArrestOrCitationAsync(string reportType, Guid? primaryIncident = null)
+    {
+        AggregateRoot report = reportType == InvolvementOwnerTypes.Arrest
+            ? new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("Dorvane", "Sam", new DateTime(1985, 2, 3)),
+                new DateTime(2026, 11, 2, 10, 0, 0), NextIncidentNumber("AR-"), primaryIncident)
+            : new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 11, 2, 10, 0, 0), NextIncidentNumber("CT-"));
+        await using var db = CreateDb();
+        db.Add(report);
+        await db.SaveChangesAsync();
+        return report.Id;
+    }
+
+    private async Task PutOnAsync(Guid incident, string reportType, Guid report)
+    {
+        await using var db = CreateDb();
+        if (reportType == InvolvementOwnerTypes.Arrest)
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident, report, UserA));
+        else
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident, report, UserA));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>What the only note on the place says of where it was learned.</summary>
+    private async Task<(string Type, string? ReportType, Guid? Report)> SourceAsync(Guid place)
+    {
+        var note = Assert.Single((await ReadAsync(place)).Notes);
+        return (note.SourceType, note.SourceOwnerType, note.SourceOwnerId);
+    }
+
+    private static readonly (string, string?, Guid?) AReport = (PremiseNoteSources.Report, null, null);
+
     [Theory]
     [InlineData(InvolvementOwnerTypes.Arrest)]
     [InlineData(InvolvementOwnerTypes.Citation)]
     public async Task An_arrest_or_a_citation_that_leads_to_a_hidden_victims_report_is_not_told_as_the_source(string reportType)
     {
         var (place, incident) = await ProtectedHomeAsync();
-        Guid report;
-        await using (var db = CreateDb())
-        {
-            if (reportType == InvolvementOwnerTypes.Arrest)
-            {
-                var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("Dorvane", "Sam", new DateTime(1985, 2, 3)),
-                    new DateTime(2026, 11, 2, 10, 0, 0), NextIncidentNumber("AR-"), null);
-                db.Arrests.Add(arrest);
-                report = arrest.Id;
-            }
-            else
-            {
-                var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 11, 2, 10, 0, 0), "CT-26-HN1");
-                db.Citations.Add(citation);
-                report = citation.Id;
-            }
-            await db.SaveChangesAsync();
-        }
+        var report = await ArrestOrCitationAsync(reportType);
         await WriteAsync(place, "Dog", null, report, reportType);
 
         ActWith(NonHolder);
-        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
-        await using (var db = CreateDb())
-        {
-            if (reportType == InvolvementOwnerTypes.Arrest)
-                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident, report, UserA));
-            else
-                db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident, report, UserA));
-            await db.SaveChangesAsync();
-        }
-        var note = Assert.Single((await ReadAsync(place)).Notes);
-        Assert.Equal((PremiseNoteSources.Report, null, null), (note.SourceType, note.SourceOwnerType, note.SourceOwnerId));
+        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+        await PutOnAsync(incident, reportType, report);
+        Assert.Equal(AReport, await SourceAsync(place));
 
         ActWith(Holder);
-        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
-        if (reportType != InvolvementOwnerTypes.Citation)
-            return;
+        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+    }
 
-        // With the incident sealed nothing on the citation tells of it, nor may a source kept back here: only to its custodian does it still lead there.
-        await SealAsync(RestrictableRecordTypes.Incident, incident);
-        ActWith(NonHolder.Except([Permissions.RestrictedSealed]).ToHashSet());
-        Assert.Equal(report, Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
+    /// <summary>
+    /// The owner's rulings of 26 December 2026. Nothing on a citation tells its reader of an incident they cannot open, so neither may a source kept back
+    /// because of one, whatever closes it to them. An arrest's files do tell that a victim on it has a pseudonym, so there the source stays "a report", or
+    /// the arrest would lead from the place to the victim. Whoever can open the incident and may not see the name is told "a report" of
+    /// both.
+    /// </summary>
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Arrest, "sealed")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "restricted")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "deleted")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "out of scope")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "no incidents")]
+    [InlineData("Arrest's primary incident", "sealed")]
+    [InlineData("Arrest's primary incident", "restricted")]
+    [InlineData("Arrest's primary incident", "deleted")]
+    [InlineData("Arrest's primary incident", "out of scope")]
+    [InlineData("Arrest's primary incident", "no incidents")]
+    [InlineData(InvolvementOwnerTypes.Citation, "sealed")]
+    [InlineData(InvolvementOwnerTypes.Citation, "restricted")]
+    [InlineData(InvolvementOwnerTypes.Citation, "deleted")]
+    [InlineData(InvolvementOwnerTypes.Citation, "out of scope")]
+    [InlineData(InvolvementOwnerTypes.Citation, "no incidents")]
+    public async Task An_incident_the_reader_cannot_open_keeps_a_notes_source_back_only_where_the_reports_files_tell_of_it(string tie, string closed)
+    {
+        var (place, incident) = await ProtectedHomeAsync();
+        var isPrimary = tie == "Arrest's primary incident";
+        var reportType = isPrimary ? InvolvementOwnerTypes.Arrest : tie;
+        var report = await ArrestOrCitationAsync(reportType, isPrimary ? incident : null);
+        if (!isPrimary)
+            await PutOnAsync(incident, reportType, report);
+        await WriteAsync(place, "Dog", null, report, reportType);
+        await CloseAsync(incident, closed);
+
+        // Somebody who had no part in the incident, which would open it to them.
+        ActAs(Guid.NewGuid(), AgencyA);
+        var opens = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
+        ActWith(opens);
+        Assert.Equal(AReport, await SourceAsync(place));
+
+        ActWithout(opens, closed);
+        Assert.False(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
+        var told = (await Send(new GetAttachmentsByOwnerQuery(reportType, report))).NewFilesWithheld;
+        Assert.Equal(reportType == InvolvementOwnerTypes.Arrest, told);
+        Assert.Equal(told ? AReport : (PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+    }
+
+    [Fact]
+    public async Task An_arrest_on_a_closed_incident_that_hides_nobody_is_told_as_the_source()
+    {
+        var place = await PlaceAsync();
+        ActWith(Holder);
+        var incident = await CreateIncidentAsync();
+        var arrest = await ArrestOrCitationAsync(InvolvementOwnerTypes.Arrest);
+        await PutOnAsync(incident, InvolvementOwnerTypes.Arrest, arrest);
+        await WriteAsync(place, "Dog", null, arrest, InvolvementOwnerTypes.Arrest);
+        await CloseAsync(incident, "restricted");
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWithout(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet(), "restricted");
+        Assert.False(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
+        Assert.Equal((PremiseNoteSources.Report, InvolvementOwnerTypes.Arrest, arrest), await SourceAsync(place));
+    }
+
+    /// <summary>
+    /// A part in a restricted incident opens it, as the permission does: what the reader holds is not the question, but whether they can open it.
+    /// </summary>
+    [Fact]
+    public async Task A_restricted_incident_that_the_readers_own_part_opens_still_turns_the_source_into_a_report()
+    {
+        const string reportType = InvolvementOwnerTypes.Citation;
+        var (place, incident) = await ProtectedHomeAsync();
+        var report = await ArrestOrCitationAsync(reportType);
+        await PutOnAsync(incident, reportType, report);
+        await WriteAsync(place, "Dog", null, report, reportType);
+        await CloseAsync(incident, "restricted");
+        var investigator = Guid.NewGuid();
+        ActAs(investigator, AgencyA);
+        ActWithout(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet(), "restricted");
+        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incident, investigator,
+                RecordAccessReason.Investigator, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.True(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
+        Assert.Equal(AReport, await SourceAsync(place));
+    }
+
+    /// <summary>What closes an incident to whoever lacks what <see cref="ActWithout"/> takes away.</summary>
+    private async Task CloseAsync(Guid incident, string closed)
+    {
+        await using var db = CreateDb();
+        switch (closed)
+        {
+            case "sealed":
+                await SealAsync(RestrictableRecordTypes.Incident, incident);
+                break;
+            case "restricted":
+                db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
+                await db.SaveChangesAsync();
+                break;
+            case "deleted":
+                // Only a draft can be deleted.
+                await db.Incidents.Where(i => i.Id == incident).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, RecordStatus.Draft));
+                await Send(new SoftDeleteIncidentCommand(incident));
+                break;
+        }
+    }
+
+    private void ActWithout(IReadOnlySet<string> permissions, string closed)
+    {
+        var scopes = new Dictionary<string, PermissionScope>();
+        if (closed == "out of scope")
+            scopes[Permissions.IncidentRead] = PermissionScope.Own;
+        ActWith(permissions.Except(closed switch
+        {
+            "sealed" => [Permissions.RestrictedSealed],
+            "restricted" => [Permissions.RestrictedJuvenile],
+            "deleted" => [Permissions.IncidentDelete],
+            "no incidents" => [Permissions.IncidentRead],
+            _ => Array.Empty<string>(),
+        }).ToHashSet(), scopes);
+    }
+
+    private async Task<bool> CanOpenAsync(string ownerType, Guid id)
+    {
+        await using var db = CreateDb();
+        return await AgencyRecordAccess.CanAccessOwnerAsync(db, ownerType, id, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Of_a_citations_two_incidents_the_one_the_reader_can_open_decides_what_is_told_of_the_source()
+    {
+        const string reportType = InvolvementOwnerTypes.Citation;
+        var (place, closed) = await ProtectedHomeAsync();
+        var open = await CreateIncidentAsync();
+        var report = await ArrestOrCitationAsync(reportType);
+        await PutOnAsync(closed, reportType, report);
+        await PutOnAsync(open, reportType, report);
+        await WriteAsync(place, "Dog", null, report, reportType);
+        await CloseAsync(closed, "restricted");
+        var reader = Guid.NewGuid();
+        var permissions = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
+
+        // One they can open that hides nobody, beside one closed to them that does.
+        ActAs(reader, AgencyA);
+        ActWithout(permissions, "restricted");
+        Assert.True(await CanOpenAsync(InvolvementOwnerTypes.Incident, open));
+        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+
+        // The one they can open hides somebody too: it is told as a report, as if the other were not there.
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        await ProtectAsync(open, await CreateNameAsync("Marblewick", "Ines", new DateTime(1979, 4, 2)), "C.D.");
+        ActAs(reader, AgencyA);
+        ActWithout(permissions, "restricted");
+        Assert.Equal(AReport, await SourceAsync(place));
+    }
+
+    [Fact]
+    public async Task A_deleted_report_that_hides_a_victim_is_not_told_as_the_source_to_who_may_still_open_it()
+    {
+        var (place, incident) = await ProtectedHomeAsync();
+        await WriteAsync(place, "Dog", null, incident);
+        await CloseAsync(incident, "deleted");
+
+        ActAs(Guid.NewGuid(), AgencyA);
         ActWith(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet());
-        Assert.Null(Assert.Single((await ReadAsync(place)).Notes).SourceOwnerId);
+        Assert.True(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
+        Assert.Equal(AReport, await SourceAsync(place));
+        ActWith(Permissions.All.ToHashSet());
+        Assert.Equal((PremiseNoteSources.Report, InvolvementOwnerTypes.Incident, incident), await SourceAsync(place));
     }
 
     [Fact]

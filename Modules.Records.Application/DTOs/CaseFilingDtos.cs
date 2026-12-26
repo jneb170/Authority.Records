@@ -67,8 +67,8 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
 /// <param name="Undisclosed">For a filing the prosecutor has: what they have not received in its present form.</param>
 /// <param name="DisclosableCount">
-/// What goes with it, sent already or not: the narratives, activity-log entries and files on the case and its report, and the narratives and files
-/// on the arrest it names and the defendant's other arrests on the report. Those the reader may not see are not counted.
+/// What goes with it, sent already or not: the narratives, activity-log entries and files on the case and its report, the report's other arrests and its citations, and the narratives, files
+/// and booking photos of the arrest it names and of the report's arrests, citations and property. Those the reader may not see are not counted.
 /// </param>
 /// <param name="WithheldFileCount">
 /// Of those files, the ones withheld from the reader because they may name a protected victim (roadmap 1.8, D12). They are sent
@@ -143,12 +143,12 @@ public sealed record CaseFilingChargeDto(int Sequence, Guid ChargeId, string Off
 public sealed record CaseFilingChecklistDto(string ItemCode, string Label, string Answer, string AnswerLabel, string? Note);
 
 /// <param name="FileCount">
-/// How many files it sent (roadmap 1.8, D26), which its packet can be downloaded with; 0 for a reader who may not open them
+/// How many files and booking photos it sent (roadmap 1.8, D26), which its packet can be downloaded with; 0 for a reader who may not open them
 /// (no <c>records.read</c>, or an incident restricted from them).
 /// </param>
 public sealed record CaseFilingDisclosureDto(int Number, DateTime DisclosedAtUtc, string? CertifiedByName, int ItemCount, bool IsSupplemental, int FileCount);
 
-/// <param name="ItemType">"Narrative", "Activity" or "Attachment".</param>
+/// <param name="ItemType">"Narrative", "Activity", "Attachment", "Photo", a booking photo, or "Arrest" or "Citation", one of the report that the packet would list.</param>
 /// <param name="LastDisclosureNumber">When it changed since it was sent: the disclosure it went in.</param>
 public sealed record UndisclosedItemDto(string ItemType, Guid ItemId, string Label, DateTime AtUtc, int? LastDisclosureNumber)
 {

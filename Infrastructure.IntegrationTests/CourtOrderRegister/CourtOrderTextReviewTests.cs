@@ -875,7 +875,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
     }
 
     /// <summary>
-    /// A filing sends its defendant's arrests' narratives (roadmap 1.8; the owner's ruling of 26 December 2026), so one that is redacted because
+    /// A filing sends the narratives of the report's arrests (roadmap 1.8; the owner's ruling of 26 December 2026), so one that is redacted because
     /// the arrest the order removes shares it takes the packet that another case was sent with it. The filing stays, with what it says it sent.
     /// </summary>
     [Fact]

@@ -140,6 +140,63 @@ public abstract class FilingPacketHarness : MasterIndexHarness, IAsyncLifetime
     protected Task<Guid> PseudonymAsync(Setup s) =>
         Send(new RecordVictimPseudonymCommand(s.VictimInvolvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
 
+    /// <summary>Somebody who may open neither a sealed record nor one held for a court order.</summary>
+    protected static readonly IReadOnlySet<string> NoCustodian = Without(Permissions.RestrictedSealed, Permissions.CourtOrderCarryOut);
+
+    /// <summary>What every cover and every first statement leaves out.</summary>
+    protected const string NeverSent =
+        "other details of the report, the case, the arrests, the citations and the property, such as booking, family violence and offense coding; "
+        + "what is recorded only on the warrants, protection orders, dispatch calls, field contacts, vehicles, people and places of the report, "
+        + "its arrests, its citations and its property, their files and photos included; arrests, citations and property that are not on the report, and arrests and citations "
+        + "of a juvenile other than the defendant, their narratives, files and photos included; anything that a court order closed; physical evidence; digital evidence kept in another system; "
+        + "what was deleted, or removed from a record, and is still held";
+    protected const string OnEveryCover = $"Not in this packet: {NeverSent}. Ask the agency for it.";
+    protected const string Excepted = $" have been disclosed to the District Attorney with this filing, except the following, which is not in this packet: {NeverSent}";
+
+    protected async Task<Guid> NarrativeAsync(Guid ownerId, string title, string content, string ownerType = NarrativeOwnerTypes.Arrest)
+    {
+        var number = await Send(new CreateNarrativeCommand(ownerType, ownerId, title, content));
+        await using var db = CreateDb();
+        return await db.Narratives.Where(n => n.RecordNumber == number).Select(n => n.Id).SingleAsync();
+    }
+
+    protected async Task<Guid> ArrestAsync(Guid nameId, string number, params Guid[] incidents)
+    {
+        await using var db = CreateDb();
+        var recordNumbers = await db.Incidents.Where(i => incidents.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync();
+        var arrest = await Send(new CreateArrestCommand(nameId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), recordNumbers, number));
+        return await db.Arrests.Where(a => a.RecordNumber == arrest).Select(a => a.Id).SingleAsync();
+    }
+
+    protected Task<Guid> DraftWithoutArrestAsync(Setup s, Guid? defendant = null) =>
+        Send(new StartCaseFilingCommand(s.CaseId, defendant ?? s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
+
+    protected Task FileAsync(Guid filingId) => Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+
+    protected Task DiscloseAsync(Guid filingId) => Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+
+    protected Task<FilingPacket> PacketAsync(Guid filingId, int? disclosure = 1) => Send(new ExportFilingPacketCommand(filingId, disclosure));
+
+    protected async Task<CaseFilingDto> FilingAsync(Setup s, Guid filingId) => (await FilingsAsync(s)).Filings.Single(f => f.Id == filingId);
+
+    protected async Task<(Guid IncidentId, Guid Involvement)> ReportWithVictimAsync(string last)
+    {
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-CFB"));
+        var victim = await CreateNameAsync(last, "Vera", new DateTime(1995, 8, 9));
+        return (incidentId, await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))));
+    }
+
+    protected Task<Guid> PseudonymOnAsync(Guid involvement) =>
+        Send(new RecordVictimPseudonymCommand(involvement, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+
+    protected async Task WithdrawAsync(Guid pseudonym)
+    {
+        await using var db = CreateDb();
+        var version = await db.VictimPseudonyms.Where(p => p.Id == pseudonym).Select(p => p.ContentVersion).SingleAsync();
+        await Send(new WithdrawVictimPseudonymCommand(pseudonym, version, "Recorded on the wrong report."));
+    }
+
     /// <summary>Files the case on the suspect: disclosure 1.</summary>
     protected async Task<Guid> FileAsync(Setup s)
     {

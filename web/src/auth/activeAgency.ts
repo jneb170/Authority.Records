@@ -7,9 +7,10 @@
 //    D18). Never while this tab is editing; the antiforgery token is kept (D13). Record locks are not touched (D14);
 //  - a tab that learns the session moved (a broadcast, a 409, /auth/me): if it is idle it restarts the same way; if it
 //    is editing (a record lock held by this tab, or a form with typed input) it keeps the work on screen and shows
-//    the notice (AgencyChangedNotice.tsx), which switches back or discards (D17).
+//    the notice (AgencyChangedNotice.tsx), which switches back or discards (D17). While it shows something the server
+//    says only once (`useShownOnce`), it restarts when the user has left that.
 // Nothing agency-specific is kept in browser storage (D18).
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
@@ -169,16 +170,43 @@ export function discardAndContinue(queryClient: QueryClient) {
 
 /**
  * The session works in another agency than this page loaded for. An idle tab restarts in it; an editing tab keeps
- * its work and shows the notice. `agencyId` is the session's agency when the news said it.
+ * its work and shows the notice; one that shows something once waits until it is left (`useShownOnce`). `agencyId` is the
+ * session's agency when the news said it.
  */
 export function followAgencyChange(queryClient: QueryClient, agencyId?: string) {
   if (restarting) return;
   if (tabEditing()) setNotice({ sessionAgencyId: agencyId, seq: ++noticeSeq });
+  else if (shownOnce.size > 0) restartOnceLeft = queryClient;
   else restart(queryClient);
+}
+
+// What is on screen that the server says only once, and the restart that waits for it to be left.
+const shownOnce = new Set<object>();
+let restartOnceLeft: QueryClient | undefined;
+
+/**
+ * For a page that shows what cannot be read again, a temporary password say, while it is mounted. It edits nothing, so a
+ * session that moved to another agency needs no question; but a restart would take the only copy away unasked. The app
+ * starts afresh as soon as the page is left, where the user was going. Setting up an agency moves the session by itself
+ * when nobody chose an agency and the new one comes first (ActiveAgency.Resolve).
+ */
+export function useShownOnce() {
+  useEffect(() => {
+    const shown = {};
+    shownOnce.add(shown);
+    return () => {
+      shownOnce.delete(shown);
+      if (!restartOnceLeft || shownOnce.size > 0) return;
+      const queryClient = restartOnceLeft;
+      restartOnceLeft = undefined;
+      if (!restarting) restart(queryClient, window.location.href);
+    };
+  }, []);
 }
 
 /** Another tab moved the session back to this page's agency: the notice, if shown, has nothing left to say. */
 export function followAgencyRestored(queryClient: QueryClient) {
+  restartOnceLeft = undefined;
   setNotice(undefined);
   readAgain(queryClient);
 }
@@ -227,5 +255,7 @@ export function useAgencyNotice(): AgencyNotice | undefined {
 /** For tests: forgets the notice and any restart begun. */
 export function resetActiveAgencyForTests() {
   restarting = false;
+  shownOnce.clear();
+  restartOnceLeft = undefined;
   setNotice(undefined);
 }

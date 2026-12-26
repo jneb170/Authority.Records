@@ -141,17 +141,17 @@ public class FilingPacketPdfDocumentTests
     public void An_arrests_narratives_and_files_stand_under_its_number_and_a_packet_without_any_reads_as_it_did()
     {
         var packet = Packet(preview: false) with { Attachments = [File("INC-A1", "Consent to search", "New", isSent: true)] };
-        var first = new FilingPacketArrestRef(Guid.NewGuid(), "AR-2026-000001");
-        var second = new FilingPacketArrestRef(Guid.NewGuid(), new string('7', 100)); // the longest an agency can type
-        FilingPacketNarrative Of(FilingPacketArrestRef arrest, long number, string title) =>
+        var first = new FilingPacketRecordRef(Guid.NewGuid(), FilingRecordKinds.Arrest, "AR-2026-000001");
+        var second = new FilingPacketRecordRef(Guid.NewGuid(), FilingRecordKinds.Arrest, new string('7', 100)); // the longest an agency can type
+        FilingPacketNarrative Of(FilingPacketRecordRef arrest, long number, string title) =>
             new(number, title, "Demo Admin", "11/17/2026 12:18", null, "Read the warning at the scene.", null, arrest, Guid.NewGuid());
         var withArrests = packet with
         {
             Narratives = [.. packet.Narratives, Of(first, 30001, "Probable cause"), Of(first, 30002, "Transport"), Of(second, 30003, "Arrested again")],
             Attachments =
             [
-                .. packet.Attachments, File("AR-2026-000001 ARR-A1", "Booking sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Arrest = first },
-                File($"{second.Number} ARR-A1", "Property sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Arrest = second },
+                .. packet.Attachments, File("AR-2026-000001 ARR-A1", "Booking sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Record = first },
+                File($"{second.Number} ARR-A1", "Property sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Record = second },
             ],
         };
 
@@ -161,7 +161,7 @@ public class FilingPacketPdfDocumentTests
         var text = Text(stored);
         Assert.Contains("2. Report, supplements and arrest narratives (4)", text);
         Assert.Contains("3. Files (3 in this disclosure, 3 in all)", text);
-        Assert.Contains("on the defendant's arrests (the arrest's number and ARR)", text);
+        Assert.Contains("on the report's arrests (ARR, and PHOTO for a booking photo)", text);
         // Once over its two narratives, and once on the cover, which names the filing's arrest.
         int Named(string on) => on.Split("Arrest AR-2026-000001").Length - 1;
         Assert.Equal(Named(Text(packet)) + 1, Named(text));
@@ -172,8 +172,78 @@ public class FilingPacketPdfDocumentTests
         Assert.Contains("2. Report and supplements (1)", without);
         Assert.Contains("3. Files (1 in this disclosure, 1 on the case)", without);
         Assert.Contains("Files on the report (INC) and on the case (CASE), listed", without);
-        Assert.Contains("\"Arrest\":{\"Id\":", withArrests.Serialize());
+        Assert.Contains("\"Record\":{\"Id\":", withArrests.Serialize());
         Assert.DoesNotContain("\"Arrest\":{\"Id\":", packet.Serialize());
+    }
+
+    [Fact]
+    public void Each_other_arrest_and_citation_says_whose_when_where_by_whom_and_for_what_and_a_photo_is_told_from_a_file()
+    {
+        var arrest = new FilingPacketRecordRef(Guid.NewGuid(), FilingRecordKinds.Arrest, "AR-2026-000002");
+        var citation = new FilingPacketRecordRef(Guid.NewGuid(), FilingRecordKinds.Citation, "C-2026-000055");
+        var packet = Packet(preview: false);
+        packet = packet with
+        {
+            Narratives = [.. packet.Narratives, new(30001, "Traffic stop", "Demo Admin", "11/17/2026 12:18", null, "Stopped on Larkspur.", null, citation, Guid.NewGuid())],
+            Attachments =
+            [
+                File("AR-2026-000002 PHOTO-3F9A21", "Taken 11/17/2026 13:00", "New", isSent: true, type: "Booking photo") with { OwnerType = AttachmentOwnerTypes.Arrest, Record = arrest, IsPhoto = true },
+                File("PROP-A1", "The pry bar", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Property, Record = new(Guid.NewGuid(), FilingRecordKinds.Property, "1") },
+            ],
+            OtherRecords =
+            [
+                new(arrest.Id, arrest.Kind, arrest.Number, "LEE, Morgan", 10007, "11/17/2026 12:40", "400 Birchwood Ln", "Riley Ashgrove", ["Theft, PC 31.03, 2 counts", "Trespass, PC 30.05"]),
+                new(citation.Id, citation.Kind, citation.Number, "[Withheld]", null, "11/17/2026 12:05", null, null, [], "Unlisted before"),
+            ],
+        };
+
+        var stored = FilingPacket.Deserialize(packet.Serialize());
+        Assert.Equal(packet.OtherRecords.Select(r => (r.Id, string.Join('|', r.Charges))), stored.OtherRecords!.Select(r => (r.Id, string.Join('|', r.Charges))));
+        var text = Text(stored);
+        Assert.Contains($"{(packet.Arrest is null ? "Arrests" : "Other arrests")} and citations on the report", text);
+        // Word by word: a cell wraps, and the text of a page is read across its columns.
+        foreach (var word in "LEE, Morgan 12:40 Birchwood Ashgrove Theft, 31.03, Trespass, 30.05 Citation [Withheld] 12:05 Unlisted Booking pry".Split(' '))
+            Assert.Contains(word, text);
+        Assert.Contains("2. Report, supplements and citation narratives (2)", text);
+        Assert.Contains("a booking photo's when this packet was made", text);
+
+        Assert.DoesNotContain("in this packet", Text(Packet(preview: false)));
+        Assert.DoesNotContain("OtherRecords", Packet(preview: false).Serialize());
+    }
+
+    [Fact]
+    public void An_arrest_in_the_list_is_on_one_page_under_the_headings()
+    {
+        var packet = Packet(preview: false) with
+        {
+            OtherRecords = [.. Enumerable.Range(100, 24).Select(n => new FilingPacketRecord(
+                Guid.NewGuid(), FilingRecordKinds.Arrest, $"AR-{n}", $"PERSON-{n}", 10000 + n, "11/17/2026 12:40", "400 Birchwood Ln", "Riley Ashgrove",
+                [.. Enumerable.Range(1, n % 5 + 1).Select(c => $"CHARGE-{n}-{c}")], $"NOTE-{n}"))],
+        };
+
+        using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());
+        var pages = document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))).ToList();
+
+        var with = pages.Where(p => p.Contains("PERSON-")).ToList();
+        Assert.True(with.Count > 1);
+        Assert.All(with, p => Assert.Contains("Record Person Date Place Officer Charges", p));
+        Assert.All(packet.OtherRecords, r =>
+        {
+            var page = Assert.Single(with, p => p.Contains(r.Person));
+            Assert.All([r.Number, r.Note!, .. r.Charges], text => Assert.Contains(text, page));
+        });
+    }
+
+    /// <summary>One whose charges are longer than a page breaks: a packet that cannot be made cannot be sent.</summary>
+    [Fact]
+    public void An_arrest_with_more_charges_than_a_page_holds_is_printed()
+    {
+        var text = Text(Packet(preview: false) with
+        {
+            OtherRecords = [new(Guid.NewGuid(), FilingRecordKinds.Arrest, "AR-1", "LEE, Morgan", 10007, "11/17/2026 12:40", null, null, [.. Enumerable.Range(1, 200).Select(c => $"CHARGE-{c}.")])],
+        });
+
+        Assert.All(Enumerable.Range(1, 200), c => Assert.Contains($"CHARGE-{c}.", text));
     }
 
     [Theory]

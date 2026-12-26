@@ -50,6 +50,9 @@ internal sealed class UserAdministrationFakes
     public UserRoleAssignment Assignment() =>
         new(Roles, Users, Permissions, Days, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
 
+    /// <summary>Accounts made and given their roles over the same ports (roadmap 1.5 PR 9).</summary>
+    public UserAccountOpening Opening() => new(Users, Roles, Assignment());
+
     /// <summary>The last-administrator rule (1.3R, R14) over the same accounts, roles and days.</summary>
     public LastAdministratorRule Administrators() => new(Roles, Permissions, Days, AgencyNames, Turns);
 
@@ -133,6 +136,8 @@ internal sealed class UserAdministrationFakes
         public Guid CreatedId { get; set; } = Guid.Parse("20000000-0000-0000-0000-000000000002");
         public Action<Guid>? OnCreate { get; set; }
         public IReadOnlyList<UserAccountRefusal> DeleteRefusals { get; set; } = [];
+        public IReadOnlyList<UserAccountRefusal> NewAccountRefusals { get; set; } = [];
+        public IReadOnlyList<UserAccountRefusal> CreateRefusals { get; set; } = [];
 
         public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
         public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
@@ -140,8 +145,13 @@ internal sealed class UserAdministrationFakes
         public Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId) => Task.FromResult<IReadOnlyList<UserAgencyOptionDto>>([]);
         public Task<bool> IsProtectedDemoAccountAsync(Guid userId) => Task.FromResult(Demo);
 
+        public Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email) =>
+            Task.FromResult(NewAccountRefusals);
+
         public Task<UserAccountCreation> CreateAsync(NewUserAccount account)
         {
+            if (CreateRefusals.Count > 0)
+                return Done(new UserAccountCreation(CreateRefusals, null, null), "Create");
             Created = account;
             OnCreate?.Invoke(CreatedId);
             return Done(new UserAccountCreation([], CreatedId, "Harbor-Lantern-Quiet-42"), "Create");

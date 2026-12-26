@@ -584,7 +584,8 @@ public sealed partial class CaseManagementFlowTests
         Assert.Contains("under Article 39.14, Code of Criminal Procedure,", packet.Statement!.Text);
         Assert.Equal(StateProfile.TexasFilingStatementAuthority, packet.Statement.Authority);
         Assert.False(packet.Defendant.IsJuvenile);
-        Assert.DoesNotContain(packet.Notices, n => n.Contains("juvenile"));
+        // But for what every packet says it never holds, another juvenile's arrest among it.
+        Assert.DoesNotContain(packet.Notices.Where(n => !n.StartsWith("Not in this packet: ", StringComparison.Ordinal)), n => n.Contains("juvenile"));
     }
 
     [Fact]

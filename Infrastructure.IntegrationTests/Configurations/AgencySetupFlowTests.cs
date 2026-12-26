@@ -1,10 +1,14 @@
 using FluentValidation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Roles;
+using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -27,9 +31,12 @@ public sealed class AgencySetupFlowTests : IDisposable
     private readonly DbContextOptions<SqliteTestAppDbContext> _options;
     private readonly Tenant _tenant = new();
     private readonly Directory _directory = new();
+    private readonly Accounts _accounts;
+    private readonly DefaultRoles _roles = new();
 
     public AgencySetupFlowTests()
     {
+        _accounts = new Accounts(_directory);
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
         _options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
@@ -58,6 +65,10 @@ public sealed class AgencySetupFlowTests : IDisposable
             [ConfigurationKeys.TimeDisplayFormat] = TimeDisplayFormats.Hour12,
         }, settings);
         Assert.Equal(settings.Keys.Order(), result.Defaults.SettingsWritten.Order());
+        // No administrator asked for: none is made, and nothing says that one was not.
+        Assert.Equal((null, null), (result.Administrator, result.AdministratorNotCreated));
+        Assert.Empty(_accounts.Calls);
+        Assert.Empty(_accounts.TurnsTaken);
 
         var types = await read.PicklistItems.Where(p => p.AgencyId == result.AgencyId).Select(p => p.PicklistType).Distinct().ToListAsync();
         Assert.Contains(PicklistTypes.ArrestType, types);
@@ -233,6 +244,73 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.Empty(await read.PicklistItems.ToListAsync());
     }
 
+    [Fact]
+    public async Task An_administrator_is_made_in_the_agency_once_it_is_there()
+    {
+        // Roadmap 1.5 PR 9.
+        var result = await SetUpAsync(WithAdministrator);
+
+        Assert.Equal(["Check", "Create"], _accounts.Calls);
+        Assert.Equal(result.AgencyId, _accounts.Made!.PrimaryAgencyId);
+        Assert.Equal((Accounts.NewId, Accounts.TemporaryPassword), (result.Administrator!.Id, result.Administrator.TemporaryPassword));
+        Assert.Null(result.AdministratorNotCreated);
+        Assert.Equal([RoleNames.Admin], _accounts.RolesGiven);
+        // The turn is held from before the check until the roles are given (Accounts asserts it at each), and given back.
+        Assert.Equal([result.AgencyId], Assert.Single(_accounts.TurnsTaken));
+        Assert.Equal(0, _accounts.TurnsHeld);
+        // The setup's own rows, in the agency's trail, never hold the password.
+        await using var read = CreateContext();
+        Assert.DoesNotContain(await read.AuditLogReadModels.ToListAsync(),
+            row => (row.Message + row.Payload).Contains(Accounts.TemporaryPassword, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_administrator_who_is_refused_leaves_no_agency_and_none_of_its_defaults()
+    {
+        _directory.CodeInUse = true;
+        _accounts.Refuses = [new UserAccountRefusal("DuplicateUserName", "Taken.")];
+        // A setup refused anyway does not say whether the address has an account.
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => SetUpAsync(WithAdministrator));
+        Assert.Equal(nameof(SetUpAgencyCommand.Code), Assert.Single(refused.Errors).PropertyName);
+        Assert.Empty(_accounts.Calls);
+
+        _directory.CodeInUse = false;
+        refused = await Assert.ThrowsAsync<ValidationException>(() => SetUpAsync(WithAdministrator));
+        Assert.Equal("Administrator.Email", Assert.Single(refused.Errors).PropertyName);
+
+        // D37: a role that grants what the caller's own does not, in the agency about to be made.
+        _accounts.Refuses = [];
+        _roles.AdminLacks = Permissions.CaseSupervise;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetUpAsync(WithAdministrator with
+        {
+            Administrator = WithAdministrator.Administrator! with { Roles = [RoleNames.Admin, RoleNames.InvestigationsSupervisor] },
+        }));
+
+        Assert.Empty(_directory.Created);
+        Assert.DoesNotContain("Create", _accounts.Calls);
+        await using var read = CreateContext();
+        Assert.Empty(await read.AgencyConfigurations.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await read.PicklistItems.ToListAsync());
+    }
+
+    [Fact]
+    public async Task An_account_that_fails_after_the_agency_is_made_leaves_the_agency_working_and_says_so()
+    {
+        _accounts.CreateFails = true;
+
+        var result = await SetUpAsync(WithAdministrator);
+
+        Assert.Equal(result.AgencyId, Assert.Single(_directory.Created).Item1);
+        Assert.Null(result.Administrator);
+        Assert.Equal(FirstAdministratorAccount.NotCreated, result.AdministratorNotCreated);
+        Assert.Contains(ConfigurationKeys.AgencyState, result.Defaults.SettingsWritten);
+        var row = Assert.Single(_accounts.Rows);
+        Assert.Equal((AuditOutcomes.Failed, result.AgencyId), (row.Outcome, row.AgencyId!.Value));
+    }
+
+    private static readonly SetUpAgencyCommand WithAdministrator = new("West Police", "WPD", "TX", "America/Chicago",
+        Administrator: new FirstAdministrator("Dana", "Rivera", "dana.rivera@agency.example"));
+
     private async Task<(int Settings, int Items, int Active)> CountsAsync(Guid agencyId)
     {
         await using var read = CreateContext();
@@ -245,7 +323,13 @@ public sealed class AgencySetupFlowTests : IDisposable
     private async Task<AgencySetUpResult> SetUpAsync(SetUpAgencyCommand command)
     {
         await using var db = CreateContext();
-        return await new SetUpAgencyHandler(db, _tenant, _directory, new DefaultRoles()).Handle(command, CancellationToken.None);
+        var today = new Today();
+        var assignment = new UserRoleAssignment(_accounts, _accounts, _roles, today, _tenant, _accounts, SystemAuditOrigin.Instance,
+            new SeparationOfDuties(db, _roles, _accounts, today), NullLogger<UserRoleAssignment>.Instance);
+        var firstAdministrator = new FirstAdministratorAccount(_accounts, new UserAccountOpening(_accounts, _accounts, assignment), assignment,
+            new LastAdministratorRule(_accounts, _roles, today, _directory, _accounts), _tenant, _accounts, new NoAuditIdentifierTokenizer(),
+            NullLogger<FirstAdministratorAccount>.Instance);
+        return await new SetUpAgencyHandler(db, _tenant, _directory, _roles, firstAdministrator).Handle(command, CancellationToken.None);
     }
 
     private async Task<AgencyDefaultsResult?> ApplyAsync(ApplyAgencyDefaultsCommand command)
@@ -294,8 +378,109 @@ public sealed class AgencySetupFlowTests : IDisposable
 
     private sealed class DefaultRoles : IAgencyRolePermissions
     {
-        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        /// <summary>A permission the Admin role does not hold, in any agency.</summary>
+        public string? AdminLacks { get; set; }
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) =>
+            role == RoleNames.Admin ? RolePermissions.For(role).Where(p => p != AdminLacks).ToHashSet() : RolePermissions.For(role);
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    /// <summary>
+    /// The accounts store and its ports, as setup's first administrator meets them (roadmap 1.5 PR 9): the caller, an Admin of no home
+    /// agency who belongs to the agencies <paramref name="agencies"/> has made, and the account made. The real ones are the API tests'.
+    /// </summary>
+    private sealed class Accounts(Directory agencies) : IUserAccountAdministration, IUserRoleStore, IAccessChangeLock, IAuditWriter
+    {
+        public const string TemporaryPassword = "Harbor-Lantern-Quiet-42";
+        public static readonly Guid NewId = Guid.NewGuid();
+
+        public List<string> Calls { get; } = [];
+        public List<IReadOnlyCollection<Guid>> TurnsTaken { get; } = [];
+        public int TurnsHeld { get; private set; }
+        public List<AuditAccessEntry> Rows { get; } = [];
+        public IReadOnlyList<UserAccountRefusal> Refuses { get; set; } = [];
+        public bool CreateFails { get; set; }
+        public NewUserAccount? Made { get; private set; }
+        public IReadOnlyCollection<string> RolesGiven { get; private set; } = [];
+
+        public Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email)
+        {
+            Calls.Add("Check");
+            Assert.Equal(1, TurnsHeld);
+            return Task.FromResult(Refuses);
+        }
+
+        public Task<UserAccountCreation> CreateAsync(NewUserAccount account)
+        {
+            Calls.Add("Create");
+            Assert.Equal(1, TurnsHeld);
+            Assert.Contains(agencies.Created, a => a.Item1 == account.PrimaryAgencyId && a.Item5 == UserId.ToString());
+            if (CreateFails)
+                throw new TimeoutException("The accounts database did not answer.");
+            Made = account;
+            return Task.FromResult(new UserAccountCreation([], NewId, TemporaryPassword));
+        }
+
+        public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(
+            userId == UserId ? new UserRoleAccount(UserId, JurisdictionId, Guid.Empty, true, [RoleNames.Admin], [.. agencies.Created.Select(a => a.Item1)])
+            : userId == NewId && Made is { } made ? new UserRoleAccount(NewId, JurisdictionId, made.PrimaryAgencyId, true, [.. RolesGiven], [made.PrimaryAgencyId])
+            : null);
+
+        public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+            Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(NewId, userId);
+            Assert.Equal(1, TurnsHeld);
+            RolesGiven = add;
+            return Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);
+        }
+
+        public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
+        {
+            TurnsTaken.Add(agencies);
+            TurnsHeld++;
+            return Task.FromResult<IAsyncDisposable?>(new Turn(this));
+        }
+
+        private sealed class Turn(Accounts accounts) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                accounts.TurnsHeld--;
+                return ValueTask.CompletedTask;
+            }
+        }
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            Rows.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> IsProtectedDemoAccountAsync(Guid userId) => Task.FromResult(false);
+
+        // Not setup's.
+        public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => throw new NotSupportedException();
+        public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetAssignableRolesAsync() => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes) => throw new NotSupportedException();
+        public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class Today : IUserOrganization
+    {
+        private static readonly DateOnly Day = new(2026, 12, 14);
+        public DateOnly TodayIn(Guid agencyId) => Day;
+        public UserOrganization For(Guid agencyId, Guid userId) => UserOrganization.Unassigned(agencyId, userId, Day);
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) => UserOrganization.Unassigned(agencyId, userId, on);
         public void Invalidate(Guid agencyId) { }
     }
 }
