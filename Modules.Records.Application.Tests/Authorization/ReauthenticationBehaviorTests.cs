@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
@@ -11,7 +12,9 @@ using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfigurat
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Region;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -117,11 +120,32 @@ public sealed class ReauthenticationBehaviorTests
         _session.Window = TimeSpan.Zero;
         _session.LastAuthenticated = _clock.Now = SignedIn.AddMinutes(5);
 
-        // A field to correct, or a confirmation asked: the person sends it again without another password.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(new Change(), _ => throw new InvalidOperationException("Not that name.")));
+        // A field to correct, a rule, or a confirmation asked: the person sends it again without another password.
+        Exception[] refusals =
+        [
+            new ValidationException("Not that name."),
+            new DomainException("last-administrator", "Not that user."),
+            new ConfirmationRequiredException([Permissions.RestrictedJuvenile]),
+        ];
+        foreach (var refusal in refusals)
+            await Assert.ThrowsAsync(refusal.GetType(), () => SendAsync(new Change(), _ => throw refusal));
 
         Assert.True(await GoesAheadAsync(new Change()));
         Assert.False(await GoesAheadAsync(new Change()));
+    }
+
+    [Fact]
+    public async Task At_zero_a_change_that_stopped_partway_has_spent_the_check()
+    {
+        _session.Window = TimeSpan.Zero;
+
+        // A connection dropped between two saves, or a failure nobody expected: something may have been changed already.
+        foreach (var (stopped, minute) in new (Exception, int)[] { (new OperationCanceledException(), 5), (new TimeoutException(), 6) })
+        {
+            _session.LastAuthenticated = _clock.Now = SignedIn.AddMinutes(minute);
+            await Assert.ThrowsAsync(stopped.GetType(), () => SendAsync(new Change(), _ => throw stopped));
+            Assert.False(await GoesAheadAsync(new Change()));
+        }
     }
 
     [Fact]

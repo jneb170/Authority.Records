@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Domain.Common;
 
@@ -17,8 +19,9 @@ namespace Modules.Records.Application.Common.Privileged;
 /// </para>
 /// <para>
 /// A window of 0 asks every time: a sign-in does not count, and each password check covers one change, made within
-/// <see cref="ConfigurationKeys.MaxPrivilegedReauthenticationMinutes"/> minutes of it. A change that is refused or fails leaves the
-/// check unspent, so correcting a field does not cost another password.
+/// <see cref="ConfigurationKeys.MaxPrivilegedReauthenticationMinutes"/> minutes of it. A change that is refused leaves the check
+/// unspent, so correcting a field does not cost another password. One that was cut off or failed unexpectedly spends it: part of it
+/// may have been saved.
 /// </para>
 /// <para>
 /// Work with no browser session behind it (<see cref="SessionGateStatus.NoSession"/>: background work, the demo seeder) has nobody
@@ -53,12 +56,16 @@ public sealed class PrivilegedFunctionCheck(ISessionGate gate, ReauthenticationU
         {
             return await function();
         }
-        catch when (spent is { } check)
+        catch (Exception exception) when (spent is { } check && WasRefused(exception))
         {
             uses.GiveBack(check.SessionId, check.AuthenticatedUtc);
             throw;
         }
     }
+
+    /// <summary>Whether the application said no, rather than stopped partway.</summary>
+    private static bool WasRefused(Exception exception) =>
+        RequestExceptionClassifier.Classify(exception) is not (AuditOutcomes.Cancelled or AuditOutcomes.Failed);
 
     /// <summary>The check that a window of 0 spends on this change, or null when the window has room for more than one.</summary>
     private (string SessionId, DateTime AuthenticatedUtc)? Spend(SessionGateResult session)

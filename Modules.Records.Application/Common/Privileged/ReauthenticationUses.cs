@@ -33,7 +33,7 @@ public sealed class ReauthenticationUses
         }
     }
 
-    /// <summary>Gives back a check whose change did not happen (refused or failed), unless a later one has been spent since.</summary>
+    /// <summary>Gives back a check whose change was refused, unless a later one has been spent since.</summary>
     public void GiveBack(string sessionId, DateTime authenticatedUtc)
     {
         lock (_gate)
@@ -43,10 +43,11 @@ public sealed class ReauthenticationUses
         }
     }
 
-    // A check this old is refused for its age, so whether it was spent no longer matters.
+    // A check this old is refused for its age, so whether it was spent no longer matters. A minute over, so that one read as young
+    // enough a moment ago is not forgotten here first.
     private void Forget(DateTime nowUtc)
     {
-        var before = nowUtc.AddMinutes(-ConfigurationKeys.MaxPrivilegedReauthenticationMinutes);
+        var before = nowUtc.AddMinutes(-ConfigurationKeys.MaxPrivilegedReauthenticationMinutes - 1);
         foreach (var (session, _) in _spent.Where(s => s.Value < before).ToList())
             _spent.Remove(session);
     }

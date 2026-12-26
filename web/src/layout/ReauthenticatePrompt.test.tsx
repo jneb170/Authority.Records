@@ -159,6 +159,24 @@ describe('ReauthenticatePrompt', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
   });
 
+  it('shows how long to wait after too many tries, and takes the password after that', async () => {
+    check = () =>
+      json(429, {
+        code: 'rate-limited',
+        status: 429,
+        title: 'Too many tries',
+        detail: 'Too many tries. Wait 2 minutes and try again.',
+      });
+    const { u, dialog } = await saveAndBeAsked();
+    await u.type(within(dialog).getByLabelText(/Password/), 'wrong{Enter}');
+    expect(await within(dialog).findByText(/Wait 2 minutes and try again/)).toBeInTheDocument();
+    expect(sent.map((r) => r.path)).toEqual([CHANGE, CHECK]);
+
+    check = accepted;
+    await u.type(within(dialog).getByLabelText(/Password/), 'right{Enter}');
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+
   it('asks for the code too when the server wants it', async () => {
     check = () =>
       json(400, { code: 'validation', status: 400, errors: { Code: ['Enter the code from your authenticator app.'] } });

@@ -164,8 +164,8 @@ test('an administrator is asked for the password again before a change, and the 
 
   // Past the fifteen minutes the sign-in counts for (roadmap 1.5 PR 7b), and well before the lock.
   await letTimePass(request, page, 16);
-  await page.getByRole('button', { name: 'Edit Demo Officer', exact: true }).click();
-  const user = page.getByRole('dialog', { name: 'Edit Demo Officer' });
+  await page.getByRole('button', { name: 'Edit Jordan Pell', exact: true }).click();
+  const user = page.getByRole('dialog', { name: 'Edit Jordan Pell' });
   await user.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(confirm).toBeVisible();
   await expect(confirm.getByLabel(/Password/)).toBeFocused();
@@ -181,7 +181,7 @@ test('an administrator is asked for the password again before a change, and the 
   await expect(confirm).toBeHidden();
 
   // The password counts for the changes of the next minutes.
-  await page.getByRole('button', { name: 'Edit Demo Officer', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Jordan Pell', exact: true }).click();
   await user.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(user).toBeHidden();
   await expect(confirm).toBeHidden();
