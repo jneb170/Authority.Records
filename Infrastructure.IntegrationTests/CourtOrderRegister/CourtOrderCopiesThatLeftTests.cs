@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
@@ -139,8 +141,8 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     [Fact]
     public async Task Another_defendants_filing_is_a_copy_only_when_its_packet_names_the_person()
     {
-        // Two people arrested on one report; the prosecutor was sent the other one's filing. The packet lists the people on the
-        // report: the order's person is on it only once they are an involvement of the report.
+        // Two people arrested on one report; the prosecutor was sent the other one's filing. The packet lists the people on the report and
+        // its arrests: the order's person is on it only once they are an involvement of the report or their arrest is on it.
         var r = await ArrestAsync();
         var otherName = await CreateNameAsync("Codefendant", "Cole", new DateTime(1985, 1, 1));
         await Send(new CreateArrestCommand(
@@ -150,7 +152,9 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
             otherArrest = await db.Arrests.Where(a => a.NameId == otherName).Select(a => a.Id).SingleAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two people were seen."));
         var caseId = await OpenCaseAsync(r.IncidentId);
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
         await FileAsync(caseId, otherName, otherArrest);
+        await Send(new LinkArrestToIncidentCommand(r.ArrestId, r.IncidentId));
 
         var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Assert.Empty((await CopiesAsync(orderId)).Copies);
@@ -161,12 +165,20 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         var preview = Assert.Single((await CopiesAsync(orderId)).Copies);
         Assert.Equal((CourtOrders.FilingPacketCopy, "Filing 2, draft"), (preview.Kind, preview.Reference));
 
+        // With their arrest on the report, which the packet lists though nothing is on it.
+        await FileAsync(caseId, otherName, otherArrest);
+        Assert.Equal(["Filing 3"], await FiledAsync());
+
+        // Without it, but named on the report.
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
         await Send(new LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await FileAsync(caseId, otherName, otherArrest);
+        await Send(new LinkArrestToIncidentCommand(r.ArrestId, r.IncidentId));
+        Assert.Equal(["Filing 3", "Filing 4"], await FiledAsync());
 
-        var copy = Assert.Single((await CopiesAsync(orderId)).Copies, c => c.Kind != CourtOrders.FilingPacketCopy);
-        Assert.Equal((CourtOrders.ProsecutorFilingCopy, "Filing 3"), (copy.Kind, copy.Reference));
+        async Task<IEnumerable<string?>> FiledAsync() =>
+            (await CopiesAsync(orderId)).Copies.Where(c => c.Kind == CourtOrders.ProsecutorFilingCopy).Select(c => c.Reference).Order();
     }
 
     /// <summary>
