@@ -631,6 +631,8 @@ public sealed record LocationRequest(
 /// <param name="CheckMatches">As on create, for a save that changes the kind or the address, or gives a named place a new name. Any other save is
 /// refused for no match.</param>
 /// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
+/// <param name="DismissUnreadCoordinates">With <paramref name="Kind"/>: takes away the <c>coordinates</c> text of a location with
+/// <c>coordinatesUnreadable</c>, when nobody can tell what point it was. Nothing where the save gives a point, which replaces the text.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -664,7 +666,8 @@ public sealed record UpdateLocationRequest(
     int? CoordinateAccuracyMeters = null,
     string? GeocodeQuality = null,
     bool? CheckMatches = null,
-    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null,
+    bool? DismissUnreadCoordinates = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -681,7 +684,7 @@ public sealed record UpdateLocationRequest(
         PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
         Comments, Address, ExpectedVersion,
         Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
-        CheckMatches ?? false, ConfirmedDifferentFrom);
+        CheckMatches ?? false, ConfirmedDifferentFrom, DismissUnreadCoordinates ?? false);
 
     /// <summary>
     /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
@@ -692,7 +695,7 @@ public sealed record UpdateLocationRequest(
         || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
         || PremiseTypeCode is not null || Floors is not null
         || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null
-        || CheckMatches is true || ConfirmedDifferentFrom is not null;
+        || CheckMatches is true || ConfirmedDifferentFrom is not null || DismissUnreadCoordinates is true;
 }
 
 /// <summary>

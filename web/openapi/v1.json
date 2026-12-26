@@ -54681,6 +54681,12 @@
               "string"
             ]
           },
+          "dismissUnreadCoordinates": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "expectedVersion": {
             "format": "uuid",
             "type": [

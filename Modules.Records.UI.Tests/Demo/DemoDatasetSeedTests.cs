@@ -63,6 +63,22 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.All(opened, i => Assert.Contains(i.Id, withCase));
     }
 
+    /// <summary>Roadmap 1.12, D3: found by either street, and never listed as an address that may be an intersection.</summary>
+    [Fact]
+    public async Task The_two_corners_are_seeded_as_intersections_with_their_reports()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var corners = await db.Locations.IgnoreQueryFilters().AsNoTracking().Where(l => l.Kind == LocationKinds.Intersection).ToListAsync();
+
+        Assert.Equal([("14th", "H", "14th St & H Ave, Plano, TX 75074"), ("15th", "K", "15th St & K Ave, Plano, TX 75074")],
+            corners.Select(l => (l.StreetAddress, l.CrossStreetName, l.Address)).Order());
+        Assert.All(corners, l => Assert.True(l is { StreetTypeId: not null, CrossStreetTypeId: not null, Latitude: not null }));
+        Assert.False(await db.Locations.IgnoreQueryFilters().AnyAsync(l => l.StreetAddress.Contains("&")));
+        var used = await db.Incidents.IgnoreQueryFilters().AsNoTracking().Select(i => i.LocationId).ToListAsync();
+        Assert.All(corners, l => Assert.Contains(l.Id, used));
+    }
+
     [Fact]
     public void Seeded_reports_were_opened_when_they_were_written_not_at_start_up()
     {
@@ -617,6 +633,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var before = await Places(db);
         var (asText, asNumbers) = (before["Harrington Library"], before["Public Storage"]);
+        // Before roadmap 1.12 an intersection was one street text.
+        var corner = await db.Locations.IgnoreQueryFilters().AsNoTracking().SingleAsync(l => l.StreetAddress == "15th" && l.CrossStreetName == "K");
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == corner.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(l => l.Kind, LocationKinds.Address).SetProperty(l => l.StreetAddress, "Main St & 5th St").SetProperty(l => l.City, "Riverbend")
+            .SetProperty(l => l.StreetTypeId, (Guid?)null).SetProperty(l => l.CrossStreetName, (string?)null).SetProperty(l => l.CrossStreetTypeId, (Guid?)null)
+            .SetProperty(l => l.Coordinates, "30.0668,-97.9405").SetProperty(l => l.Latitude, 30.0668).SetProperty(l => l.Longitude, -97.9405));
 
         await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asText.Id).ExecuteUpdateAsync(s => s
             .SetProperty(l => l.StreetAddress, "Riverbend").SetProperty(l => l.City, "Riverbend")
@@ -638,6 +660,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             Assert.Equal((was.StreetAddress, was.City, was.Coordinates), (moved.StreetAddress, moved.City, moved.Coordinates));
             Assert.Equal((was.Latitude, was.Longitude, CoordinateSources.Geocoder), (moved.Latitude, moved.Longitude, moved.CoordinateSource));
             Assert.Null(moved.LockedByUserId);
+        }
+        await using (var context = after.ServiceProvider.GetRequiredService<AppDbContext>())
+        {
+            var moved = await context.Locations.IgnoreQueryFilters().AsNoTracking().SingleAsync(l => l.Id == corner.Id);
+            Assert.Equal((corner.Kind, corner.StreetAddress, corner.StreetTypeId, corner.CrossStreetName, corner.CrossStreetTypeId, corner.Address),
+                (moved.Kind, moved.StreetAddress, moved.StreetTypeId, moved.CrossStreetName, moved.CrossStreetTypeId, moved.Address));
         }
         Assert.Equal(("Hays", "Behind the water tower"), (now["Harrington Library"].County, now["Harrington Library"].PlaceDescription));
         Assert.Equal(before["Walgreens"].ContentVersion, now["Walgreens"].ContentVersion);

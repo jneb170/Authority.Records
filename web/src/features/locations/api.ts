@@ -1,6 +1,6 @@
 // The Master Location Index over /api/v1/locations (Modules.Records.UI/Api/LocationApiEndpoints.cs) and the
 // picklists its form reads. One query-key factory, so every mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -8,6 +8,8 @@ export type Location = components['schemas']['LocationDto'];
 export type LocationsPage = components['schemas']['PagedResultOfLocationDto'];
 export type LocationRequest = components['schemas']['LocationRequest'];
 export type UpdateLocationRequest = components['schemas']['UpdateLocationRequest'];
+export type FindLocationMatchesRequest = components['schemas']['FindLocationMatchesQuery'];
+export type LocationMatch = components['schemas']['LocationMatchDto'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
@@ -42,11 +44,25 @@ export const LocationPicklists = {
 
 export const locationKeys = {
   all: ['locations'] as const,
+  lists: ['locations', 'list'] as const,
   list: (params: LocationListParams) => ['locations', 'list', params] as const,
-  matches: (addressContains: string, city: string, pageSize: number) =>
-    ['locations', 'matches', addressContains, city, pageSize] as const,
+  allMatches: ['locations', 'matches'] as const,
+  matches: (request: FindLocationMatchesRequest | undefined) => ['locations', 'matches', request ?? null] as const,
   // Shared with the incident editor's location line (features/incidents/api.ts), so a save here refreshes it there.
   detail: (id: string) => ['locations', 'detail', id] as const,
+};
+
+/**
+ * After a location changed: every read of them is stale, and those on screen are read again. The possible matches are not: asking for
+ * them is a search in the audit log, and the answer to what was just saved would be the record itself. They are asked for afresh the
+ * next time that place is typed.
+ */
+export const refreshLocations = async (queryClient: QueryClient) => {
+  await queryClient.invalidateQueries({ queryKey: locationKeys.allMatches, refetchType: 'none' });
+  await queryClient.invalidateQueries({
+    queryKey: locationKeys.all,
+    predicate: ({ queryKey }) => queryKey[1] !== locationKeys.allMatches[1],
+  });
 };
 
 export const locationListQuery = (params: LocationListParams) =>
@@ -98,6 +114,31 @@ export const locationQuery = (id: string) =>
     queryKey: locationKeys.detail(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
   });
+
+/**
+ * The locations that may be the one being entered, the most likely first (POST /locations/matches, D12): what is typed goes in the
+ * body, never a URL (#342). Each call is a search in the audit log, so an answer is kept for a while and nothing is asked again.
+ */
+export const locationMatchesQuery = (request: FindLocationMatchesRequest | undefined) =>
+  queryOptions({
+    queryKey: locationKeys.matches(request),
+    queryFn: ({ signal }) => unwrap(() => api.POST('/api/v1/locations/matches', { signal, body: request ?? {} })),
+    enabled: request !== undefined,
+    retry: false,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+/**
+ * The premise types: the NIBRS location types (GET /nibrs/code-lists, which needs incident.read), under the key the incident's NIBRS
+ * section reads them by.
+ */
+export const premiseTypesQuery = queryOptions({
+  queryKey: ['nibrs-code-lists'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/nibrs/code-lists', { signal })),
+  staleTime: Infinity,
+  select: (lists) => lists.locationType.codes,
+});
 
 /** A picklist's active items, in display order (GET /api/v1/picklists/{type}). They change rarely. */
 export const picklistQuery = (type: string) =>

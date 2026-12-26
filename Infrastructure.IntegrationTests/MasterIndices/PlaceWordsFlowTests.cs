@@ -559,6 +559,8 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             (await Assert.ThrowsAsync<ValidationException>(async () => await Send(FormOf(await OpenAsync()) with { Coordinates = " " }))).Errors).PropertyName);
         await Send(Back(await OpenAsync()));
         await Send(Back(await OpenAsync()) with { Coordinates = "[Withheld] driveway" });
+        Assert.Equal("Coordinates", Assert.Single(
+            (await Assert.ThrowsAsync<ValidationException>(async () => await Send(Back(await OpenAsync()) with { DismissUnreadCoordinates = true }))).Errors).PropertyName);
         Assert.Equal("Quellinger driveway", await CoordinatesAsync());
         await Send(FormOf(await OpenAsync()) with { Coordinates = "33.0198, -96.6989" });
         Assert.StartsWith("33.0198", await CoordinatesAsync());
