@@ -46,6 +46,10 @@ public sealed class InterfaceContentCleaner(
 {
     private readonly InterfaceContentCleanerOptions _options = options.Value;
 
+    /// <summary>The time between passes: the setting's, or the default for one out of its range (<see cref="HostedJobTime"/>).</summary>
+    internal TimeSpan Interval { get; } = HostedJobTime.Interval(
+        options.Value.Interval, new InterfaceContentCleanerOptions().Interval, $"{InterfaceContentCleanerOptions.SectionName}:Interval", logger);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!_options.Enabled || !await WaitForStartAsync(stoppingToken))
@@ -56,7 +60,7 @@ public sealed class InterfaceContentCleaner(
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RunOnceAsync(stoppingToken);
-                await Task.Delay(_options.Interval, time, stoppingToken);
+                await Task.Delay(Interval, time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

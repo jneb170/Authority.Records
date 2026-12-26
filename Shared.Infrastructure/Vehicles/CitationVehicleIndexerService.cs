@@ -32,6 +32,8 @@ public sealed class CitationVehicleIndexerOptions
 public sealed class CitationVehicleIndexerService : BackgroundService
 {
     private readonly IServiceProvider _services;
+    private readonly TimeSpan _initialDelay;
+    private readonly TimeSpan _interval;
     private readonly CitationVehicleIndexerOptions _options;
     private readonly ILogger<CitationVehicleIndexerService> _logger;
 
@@ -43,7 +45,15 @@ public sealed class CitationVehicleIndexerService : BackgroundService
         _services = services;
         _options = options.Value;
         _logger = logger;
+
+        var defaults = new CitationVehicleIndexerOptions();
+        _initialDelay = HostedJobTime.InitialDelay(
+            _options.InitialDelay, defaults.InitialDelay, $"{CitationVehicleIndexerOptions.SectionName}:InitialDelay", logger);
+        _interval = HostedJobTime.Interval(_options.Interval, defaults.Interval, $"{CitationVehicleIndexerOptions.SectionName}:Interval", logger);
     }
+
+    /// <summary>The times in use: the settings', or the default for one out of its range (<see cref="HostedJobTime"/>).</summary>
+    internal (TimeSpan InitialDelay, TimeSpan Interval) Times => (_initialDelay, _interval);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -52,11 +62,11 @@ public sealed class CitationVehicleIndexerService : BackgroundService
 
         try
         {
-            await Task.Delay(_options.InitialDelay, stoppingToken);
+            await Task.Delay(_initialDelay, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RunOnceAsync(stoppingToken);
-                await Task.Delay(_options.Interval, stoppingToken);
+                await Task.Delay(_interval, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
