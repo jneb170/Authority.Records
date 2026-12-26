@@ -481,9 +481,24 @@ internal static partial class DemoDataset
     // Data
     // ------------------------------------------------------------------
 
+    /// <param name="CrossStreet">The second street of an intersection, which has no number, unit or name (roadmap 1.12).</param>
     private sealed record PlaceSeed(
         string Key, string? Number, string Street, string? StreetType, string? PlaceName,
-        double Lat, double Lng, string? Apt = null, string? PreDirection = null, string? OtherName = null);
+        double Lat, double Lng, string? Apt = null, string? PreDirection = null, string? OtherName = null,
+        string? CrossStreet = null, string? CrossStreetType = null)
+    {
+        public string Kind => CrossStreet is null ? LocationKinds.Address : LocationKinds.Intersection;
+
+        /// <summary>"600 W 15th St", or "15th St &amp; K Ave".</summary>
+        public string StreetLine
+        {
+            get
+            {
+                var street = string.Join(' ', new[] { Number, PreDirection, Street, StreetType }.Where(x => !string.IsNullOrEmpty(x)));
+                return CrossStreet is null ? street : $"{street} & {CrossStreet} {CrossStreetType}";
+            }
+        }
+    }
 
     private sealed record PersonSeed(
         string Key, string Last, string First, string? Middle, string Sex, string Race, string Ethnicity,
@@ -524,7 +539,7 @@ internal static partial class DemoDataset
         // Real places in and near downtown Plano. People live in real apartment buildings with made-up unit
         // numbers, so no actual house is tied to a seeded record.
         new("pharmacy",  "2300", "Park",  "Blvd", "Walgreens",                      33.0242, -96.6990, PreDirection: "E", OtherName: "Walgreens on Park"),
-        new("5th-main",  null,   "15th St & K Ave", null, null,                      33.0200, -96.6990),
+        new("5th-main",  null,   "15th",  "St",   null,                             33.0200, -96.6990, CrossStreet: "K", CrossStreetType: "Ave"),
         new("library",   "1501", "18th",  "St",   "Harrington Library",             33.0215, -96.7008),
         new("oak22",     "1928", "K",     "Ave",  "Pioneer Place Senior Housing",   33.0228, -96.7040, Apt: "105"),
         new("quickstop", "3601", "14th",  "St",   "7-Eleven",                       33.0199, -96.7115, PreDirection: "E"),
@@ -533,7 +548,7 @@ internal static partial class DemoDataset
         new("elm415",    "930",  "15th",  "St",   "Junction 15 Apartments",         33.0183, -96.7000, Apt: "312", PreDirection: "E"),
         new("taproom",   "1004", "15th",  "St",   "The Fillmore Pub",               33.0199, -96.7000, PreDirection: "E"),
         new("storage",   "2200", "K",     "Ave",  "Public Storage",                 33.0128, -96.6990),
-        new("oak-center", null,  "14th St & H Ave", null, null,                      33.0182, -96.7040),
+        new("oak-center", null,  "14th",  "St",   null,                             33.0182, -96.7040, CrossStreet: "H", CrossStreetType: "Ave"),
         new("pecan610",  "1200", "15th",  "St",   "@15th Apartments",               33.0225, -96.6965, Apt: "214", PreDirection: "E"),
         new("willow1450","1045", "15th",  "Pl",   "Link at Plano Apartments",       33.0212, -96.6945, Apt: "208"),
         new("lakeview88","1200", "15th",  "St",   "@15th Apartments",               33.0240, -96.7008, Apt: "327", PreDirection: "E"),
@@ -573,12 +588,8 @@ internal static partial class DemoDataset
     /// <summary>Formatted address as Google would give it: "600 W 15th St, Plano, TX 75074", or "15th St &amp; K Ave, Plano, TX 75074".</summary>
     private static string FormatAddress(PlaceSeed p)
     {
-        if (p.Number is null)
-            return $"{p.Street}, {City}, {StateCode} {Zip}";
-
-        var street = string.Join(' ', new[] { p.Number, p.PreDirection, p.Street, p.StreetType }.Where(x => x is not null));
         var apt = p.Apt is null ? "" : $" #{p.Apt}";
-        return $"{street}{apt}, {City}, {StateCode} {Zip}";
+        return $"{p.StreetLine}{apt}, {City}, {StateCode} {Zip}";
     }
 
     /// <summary>
@@ -645,12 +656,14 @@ internal static partial class DemoDataset
                 var now = await db.Locations.AsNoTracking().Include(x => x.PlaceNames).SingleAsync(x => x.Id == l.Id);
                 await sender.Send(new SaveLocationCommand(
                     l.Id,
-                    LocationKinds.Address,
+                    p.Kind,
                     StreetAddress: p.Street,
                     City: City,
                     StreetNumber: p.Number,
                     PreDirectionId: Lookup(directions, p.PreDirection),
                     StreetTypeId: Lookup(streetTypes, p.StreetType),
+                    CrossStreetName: p.CrossStreet,
+                    CrossStreetTypeId: Lookup(streetTypes, p.CrossStreetType),
                     // It said what the number it was saved with is.
                     UnitType: p.Apt == now.AptSuite ? now.UnitType : null,
                     AptSuite: p.Apt,
@@ -1100,7 +1113,10 @@ internal static partial class DemoDataset
                 Latitude: p.Lat,
                 Longitude: p.Lng,
                 CoordinateSource: CoordinateSources.Geocoder,
-                PlaceNames: p.OtherName is null ? null : [p.PlaceName!, p.OtherName]));
+                PlaceNames: p.OtherName is null ? null : [p.PlaceName!, p.OtherName],
+                Kind: p.Kind,
+                CrossStreetName: p.CrossStreet,
+                CrossStreetTypeId: Pick(PicklistTypes.StreetType, p.CrossStreetType)));
 
             Locations[p.Key] = await db.Locations.AsNoTracking()
                 .Where(l => l.RecordNumber == recordNumber).Select(l => l.Id).SingleAsync();

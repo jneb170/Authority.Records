@@ -6179,10 +6179,6 @@
             },
             "type": "array"
           },
-          "arrestFileCount": {
-            "format": "int32",
-            "type": "integer"
-          },
           "arrestId": {
             "format": "uuid",
             "type": [
@@ -6272,6 +6268,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "disclosableCount": {
+            "format": "int32",
+            "type": "integer"
+          },
           "disclosures": {
             "items": {
               "$ref": "#/components/schemas/CaseFilingDisclosureDto"
@@ -6301,9 +6301,6 @@
               "string"
             ]
           },
-          "hasUnreadFiles": {
-            "type": "boolean"
-          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -6332,6 +6329,12 @@
           "namesHiddenArrest": {
             "default": false,
             "type": "boolean"
+          },
+          "notSent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "number": {
             "format": "int32",
@@ -6388,6 +6391,10 @@
               "$ref": "#/components/schemas/UndisclosedItemDto"
             },
             "type": "array"
+          },
+          "withheldFileCount": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -6424,8 +6431,9 @@
           "checklist",
           "disclosures",
           "undisclosed",
-          "arrestFileCount",
-          "hasUnreadFiles"
+          "disclosableCount",
+          "withheldFileCount",
+          "notSent"
         ],
         "type": "object"
       },
@@ -6465,10 +6473,6 @@
               "array"
             ]
           },
-          "disclosableCount": {
-            "format": "int32",
-            "type": "integer"
-          },
           "filings": {
             "items": {
               "$ref": "#/components/schemas/CaseFilingDto"
@@ -6484,10 +6488,6 @@
               "$ref": "#/components/schemas/FilingOptionDto"
             },
             "type": "array"
-          },
-          "withheldFileCount": {
-            "format": "int32",
-            "type": "integer"
           }
         },
         "required": [
@@ -6495,13 +6495,11 @@
           "canStartFiling",
           "checklistBlocks",
           "inCustodyDays",
-          "disclosableCount",
           "filings",
           "defendants",
           "arrests",
           "offices",
-          "checklistItems",
-          "withheldFileCount"
+          "checklistItems"
         ],
         "type": "object"
       },
@@ -20077,12 +20075,33 @@
           "count": {
             "format": "int32",
             "type": "integer"
+          },
+          "narratives": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "arrestId",
           "arrestNumber",
           "count"
+        ],
+        "type": "object"
+      },
+      "FilingPacketArrestRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number"
         ],
         "type": "object"
       },
@@ -20095,6 +20114,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "arrest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketArrestRef"
+              }
             ]
           },
           "fileName": {
@@ -20264,6 +20293,16 @@
       },
       "FilingPacketNarrative": {
         "properties": {
+          "arrest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketArrestRef"
+              }
+            ]
+          },
           "author": {
             "type": "string"
           },
@@ -20275,6 +20314,13 @@
           },
           "content": {
             "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastChangedAt": {
             "type": [
@@ -54683,6 +54729,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "dismissUnreadCoordinates": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "expectedVersion": {

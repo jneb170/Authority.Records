@@ -583,7 +583,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal(filingId, Assert.Single(asUnit.Filings).Id);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
-        Assert.Equal(asHolder.DisclosableCount - 2, asUnit.DisclosableCount);
+        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 2, asUnit.Filings.Single().DisclosableCount);
         Assert.Empty(asUnit.Defendants!);
         // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
         // refusal tells nothing of who is on the report.

@@ -11,7 +11,15 @@ import { SelectField, TextField } from '../../components/fields';
 import { picklistLabelsQuery, picklistQuery } from './api';
 import type { LocationFormValues } from './locationForm';
 
-type PicklistName = 'preDirectionId' | 'streetTypeId' | 'postDirectionId' | 'stateId' | 'countryId';
+type PicklistName =
+  | 'preDirectionId'
+  | 'streetTypeId'
+  | 'postDirectionId'
+  | 'crossPreDirectionId'
+  | 'crossStreetTypeId'
+  | 'crossPostDirectionId'
+  | 'stateId'
+  | 'countryId';
 
 /** An id the user's agency's active list does not have: a retired item, or a sibling agency's (locations are shared). */
 export const inactiveItemLabel = "Not in your agency's list";

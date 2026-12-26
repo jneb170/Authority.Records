@@ -176,7 +176,9 @@ internal static partial class DemoDataset
             foreach (var p in Places)
             {
                 var id = await db.Locations.AsNoTracking()
-                    .Where(l => l.StreetAddress == p.Street && l.StreetNumber == p.Number && l.AptSuite == p.Apt)
+                    // Before roadmap 1.12 PR 8 an intersection was seeded as one street text, "15th St & K Ave".
+                    .Where(l => (l.StreetAddress == p.Street && l.CrossStreetName == p.CrossStreet || p.CrossStreet != null && l.StreetAddress == p.StreetLine)
+                        && l.StreetNumber == p.Number && l.AptSuite == p.Apt)
                     .OrderBy(l => l.RecordNumber)
                     .Select(l => (Guid?)l.Id)
                     .FirstOrDefaultAsync();
@@ -260,8 +262,7 @@ internal static partial class DemoDataset
         /// <summary>"Walgreens, 2300 E Park Blvd", or the intersection.</summary>
         private static string PlaceText(PlaceSeed p)
         {
-            var street = string.Join(' ', new[] { p.Number, p.PreDirection, p.Street, p.StreetType }.Where(x => !string.IsNullOrEmpty(x)));
-            return p.PlaceName is null ? street : $"{p.PlaceName}, {street}";
+            return p.PlaceName is null ? p.StreetLine : $"{p.PlaceName}, {p.StreetLine}";
         }
 
         private static DemoCases.HistoryCase HistoryCaseOf(DemoHistory.HistoryIncident plan, string number)

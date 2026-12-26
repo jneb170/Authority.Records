@@ -7,25 +7,18 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="CanStartFiling">The case is assigned and open, so a filing can be started or sent.</param>
 /// <param name="ChecklistBlocks">The agency's checklist mode is "Block": every item must be answered before filing.</param>
 /// <param name="InCustodyDays">The agency's in-custody filing deadline in days; 0 when not set.</param>
-/// <param name="DisclosableCount">Narratives, activity-log entries and files on the case and its report, all of which go with a filing.</param>
 /// <param name="Defendants">The people a filing can name; null for a reader who cannot read names.</param>
 /// <param name="Arrests">The arrests linked to the incident; null for a reader who cannot read arrests.</param>
-/// <param name="WithheldFileCount">
-/// The files on the case and its report withheld from the reader because they may name a protected victim (roadmap 1.8, D12). They are sent
-/// like the rest, but a packet this reader downloads lists them as withheld and leaves them out.
-/// </param>
 public sealed record CaseFilingsDto(
     Guid CaseId,
     bool CanStartFiling,
     bool ChecklistBlocks,
     int InCustodyDays,
-    int DisclosableCount,
     IReadOnlyList<CaseFilingDto> Filings,
     IReadOnlyList<FilingDefendantOptionDto>? Defendants,
     IReadOnlyList<FilingArrestOptionDto>? Arrests,
     IReadOnlyList<FilingOptionDto> Offices,
-    IReadOnlyList<FilingOptionDto> ChecklistItems,
-    int WithheldFileCount);
+    IReadOnlyList<FilingOptionDto> ChecklistItems);
 
 /// <summary>A value offered by a filing form: a picklist item, or a code with its label.</summary>
 public sealed record FilingOptionDto(Guid Id, string Code, string Label);
@@ -73,13 +66,18 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// <param name="IsInCustodyOverdue">Those days are past the agency's in-custody filing deadline.</param>
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
 /// <param name="Undisclosed">For a filing the prosecutor has: what they have not received in its present form.</param>
-/// <param name="ArrestFileCount">
-/// The files on the arrest it names, and on the defendant's other arrests on the report, which do not go with it (roadmap 1.8, D26):
-/// its packet says so. Those of an arrest the reader may not see are not counted.
+/// <param name="DisclosableCount">
+/// What goes with it, sent already or not: the narratives, activity-log entries and files on the case and its report, and the narratives and files
+/// on the arrest it names and the defendant's other arrests on the report. Those the reader may not see are not counted.
 /// </param>
-/// <param name="HasUnreadFiles">
-/// A record of the defendant's that the reader cannot read has files, which do not go either: the packet and its statement say so
-/// without saying what record. False for a reader who may not work cases or not see the report.
+/// <param name="WithheldFileCount">
+/// Of those files, the ones withheld from the reader because they may name a protected victim (roadmap 1.8, D12). They are sent
+/// like the rest, but a packet this reader downloads lists them as withheld and leaves them out.
+/// </param>
+/// <param name="NotSent">
+/// What this filing leaves out besides what no packet holds, as its packet and its statement say it: "1 file of arrest 26-000123" and, of a draft, the
+/// checklist items marked to follow. Of one the prosecutor has, what the next disclosure would leave out: a file held back since the filing makes
+/// no disclosure by itself, so the screen says it. That a record the reader cannot read has something is said, without which, only to a reader who may work cases and see the report.
 /// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are
@@ -119,8 +117,9 @@ public sealed record CaseFilingDto(
     IReadOnlyList<CaseFilingChecklistDto> Checklist,
     IReadOnlyList<CaseFilingDisclosureDto> Disclosures,
     IReadOnlyList<UndisclosedItemDto> Undisclosed,
-    int ArrestFileCount,
-    bool HasUnreadFiles,
+    int DisclosableCount,
+    int WithheldFileCount,
+    IReadOnlyList<string> NotSent,
     bool NamesHiddenArrest = false)
 {
     /// <summary>The defendant's pseudonym on the case's incident, when they are a victim who has one (roadmap 1.27).</summary>

@@ -235,6 +235,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         foreach (var (body, field) in new (object, string)[]
                  {
                      (new { streetAddress = street, city = "Plano", latitude = 33.0198, longitude = -96.6989 }, "Kind"),
+                     (new { streetAddress = street, city = "Plano", dismissUnreadCoordinates = true }, "Kind"),
                      (new { kind = "Address", streetAddress = street, city = "Plano", coordinates = "33.0198, -96.6989" }, "Coordinates"),
                      (new { kind = "Address", streetAddress = street, city = "Plano", latitude = 33.0198 }, "Longitude"),
                  })

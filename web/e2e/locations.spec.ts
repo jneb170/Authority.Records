@@ -13,6 +13,13 @@ async function openFreeLocation(page: Page, which: number) {
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 }
 
+/** The optional fields, one line until they hold something. */
+async function openAbout(page: Page) {
+  const add = page.getByRole('button', { name: /^Add .*comments$/ });
+  if (await add.isVisible()) await add.click();
+  await expect(page.getByRole('textbox', { name: 'Comments' })).toBeVisible();
+}
+
 test('the list sorts and pages in the URL and keeps the typed address out of it, and Back restores both', async ({
   page,
 }) => {
@@ -59,6 +66,7 @@ test('editing under the lock: a client error in the summary, then a save that is
   await expect(street).toBeFocused();
 
   await street.fill(original);
+  await openAbout(page);
   const comment = `Gate code with dispatch ${Date.now()}`;
   await page.getByRole('textbox', { name: 'Comments' }).fill(comment);
   await page.getByRole('button', { name: /^Save/ }).click();
@@ -80,6 +88,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
 
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
+  await openAbout(page);
   const comments = page.getByRole('textbox', { name: 'Comments' });
   await comments.fill('Changed on screen, not saved yet.');
 
@@ -90,7 +99,9 @@ test('a newer read landing while editing keeps the edit, and the save over it is
     requestToken: string;
   };
   const place = `Saved elsewhere ${Date.now() % 100000}`;
+  // Whole, as the form saves it.
   const fields = [
+    'kind',
     'streetNumber',
     'preDirectionId',
     'streetAddress',
@@ -101,7 +112,13 @@ test('a newer read landing while editing keeps the edit, and the save over it is
     'stateId',
     'zip',
     'countryId',
-    'coordinates',
+    'crossPreDirectionId',
+    'crossStreetName',
+    'crossStreetTypeId',
+    'crossPostDirectionId',
+    'latitude',
+    'longitude',
+    'coordinateSource',
     'address',
     'comments',
   ];
@@ -109,7 +126,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
     headers: { [token.headerName]: token.requestToken },
     data: {
       ...Object.fromEntries(fields.map((f) => [f, read[f] ?? null])),
-      commonPlaceName: place,
+      placeNames: [place],
       expectedVersion: read.version,
     },
   });
@@ -118,7 +135,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
   // The newer read lands on screen: the untouched field follows it, the edit stays.
   await page.clock.fastForward('00:40');
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('textbox', { name: 'Common place name' })).toHaveValue(place);
+  await expect(page.getByRole('textbox', { name: 'Place name' })).toHaveValue(place);
   await expect(comments).toHaveValue('Changed on screen, not saved yet.');
 
   // The edit began from the version before that save: saving it is refused, not saved over the other change.
@@ -145,11 +162,11 @@ test('a location another user is editing is read only and says who when Modify i
   await expect(b.getByText(/Locked · Demo Visitor/).first()).toBeVisible();
   // The server refuses a delete while another user holds the lock, so it is not offered.
   await expect(b.getByRole('button', { name: 'Delete location' })).toHaveCount(0);
-  await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
+  await expect(b.getByRole('textbox', { name: /^City/ })).toHaveAttribute('readonly', '');
   // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
   await b.getByRole('button', { name: /^Modify/ }).click();
   await expect(b.getByRole('alert').filter({ hasText: /is editing this location/ })).toBeVisible();
-  await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
+  await expect(b.getByRole('textbox', { name: /^City/ })).toHaveAttribute('readonly', '');
 
   await a.getByRole('button', { name: /^Release/ }).click();
   await expect(a.getByRole('button', { name: /^Modify/ })).toBeVisible();
@@ -163,7 +180,8 @@ test('releasing with unsaved changes asks first, and Cancel keeps them', async (
   await openLocations(page);
   await openFreeLocation(page, 2);
   await page.getByRole('button', { name: /^Modify/ }).click();
-  const place = page.getByRole('textbox', { name: /Common place name/ });
+  await openAbout(page);
+  const place = page.getByRole('textbox', { name: 'Place name' });
   await place.fill('A change I have not saved');
   await page.getByRole('button', { name: /^Release/ }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Discard your changes?' });
@@ -198,8 +216,8 @@ test('a new location: the index is searched first, then Save and new keeps the c
   await page.getByRole('textbox', { name: /Street name/ }).fill('E 15th Street');
   await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
   await page.getByRole('textbox', { name: /^ZIP/ }).focus();
-  const matches = page.getByRole('region', { name: 'Already in the index' });
-  await expect(matches.getByRole('status')).toContainText('at number 1200');
+  const matches = page.getByRole('region', { name: 'May already be in the index' });
+  await expect(matches).toContainText('Same building, but not the same unit');
   await expect(matches.getByRole('link', { name: /1200 E 15th St/ }).first()).toBeVisible();
 
   // A different unit at that address is still its own record.
@@ -231,6 +249,59 @@ test('a new location from the keyboard alone opens the record it created', async
   await expect(page.getByText(/Location #\d+ created\./)).toBeVisible();
 });
 
+test('an intersection typed as one street is recorded as two, found by either, and edited as an intersection', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/locations/new');
+  const [first, second] = [`Quarry${Date.now() % 100000}`, `Depot${Date.now() % 100000}`];
+  await page.getByRole('textbox', { name: /^Street name/ }).fill(`E ${first} St & ${second} Ave`);
+  await page.getByRole('button', { name: 'Record both streets' }).click();
+  await expect(page.getByRole('radio', { name: 'Intersection' })).toBeChecked();
+  await expect(page.getByRole('textbox', { name: /^Cross street name/ })).toHaveValue(second);
+  await expect(page.getByRole('textbox', { name: /Street #/ })).toHaveCount(0);
+  await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
+  await page.getByRole('button', { name: 'Add coordinates' }).click();
+  await expect(page.getByRole('textbox', { name: 'Latitude' })).toBeFocused();
+  await page.getByRole('textbox', { name: 'Latitude' }).fill('33.0512, -96.7345');
+  await expect(page.getByRole('textbox', { name: 'Longitude' })).toHaveValue('-96.7345');
+  await page.keyboard.press('Alt+s');
+
+  await expect(page.getByRole('heading', { level: 1, name: `E ${first} St & ${second} Ave` })).toBeVisible();
+  await expect(page.getByText('Typed in.')).toBeVisible();
+  await page.keyboard.press('F2');
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await openAbout(page);
+  await page.getByRole('textbox', { name: 'Comments' }).fill('Signal out');
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  await openLocations(page);
+  await page.getByRole('searchbox', { name: /Address or place/ }).fill(second);
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.locator('[role="row"][data-href]').first()).toContainText(first);
+  noErrors();
+});
+
+test('a place with no address is recorded by its name, its description or its point alone', async ({ page }) => {
+  await signInAsVisitor(page);
+  const at = Date.now() % 1000;
+  for (const [kind, field, value] of [
+    ['Named place', /^Place name/, `Trailhead ${at}`],
+    ['Described place', /^Description of the place/, `Under the rail bridge ${at}`],
+    ['Coordinates only', /^Latitude/, `33.${at + 1000}, -96.71`],
+  ] as const) {
+    await page.goto('/app/locations/new');
+    await page.getByText(kind, { exact: true }).click();
+    await page.getByRole('textbox', { name: field }).fill(value);
+    if (kind !== 'Coordinates only') await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
+    await page.keyboard.press('Alt+s');
+    await expect(page.getByText(/Location #\d+ created\./)).toBeVisible();
+    await expect(page.getByRole('main').getByText(kind, { exact: true })).toBeVisible();
+  }
+});
+
 test('leaving a new location with entered data asks first', async ({ page }) => {
   await signInAsVisitor(page);
   await page.goto('/app/locations/new');
@@ -257,9 +328,18 @@ test('the same address typed again is found, whatever way it is typed or was sto
   await page.getByRole('button', { name: /^Save and new/ }).click();
   await expect(page.getByText(/Location #\d+/).first()).toBeVisible();
   await fill(`North ${word} Avenue.`);
-  const matches = page.getByRole('region', { name: 'Already in the index' });
-  await expect(matches.getByRole('status')).toContainText('1 at number 4521');
+  const matches = page.getByRole('region', { name: 'May already be in the index' });
+  await expect(matches.getByRole('status')).toContainText('1 location looks like this one');
   await expect(matches.getByRole('link', { name: new RegExp(word) })).toBeVisible();
+
+  // The save asks, and makes the second one only once the user has said it is another place.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Is it one of these?' });
+  await expect(review.getByRole('heading')).toBeFocused();
+  await expect(review).toContainText('Nothing was created.');
+  await review.getByRole('checkbox', { name: /I have checked/ }).press('Space');
+  await review.getByRole('button', { name: 'Create anyway' }).click();
+  await expect(page.getByText(/Location #\d+ created\./)).toBeVisible();
 });
 
 test('deleting a location returns to the list, where Undo restores it', async ({ page }) => {

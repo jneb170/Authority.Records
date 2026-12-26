@@ -290,7 +290,7 @@ internal static class DemoCases
         if (story.FiledDaysAgo is { } filedDaysAgo && story.Method is { } method)
         {
             var filedAt = Ago(filedDaysAgo);
-            var disclosable = await CaseDisclosableItems.ReadAsync(db, caseRecord, CancellationToken.None);
+            var disclosable = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, CancellationToken.None);
             var disclosure = caseRecord.File(filing, method, null, certified: true, disclosable.Refs, checklistBlocks: false, investigator, filedAt);
             var packet = await FilingPacketBuilder.BuildAsync(
                 db, sp.GetRequiredService<ICaseAssigneeDirectory>(), sp.GetRequiredService<IUserLookupService>(),

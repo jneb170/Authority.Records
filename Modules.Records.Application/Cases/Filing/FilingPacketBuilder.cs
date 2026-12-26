@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// Builds a <see cref="FilingPacket"/> from the record as it is now: the case, the filing, the
-/// incident, the people on it, the narratives and log entries being disclosed, and the files. Called when a
+/// incident, the people on it, the narratives and log entries being disclosed, its defendant's arrests' among them, and the files. Called when a
 /// case is filed or more is disclosed (the result is then stored), and for a draft's preview.
 /// </summary>
 public static class FilingPacketBuilder
@@ -46,7 +46,7 @@ public static class FilingPacketBuilder
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
-    /// <param name="onCase">Everything on the case now: its files are all listed, those an earlier disclosure sent too.</param>
+    /// <param name="onCase">Everything the filing sends as it is now (<see cref="CaseDisclosableItems.ReadForAsync"/>): its files are all listed, those an earlier disclosure sent too, and what it leaves out is said.</param>
     public static async Task<FilingPacket> BuildAsync(
         IApplicationDbContext db,
         ICaseAssigneeDirectory directory,
@@ -182,8 +182,11 @@ public static class FilingPacketBuilder
             ? RecordTimes.Incident(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, zone)
             : null;
         DateTime? offenseDate = offenseTime?.Local;
-        // The defendant is judged on the arrest's own offense dates too: an earlier one can be of their childhood.
-        var arrestOffense = arrestLines.Min(l => l.OffenseDate)?.ToDateTime(TimeOnly.MinValue);
+        // The defendant is judged on the offense dates of the arrests sent too: an earlier one can be of their childhood.
+        var arrestsSent = onCase.Narratives.Select(n => n.Arrest).Concat(onCase.Files.Select(f => f.Arrest)).OfType<DisclosableArrest>().Select(a => a.Id).Distinct().ToList();
+        var earliest = arrestsSent.Count == 0 ? null
+            : await db.ArrestChargeLinks.AsNoTracking().Where(l => arrestsSent.Contains(l.ArrestId)).MinAsync(l => l.OffenseDate, cancellationToken);
+        var arrestOffense = new[] { arrestLines.Min(l => l.OffenseDate), earliest }.Min()?.ToDateTime(TimeOnly.MinValue);
         var notices = new List<string>();
 
         FilingPacketPerson Person(Guid nameId, string role, bool isProtected)
@@ -231,16 +234,17 @@ public static class FilingPacketBuilder
             notices.Add("Victim contact details are given to the prosecutor and are not for release.");
         if (persons.Any(p => p.IsJuvenile) || defendant.IsJuvenile)
             notices.Add($"Contains information about a person under {adultAge} on the offense date: juvenile information is handled under its own confidentiality rules.");
-        var pending = filing.Checklist.Where(c => c.Answer == CaseFilings.ChecklistPending).ToList();
-        if (pending.Count > 0)
-            notices.Add($"To follow: {string.Join("; ", pending.Select(p => p.Label))}.");
+        var toFollow = FilingLeftOut.ToFollow(filing);
+        if (toFollow.Count > 0)
+            notices.Add($"To follow: {string.Join("; ", toFollow)}.");
         var unanswered = filing.UnansweredChecklistItems.ToList();
         if (unanswered.Count > 0)
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
 
-        // An arrest's own files are not sent (roadmap 1.8, D26: the case's and its incident's), and the prosecutor is told there are some.
-        var arrestFiles = (await IncidentArrestFiles.ReadAsync(db, incident.Id, [filing.ArrestId], cancellationToken)).For(filing);
-        notices.AddRange(arrestFiles.Notices());
+        // What the packet does not hold is said to the prosecutor on its cover, and excepted in the statement the officer signs.
+        var leftOut = onCase.LeftOut;
+        var replacedOn = items.ArrestsWithDetailsReplaced;
+        notices.AddRange(leftOut.Notices(replacedOn));
 
         var charges = filing.FiledCharges
             .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts,
@@ -269,12 +273,14 @@ public static class FilingPacketBuilder
         var narratives = items.Narratives
             .Select(n => new FilingPacketNarrative(
                 n.RecordNumber,
-                string.IsNullOrWhiteSpace(n.Title) ? "Narrative" : n.Title,
+                n.PacketTitle,
                 UserName(n.AuthorUserId),
                 Local(n.WrittenAtUtc),
                 n.LastChangedAtUtc is { } changed ? Local(changed) : null,
                 n.Content,
-                ChangeNote(CaseFilings.NarrativeItem, n.Id, n.Fingerprint)))
+                ChangeNote(CaseFilings.NarrativeItem, n.Id, n.Fingerprint),
+                n.Arrest is { } on ? new FilingPacketArrestRef(on.Id, on.Number) : null,
+                n.Id))
             .ToList();
 
         var activities = items.Activities
@@ -302,7 +308,7 @@ public static class FilingPacketBuilder
                 : [];
             var text = disclosure.IsSupplemental
                 ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, heldThen, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
-                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{arrestFiles.Except()}.";
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{leftOut.Except(replacedOn, toFollow)}.";
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 
@@ -371,7 +377,7 @@ public static class FilingPacketBuilder
             notices)
         {
             Attachments = files,
-            ArrestFiles = arrestFiles.Arrests.Count == 0 ? null : arrestFiles.Arrests,
+            ArrestFiles = leftOut.Arrests.Count == 0 ? null : leftOut.Arrests,
         };
     }
 

@@ -269,9 +269,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Interfaces/Suggestions/RejectOrUndoSuggestion.cs"] = 1,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
-        // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, for the clerk who can open the
-        // arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
-        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
+        // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, and those that disclosed a narrative or a file of the
+        // arrest, for the clerk who can open the arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
+        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 2,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
         // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
         // filings, for the incidents whose evidence they hold (1.20 PR 4c), and one of those that go with a wrongly named person (1.20 PR 8b).
