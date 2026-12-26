@@ -190,7 +190,7 @@ test.describe('where the agency takes documents, text and recordings', () => {
     admin = await (await browser.newContext()).newPage();
     await signInAsAdmin(admin);
     before = await agencySetting(admin, 'AttachmentFileKinds');
-    await setAgencySetting(admin, 'AttachmentFileKinds', 'Image,Pdf,Office,Text,Audio');
+    await setAgencySetting(admin, 'AttachmentFileKinds', 'Image,Pdf,OfficeDocument,Text,Audio');
   });
 
   test.afterAll(async () => {
@@ -201,7 +201,7 @@ test.describe('where the agency takes documents, text and recordings', () => {
   test('a Word document is added and downloaded but never previewed, and one that would run something is refused', async ({
     page,
   }) => {
-    const noErrors = watchForErrors(page, [415]);
+    const noErrors = watchForErrors(page, [400]);
     await signInAsVisitor(page);
     await page.goto('/app/incidents/new');
     await page.getByRole('textbox', { name: 'Description' }).fill(`Documents ${Date.now()}`);
