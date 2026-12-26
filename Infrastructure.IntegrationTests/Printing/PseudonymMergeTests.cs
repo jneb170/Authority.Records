@@ -196,8 +196,14 @@ public sealed class PseudonymMergeTests : MasterIndexHarness
 
         ActAs(UserA, AgencyA);
         ActWith(Holder, OwnOnly);
-        await MergeAsync(report.Stranger, report.Other);
+        var merge = await MergeAsync(report.Stranger, report.Other);
         Assert.Equal(report.Stranger, await MergedIntoAsync(report.Other));
+
+        // Their own report, but one they can no longer open: a grant covers only what its holder can open, and the screens hide the name there too.
+        await SealAsync(RestrictableRecordTypes.Incident, report.Incident);
+        ActWith(Holder.Where(p => p != Permissions.RestrictedSealed).ToHashSet(), OwnOnly);
+        Assert.Equal(Refusal, await AnswerAsync(() => Send(new UnmergeNameCommand(merge.MergeId, "Two people after all"))));
+        Assert.Equal(Refusal, await AnswerAsync(() => MergeAsync(report.Stranger, report.Suspect)));
     }
 
     /// <summary>The queue of possible duplicates reads the same before the pseudonym and after it, and after the refused merges of its pairs.</summary>
