@@ -21,7 +21,13 @@ namespace Modules.Records.Application.Configurations.Commands.ResetAgencySetting
 /// gives (roadmap 1.3R, R10); without it such a change is refused (<see cref="Roles.ConfirmationRequiredException"/>). No other setting asks.</param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
-public sealed record ResetAgencySettingCommand(string Key, bool ConfirmRestrictedAccess = false) : IRequest;
+public sealed record ResetAgencySettingCommand(string Key, bool ConfirmRestrictedAccess = false) : IRequest, ISometimesPrivileged
+{
+    // Roadmap 1.5 PR 7b, D19. See SetAgencyConfigurationCommand.
+    bool ISometimesPrivileged.IsPrivileged => PrivilegedSettings.IsForAgency(Key);
+
+    string? ISometimesPrivileged.HandlerAlsoRequires => SettingsCatalog.Find(Key)?.Permission;
+}
 
 public sealed class ResetAgencySettingCommandValidator : AbstractValidator<ResetAgencySettingCommand>
 {

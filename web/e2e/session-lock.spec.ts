@@ -153,6 +153,41 @@ test('an account with a second factor unlocks with its password and code, and a 
   noErrors();
 });
 
+test('an administrator is asked for the password again before a change, and the change is then made', async ({
+  page,
+  request,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openShell(page, '/app/admin/users');
+  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' });
+
+  // Past the fifteen minutes the sign-in counts for (roadmap 1.5 PR 7b), and well before the lock.
+  await letTimePass(request, page, 16);
+  await page.getByRole('button', { name: 'Edit Demo Officer', exact: true }).click();
+  const user = page.getByRole('dialog', { name: 'Edit Demo Officer' });
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByLabel(/Password/)).toBeFocused();
+
+  // Cancel changes nothing and leaves the form as it was.
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(user.getByText('Nothing was changed')).toBeVisible();
+
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirm.getByLabel(/Password/).fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
+  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('User updated successfully.')).toBeVisible();
+  await expect(confirm).toBeHidden();
+
+  // The password counts for the changes of the next minutes.
+  await page.getByRole('button', { name: 'Edit Demo Officer', exact: true }).click();
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(user).toBeHidden();
+  await expect(confirm).toBeHidden();
+  noErrors();
+});
+
 test('tabs of one session lock and unlock together', async ({ page, context, request }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);

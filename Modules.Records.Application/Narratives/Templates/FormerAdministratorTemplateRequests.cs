@@ -46,6 +46,7 @@ public sealed class GetFormerAdministratorTemplatesHandler(
 /// reports, and for anybody with a home agency, whose administrator does it: to this request they are not there.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record DeleteFormerAdministratorTemplatesCommand(Guid UserId) : IRequest;
 

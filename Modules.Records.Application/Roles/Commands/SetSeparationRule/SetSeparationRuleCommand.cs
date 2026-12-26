@@ -21,6 +21,7 @@ namespace Modules.Records.Application.Roles.Commands.SetSeparationRule;
 /// save that adds to a conflict is refused from then on.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetSeparationRuleCommand([property: AuditKeep] string Id, [property: AuditKeep] string Mode)
     : IRequest<SeparationRuleModeDto>;

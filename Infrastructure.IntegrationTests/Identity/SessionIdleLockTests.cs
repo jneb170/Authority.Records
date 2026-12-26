@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Common.Privileged;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -540,6 +541,102 @@ public sealed class SessionIdleLockTests : IDisposable
         Assert.Empty(_audit.Entries);
     }
 
+    // ---- Administrator changes (PR 7b, D19): the real session, its row and its password check --------------------------
+
+    [Fact]
+    public async Task An_administrators_change_asks_once_the_window_has_passed_and_the_password_opens_it_again()
+    {
+        await CreateUserAsync("admin@example.com");
+        var principal = await SignInAsync("admin@example.com");
+
+        Assert.True(await MayChangeAsync(principal));
+        _clock.Now = Start + TimeSpan.FromMinutes(15);
+        Assert.False(await MayChangeAsync(principal));
+        // Using the application is not giving the password: activity moves the lock, never the window.
+        Assert.True(await ActivityAsync(principal));
+        Assert.False(await MayChangeAsync(principal));
+
+        Assert.Equal(ReauthenticationOutcome.Refused, await ReauthenticateAsync(principal, "Wrong-Harbor-Lantern-7", null));
+        Assert.False(await MayChangeAsync(principal));
+
+        Assert.Equal(ReauthenticationOutcome.Reauthenticated, await ReauthenticateAsync(principal, Password, null));
+        Assert.True(await MayChangeAsync(principal));
+        _clock.Now += TimeSpan.FromMinutes(14);
+        Assert.True(await MayChangeAsync(principal));
+        _clock.Now += TimeSpan.FromMinutes(1);
+        Assert.False(await MayChangeAsync(principal));
+    }
+
+    [Fact]
+    public async Task With_a_window_of_zero_the_sign_in_does_not_count_and_each_password_covers_one_change()
+    {
+        _limits.Privileged = TimeSpan.Zero;
+        await CreateUserAsync("admin@example.com");
+        // A sign-in in two steps, a minute apart, is still the sign-in.
+        var principal = await SignInAsync("admin@example.com");
+        Assert.False(await MayChangeAsync(principal));
+
+        _clock.Now = Start + TimeSpan.FromMinutes(1);
+        Assert.Equal(ReauthenticationOutcome.Reauthenticated, await ReauthenticateAsync(principal, Password, null));
+        Assert.True(await MayChangeAsync(principal));
+        Assert.False(await MayChangeAsync(principal));
+
+        _clock.Now = Start + TimeSpan.FromMinutes(2);
+        Assert.Equal(ReauthenticationOutcome.Reauthenticated, await ReauthenticateAsync(principal, Password, null));
+        Assert.True(await MayChangeAsync(principal));
+        Assert.False(await MayChangeAsync(principal));
+    }
+
+    [Fact]
+    public async Task Unlocking_a_session_counts_as_giving_the_password()
+    {
+        _limits.Idle = TimeSpan.FromMinutes(20);
+        await CreateUserAsync("admin@example.com");
+        var principal = await SignInAsync("admin@example.com");
+        _clock.Now = Start + TimeSpan.FromMinutes(20);
+        using (var scope = CreateRequestScope(principal))
+            await Assert.ThrowsAsync<SessionLockedException>(() => Check(scope, principal).RunAsync(() => Task.FromResult(true)));
+
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, null));
+
+        Assert.True(await MayChangeAsync(principal));
+    }
+
+    [Fact]
+    public async Task A_demo_visitors_session_confirms_with_continue()
+    {
+        // No demo role may administer anything as shipped; an administrator who gives visitors such a role must not strand them.
+        _configuration["Demo:Enabled"] = "true";
+        await CreateUserAsync("demo@example.com");
+        var principal = await DemoSessionAsync("demo@example.com");
+        _clock.Now = Start + TimeSpan.FromMinutes(15);
+        Assert.False(await MayChangeAsync(principal));
+
+        Assert.Equal(ReauthenticationOutcome.Reauthenticated, await ReauthenticateAsync(principal, null, null));
+
+        Assert.True(await MayChangeAsync(principal));
+    }
+
+    // One for all, as the host's singleton is.
+    private readonly ReauthenticationUses _uses = new();
+
+    private PrivilegedFunctionCheck Check(IServiceScope scope, ClaimsPrincipal principal) =>
+        new(new SessionGate(new BrowserRequest(principal), scope.ServiceProvider), _uses, _clock);
+
+    /// <summary>Whether a privileged function of <paramref name="principal"/>'s session goes ahead now, or asks for the password.</summary>
+    private async Task<bool> MayChangeAsync(ClaimsPrincipal principal)
+    {
+        using var scope = CreateRequestScope(principal);
+        try
+        {
+            return await Check(scope, principal).RunAsync(() => Task.FromResult(true));
+        }
+        catch (ReauthenticationRequiredException)
+        {
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
 
     /// <summary>The user's own agency and <paramref name="other"/>, active in its jurisdiction, with the user a member of it.</summary>
@@ -750,11 +847,17 @@ public sealed class SessionIdleLockTests : IDisposable
     {
         public TimeSpan Idle { get; set; } = TimeSpan.FromMinutes(30);
 
+        /// <summary>The window for administrator changes (PR 7b).</summary>
+        public TimeSpan Privileged { get; set; } = DefaultSessionLimits.PrivilegedWindow;
+
         public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(TimeSpan.FromHours(12));
 
         public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(Idle);
+
+        public Task<TimeSpan> PrivilegedWindowAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Privileged);
     }
 
     private sealed class MovableClock(DateTimeOffset now) : TimeProvider

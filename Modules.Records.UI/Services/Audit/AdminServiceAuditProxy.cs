@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Privileged;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Services.Audit;
@@ -33,7 +34,10 @@ namespace Modules.Records.UI.Services.Audit;
 /// </list>
 /// <para>
 /// A call of a browser session that is locked for inactivity or has ended is refused before the service runs (roadmap 1.5
-/// PR 3a, D1, D5): its row is <c>Denied</c>. A call inside a MediatR request was gated by the pipeline.
+/// PR 3a, D1, D5): its row is <c>Denied</c>. So is a change (any method that is not a read) when the password was not given
+/// recently enough (PR 7b, D19; <see cref="PrivilegedFunctionCheck"/>): all three services change accounts, agencies or
+/// jurisdictions, which are privileged functions. A call inside a MediatR request was checked by the pipeline, which that
+/// request's own mark decides.
 /// </para>
 /// <para>
 /// A method whose name starts with <c>Get</c> or <c>Is</c> is a read and fails closed when its row cannot be written
@@ -76,8 +80,13 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
     private AdminCallAuditRecorder _recorder = null!;
     private TimeProvider _clock = TimeProvider.System;
     private ISessionGate _gate = new NoSessionGate();
+    private PrivilegedFunctionCheck _privileged = null!;
 
-    public static TService Create(TService target, AdminCallAuditRecorder recorder, TimeProvider? clock = null, ISessionGate? gate = null)
+    /// <param name="privileged">
+    /// The rule for changes (roadmap 1.5 PR 7b). Without one, a rule of the proxy's own over <paramref name="gate"/>: never none.
+    /// </param>
+    public static TService Create(
+        TService target, AdminCallAuditRecorder recorder, TimeProvider? clock = null, ISessionGate? gate = null, PrivilegedFunctionCheck? privileged = null)
     {
         var proxy = Create<TService, AdminServiceAuditProxy<TService>>();
         var self = (AdminServiceAuditProxy<TService>)(object)proxy;
@@ -85,18 +94,27 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         self._recorder = recorder;
         self._clock = clock ?? TimeProvider.System;
         self._gate = gate ?? new NoSessionGate();
+        self._privileged = privileged ?? new PrivilegedFunctionCheck(self._gate, new ReauthenticationUses(), self._clock);
         return proxy;
     }
 
     /// <summary>
     /// The call, once the caller's session passes the gate (roadmap 1.5 PR 3a, D1, D5): a locked or ended browser session is
-    /// refused before the service runs, reads and changes alike, and the refusal is this call's <c>Denied</c> row.
+    /// refused before the service runs, reads and changes alike, and so is a change whose password was not given recently
+    /// enough (PR 7b, D19). The refusal is this call's <c>Denied</c> row.
     /// </summary>
-    private async Task<object?> GatedCallAsync(MethodInfo method, object?[] args)
+    private async Task<T> GatedCallAsync<T>(MethodInfo method, Func<Task<T>> call)
     {
+        if (!IsRead(method))
+            return await _privileged.RunAsync(call);
+
         await _gate.EnsureOpenAsync();
-        return Call(method, args);
+        return await call();
     }
+
+    /// <summary>A method that changes nothing, by its name: the rule of the class's remarks.</summary>
+    private static bool IsRead(MethodInfo method) =>
+        method.Name.StartsWith("Get", StringComparison.Ordinal) || method.Name.StartsWith("Is", StringComparison.Ordinal);
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
@@ -135,7 +153,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         {
             try
             {
-                result = await (Task<T>)(await GatedCallAsync(method, args))!;
+                result = await GatedCallAsync(method, () => (Task<T>)Call(method, args)!);
             }
             catch (Exception exception)
             {
@@ -160,7 +178,11 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         {
             try
             {
-                await (Task)(await GatedCallAsync(method, args))!;
+                await GatedCallAsync(method, async () =>
+                {
+                    await (Task)Call(method, args)!;
+                    return true;
+                });
             }
             catch (Exception exception)
             {
@@ -191,7 +213,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         MethodInfo method, object?[] args, DateTime started, TimeSpan elapsed, object? result, Exception? exception, bool hasResult = true)
     {
         var name = $"{ServiceName}.{(method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name[..^5] : method.Name)}";
-        var isRead = method.Name.StartsWith("Get", StringComparison.Ordinal) || method.Name.StartsWith("Is", StringComparison.Ordinal);
+        var isRead = IsRead(method);
         var parameters = method.GetParameters();
         var arguments = parameters.Select((p, i) => (p.Name ?? $"arg{i}", i < args.Length ? args[i] : null)).ToList();
 
@@ -329,7 +351,8 @@ public static class AdminServiceAuditRegistration
             sp.GetRequiredService<TImplementation>(),
             sp.GetRequiredService<AdminCallAuditRecorder>(),
             sp.GetService<TimeProvider>(),
-            sp.GetService<ISessionGate>()));
+            sp.GetService<ISessionGate>(),
+            sp.GetService<PrivilegedFunctionCheck>()));
         return services;
     }
 }

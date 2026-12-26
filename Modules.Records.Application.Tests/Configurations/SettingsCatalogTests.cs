@@ -426,6 +426,10 @@ public sealed class SettingsCatalogTests
         // Roadmap 1.5 PR 3a: never past the CJIS 30 minutes.
         { ConfigurationKeys.SessionIdleLockMinutes, null }, { ConfigurationKeys.SessionIdleLockMinutes, " 015 " },
         { ConfigurationKeys.SessionIdleLockMinutes, "31" }, { ConfigurationKeys.SessionIdleLockMinutes, "4" }, { ConfigurationKeys.SessionIdleLockMinutes, "x" },
+        // Roadmap 1.5 PR 7b: 0 asks before every change, and never past 15 minutes.
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, null }, { ConfigurationKeys.PrivilegedReauthenticationMinutes, " 00 " },
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, "16" }, { ConfigurationKeys.PrivilegedReauthenticationMinutes, "-1" },
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, "x" },
         // Roadmap 1.5 PR 6a: never below the CJIS 8 characters.
         { ConfigurationKeys.PasswordMinimumLength, null }, { ConfigurationKeys.PasswordMinimumLength, " 016 " },
         { ConfigurationKeys.PasswordMinimumLength, "7" }, { ConfigurationKeys.PasswordMinimumLength, "65" }, { ConfigurationKeys.PasswordMinimumLength, "x" },
@@ -850,6 +854,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationContactReviewMonths:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
+            case ConfigurationKeys.PrivilegedReauthenticationMinutes:
             case ConfigurationKeys.PasswordMinimumLength:
                 // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
                 // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
@@ -1139,6 +1144,24 @@ public sealed class SettingsCatalogTests
         // A value stored outside the bounds is not used: the default is.
         Assert.Equal("30", idle.Resolve("60", StateProfile.Texas));
         Assert.Equal("10", idle.Resolve("10", StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_window_for_administrator_changes_may_be_shorter_and_never_longer_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 7b (D8, D9, D19): the owner chose 15 minutes by default, the longest, and 0 to ask before every change.
+        var window = SettingsCatalog.Get(ConfigurationKeys.PrivilegedReauthenticationMinutes);
+        Assert.Equal(SettingAreas.SignInAndSessions, window.Area);
+        Assert.Equal((0, 15, "15"), (window.MinimumFor(StateProfile.Texas), window.Maximum, window.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, window.Permission);
+        Assert.Contains("IA-11", window.LegalBasis(StateProfile.Texas));
+        Assert.Null(window.Validate("0"));
+        Assert.NotNull(window.Validate("16"));
+        Assert.NotNull(window.Validate("-1"));
+        Assert.True(window.IsPrivileged);
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("15", window.Resolve("60", StateProfile.Texas));
+        Assert.Equal("0", window.Resolve("0", StateProfile.Texas));
     }
 
     [Fact]

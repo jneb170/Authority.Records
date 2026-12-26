@@ -56,6 +56,7 @@ public sealed class SettingLayerRulesTests
             [ConfigurationKeys.MustCloseAllCitations] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionAbsoluteLimitHours] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionIdleLockMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            [ConfigurationKeys.PrivilegedReauthenticationMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
         };
         // Each person's own lists (PR 9b): what an agency's or a role's list should show is a later decision.
         foreach (var key in ListKeys)
@@ -172,6 +173,7 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.ReleaseResponseDays] = (Stricter.Lower, 0),
                 [ConfigurationKeys.SessionAbsoluteLimitHours] = (Stricter.Lower, null),
                 [ConfigurationKeys.SessionIdleLockMinutes] = (Stricter.Lower, null),
+                [ConfigurationKeys.PrivilegedReauthenticationMinutes] = (Stricter.Lower, null),
                 [ConfigurationKeys.PasswordMinimumLength] = (Stricter.Higher, null),
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceCallDays] = (Stricter.Higher, null),

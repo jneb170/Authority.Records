@@ -65,6 +65,13 @@ export const ProblemCodes = {
    * which replays nothing until the unlock (auth/sessionEvents.ts, layout/LockScreen.tsx).
    */
   sessionLocked: 'session-locked',
+  /**
+   * 401: an administrator's change, and the password was given too long ago (roadmap 1.5 PR 7b). Never "signed out", and
+   * nothing was done: client.ts asks for the password (auth/reauthentication.ts) and sends the request again.
+   */
+  reauthenticationRequired: 'reauthentication-required',
+  /** This client's own, never the server's: the person closed that question, so the change was not made. */
+  reauthenticationCancelled: 'reauthentication-cancelled',
   signInFailed: 'sign-in-failed',
   forbidden: 'forbidden',
   mfaRequired: 'mfa-required',

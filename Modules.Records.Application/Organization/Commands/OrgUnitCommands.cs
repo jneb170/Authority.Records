@@ -13,6 +13,7 @@ namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>Adds a unit to the active agency's structure, under <paramref name="ParentId"/> or at the top (roadmap 1.3). Returns its id.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId) : IRequest<Guid>;
 
@@ -24,6 +25,7 @@ public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind
 /// to, its people and those of the units beneath it use that module. Without it such a move is refused
 /// (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record UpdateOrgUnitCommand(
     Guid UnitId, string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion,
@@ -31,11 +33,13 @@ public sealed record UpdateOrgUnitCommand(
 
 /// <summary>Deactivates a unit; refused while a unit beneath it is active or someone is, or will be, assigned to it.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record DeactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
 /// <summary>Reactivates a unit; refused while the unit above it is inactive.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
@@ -45,6 +49,7 @@ public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 /// Returns how many it created: none for an agency that already has units.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SeedDefaultOrgUnitsCommand : IRequest<int>;
 

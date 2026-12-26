@@ -40,6 +40,7 @@
         {
             <div id="configuration-import-error" class="text-danger small mb-2" role="alert">@_fileError</div>
         }
+        <PasswordNeeded @ref="_password" />
 
         @if (_preview is not null)
         {
@@ -132,6 +133,7 @@
 
     private AgencyConfigurationDocument? _document;
     private ConfigurationImportPreview? _preview;
+    private PasswordNeeded _password = null!;
     private bool _changeStateAndTimeZone;
     private string? _fileError;
     private List<string> _importErrors = [];
@@ -270,7 +272,10 @@
         _importErrors = [];
         try
         {
-            var result = await ConfigService.ImportAsync(_document!, _preview!.BaseFingerprint, _changeStateAndTimeZone);
+            ConfigurationImportResult result = null!;
+            // An import can change who may do what, so it wants the password again first (roadmap 1.5 PR 7b); the comparison stays.
+            if (!await _password.RunAsync(async () => result = await ConfigService.ImportAsync(_document!, _preview!.BaseFingerprint, _changeStateAndTimeZone)))
+                return;
             Clear();
             await OnImported.InvokeAsync(
                 $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset, {result.Deactivated} switched off, {result.Unchanged} unchanged, {result.Skipped} skipped.");
