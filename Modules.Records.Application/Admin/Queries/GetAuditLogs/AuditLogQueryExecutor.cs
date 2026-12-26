@@ -416,70 +416,6 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.RecordType == request.RecordType);
         }
 
-        if (request.RecordNumber.HasValue)
-        {
-            query = AuditLogLocationReviews.WithoutThoseThatListPlaces(query);
-            // Nor does a number find a row that does not show it.
-            if (!toldHowMany)
-                query = AuditLogStateReports.WithoutThoseFiledUnderAReport(query);
-            var recordNumber = request.RecordNumber.Value;
-            var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
-            var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
-            // A sealed record's number is no record's to them. It finds the rows that hold it, typed or as they were answered, and none that names the record by its id alone.
-            records.RemoveAll(r => closed?.Ids.Contains(r.Id) == true);
-            var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
-
-            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
-            // incident's or field contact's number finds none of its rows for a reader who may not see deleted ones (D30),
-            // those that name it by number included.
-            var withheldTypes = await DeletedTypesNumberedAsync(db, recordNumber, subjectType, cancellationToken);
-            withheldTypes.RemoveAll(type => closed?.Numbers[type].Contains(recordNumber) == true);
-
-            // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
-            // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
-            // Only a record the reader may see in full is matched there: the number lookup's rules (a deleted incident, a
-            // sealed warrant, another agency's record) and the page's (a restriction, a juvenile-only name, a victim's
-            // pseudonym) decide it, so no row is ever found because it listed a record withheld from the reader.
-            var seen = await SeenInFullAsync(db, records, reader, pseudonyms, cancellationToken);
-            // To a reader who may not see past every victim's pseudonym, a name's number finds the rows about that name and none
-            // that lists it: a report's (its people) would tie the number to the report, and a search or list by a user from
-            // whom a protected victim is left out lists every other name. Nor does any number find a search of names.
-            if (pseudonyms.WithholdsNameRows)
-            {
-                seen.RemoveAll(r => r.Type == AuditSubjects.Name);
-                var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
-                query = query.Where(x => !filedUnderAFind.Contains(x.EventType));
-            }
-            // In the super-user's log (no access given) a vehicle's number, a property item's or a protection order's finds no row that only lists it, whichever it is:
-            // the row can be a restricted report's, a hidden name's, or that of a list asked for by one, and being found would say that the record has to do with them.
-            if (access is null)
-                seen.RemoveAll(r => AuditLogNameRows.FoundOnlyByTheirOwnRows.Contains(r.Type));
-            // Nor, where names are withheld, does it find the row of any other kind of record that lists it.
-            var ownRowsOnly = pseudonyms.WithholdsNameRows ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
-            var ofOthers = seen.Where(r => !ownRowsOnly.Contains(r.Type)).ToList();
-            var ofTheirOwn = seen.Where(r => ownRowsOnly.Contains(r.Type)).ToList();
-            var ofAnyRow = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofOthers)).Select(s => s.AuditEntryId);
-            var ofOwnRow = db.AuditLogReadModels.Where(r => ownRowsOnly.Contains(r.RecordType))
-                .SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofTheirOwn)).Select(s => s.AuditEntryId);
-            var listingRows = ofTheirOwn.Count == 0 ? ofAnyRow : ofOthers.Count == 0 ? ofOwnRow : ofAnyRow.Concat(ofOwnRow);
-            var listed = seen.Count > 0;
-            // Nor does a report's number find the state's file it was in, to who is not told how many were: SeenInFullAsync asks
-            // what is restricted, not what the reader's role may read, so somebody who may open no report could try every number.
-            string[] notByWhatTheyList =
-            [
-                .. pseudonyms.WithholdsNameRows ? AuditLogNameRows.ListWhatTheyMatched : [],
-                .. toldHowMany ? [] : AuditLogStateReports.OfManyReports,
-            ];
-            query = subjectType is null
-                ? query.Where(x => aggregateIds.Contains(x.AggregateId)
-                                   || (x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType))
-                                   || (listed && !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id)))
-                : query.Where(x => aggregateIds.Contains(x.AggregateId)
-                                   || (x.RecordType == subjectType && x.RecordNumber == recordNumber
-                                       && !withheldTypes.Contains(x.RecordType))
-                                   || (listed && !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id)));
-        }
-
         // Roadmap 1.4 PR 6b: how the attempt ended, where it came from, and the session, request and address it was made
         // in, each as the rows hold it.
         if (!string.IsNullOrWhiteSpace(request.Outcome))
@@ -522,6 +458,70 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.OccurredOnUtc <= request.ToUtc.Value);
         }
 
+        // After the filters above, which leave fewer rows to put to the page's rules.
+        if (request.RecordNumber.HasValue)
+        {
+            query = AuditLogLocationReviews.WithoutThoseThatListPlaces(query);
+            // Nor does a number find a row that does not show it.
+            if (!toldHowMany)
+                query = AuditLogStateReports.WithoutThoseFiledUnderAReport(query);
+            var recordNumber = request.RecordNumber.Value;
+            var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
+            var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
+            // A sealed record's number is no record's to them. It finds the rows that hold it, typed or as they were answered, and none that names the record by its id alone.
+            records.RemoveAll(r => closed?.Ids.Contains(r.Id) == true);
+            var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
+
+            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
+            // incident's or field contact's number finds none of its rows for a reader who may not see deleted ones (D30),
+            // those that name it by number included.
+            var withheldTypes = await DeletedTypesNumberedAsync(db, recordNumber, subjectType, cancellationToken);
+            withheldTypes.RemoveAll(type => closed?.Numbers[type].Contains(recordNumber) == true);
+
+            // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
+            // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
+            // Only a record the reader may see in full is matched there: the number lookup's rules (a deleted incident, a
+            // sealed warrant, another agency's record) and the page's (a restriction, a juvenile-only name, a victim's
+            // pseudonym) decide it, so no row is ever found because it listed a record withheld from the reader. Nor is one that is withheld itself (below).
+            var seen = await SeenInFullAsync(db, records, reader, pseudonyms, cancellationToken);
+            // To a reader who may not see past every victim's pseudonym, a name's number finds the rows about that name and none
+            // that lists it: a report's (its people) would tie the number to the report, and a search or list by a user from
+            // whom a protected victim is left out lists every other name. Nor does any number find a search of names.
+            if (pseudonyms.WithholdsNameRows)
+            {
+                seen.RemoveAll(r => r.Type == AuditSubjects.Name);
+                var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
+                query = query.Where(x => !filedUnderAFind.Contains(x.EventType));
+            }
+            // In the super-user's log (no access given) a vehicle's number, a property item's or a protection order's finds no row that only lists it, whichever it is.
+            if (access is null)
+                seen.RemoveAll(r => AuditLogNameRows.FoundOnlyByTheirOwnRows.Contains(r.Type));
+            // Nor, where names are withheld, does it find the row of any other kind of record that lists it.
+            var ownRowsOnly = pseudonyms.WithholdsNameRows ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
+            var ofOthers = seen.Where(r => !ownRowsOnly.Contains(r.Type)).ToList();
+            var ofTheirOwn = seen.Where(r => ownRowsOnly.Contains(r.Type)).ToList();
+            var ofAnyRow = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofOthers)).Select(s => s.AuditEntryId);
+            var ofOwnRow = db.AuditLogReadModels.Where(r => ownRowsOnly.Contains(r.RecordType))
+                .SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofTheirOwn)).Select(s => s.AuditEntryId);
+            var listingRows = ofTheirOwn.Count == 0 ? ofAnyRow : ofOthers.Count == 0 ? ofOwnRow : ofAnyRow.Concat(ofOwnRow);
+            // Nor does a report's number find the state's file it was in, to who is not told how many were: SeenInFullAsync asks
+            // what is restricted, not what the reader's role may read, so somebody who may open no report could try every number.
+            string[] notByWhatTheyList = toldHowMany ? [] : AuditLogStateReports.OfManyReports;
+            Expression<Func<AuditLogReadModel, bool>> about = subjectType is null
+                ? x => aggregateIds.Contains(x.AggregateId) || (x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType))
+                : x => aggregateIds.Contains(x.AggregateId)
+                       || (x.RecordType == subjectType && x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType));
+            Expression<Func<AuditLogReadModel, bool>> listing = x => !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id);
+            // Nor does it find a row that only lists it and whose text the page withholds: being found would say that the restricted report, or the hidden
+            // name, that the row is about has to do with this record. A row about the record itself is found, withheld or not: it says whose it is.
+            if (seen.Count > 0 && await MayWithholdTextAsync(db, reader, pseudonyms, cancellationToken))
+            {
+                var inFull = await ShownInFullAsync(db, query.Where(Both(Not(about), listing)), access, reader, pseudonyms, cancellationToken);
+                listing = x => inFull.Contains(x.Id);
+            }
+            query = query.Where(seen.Count > 0 ? Either(about, listing) : about);
+        }
+
         // The identifier lookup (roadmap 1.4 PR 6b2): the rows holding the identifier's token under any readable key, in their
         // message (a reason typed into a change, scrubbed) or their payload (a search's criteria, an account's details).
         if (identifierTokens is not null)
@@ -560,20 +560,7 @@ internal static class AuditLogQueryExecutor
         AuditLogPseudonyms pseudonyms,
         CancellationToken cancellationToken)
     {
-        // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
-        // role holds no fieldcontact.delete, still searches every row until then. The same for a record held for a court order
-        // (roadmap 1.20, D29) or sealed, by any agency (3.3 D18), which there hardly ever is.
-        var agencyId = reader.AgencyId;
-        var closedToThem = reader.HiddenWhateverTheirPart;
-        var seals = db.RestrictedRecords.SealsClosedTo(reader);
-        if (reader.CanSeeDeletedIncidents && !pseudonyms.MayHide
-            && (reader.SeesEverySeal
-                || (reader.QualifiesForEveryCategory && !await db.RestrictedRecords.AsNoTracking()
-                    .AnyAsync(r => seals.Contains(r.RecordId)
-                                   || ((r.Restrictions & closedToThem) != 0
-                                       && (agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord)), cancellationToken)))
-            && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
-                .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
+        if (!await MayWithholdTextAsync(db, reader, pseudonyms, cancellationToken))
             return query.Where(matches);
 
         // Rows about names are left out before the newest are taken, so that they do not use up the places of rows it may find.
@@ -588,6 +575,49 @@ internal static class AuditLogQueryExecutor
         var shown = await ShownAsync(db, candidates, linkAccess, reader, pseudonyms, cancellationToken);
         var allowed = candidates.Where(c => !shown[c.Id].TextWithheld).Select(c => c.Id).ToList();
         return query.Where(x => allowed.Contains(x.Id));
+    }
+
+    /// <summary>Whether the page may withhold the text of any row from <paramref name="reader"/>: there is nothing to check where it withholds none.</summary>
+    private static async Task<bool> MayWithholdTextAsync(
+        IApplicationDbContext db, RecordAccess reader, AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
+    {
+        if (!reader.CanSeeDeletedIncidents || pseudonyms.MayHide)
+            return true;
+        // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
+        // role holds no fieldcontact.delete, still searches every row until then. The same for a record held for a court order
+        // (roadmap 1.20, D29) or sealed, by any agency (3.3 D18), which there hardly ever is.
+        var agencyId = reader.AgencyId;
+        var closedToThem = reader.HiddenWhateverTheirPart;
+        var seals = db.RestrictedRecords.SealsClosedTo(reader);
+        if (!reader.SeesEverySeal
+            && (!reader.QualifiesForEveryCategory || await db.RestrictedRecords.AsNoTracking()
+                .AnyAsync(r => seals.Contains(r.RecordId)
+                               || ((r.Restrictions & closedToThem) != 0
+                                   && (agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord)), cancellationToken)))
+            return true;
+        return !reader.CanSeeDeletedFieldContacts && await db.FieldContactReadModels.AsNoTracking()
+            .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken);
+    }
+
+    /// <summary>How many rows that list a record are put to the page's rules at a time (<see cref="ShownInFullAsync"/>).</summary>
+    internal const int ListingCheckSize = 1000;
+
+    /// <summary>
+    /// The ids of those of <paramref name="rows"/> whose text the page shows the reader (<see cref="ShownAsync"/>). Every row is asked about, not the
+    /// newest alone as in a search of the text (<see cref="MatchingTextAsync"/>): who looked a record up is asked with no dates given.
+    /// </summary>
+    private static async Task<List<Guid>> ShownInFullAsync(
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> rows, RecordAccess? linkAccess, RecordAccess reader, AuditLogPseudonyms pseudonyms,
+        CancellationToken cancellationToken)
+    {
+        var inFull = new List<Guid>();
+        foreach (var ids in (await rows.Select(x => x.Id).ToListAsync(cancellationToken)).Chunk(ListingCheckSize))
+        {
+            var read = await db.AuditLogReadModels.AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync(cancellationToken);
+            var shown = await ShownAsync(db, read, linkAccess, reader, pseudonyms, cancellationToken);
+            inFull.AddRange(read.Where(x => !shown[x.Id].TextWithheld).Select(x => x.Id));
+        }
+        return inFull;
     }
 
     /// <summary>

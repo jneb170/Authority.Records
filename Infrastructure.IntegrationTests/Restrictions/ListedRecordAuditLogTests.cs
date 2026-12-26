@@ -1,0 +1,195 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Common;
+
+namespace Infrastructure.IntegrationTests.Restrictions;
+
+/// <summary>
+/// A record's number finds the audit log's rows that only list it, and none of them whose text the page withholds (roadmap 1.4 PR 6b, 1.3 PR 4c): that one of
+/// a restricted report, or of a hidden name, was found would say that it has to do with the record asked for.
+/// </summary>
+public sealed class ListedRecordAuditLogTests : AuditLogOfRecordsHarness
+{
+    private sealed record Records(IReadOnlyDictionary<string, (Guid Id, long Number)> Open, IReadOnlyDictionary<string, AuditSubject> Closed);
+
+    /// <summary>
+    /// Records that every reader here may see, one of each type, and one closed in each way the page knows: restricted, deleted, a victim's pseudonym on it, held
+    /// for a court order, a name that is on closed records alone, sealed.
+    /// </summary>
+    private async Task<Records> RecordsAsync()
+    {
+        var open = await OfOneNumberAsync();
+        var (restricted, deleted, protecting) = (await CreateIncidentAsync(), await CreateIncidentAsync(open: false), await CreateIncidentAsync());
+        var (hidden, held) = (await CreateNameAsync("MARLOW", "IRIS"), await CreateNameAsync("MARLOW", "ADA"));
+        await LinkAsync(restricted, hidden, "Suspect");
+        await Send(new RecordVictimPseudonymCommand(await LinkAsync(protecting, await CreateNameAsync("HOLLAND", "VERA"), "Victim"),
+            "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, restricted, nameof(RecordRestrictions.Sensitive), "Under review."));
+        await Send(new SoftDeleteIncidentCommand(deleted));
+        await HoldForCourtOrderAsync(AuditSubjects.Name, held);
+        var underSeal = (await OfOneNumberAsync("26-FND08"))[AuditSubjects.Citation].Id;
+        await SealAsync(AuditSubjects.Citation, underSeal);
+
+        var (person, place) = (await CreateNameAsync("MARLOW", "JUNE"), await CreateLocationAsync());
+        await LinkAsync(open[AuditSubjects.Incident].Id, person, "Suspect");
+        await LinkStolenCashAsync(open[AuditSubjects.Incident].Id);
+        await using var db = CreateDb();
+        open[AuditSubjects.Name] = (person, await db.Names.Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync());
+        open[AuditSubjects.Location] = (place, await db.Locations.Where(l => l.Id == place).Select(l => l.RecordNumber).SingleAsync());
+        open[AuditSubjects.PropertyItem] = await db.PropertyItems.Select(i => new ValueTuple<Guid, long>(i.Id, i.RecordNumber)).SingleAsync();
+        return new(open, new Dictionary<string, AuditSubject>
+        {
+            ["restricted"] = AuditSubject.ById(AuditSubjects.Incident, restricted),
+            ["deleted"] = AuditSubject.ById(AuditSubjects.Incident, deleted),
+            ["pseudonym"] = AuditSubject.ById(AuditSubjects.Incident, protecting),
+            ["held"] = AuditSubject.ById(AuditSubjects.Name, held),
+            ["hidden name"] = AuditSubject.ById(AuditSubjects.Name, hidden),
+            ["sealed"] = AuditSubject.ById(AuditSubjects.Citation, underSeal),
+        });
+    }
+
+    private async Task<Guid> LinkAsync(Guid incidentId, Guid nameId, string role) =>
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, role)));
+
+    /// <summary>The rows of requests about one record each that name every open one beside it, as a view, a list and a refused command would.</summary>
+    private async Task<Dictionary<string, List<Guid>>> LoggedAsync(Records records)
+    {
+        AuditSubject[] listed = [.. records.Open.Select(r => AuditSubject.ById(r.Key, r.Value.Id))];
+        AuditLogReadModel[] About(AuditSubject own) =>
+        [
+            .. new[] { AuditKind.View, AuditKind.List, AuditKind.Change }.Select(kind => Logged(kind, kind.ToString(), "Asked" + kind, [own, .. listed.Where(s => s != own)])),
+        ];
+        var rows = records.Closed.ToDictionary(c => c.Key, c => About(c.Value));
+        rows["open"] = About(listed.Single(s => s.RecordType == AuditSubjects.Arrest));
+        await using var db = CreateDb();
+        db.AuditLogReadModels.AddRange(rows.Values.SelectMany(r => r));
+        await db.SaveChangesAsync();
+        return rows.ToDictionary(r => r.Key, r => r.Value.Select(x => x.Id).ToList());
+    }
+
+    /// <summary>Which of <paramref name="rows"/> each open record's number finds, asked for with its type; the count beside the page says no more.</summary>
+    private async Task AssertFindsAsync(Records records, Dictionary<string, List<Guid>> rows, Func<AuditLogSearchRequest, Task<AuditLogQueryResult>> read,
+        IEnumerable<string> found, string[]? byItsOwnAlone = null)
+    {
+        var expected = found.SelectMany(f => rows[f]).ToHashSet();
+        foreach (var (type, (_, number)) in records.Open)
+        {
+            // The number of the record that the open rows are filed under is on those rows, whoever lists it.
+            var finds = byItsOwnAlone?.Contains(type) == true && type != AuditSubjects.Arrest ? [] : expected;
+            var result = await read(new(RecordNumber: number, SubjectRecordType: type, UserId: Custodian));
+            Assert.Equal(result.TotalCount, result.Items.Count);
+            var asked = result.Items.Select(r => r.Id).Intersect(rows.Values.SelectMany(r => r)).ToHashSet();
+            Assert.True(finds.SetEquals(asked), $"{type}: " + string.Join(", ", rows.Where(r => r.Value.Any(asked.Contains)).Select(r => r.Key)));
+        }
+    }
+
+    private Task<AuditLogQueryResult> ReadAsync(AuditLogSearchRequest asked) => Send(new GetJurisdictionAuditLogsQuery(Asked(asked)));
+
+    [Fact]
+    public async Task A_number_finds_no_row_that_lists_its_record_and_whose_text_is_withheld_and_every_one_to_who_reads_them_in_full()
+    {
+        var records = await RecordsAsync();
+        var rows = await LoggedAsync(records);
+
+        // Nothing is withheld from the custodian, whom each number tells who asked for the record, whatever it was asked for with.
+        AsCustodian();
+        await AssertFindsAsync(records, rows, ReadAsync, rows.Keys);
+
+        // Without one permission, the rows it opens are not found, and all the others are.
+        foreach (var (without, closed) in new Dictionary<string, string[]>
+                 {
+                     [Permissions.RestrictedSensitive] = ["restricted", "hidden name"],
+                     [Permissions.IncidentDelete] = ["deleted"],
+                     [Permissions.CourtOrderCarryOut] = ["held"],
+                     [Permissions.RestrictedSealed] = ["sealed"],
+                 })
+        {
+            AsReaderWithout(without);
+            await AssertFindsAsync(records, rows, ReadAsync, rows.Keys.Except(closed));
+            // They are in the log, under what the page shows of them.
+            var shown = (await ReadAsync(new(UserId: Custodian))).Items.ToDictionary(r => r.Id);
+            Assert.All(closed.SelectMany(c => rows[c]), id => Assert.Equal(string.Empty, shown[id].Payload));
+        }
+
+        // Where the names are withheld too, a name's and an item's numbers find no other record's row, as before.
+        AsReaderWithout(Permissions.RecordsPseudonym);
+        await AssertFindsAsync(records, rows, ReadAsync, ["restricted", "deleted", "sealed", "open"], byItsOwnAlone: [AuditSubjects.Name, AuditSubjects.PropertyItem]);
+
+        AsReaderWithout(Permissions.RestrictedSensitive, Permissions.IncidentDelete, Permissions.CourtOrderCarryOut, Permissions.RestrictedSealed);
+        await AssertFindsAsync(records, rows, ReadAsync, ["pseudonym", "open"]);
+    }
+
+    /// <summary>The super-user's viewer opens no restricted record and shows no victim's name of any agency.</summary>
+    [Fact]
+    public async Task In_the_super_users_log_a_number_finds_only_the_rows_shown_in_full()
+    {
+        var records = await RecordsAsync();
+        var rows = await LoggedAsync(records);
+        ActAs(Reader, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        Task<AuditLogQueryResult> SuperReadsAsync(AuditLogSearchRequest asked) => Send(new GetSuperAuditLogsQuery(Asked(asked)));
+
+        var shown = (await SuperReadsAsync(new(UserId: Custodian))).Items.ToDictionary(r => r.Id);
+        var inFull = rows.Where(r => r.Value.All(id => shown[id].Payload.Length > 0)).Select(r => r.Key).ToList();
+        Assert.Equal(["open"], inFull);
+        await AssertFindsAsync(records, rows, SuperReadsAsync, inFull, byItsOwnAlone: [AuditSubjects.Name, AuditSubjects.PropertyItem]);
+    }
+
+    /// <summary>What the page writes by itself: somebody was refused a change of a restricted report, and the row names the person they tried to put on it.</summary>
+    [Fact]
+    public async Task The_number_of_a_person_does_not_find_a_refused_attempt_to_put_them_on_a_restricted_report()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        var (report, person) = (await CreateIncidentAsync(), await CreateNameAsync("MARLOW", "JUNE"));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
+        AsCustodian();
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, person, Guid.NewGuid()))); // no such role
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Names.Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync();
+        async Task<List<AuditLogEntryDto>> AttemptsAsync(AuditLogSearchRequest asked) =>
+            [.. (await RowsAsync(asked)).Where(r => r.EventType == nameof(LinkNameInvolvementCommand))];
+
+        var full = Assert.Single(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name)));
+        Assert.Equal((AuditSubjects.Incident, report, false), (full.RecordType, full.AggregateId, full.RecordRestricted));
+
+        AsReaderWithout(Permissions.RestrictedSensitive);
+        var masked = Assert.Single(await AttemptsAsync(new()));
+        Assert.Equal((full.Id, true, string.Empty), (masked.Id, masked.RecordRestricted, masked.Payload));
+        Assert.Empty(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name)));
+        Assert.Empty(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name, Outcome: full.Outcome)));
+    }
+
+    /// <summary>However many rows list it: each is asked about, not the newest alone.</summary>
+    [Fact]
+    public async Task Every_row_that_lists_a_record_is_found_however_many_there_are()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        var (open, person, restricted) = (await CreateIncidentAsync(), await CreateNameAsync("MARLOW", "JUNE"), await CreateIncidentAsync());
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, restricted, nameof(RecordRestrictions.Sensitive), "Under review."));
+        long number;
+        await using (var db = CreateDb())
+        {
+            number = await db.Names.Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync();
+            db.AuditLogReadModels.AddRange(Enumerable.Range(0, AuditLogQueryExecutor.ListingCheckSize + 2).Select(i => Logged(AuditKind.View, nameof(AuditKind.View), "Asked",
+                AuditSubject.ById(AuditSubjects.Incident, i % 500 == 0 ? restricted : open), AuditSubject.ById(AuditSubjects.Name, person))));
+            await db.SaveChangesAsync();
+        }
+        var asked = new AuditLogSearchRequest(RecordNumber: number, SubjectRecordType: AuditSubjects.Name, UserId: Custodian);
+        AsCustodian();
+        Assert.Equal(AuditLogQueryExecutor.ListingCheckSize + 2, (await ReadAsync(asked)).TotalCount);
+        AsReaderWithout(Permissions.RestrictedSensitive);
+        Assert.Equal(AuditLogQueryExecutor.ListingCheckSize + 2 - 3, (await ReadAsync(asked)).TotalCount);
+    }
+}
