@@ -76,8 +76,12 @@ internal sealed class AccountChangeReader(
     internal const string AuthenticatorKeyToken = "AuthenticatorKey";
     internal const string RecoveryCodesToken = "RecoveryCodes";
 
-    /// <summary>Columns that every save moves, or that repeat another column: never a change of their own.</summary>
-    private static readonly HashSet<string> Noise = ["ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName"];
+    /// <summary>
+    /// Columns that every save moves, that repeat another column, or that no save writes (the last authenticator code used,
+    /// roadmap 1.5 PR 5a, which the sign-in rows describe): never a change of their own, and in no row.
+    /// </summary>
+    private static readonly HashSet<string> Noise =
+        ["ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName", nameof(ApplicationUser.LastAuthenticatorStep)];
 
     /// <summary>What a sign-in writes to the account itself, which its sign-in rows already record.</summary>
     internal static readonly IReadOnlySet<string> SignInColumns =

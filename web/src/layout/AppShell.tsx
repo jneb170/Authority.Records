@@ -13,12 +13,14 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
+import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
+import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
 import { currentEntryOf, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
@@ -128,6 +130,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               </div>
             )}
             <NoAgencyBanner user={user} />
+            <SignInSettingsBanner user={user} />
             <InstallationNoticeBanner user={user} />
             {/* Not for a role whose agency took config.read from it: a refused read is logged, each time the tab is shown. */}
             {inAgency && hasPermission(user, Permissions.configRead) && <MaintenanceBanner />}
@@ -142,6 +145,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         <AgencyChangedNotice user={user} />
         <AgencyLinkPrompt user={user} />
       </AppFrame>
+      {/* The password again before an administrator's change (roadmap 1.5 PR 7b), over a dialog that made it too. */}
+      <ReauthenticatePrompt user={user} page={pathname} />
       {/* Over the whole viewport, header and portals included (roadmap 1.5 PR 3b). */}
       <LockScreen user={user} />
     </>

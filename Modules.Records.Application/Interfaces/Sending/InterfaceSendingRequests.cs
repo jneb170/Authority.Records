@@ -41,6 +41,7 @@ public sealed record GetInterfaceSendingQuery(Guid ConnectionId) : IRequest<Inte
 
 /// <summary>Stores the secret that the other party gave, in the place of the one before it.</summary>
 [RequiresPermission(Permissions.InterfaceKeys)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record StoreInterfaceSigningSecretCommand(Guid ConnectionId, [property: AuditRedact(AuditMask.Omit)] string Secret) : IRequest<InterfaceSendingDto>
 {

@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Pages.Account;
+using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Api;
 
@@ -19,14 +20,16 @@ namespace Modules.Records.UI.Api;
 /// There is no path that skips the second factor: an account with an authenticator gets
 /// <c>second-factor-required</c> and no session until a code is accepted; an account without one, where
 /// <see cref="SignInSecurityOptions.RequireMfa"/> is on, is refused (403 <c>mfa-required</c>) without a session and
-/// enrols in the web app. Demo accounts are exempt, as they are on the sign-in page.
+/// enrols in the web app. Demo accounts are exempt while the server runs the demo, as they are on the sign-in page.
 /// <see cref="Middleware.MfaEnforcementMiddleware"/> refuses a session without a second factor everywhere else in
-/// the API. Every step is rate-limited per client address (<see cref="ApiOptions.SignIn"/>) and needs the
-/// antiforgery token.
+/// the API. Both sign-in steps and re-authentication have the limits on wrong tries their pages have, in one count with them
+/// (<see cref="SignInThrottle"/>, roadmap 1.5 PR 7a). All need the antiforgery token.
 /// </remarks>
 public static class AuthApiEndpoints
 {
-    public const string SignInRateLimitPolicy = "api-sign-in";
+    private const string TooManyTries =
+        "429 rate-limited, with nothing checked, after too many wrong passwords or codes from the client's address: 10 a minute for " +
+        "one account and 60 in all, on this route and the web app's own page together. A right one never counts.";
 
     /// <summary>The session's idle lock and end (roadmap 1.5 PR 3a); <c>/activity</c> under it reports the user's input.</summary>
     public const string SessionPath = ApiRoutes.Auth + "/session";
@@ -62,10 +65,11 @@ public static class AuthApiEndpoints
                 "user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the " +
                 "server would accept it.");
 
-        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
+        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().Produces<SignInResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Sign in with email and password")
             .WithDescription("Needs noticeAcknowledged true and the noticeVersion the user was shown, both from GET /auth/options: 400 " +
                 "notice-not-acknowledged without them, or when the server's notice is another by now, before any credential " +
@@ -73,15 +77,16 @@ public static class AuthApiEndpoints
                 "password whose 7 days have passed. 403 password-change-required, with no session, for an account that must " +
                 "set a new password first (a temporary password from an administrator, or a reset second factor): it sets it " +
                 "on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up " +
-                "two-step sign-in first.");
+                "two-step sign-in first. " + TooManyTries);
 
-        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
+        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().Produces<SignInResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Complete sign-in with an authenticator or recovery code")
             .WithDescription("401 sign-in-failed for a wrong or blank code (counted toward the lockout), or when the password step " +
                 "is missing or expired. 403 password-change-required, with no session and the code not checked, for an account " +
-                "that must set a new password first: it sets it on the web app's /account/set-password.");
+                "that must set a new password first: it sets it on the web app's /account/set-password. " + TooManyTries);
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");
@@ -99,10 +104,11 @@ public static class AuthApiEndpoints
             .WithDescription("Sent by a page when the user types, clicks, scrolls or touches, at most once a minute: it moves the " +
                 "idle lock. 401 session-locked once the session has locked: activity cannot unlock it.");
 
-        auth.MapPost("/reauthenticate", ReauthenticateAsync).RequireRateLimiting(SignInRateLimitPolicy)
+        auth.MapPost("/reauthenticate", ReauthenticateAsync)
             .Produces<SessionStatusResponse>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithSummary("Unlock the session, or confirm the password in an open one")
             .WithDescription("The password, and a code from the authenticator app or a recovery code once the session has been " +
@@ -111,7 +117,8 @@ public static class AuthApiEndpoints
                 "password or code, which counts toward the lockout; locking the account ends the session (401 unauthenticated). " +
                 "400 validation when the password or a needed code is missing. 403 forbidden when the session cannot be " +
                 "unlocked at all (canUnlock false): sign out and sign in again. Recorded before it takes effect: 503 " +
-                "audit-unavailable when it cannot be, and nothing changes. Allowed while the session is locked.");
+                "audit-unavailable when it cannot be, and nothing changes. 429 rate-limited, with nothing checked, after too many " +
+                "wrong passwords or codes from the client's address, counted apart from sign-in's. Allowed while the session is locked.");
 
         auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
             .ProducesValidationProblem()
@@ -150,8 +157,15 @@ public static class AuthApiEndpoints
         IOptions<SignInSecurityOptions> security,
         IConfiguration configuration,
         SignInAuditRecorder audit,
-        ActiveAgencySwitcher agencies)
+        ActiveAgencySwitcher agencies,
+        SignInThrottle throttle)
     {
+        // Past the limit of wrong tries from here nothing is read or recorded: the sign-in page's limit, in one count with it
+        // (roadmap 1.5 PR 7a, D17; owner, 26 December 2026).
+        using var attempt = throttle.Begin(signInManager.Context, SignInTryKind.SignIn, request.Email);
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(signInManager.Context, attempt);
+
         // The logon notice first (roadmap 1.5 PR 4, D10; CJIS AC-8): nothing is looked up or checked for a client that does not
         // say its user acknowledged it, or that does not name this text as the one it showed.
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
@@ -185,7 +199,8 @@ public static class AuthApiEndpoints
         }
 
         // Built only where a refusal below needs it (the demo exemption), not for every attempt.
-        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || (security.Value.RequireMfa && !user.TwoFactorEnabled)
+        var needsSecondFactor = !user.TwoFactorEnabled && SignInHostSettings.RequiresSecondFactor(signInManager.Context, security.Value);
+        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || needsSecondFactor
             ? await signInManager.CreateUserPrincipalAsync(user)
             : null;
 
@@ -198,6 +213,7 @@ public static class AuthApiEndpoints
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
             {
+                attempt.GiveBack();
                 await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
                     $"Sign-in refused: the account must set a new password first ({reason}).");
                 return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
@@ -206,13 +222,14 @@ public static class AuthApiEndpoints
             return ReferenceEquals(check, AuditingSignInManager.TemporaryPasswordExpired) ? TemporaryPasswordExpired() : SignInFailed();
         }
 
-        if (security.Value.RequireMfa && !user.TwoFactorEnabled
-            && !DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)))
+        if (needsSecondFactor
+            && !DemoUserMatching.IsExemptAsDemo(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)))
         {
             // A refused password is recorded by the check itself; an accepted one that still gets no session, here.
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
             {
+                attempt.GiveBack();
                 await audit.RecordAsync(AuthenticationActions.SecondFactorNotEnrolled, "ApiSignIn", user,
                     "Sign-in refused: the account must set up two-step sign-in first.");
             }
@@ -225,7 +242,11 @@ public static class AuthApiEndpoints
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7), as on the sign-in page.
         Microsoft.AspNetCore.Identity.SignInResult result;
         using (AuditingSignInManager.AcknowledgingNotice(notice.Version))
-            result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
+            result = await attempt.WatchAsync(signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true));
+
+        // The password was right, so the try does not count; the code step has a try of its own.
+        if (result.Succeeded || result.RequiresTwoFactor)
+            attempt.GiveBack();
 
         if (result.RequiresTwoFactor)
             return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));
@@ -243,9 +264,16 @@ public static class AuthApiEndpoints
         IConfiguration configuration,
         ILoggerFactory loggers,
         SignInAuditRecorder audit,
-        ActiveAgencySwitcher agencies)
+        ActiveAgencySwitcher agencies,
+        SignInThrottle throttle)
     {
         var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
+
+        // Before the code is looked at, under the name the password step was counted under.
+        using var attempt = throttle.Begin(http, SignInTryKind.SignIn, user?.UserName);
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(http, attempt);
+
         if (user is null)
         {
             await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn",
@@ -273,14 +301,15 @@ public static class AuthApiEndpoints
             return CodeRejected(request.UseRecoveryCode);
         }
 
-        var result = request.UseRecoveryCode
-            ? await signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
-            : await signInManager.TwoFactorAuthenticatorSignInAsync(
-                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false);
+        var result = await attempt.WatchAsync(request.UseRecoveryCode
+            ? signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
+            : signInManager.TwoFactorAuthenticatorSignInAsync(
+                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false));
 
         var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
         if (result.Succeeded)
         {
+            attempt.GiveBack();
             if (request.UseRecoveryCode)
                 logger.LogWarning("User {UserId} signed in to the API with a recovery code.", user.Id);
             return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration, agencies)));
@@ -326,13 +355,19 @@ public static class AuthApiEndpoints
     }
 
     private static async Task<IResult> ReauthenticateAsync(
-        ReauthenticateRequest request, ClaimsPrincipal user, SessionReauthenticator sessions)
+        ReauthenticateRequest request, HttpContext http, ClaimsPrincipal user, SessionReauthenticator sessions, SignInThrottle throttle)
     {
         if (request.Code is { Length: > SecondFactorCodes.MaxLength })
             return ValidationProblem(nameof(ReauthenticateRequest.Code), "That code is too long.");
 
+        // The limit /account/unlock has, and the same count (roadmap 1.5 PR 7a, D17).
+        using var attempt = throttle.Begin(http, SignInTryKind.Reauthentication, user.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(http, attempt);
+
         // Not the request's token: once the row is being written, a client that goes away does not stop it halfway.
-        var outcome = await sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None);
+        var outcome = await attempt.WatchAsync(sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None));
+        attempt.GiveBackUnlessWrong(outcome);
         return outcome switch
         {
             ReauthenticationOutcome.Unlocked or ReauthenticationOutcome.Reauthenticated =>
@@ -343,7 +378,7 @@ public static class AuthApiEndpoints
             ReauthenticationOutcome.CodeRequired => ValidationProblem(nameof(ReauthenticateRequest.Code),
                 "Enter the code from your authenticator app, or a recovery code."),
             ReauthenticationOutcome.Refused => ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode,
-                "Not accepted", "That password or code was not accepted."),
+                "Not accepted", SecondFactorCodes.ReauthenticationRefused(request.Code)),
             ReauthenticationOutcome.CannotUnlock => ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.ForbiddenCode,
                 "Sign in again", "This session cannot be unlocked. Sign out and sign in again."),
             _ => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
@@ -369,7 +404,8 @@ public static class AuthApiEndpoints
     private static IResult GetCurrentUser(
         HttpContext http, ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
         IAgencyModules modules) =>
-        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules));
+        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules,
+            http.RequestServices));
 
     /// <summary>
     /// Moves the session to another of the account's agencies (classic B0, D6 to D8) through
@@ -378,6 +414,7 @@ public static class AuthApiEndpoints
     /// </summary>
     private static async Task<IResult> SwitchAgencyAsync(
         ActiveAgencyRequest request,
+        HttpContext http,
         ClaimsPrincipal user,
         ActiveAgencySwitcher agencies,
         ICurrentUserContext currentUser,
@@ -396,7 +433,7 @@ public static class AuthApiEndpoints
         return result.Outcome switch
         {
             ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
-                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, userRoles, modules)),
+                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, userRoles, modules, http.RequestServices)),
             ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
             ActiveAgencySwitchOutcome.SessionLocked => ApiProblems.SessionLocked(),
             ActiveAgencySwitchOutcome.ChangedMeanwhile => ApiProblems.Problem(StatusCodes.Status409Conflict,
@@ -417,7 +454,7 @@ public static class AuthApiEndpoints
         var active = await agencies.NewSessionAsync(user, principal, signInManager.Context.RequestAborted);
         return Describe(principal, active, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)),
             services.GetRequiredService<IAgencyRolePermissions>(), services.GetRequiredService<IUserAgencyRoles>(),
-            services.GetRequiredService<IAgencyModules>());
+            services.GetRequiredService<IAgencyModules>(), services);
     }
 
     /// <summary>
@@ -428,12 +465,13 @@ public static class AuthApiEndpoints
     /// </summary>
     private static CurrentUserResponse Describe(
         ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
-        IAgencyModules modules)
+        IAgencyModules modules, IServiceProvider host)
     {
         // None (Guid.Empty, an account none of whose agencies it may work in now) is reported as null, as for Super.
         var agencyId = active is { AgencyId: var working } && working != Guid.Empty ? working : (Guid?)null;
         var home = GuidClaim(user, "agency") is { } own && own != Guid.Empty ? own : (Guid?)null;
         var held = ActiveAgencyPermissions.RolesOf(userRoles, user, agencyId ?? Guid.Empty);
+        bool Holds(string permission) => ActiveAgencyPermissions.IsGranted(roles, userRoles, user, agencyId ?? Guid.Empty, permission);
         return new(
             UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
             Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
@@ -442,9 +480,7 @@ public static class AuthApiEndpoints
             JurisdictionId: GuidClaim(user, "jurisdiction"),
             Roles: held,
             RoleNames: held.Select(role => roles.NameOf(agencyId ?? Guid.Empty, role)).ToArray(),
-            Permissions: Permissions.All
-                .Where(p => ActiveAgencyPermissions.IsGranted(roles, userRoles, user, agencyId ?? Guid.Empty, p))
-                .ToArray(),
+            Permissions: Permissions.All.Where(Holds).ToArray(),
             IsDemoUser: isDemo,
             SwitchedOffModules: SwitchedOffModules.Of(modules, agencyId ?? Guid.Empty)
                 .Select(m => new SwitchedOffModuleResponse(
@@ -456,7 +492,8 @@ public static class AuthApiEndpoints
             HomeAgencyId: home,
             Agencies: (active?.Agencies ?? [])
                 .Select(a => new AgencyChoiceResponse(a.Id, a.Name, a.Code, a.Id == home))
-                .ToArray());
+                .ToArray(),
+            SignInSettingsBelowPolicy: SignInSettingsNotice.ToldPermissions.Any(Holds) && SignInSettingsNotice.Concerns(user, host));
     }
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>
@@ -479,5 +516,5 @@ public static class AuthApiEndpoints
 
     private static IResult CodeRejected(bool recovery) =>
         ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Code not accepted",
-            recovery ? "That recovery code is not valid." : "That code is not valid. Codes change every 30 seconds.");
+            recovery ? "That recovery code is not valid." : SecondFactorCodes.AuthenticatorRefused);
 }

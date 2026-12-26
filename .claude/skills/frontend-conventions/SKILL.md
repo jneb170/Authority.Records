@@ -188,6 +188,10 @@ lists them). Read the one the screen needs before you build it:
   state and unsaved work, and nothing is replayed; a read refused with it waits and is made again after the unlock
   (`retryQuery`). A screen does nothing of its own for it, and a new layer (a portal, a toast) is a child of the body
   so the cover hides it.
+- **The password again before an administrator's change** (401 `reauthentication-required`, roadmap 1.5 PR 7b) is the
+  client's and the shell's: `unwrap` waits, "Confirm it's you" (`layout/ReauthenticatePrompt.tsx`) asks, and the same
+  request is sent again. A screen sees one slow request, or a `reauthentication-cancelled` problem that `ProblemMessage`
+  shows as "Nothing was changed". A screen that sends changes without `unwrap` would show the refusal instead.
 - **The active agency is the session's** (classic B0; `Documents/specs/classic-B0-active-agency.md`). The server keeps
   it on the session row and every `/api/v1` request states the agency the page loaded for (`X-Active-Agency`, set by
   `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the

@@ -15,8 +15,8 @@ public static class AuditMessages
     private const string ReceivedFromASystem = nameof(Interfaces.Systems.ReceiveInterfaceMessageCommand);
 
     /// <param name="exception">
-    /// What refused the request, when one did: a session locked for inactivity is said so, not "no permission" (roadmap 1.5
-    /// PR 3a).
+    /// What refused the request, when one did: a session locked for inactivity, and a privileged function whose password was not
+    /// confirmed, are said so, not "no permission" (roadmap 1.5 PR 3a and 7b).
     /// </param>
     public static string For(
         AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome, Exception? exception = null)
@@ -27,6 +27,8 @@ public static class AuditMessages
             AuditOutcomes.Succeeded => what + ".",
             AuditOutcomes.Denied when exception is Exceptions.SessionLockedException => $"Refused (session locked): {Lower(what)}.",
             AuditOutcomes.Denied when exception is Exceptions.SessionEndedException => $"Refused (session ended): {Lower(what)}.",
+            AuditOutcomes.Denied when exception is Exceptions.ReauthenticationRequiredException =>
+                $"Refused (password not confirmed): {Lower(what)}.",
             AuditOutcomes.Denied => $"Refused (no permission): {Lower(what)}.",
             AuditOutcomes.NotFound => $"Not found: {Lower(what)}.",
             AuditOutcomes.Rejected => $"Rejected: {Lower(what)}.",

@@ -73,6 +73,46 @@ public sealed class AuditingUserManager(
     }
 
     /// <summary>
+    /// Reads the account again, so that a check in its turn (<see cref="AccountCheckGate"/>) starts from the failed tries counted
+    /// and the lockout set since it was first read, and can save its own.
+    /// </summary>
+    internal async Task ReadAgainAsync(ApplicationUser user)
+    {
+        var entry = services.GetRequiredService<AuthDbContext>().Entry(user);
+        if (entry.State != EntityState.Detached)
+            await entry.ReloadAsync(CancellationToken);
+    }
+
+    /// <summary>
+    /// A new authenticator key's codes were never used, so the last step used goes with the key it was a code of (roadmap 1.5
+    /// PR 5a, <see cref="RecordsAuthenticatorTokenProvider"/>): the new app's first code works at once, and an administrator's
+    /// reset is a way back for an account whose stored step is ahead of the server's clock. After the save, so a reset that fails
+    /// leaves used codes used, and only the step read before it, so a code of the new key accepted meanwhile stays used. A code
+    /// of the old key still being checked is refused by the security stamp the reset changes.
+    /// </summary>
+    public override async Task<IdentityResult> ResetAuthenticatorKeyAsync(ApplicationUser user)
+    {
+        var accounts = services.GetRequiredService<AuthDbContext>();
+        var before = await RecordsAuthenticatorTokenProvider.LastStepAsync(accounts, user.Id);
+        var result = await base.ResetAuthenticatorKeyAsync(user);
+        if (result.Succeeded && before is { } step)
+            await RecordsAuthenticatorTokenProvider.ForgetStepAsync(accounts, user.Id, step);
+        return result;
+    }
+
+    /// <summary>
+    /// A right recovery code is told to whoever watches (<see cref="RecordsAuthenticatorTokenProvider.Watch"/>), also when it
+    /// could not be used up because another request saved the account meanwhile: Identity has an error of its own for a wrong one.
+    /// </summary>
+    public override async Task<IdentityResult> RedeemTwoFactorRecoveryCodeAsync(ApplicationUser user, string code)
+    {
+        var result = await base.RedeemTwoFactorRecoveryCodeAsync(user, code);
+        if (result.Errors.All(e => e.Code != nameof(IdentityErrorDescriber.RecoveryCodeRedemptionFailed)))
+            RecordsAuthenticatorTokenProvider.NoteRecoveryCodeRight();
+        return result;
+    }
+
+    /// <summary>
     /// Records a user's own change refused before it reached Identity (roadmap 1.5 PR 6b-1, <c>OwnPasswordChange</c>: a demo
     /// account, or the current password given as the new one) as the <see cref="AccountActions.PasswordChangeFailed"/> row
     /// Identity's own refusals get, with <paramref name="code"/> as its error.

@@ -25,6 +25,9 @@ namespace Modules.Records.Application
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
                 // request is rejected before any validation or handler work.
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
+                // A privileged function asks for the password again unless it was given a few minutes ago (roadmap 1.5 PR 7b,
+                // D19): after the permission, so who may not do it is refused and not asked, and before any work.
+                cfg.AddOpenBehavior(typeof(ReauthenticationBehavior<,>));
                 // A command on existing records is refused unless its permission's scope covers each (roadmap 1.3, PR 5).
                 cfg.AddOpenBehavior(typeof(RecordScopeBehavior<,>));
                 cfg.AddOpenBehavior(typeof(DemoRateLimitBehavior<,>));
@@ -58,6 +61,9 @@ namespace Modules.Records.Application
 
             // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
             services.TryAddScoped<ISessionGate, NoSessionGate>();
+            // Roadmap 1.5 PR 7b: the rule for privileged functions, which the management services' proxies ask too.
+            services.TryAddSingleton<Common.Privileged.ReauthenticationUses>();
+            services.TryAddScoped<Common.Privileged.PrivilegedFunctionCheck>();
 
             // Roadmap 1.4 audit. Hosts replace the writer (Shared.Infrastructure), the origin (the UI host: address,
             // session, Web or Api) and the tokenizer (the audit key ring); these defaults keep tests and background

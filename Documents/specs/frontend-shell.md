@@ -173,7 +173,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   token. `second-factor-required` moves to the code step; `signed-in` stores the returned
   user in the session query and goes to the return path.
 - **Second factor**: `POST /api/v1/auth/sign-in/mfa` with an authenticator code or, behind
-  "Use a recovery code", a recovery code. Wording as on the Razor page.
+  "Use a recovery code", a recovery code. Wording as on the Razor page. A code works once (roadmap 1.5 PR 5a), so the
+  same one is refused at the next sign-in or unlock.
 - **Must enrol** (`403 mfa-required` at sign-in, which leaves no session): the screen
   explains and links to `/account/login?returnUrl=%2Fapp%2F`. The user signs in there
   again, `MfaEnforcementMiddleware` sends `/app/` to enrolment with that return URL, and
