@@ -77,12 +77,13 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             sends = sends.ToDictionary(s => s.Key, s => s.Value with
             {
                 Files = [],
+                SentBefore = [],
                 LeftOut = FilingLeftOut.Nothing,
             });
         // One that may name a protected victim is named by its reference only to a reader who may not see it (D12). The prints ask
         // for the text as recorded and show no file by its title, so they are given none.
         var withholding = await AttachmentWithholding.ForOwnersAsync(
-            db, currentUser, sends.Values.Append(disclosable).SelectMany(s => s.Files).Select(f => (f.File.OwnerType, f.File.OwnerId)), cancellationToken);
+            db, currentUser, sends.Values.Append(disclosable).SelectMany(s => s.Files.Concat(s.SentBefore)).Select(f => (f.File.OwnerType, f.File.OwnerId)), cancellationToken);
         (string Label, DateTime LastChanged) FileShown(DisclosableAttachment item)
         {
             var file = item.File;
@@ -286,7 +287,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                     .ToList(),
                 undisclosed,
                 sending.Count,
-                sending.Files.Count(x => withholding.Withholds(x.File)),
+                sending.Files.Concat(sending.SentBefore).Count(x => withholding.Withholds(x.File)),
                 // As the packet it would make now says it: a later disclosure tells of details replaced only in what it sends, and can itself be the very
                 // thing the first filing's checklist marked to follow.
                 leftOut.Phrases((items ?? sending).ArrestsWithDetailsReplaced, f.IsDraft ? FilingLeftOut.ToFollow(f) : []),

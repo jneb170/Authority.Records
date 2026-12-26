@@ -78,11 +78,14 @@ public sealed record CaseDisclosableSet(
     /// <summary>What the filing this was read for leaves out; nothing for a case's own items, which are no filing's.</summary>
     internal FilingLeftOut LeftOut { get; init; } = FilingLeftOut.Nothing;
 
+    /// <summary>The arrests' files that its prosecutor was sent and that would stay behind now, somebody having been protected since.</summary>
+    internal IReadOnlyList<DisclosableAttachment> SentBefore { get; init; } = [];
+
     /// <summary>With what <paramref name="filing"/> sends of its arrests: the report's items first, then the arrests', by arrest number.</summary>
     internal CaseDisclosableSet With(FilingArrests arrests, CaseFiling filing)
     {
-        var (narratives, files, leftOut) = arrests.For(filing);
-        return this with { Narratives = [.. Narratives, .. narratives], Files = [.. Files, .. files], LeftOut = leftOut };
+        var (narratives, files, leftOut, sentBefore) = arrests.For(filing);
+        return this with { Narratives = [.. Narratives, .. narratives], Files = [.. Files, .. files], LeftOut = leftOut, SentBefore = sentBefore };
     }
 
     /// <summary>The arrests that have a narrative here with details of somebody protected on another report replaced, by number.</summary>

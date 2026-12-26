@@ -172,9 +172,10 @@ internal sealed partial class ScreenPseudonyms
     /// What a reader of a filing packet already sent is shown of the text of a record that is on <paramref name="incidentIds"/> besides the case's
     /// own incident (<see cref="PrintPseudonyms.ForOthersOn"/>): a pseudonym recorded on another of them since counts at once.
     /// </summary>
-    public ScreenSubstitution ForOthersOn(IReadOnlyCollection<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId) => IsEmpty
+    public ScreenSubstitution ForOthersOn(
+        IReadOnlyCollection<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId, IReadOnlyCollection<Guid> onCaseIncident) => IsEmpty
         ? ScreenSubstitution.Nothing
-        : new ScreenSubstitution(_pseudonyms.ForOthersOn(incidentIds, caseIncidentId, defendantNameId),
+        : new ScreenSubstitution(_pseudonyms.ForOthersOn(incidentIds, caseIncidentId, defendantNameId, onCaseIncident),
             incidentIds.OfType<Guid>().Where(id => id != caseIncidentId && _protecting.Contains(id)).All(_seenOn.Contains));
 
     /// <summary>

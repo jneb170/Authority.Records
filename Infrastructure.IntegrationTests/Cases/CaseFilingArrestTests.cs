@@ -334,8 +334,12 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         // One shares the defendant's surname, the other that of this case's own victim, who is not on their report.
         var suspects = await OnAnotherReportAsync(s, withPseudonym: !recordedSince, "Suspectson");
         var victims = await OnAnotherReportAsync(s, withPseudonym: !recordedSince, "Pseudovictim");
+        // A business of one word names nobody apart from them; one of two does.
+        foreach (var business in new[] { "Vera", "Vera Hauling" })
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, s.IncidentId, await CreateNameAsync(business, null, nameType: NameTypes.Business),
+                await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         await NarrativeAsync(s.ArrestId, "Probable cause for Suspectson",
-            "Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to Vera Suspectson, and Dale hid. Ms. Pseudovictim saw Suspectson, Vera leave.");
+            "Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to Vera Suspectson, and Dale hid. Ms. Pseudovictim saw Suspectson, Vera leave. Vera called Vera Hauling.");
         var filingId = await FileAsync(s);
         if (recordedSince)
         {
@@ -348,7 +352,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var narrative = (await PacketAsync(filingId)).Narratives[1];
         var theirs = recordedSince ? "[V.H.]" : "[Withheld]";
         Assert.Equal("Probable cause for Suspectson", narrative.Title);
-        Assert.Equal($"Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to {theirs}, and Dale hid. Ms. [Withheld] saw {theirs} leave.", narrative.Content);
+        Assert.Equal($"Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to {theirs}, and Dale hid. Ms. [Withheld] saw {theirs} leave. [Withheld] called Vera Hauling.", narrative.Content);
     }
 
     [Fact]
@@ -389,6 +393,24 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
     }
 
     [Fact]
+    public async Task Another_filings_defendant_changes_nothing_in_what_a_filing_sends()
+    {
+        var s = await CaseAsync();
+        await OnAnotherReportAsync(s);
+        var other = await CreateNameAsync("Hiddenvale", "Lee", new DateTime(1991, 3, 4)); // on this case by an arrest alone, so not named in its packets
+        await ArrestAsync(other, "AR-26-CFA9", s.IncidentId);
+        await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson was with Lee Hiddenvale.");
+        var filingId = await FileAsync(s);
+        Assert.Equal("Suspectson was with Lee [Withheld].", (await PacketAsync(filingId)).Narratives[1].Content);
+
+        await DraftWithoutArrestAsync(s, other);
+
+        // The case page reads the two together, and says what the filing by itself would.
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+    }
+
+    [Fact]
     public async Task A_later_disclosure_does_not_say_it_leaves_out_what_the_prosecutor_was_sent_before_somebody_was_protected()
     {
         var s = await CaseAsync();
@@ -403,8 +425,15 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         await DiscloseAsync(filingId);
         Assert.Equal([OnEveryCover], (await PacketAsync(filingId, 2)).Notices.Where(n => n.Contains("not in this packet", StringComparison.OrdinalIgnoreCase) || n.Contains("[Withheld]", StringComparison.Ordinal)));
 
-        // A file added since stays behind, and is told of; so is a narrative's new detail.
+        // A file added since stays behind, and is told of though nothing waits to be disclosed; so is a narrative's new detail.
         await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Property sheet", 6_000);
+        var since = await FilingAsync(s, filingId);
+        Assert.Equal((0, $"1 file of arrest {Number}", 0), (since.Undisclosed.Count, Assert.Single(since.NotSent), since.WithheldFileCount));
+        // The file that was sent before is left out of the copy of whoever may not see the name.
+        ActWith(NonHolder);
+        Assert.Equal(1, (await FilingAsync(s, filingId)).WithheldFileCount);
+        Assert.Empty((await DownloadAsync(filingId)).Files);
+        ActWith(Holder);
         await NarrativeAsync(s.ArrestId, "Second statement", "Vera Hiddenvale called.");
         Assert.Equal([$"1 file of arrest {Number}", $"the details marked [Withheld] in the narratives of arrest {Number}"], (await FilingAsync(s, filingId)).NotSent);
     }

@@ -29,7 +29,7 @@ import { useDoneMessage } from './CaseWorkItems';
 import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
 import { shownName } from './filingDefendants';
 import { ageText } from './caseCodes';
-import { filesText, someoneElseDownloads } from './filingFiles';
+import { arrangeLeftOut, filesText, leftOutFor, sentence, someoneElseDownloads } from './filingFiles';
 import { formatInstantDate } from './caseTime';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { Section } from './CaseSections';
@@ -341,6 +341,17 @@ export function FilingsSection({
                       </li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {(f.status === 'Filed' || f.status === 'Accepted') && f.notSent.length > 0 && (
+                <div className={styles.undisclosed}>
+                  <p className={styles.strong}>Held back from this filing</p>
+                  <ul className={styles.charges}>
+                    {leftOutFor(f.notSent).map((left) => (
+                      <li key={left}>{sentence(left)}</li>
+                    ))}
+                  </ul>
+                  <p className={styles.muted}>A disclosure from here leaves it out. {arrangeLeftOut}</p>
                 </div>
               )}
               {canWork && open?.filingId !== f.id && (

@@ -379,7 +379,7 @@ internal static class CourtOrderCopies
         var ids = reach.Ids;
         var reports = events.SelectMany(e => e.Incidents).Distinct().ToList();
         // A filing sends the narratives and files of every arrest of its defendant that was on the report then, on it still or not.
-        var sentOf = await FilingsSentOfAsync(db, access, events.Select(e => e.RecordId).ToList(), cancellationToken);
+        var sentOf = await FilingsSentOfAsync(db, access, events.Where(e => e.ArrestNumber is not null).Select(e => e.RecordId).ToList(), cancellationToken);
         var filings = await db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == access.AgencyId
                         && (ids.Contains(f.CaseId) || ids.Contains(f.IncidentId) || reports.Contains(f.IncidentId)

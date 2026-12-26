@@ -51,7 +51,7 @@ import {
   ownDefendant,
   shownName,
 } from './filingDefendants';
-import { filesText, neverSent, sentence, someoneElseDownloads } from './filingFiles';
+import { arrangeLeftOut, filesText, leftOutFor, neverSent, sentence, someoneElseDownloads } from './filingFiles';
 import { addDays } from './performedAt';
 import styles from './caseScreen.module.css';
 
@@ -704,11 +704,8 @@ function ActFormBody({
           kind={filing.notSent.length > 0 ? 'warning' : 'info'}
           title={filing.notSent.length > 0 ? 'Not everything goes with the packet' : 'What the packet does not hold'}
         >
-          {sentence(
-            [...filing.notSent.map((left) => left.replace('that I cannot', 'that you cannot')), neverSent].join('; '),
-          )}
-          . The cover tells the prosecutor to ask for it, and you do not certify that it was given. If any of it must be
-          disclosed, send it yourself.
+          {sentence([...leftOutFor(filing.notSent), neverSent].join('; '))}. The cover tells the prosecutor to ask for
+          it, and you do not certify that it was given. {arrangeLeftOut}
         </StatusMessage>
       )}
       <Form id={`${formId}-form`} label={title} onSubmit={(e) => void submit(e)} className={styles.stepForm}>

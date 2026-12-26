@@ -56,8 +56,10 @@ internal sealed class PrintPseudonyms
     /// <param name="Last">The surname, or a business's name.</param>
     internal sealed record AskedAbout(Guid Person, string Last, string? First, string? Middle, bool IsBusiness)
     {
-        /// <summary>Their whole name in each form a text writes it; none of somebody known by a surname alone, which names nobody.</summary>
-        public IEnumerable<string> WholeNames => IsBusiness ? [Last] : FullForms(Last, First, Middle);
+        /// <summary>
+        /// Their whole name in each form a text writes it; none of a name of one word, a surname or a business's, which can be somebody else's.
+        /// </summary>
+        public IEnumerable<string> WholeNames => !IsBusiness ? FullForms(Last, First, Middle) : Words(Last).Count() > 1 ? [Last] : [];
     }
 
     /// <summary>
@@ -724,18 +726,25 @@ internal sealed class PrintPseudonyms
     /// a person who shares a word of it (<see cref="PseudonymSubstitution.Beside"/>). Loaded with the case's incident among those read, and
     /// asking about the defendant and the people on that incident.
     /// </summary>
-    public PseudonymSubstitution ForFiling(IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId) =>
-        ForOthersOn(incidentIds, caseIncidentId, defendantNameId).WithoutPseudonyms();
+    /// <param name="onCaseIncident">The people on the case's incident, whom the packet names.</param>
+    public PseudonymSubstitution ForFiling(
+        IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId, IReadOnlyCollection<Guid> onCaseIncident) =>
+        ForOthersOn(incidentIds, caseIncidentId, defendantNameId, onCaseIncident).WithoutPseudonyms();
 
     /// <summary>As <see cref="ForFiling"/>, with each find replaced as the screens replace it.</summary>
-    public PseudonymSubstitution ForOthersOn(IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId)
+    /// <param name="onCaseIncident"><inheritdoc cref="ForFiling" path="/param[@name='onCaseIncident']"/></param>
+    public PseudonymSubstitution ForOthersOn(
+        IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId, IReadOnlyCollection<Guid> onCaseIncident)
     {
         var others = For(incidentIds.Where(id => id != caseIncidentId));
         if (others.IsNothing)
             return others;
         var ownVictims = _byIncident.TryGetValue(caseIncidentId, out var own) ? own.Keys : Enumerable.Empty<Guid>();
+        Guid Person(Guid nameId) => _survivorOf.GetValueOrDefault(nameId, nameId);
+        // The filings of a case can have been read together, and another's defendant is not named in this one's packet.
+        var named = onCaseIncident.Append(defendantNameId).Select(Person).ToHashSet();
         return others.Without(ownVictims.Append(defendantNameId).Select(id => others.VictimOf(id)?.Person).OfType<Guid>().ToHashSet())
-            .Beside(_asked, _survivorOf.GetValueOrDefault(defendantNameId, defendantNameId));
+            .Beside(_asked.Where(a => named.Contains(a.Person)), Person(defendantNameId));
     }
 
     /// <summary>

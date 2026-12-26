@@ -76,7 +76,7 @@ describe('the files of a filing', () => {
       mount(kind);
       const said = screen.getByText('What the packet does not hold').closest('[role=status]');
       expect(said).toHaveTextContent(
-        `O${never.slice(1)}. The cover tells the prosecutor to ask for it, and you do not certify that it was given.`,
+        `O${never.slice(1)}. The cover tells the prosecutor to ask for it, and you do not certify that it was given. If any of it must be disclosed, arrange it with the records office.`,
       );
       expect(
         screen.getByRole('checkbox', {

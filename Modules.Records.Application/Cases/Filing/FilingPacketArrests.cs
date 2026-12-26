@@ -95,9 +95,10 @@ internal static class FilingPacketArrests
         // The arrest's reports even where the narrative was taken off it since, and the narrative's where it was put on another record.
         IReadOnlyList<Guid?> IncidentsOf(FilingPacketNarrative n) =>
             [.. ofArrests[n.Arrest!.Id].Cast<Guid?>(), .. n.Id is { } id ? ofNarratives.GetValueOrDefault(id, []) : []];
+        var onReport = await FilingArrests.PeopleOnReportAsync(db, caseRecord.IncidentId, cancellationToken);
         var screens = await ScreenPseudonyms.LoadAsync(
             db, user, onArrests.SelectMany(IncidentsOf).Append(caseRecord.IncidentId), cancellationToken,
-            asking: await FilingArrests.NamedInPacketsAsync(db, caseRecord.IncidentId, [filing.DefendantNameId], cancellationToken));
+            asking: onReport.Append(filing.DefendantNameId).Cast<Guid?>());
         if (screens.IsEmpty)
             return packet;
 
@@ -106,7 +107,7 @@ internal static class FilingPacketArrests
         {
             if (n.Arrest is null)
                 return n;
-            var others = screens.ForOthersOn(IncidentsOf(n), caseRecord.IncidentId, filing.DefendantNameId);
+            var others = screens.ForOthersOn(IncidentsOf(n), caseRecord.IncidentId, filing.DefendantNameId, onReport);
             var shown = n with { Title = others.Text(n.Title)!, Content = others.Text(n.Content)! };
             isReplaced |= shown != n;
             return shown;

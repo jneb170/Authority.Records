@@ -76,7 +76,8 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// </param>
 /// <param name="NotSent">
 /// What this filing leaves out besides what no packet holds, as its packet and its statement say it: "1 file of arrest 26-000123" and, of a draft, the
-/// checklist items marked to follow. That a record the reader cannot read has something is said, without which, only to a reader who may work cases and see the report.
+/// checklist items marked to follow. Of one the prosecutor has, what the next disclosure would leave out: a file held back since the filing makes
+/// no disclosure by itself, so the screen says it. That a record the reader cannot read has something is said, without which, only to a reader who may work cases and see the report.
 /// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are
