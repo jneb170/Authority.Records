@@ -53,8 +53,14 @@ public sealed class PasswordRecheck(
     /// </summary>
     public static readonly TimeSpan RecheckAfter = TimeSpan.FromDays(90);
 
-    /// <summary>The length of <see cref="ApplicationUser.PasswordListVersion"/>'s column; a version is a date ("2026-12-12").</summary>
+    /// <summary>
+    /// The length of <see cref="ApplicationUser.PasswordListVersion"/>'s column; a version is a date ("2026-12-12"), with
+    /// <see cref="WithRangeCheck"/> after it where that was asked too.
+    /// </summary>
     public const int ListVersionMaxLength = 32;
+
+    /// <summary>Ends the version kept for a password the range API answered about as well as the bundled list.</summary>
+    internal const string WithRangeCheck = "+range";
 
     /// <summary>The second step's cookie: whether the first step's password was listed, and of which password that is said.</summary>
     internal const string CarriedClaimType = "password_listed";
@@ -67,28 +73,34 @@ public sealed class PasswordRecheck(
     /// <summary>
     /// Whether <paramref name="password"/>, which has just proved right for <paramref name="user"/>, is on the banned list, or,
     /// where the host turned it on, in the Pwned Passwords range API's. Looked up only when the list is another version than the
-    /// last time or that was <see cref="RecheckAfter"/> ago; false otherwise. A password that is not listed has that recorded,
-    /// so the next look waits; one that is listed is found again at each sign-in until it is changed.
+    /// last time, the range API is to be asked and has not answered yet, or the last look was <see cref="RecheckAfter"/> ago;
+    /// false otherwise. A password that is not listed has that recorded, so the next look waits; one that is listed is found
+    /// again at each sign-in until it is changed.
     /// </summary>
     public async Task<bool> IsListedAsync(ApplicationUser user, string password)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var due = !string.Equals(user.PasswordListVersion, bannedList.Version, StringComparison.Ordinal)
+        var whole = rangeCheck.Enabled ? bannedList.Version + WithRangeCheck : bannedList.Version;
+        var due = !string.Equals(user.PasswordListVersion, whole, StringComparison.Ordinal)
             || user.PasswordListCheckedUtc is not { } last || now - last >= RecheckAfter;
         if (!due || await IsExemptAsync(user))
             return false;
 
         // The range API is asked only about a password the bundled list does not hold. When it cannot be reached the bundled
-        // list alone decides, as it does when a password is set (D13); the check logs a warning.
-        if (bannedList.Contains(password) || await rangeCheck.IsBreachedAsync(password) == true)
+        // list alone decides, as it does when a password is set (D13); the check logs a warning, and the next sign-in asks again.
+        if (bannedList.Contains(password))
             return true;
+        var breached = await rangeCheck.IsBreachedAsync(password);
+        if (breached == true)
+            return true;
+        var asked = breached is null ? bannedList.Version : whole;
 
         // Of the password it was asked about: nothing is recorded once the account has another, whose stamp is another too.
         await accounts.Users
             .Where(u => u.Id == user.Id && u.SecurityStamp == user.SecurityStamp)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(u => u.PasswordListCheckedUtc, (DateTime?)now)
-                .SetProperty(u => u.PasswordListVersion, bannedList.Version));
+                .SetProperty(u => u.PasswordListVersion, asked));
         return false;
     }
 
@@ -184,13 +196,17 @@ public sealed class PasswordRecheck(
     }
 
     /// <summary>
-    /// Whether the first step found <paramref name="user"/>'s password listed, as the second step's cookie says. False for a
-    /// password that is no longer the account's, and for a cookie from before this was kept: the next sign-in looks again.
+    /// Whether the first step found <paramref name="user"/>'s password listed, as the second step's cookie says; null when the
+    /// cookie is not about the account as it is now: its password, or what else its security stamp stands for, changed since, or
+    /// the cookie is from before this was kept. That sign-in starts again, since nobody has proved the password it has now.
     /// </summary>
-    internal static async Task<bool> WasListedAsync(HttpContext context, ApplicationUser user)
+    internal static async Task<bool?> WasListedAsync(HttpContext context, ApplicationUser user)
     {
         var step = await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme);
-        return string.Equals(step?.Principal?.FindFirstValue(CarriedClaimType), Carried(user, listed: true), StringComparison.Ordinal);
+        var carried = step?.Principal?.FindFirstValue(CarriedClaimType);
+        return string.Equals(carried, Carried(user, listed: true), StringComparison.Ordinal) ? true
+            : string.Equals(carried, Carried(user, listed: false), StringComparison.Ordinal) ? false
+            : null;
     }
 
     /// <summary>

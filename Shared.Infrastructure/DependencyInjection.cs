@@ -577,9 +577,14 @@ public static class DependencyInjection
             }));
 
         // Roadmap 1.5 (D14): the cookie that carries a sign-in to its second step also says whether its password was on the banned
-        // list, which the account is told only once the code was right.
+        // list, which the account is told only once the code was right. It lasts Identity's five minutes from the password, however
+        // often the page that asks for the code is loaded.
         services.Configure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme,
-            options => options.Events.OnSigningIn = context => PasswordRecheck.Carry(context.HttpContext, context.Principal));
+            options =>
+            {
+                options.SlidingExpiration = false;
+                options.Events.OnSigningIn = context => PasswordRecheck.Carry(context.HttpContext, context.Principal);
+            });
 
         // Roadmap 1.5 (D3): __Host- cookies, Secure on every networked host (SessionCookies).
         services.AddHttpContextAccessor();

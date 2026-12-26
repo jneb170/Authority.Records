@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -13,7 +12,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
@@ -134,12 +132,14 @@ public sealed class PasswordRecheckTests : IDisposable
         Assert.Null((await FindAsync(clean.Id)).PasswordChangeRequired);
     }
 
-    [Fact]
-    public async Task What_the_first_step_found_is_dropped_when_the_password_changes_before_the_code()
+    [Theory]
+    [InlineData(Listed)]
+    [InlineData(NewPassword)]
+    public async Task A_password_changed_before_the_code_ends_the_sign_in_that_gave_the_old_one(string old)
     {
-        var user = await CreateUserAsync(Officer, Listed);
+        var user = await CreateUserAsync(Officer, old);
         var key = await EnrolAsync(user.Id);
-        await PasswordSignInAsync(Officer, Listed);
+        Assert.True((await PasswordSignInAsync(Officer, old)).RequiresTwoFactor);
         using (var scope = _provider.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -147,8 +147,15 @@ public sealed class PasswordRecheckTests : IDisposable
             Assert.True((await users.ResetPasswordAsync(account, await users.GeneratePasswordResetTokenAsync(account), Password)).Succeeded);
         }
 
-        await CodeAsync(Totp.Next(key));
+        // The right code of the account, after a password that is no longer its own: no session, and no code spent.
+        var code = Totp.Next(key);
+        Assert.Same(SignInResult.Failed, await CodeAsync(code));
+        Assert.Null(Session());
+        Assert.Null(await WithRequestAsync(s => s.GetTwoFactorAuthenticationUserAsync()));
 
+        Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+        Assert.True((await CodeAsync(code)).Succeeded);
+        Assert.NotNull(Session());
         Assert.Null((await FindAsync(user.Id)).PasswordChangeRequired);
     }
 
@@ -187,6 +194,14 @@ public sealed class PasswordRecheckTests : IDisposable
         await host.PasswordSignInAsync(Officer, Password);
         Assert.Null((await host.FindAsync(user.Id)).PasswordChangeRequired);
         Assert.Equal(BannedPasswordList.Instance.Version, (await host.FindAsync(user.Id)).PasswordListVersion);
+
+        // Asked again at the next sign-in, and not after it has answered.
+        host._api.Body = $"{new string('A', hash.Length - 5)}:7";
+        host._api.Asked.Clear();
+        await host.PasswordSignInAsync(Officer, Password);
+        await host.PasswordSignInAsync(Officer, Password);
+        Assert.Single(host._api.Asked);
+        Assert.Equal(BannedPasswordList.Instance.Version + PasswordRecheck.WithRangeCheck, (await host.FindAsync(user.Id)).PasswordListVersion);
 
         // Leaked since: found at the next look, a quarter later, which sends five characters of the hash.
         host._api.Body = $"{hash[5..]}:42";
@@ -527,8 +542,8 @@ public sealed class PasswordRecheckTests : IDisposable
     }
 
     /// <summary>
-    /// The browser's cookies, issued as the cookie handler issues them: the scheme's own <c>OnSigningIn</c> runs, and a ticket's
-    /// length is that of the text it is written as.
+    /// The browser's cookies, issued as the cookie handler issues them (<see cref="CookieTickets"/>); a ticket's length is that of
+    /// the text it is written as.
     /// </summary>
     private sealed class BrowserCookies : IAuthenticationService
     {
@@ -543,14 +558,8 @@ public sealed class PasswordRecheckTests : IDisposable
                 ? AuthenticateResult.Success(ticket)
                 : AuthenticateResult.NoResult());
 
-        public async Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
-        {
-            var options = context.RequestServices.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
-            var signingIn = new CookieSigningInContext(context, new AuthenticationScheme(scheme!, null, typeof(CookieAuthenticationHandler)),
-                options, principal, properties, new CookieOptions());
-            await options.Events.SigningIn(signingIn);
-            _tickets[scheme!] = new AuthenticationTicket(signingIn.Principal!, signingIn.Properties, scheme!);
-        }
+        public async Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
+            _tickets[scheme!] = await CookieTickets.IssueAsync(context, scheme!, principal, properties);
 
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {

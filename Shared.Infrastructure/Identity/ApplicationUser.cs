@@ -43,7 +43,10 @@ public sealed class ApplicationUser : IdentityUser
     /// </summary>
     public DateTime? PasswordListCheckedUtc { get; private set; }
 
-    /// <summary>The <see cref="BannedPasswords.BannedPasswordList.Version"/> the password was last compared with, and was not on.</summary>
+    /// <summary>
+    /// The <see cref="BannedPasswords.BannedPasswordList.Version"/> the password was last compared with, and was not on; with
+    /// "+range" after it when the Pwned Passwords range API answered too.
+    /// </summary>
     public string? PasswordListVersion { get; private set; }
 
     public string FullName => $"{FirstName} {LastName}".Trim();

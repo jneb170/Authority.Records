@@ -821,26 +821,44 @@ public sealed class AuditingSignInManager(
         return audit.RecordAsync(action, step, session, message);
     }
 
+    /// <summary>
+    /// The account whose first step this browser has done, or null when there is none, it is too long ago, or the account's
+    /// password changed since (<see cref="PasswordRecheck.WasListedAsync"/>): a code must not finish a sign-in whose password is no
+    /// longer the account's (roadmap 1.5, D15).
+    /// </summary>
+    public override async Task<ApplicationUser?> GetTwoFactorAuthenticationUserAsync()
+    {
+        var user = await base.GetTwoFactorAuthenticationUserAsync();
+        return user is not null && await PasswordRecheck.WasListedAsync(Context, user) is null ? null : user;
+    }
+
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)
     {
         var user = await GetTwoFactorAuthenticationUserAsync();
-        using var turn = user is null ? null : await TurnAsync(user);
-        var wasLockedOut = user is not null && UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
-        _listed = user is not null && await PasswordRecheck.WasListedAsync(Context, user);
+        if (user is null)
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
+                "Sign-in refused: the second step came after the first had expired.");
+            return SignInResult.Failed;
+        }
+
+        using var turn = await TurnAsync(user);
+        // Once more, of the account as it is now that it is this sign-in's turn.
+        if (await PasswordRecheck.WasListedAsync(Context, user) is not { } listed)
+        {
+            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user,
+                "Sign-in refused: the account's password changed after the first step.");
+            return SignInResult.Failed;
+        }
+
+        _listed = listed;
+        var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
         using var check = RecordsAuthenticatorTokenProvider.Watch();
         var result = await signIn();
         if (result.Succeeded)
             return Outcome(result);
 
-        if (user is null)
-        {
-            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
-                "Sign-in refused: the second step came after the first had expired.");
-        }
-        else
-        {
-            await RecordRefusalAsync(user, result, wasLockedOut, step, WhyRefused(check, wrong));
-        }
+        await RecordRefusalAsync(user, result, wasLockedOut, step, WhyRefused(check, wrong));
         return result;
     }
 

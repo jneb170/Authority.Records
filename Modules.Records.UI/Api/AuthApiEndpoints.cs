@@ -201,9 +201,12 @@ public static class AuthApiEndpoints
             return SignInFailed();
         }
 
-        // Built only where a refusal below needs it (the demo exemption), not for every attempt.
+        // Built only where a refusal below needs it (the demo exemption), not for every attempt; so an account whose refusal waits
+        // for its code takes no longer to answer than another.
         var needsSecondFactor = !user.TwoFactorEnabled && SignInHostSettings.RequiresSecondFactor(signInManager.Context, security.Value);
-        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || needsSecondFactor
+        var toldNow = !string.IsNullOrEmpty(user.PasswordChangeRequired)
+            && (!user.TwoFactorEnabled || PasswordChangeReasons.ToldBeforeSecondFactor(user.PasswordChangeRequired));
+        var principal = toldNow || needsSecondFactor
             ? await signInManager.CreateUserPrincipalAsync(user)
             : null;
 
@@ -212,8 +215,7 @@ public static class AuthApiEndpoints
         // /account/set-password, then enrols. The password is checked (and counts toward the lockout) only to decide which
         // refusal to give. Demo accounts are exempt while the demo is on (D16). An account with a second factor whose password is
         // listed or too old is told only after its code, below: the password alone must not tell that much.
-        if (PasswordChangeReasons.Applying(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason
-            && (!user.TwoFactorEnabled || PasswordChangeReasons.ToldBeforeSecondFactor(reason)))
+        if (toldNow && PasswordChangeReasons.Applying(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason)
         {
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
