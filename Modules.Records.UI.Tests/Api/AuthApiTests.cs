@@ -137,7 +137,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var first = await host.SignedInAsync(officer);
         using var second = host.NewClient();
         await second.RefreshAntiforgeryTokenAsync();
-        await second.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await second.PostPasswordAsync(officer.Email, ApiTestHost.Password);
         await second.RefreshAntiforgeryTokenAsync();
 
         var used = await UsedCodeAsync(officer);
@@ -158,14 +158,14 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
-        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
         await client.RefreshAntiforgeryTokenAsync();
 
         for (var i = 0; i < 5; i++)
             await Problem.ReadAsync(await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "WRONG-CODE0", useRecoveryCode = true }), HttpStatusCode.Unauthorized);
 
         Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.LockedOut);
-        var locked = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var locked = await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
         Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
     }
 

@@ -51,6 +51,29 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
     }
 
     [Fact]
+    public async Task The_code_page_sends_its_form_once_and_says_what_to_do_about_a_used_code()
+    {
+        // Roadmap 1.5 PR 5a (D12): the code has just signed the same person in from another browser.
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var code = await host.NextCodeAsync(officer);
+        using var first = host.NewClient();
+        await PostFormAsync(first, "/Account/Login", ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        Assert.Equal(HttpStatusCode.Redirect, (await PostFormAsync(first, "/account/login-mfa", ("Input.Code", code))).StatusCode);
+
+        using var second = host.NewClient();
+        await PostFormAsync(second, "/Account/Login", ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        var response = await PostFormAsync(second, "/account/login-mfa", ("Input.Code", code));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Each code works once", page);
+        // Pressed twice, the button must not send the code twice: the second would be refused.
+        Assert.Matches("<form[^>]* data-submit-once[ >]", page);
+        Assert.Contains("<script src=\"/js/submitOnce.js\"></script>", page);
+        Assert.Equal(HttpStatusCode.OK, (await second.Http.GetAsync("/js/submitOnce.js")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_demo_button_on_a_server_with_the_demo_off_is_recorded_as_refused()
     {
         using var client = host.NewClient();
