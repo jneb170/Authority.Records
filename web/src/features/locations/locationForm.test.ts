@@ -284,6 +284,10 @@ describe('the kinds of location', () => {
     };
     expect(notKept(values)).toContain('Full address');
     expect(toLocationRequest(values, stored).address).toBeNull();
+    // The server lets nobody take away words they are not shown.
+    const withheld = { ...values, address: '4521 N Maple Ave, [Withheld], Plano' };
+    expect(notKept(withheld)).not.toContain('Full address');
+    expect(toLocationRequest(withheld).address).toBe('4521 N Maple Ave, [Withheld], Plano');
     // A point that never had a street keeps the line it was recorded with.
     const point = { ...values, streetNumber: '', preDirectionId: '', streetAddress: '', streetTypeId: '' };
     expect(notKept(point)).toEqual([]);

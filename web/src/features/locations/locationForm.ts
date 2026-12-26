@@ -64,9 +64,15 @@ const fieldsWithout: Record<LocationKind, readonly LocationField[]> = {
 
 export const kindHas = (kind: LocationKind, field: LocationField) => !fieldsWithout[kind].includes(field);
 
-/** Whether the one-line address is that of a street the kind chosen now does not have: it goes with the street. */
+/**
+ * Whether the one-line address is that of a street the kind chosen now does not have: it goes with the street. Not one with a part
+ * that this reader is not shown: the server refuses to have it taken away, so it stays, where the reader sees it.
+ */
 export const addressGoes = (values: LocationFormValues) =>
-  values.kind === 'CoordinatesOnly' && Boolean(values.address.trim()) && streetFields.some((f) => values[f].trim());
+  values.kind === 'CoordinatesOnly' &&
+  Boolean(values.address.trim()) &&
+  !values.address.includes('[Withheld]') &&
+  streetFields.some((f) => values[f].trim());
 
 /** The labels of what is filled in and will not be kept with this kind, for the form to say so before the save. */
 export const notKept = (values: LocationFormValues) => [

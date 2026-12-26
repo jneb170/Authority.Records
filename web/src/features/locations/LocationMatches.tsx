@@ -110,6 +110,8 @@ function MatchItem({ match }: { match: LocationMatch }) {
     try {
       await restoreLocation(match.locationId);
       setRestore('done');
+      // An answer kept from before says that it is deleted. This list shows it as restored without asking again.
+      await queryClient.invalidateQueries({ queryKey: locationKeys.allMatches, refetchType: 'none' });
       await queryClient.invalidateQueries({ queryKey: locationKeys.lists });
       // The button that was pressed is gone: the location's link takes its place.
       requestAnimationFrame(() => item.current?.querySelector('a')?.focus());

@@ -313,13 +313,18 @@ describe('LocationScreen', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Coordinates only' }));
     expect(screen.queryByRole('heading', { name: 'Is it one of these?' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('radio', { name: 'Street address' }));
+    expect(screen.queryByRole('heading', { name: 'Is it one of these?' })).not.toBeInTheDocument();
+    saveLocation.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'location.possible-duplicate', matches: [match] } as never),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
     await screen.findByRole('heading', { name: 'Is it one of these?' });
     await userEvent.click(screen.getByRole('checkbox', { name: /I have checked/ }));
     saveLocation.mockResolvedValue({ ...base, streetAddress: 'Elm' });
     const askedBefore = findMatches.mock.calls.length;
     await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
-    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(2));
-    expect((saveLocation.mock.calls[1] as [string, unknown])[1]).toMatchObject({
+    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(3));
+    expect((saveLocation.mock.calls[2] as [string, unknown])[1]).toMatchObject({
       checkMatches: true,
       confirmedDifferentFrom: [match.locationId],
     });

@@ -237,7 +237,12 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         var save = new SaveLocationCommand(place, LocationKinds.Address, "Main", "Plano", "100");
         await Send(Versioned(save with { Comments = "Gate" }));
         Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
-        await Send(Versioned(dismissed ? save with { DismissUnreadCoordinates = true }
+        // A point sent as text is refused beside the dismissal too, and is not lost without a word.
+        Assert.Equal(nameof(SaveLocationCommand.Coordinates), Assert.Single((await Assert.ThrowsAsync<ValidationException>(async () =>
+            await Send(Versioned(save with { Coordinates = "33.05, -96.7", DismissUnreadCoordinates = dismissed })))).Errors).PropertyName);
+        Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
+        // The recorded text sent back with it, as a client that returns what it read does, says nothing.
+        await Send(Versioned(dismissed ? save with { Coordinates = "behind the store", DismissUnreadCoordinates = true }
             : save with { Latitude = 33.05, Longitude = -96.7, CoordinateSource = CoordinateSources.MapPin }));
         Assert.DoesNotContain(LocationReviewReasons.CoordinatesUnreadable, await WhyAsync(place));
         await using (var db = CreateDb())

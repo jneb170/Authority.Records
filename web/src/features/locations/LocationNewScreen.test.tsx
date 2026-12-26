@@ -65,6 +65,8 @@ beforeEach(() => {
     }
     if (typeof input !== 'string' && url.endsWith('/api/v1/locations')) {
       sent.push((await input.clone().json()) as LocationRequest);
+      // An answer comes after what the click itself set off, as over a network.
+      await new Promise((resolve) => setTimeout(resolve, 20));
       if (refuses && sent.length === 1) return json({ status: 409, code: 'location.possible-duplicate', matches }, 409);
       return json({ id: 'id-999', recordNumber: 999, streetAddress: 'Main' }, 201);
     }
@@ -128,5 +130,42 @@ describe('LocationNewScreen', () => {
     await userEvent.click(within(review).getByRole('button', { name: 'Create anyway' }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.confirmedDifferentFrom).toEqual(['id-1', 'id-2', 'id-3', 'id-4', 'id-5']);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(asked).toBe(1);
+  });
+
+  it('ends the review once another place is typed, and leaves the focus alone when the first is typed again', async () => {
+    matches = [match(1)];
+    refuses = true;
+    await enterAddress();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('region', { name: 'Is it one of these?' });
+    const city = screen.getByRole('textbox', { name: /^City/ });
+    for (const name of ['Allen', 'Plano']) {
+      await userEvent.clear(city);
+      await userEvent.type(city, name);
+      await userEvent.tab();
+      await screen.findByRole('region', { name: 'May already be in the index' });
+      expect(screen.queryByRole('region', { name: 'Is it one of these?' })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole('heading', { name: 'May already be in the index' })).not.toHaveFocus();
+  });
+
+  it('asks again for a place whose match was restored, not the kept answer that says it is deleted', async () => {
+    matches = [match(1, true)];
+    await enterAddress();
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore location #1' }));
+    await screen.findByText(/Restored\. Open it/);
+    expect(asked).toBe(1);
+    matches = [match(1)];
+    const city = screen.getByRole('textbox', { name: /^City/ });
+    for (const name of ['Allen', 'Plano']) {
+      await userEvent.clear(city);
+      await userEvent.type(city, name);
+      await userEvent.tab();
+    }
+    await waitFor(() => expect(asked).toBe(3));
+    expect(await screen.findByRole('link', { name: /1 Main St/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
   });
 });

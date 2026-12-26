@@ -31,6 +31,7 @@ public sealed class SaveLocationHandler(
             throw new ValidationException([new ValidationFailure(nameless.Field, nameless.Message)]);
         var namesSent = content.PlaceNames;
         var dismisses = request.DismissUnreadCoordinates && content.Latitude is null && location.Latitude is null;
+        var coordinatesSent = string.IsNullOrWhiteSpace(content.Coordinates) ? null : content.Coordinates.Trim();
         content = content with
         {
             PlaceNames = kept.Names(content.PlaceNames),
@@ -48,13 +49,14 @@ public sealed class SaveLocationHandler(
             && ((content.Kind == LocationKinds.NamedPlace && kept.AddsAName(namesSent))
                 || (addressChanges && await LocationDuplicateCheck.ChangesWhatMatchesAsync(dbContext, jurisdictionId, location.Content(), content, cancellationToken)));
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
-        // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
+        // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing. Any other text is a
+        // point its sender would lose, also when the save takes the recorded text away.
         var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
 
         // The lock and the version first, so a caller who does not hold the location is told that and nothing else.
         location.Save(content, modificationContext, kept.Version(request.ExpectedVersion), dismisses);
         kept.EnsureNoneRefused();
-        if (content is { Latitude: null, Coordinates: { } text } && text != unreadText)
+        if (content.Latitude is null && (dismisses ? coordinatesSent : content.Coordinates) is { } text && text != unreadText)
             throw new ValidationException([new ValidationFailure(nameof(request.Coordinates),
                 "With the location's kind, send its point as latitude and longitude. The coordinate text is not read.")]);
 

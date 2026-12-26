@@ -111,6 +111,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
             confirmedDifferentFrom,
           });
           setDuplicates(undefined);
+          clear();
           await refreshLocations(queryClient);
           if (then === 'open' && location) {
             leaving.current = true;
@@ -122,7 +123,6 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
           // usually one kind in one city, so these carry over, as the new form's defaults (not as edits).
           const { kind, city, stateId, county, countryId } = values;
           reset({ ...locationValues(), kind, city, stateId, county, countryId });
-          clear();
           setFormRound((n) => n + 1);
           setCreated({ recordNumber: location?.recordNumber ?? recordNumber, id: location?.id });
           document.getElementById(fieldId(formId, firstField[kind]))?.focus();
@@ -146,7 +146,9 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
       () => setFailedSubmits((n) => n + 1),
     )();
 
+  // The review is of one place: another one typed ends it, and typing the first again must not bring it back over what is being typed.
   const reviewing = duplicates && asksTheSame(duplicates.of, request) ? duplicates : undefined;
+  if (duplicates && !reviewing) setDuplicates(undefined);
 
   const cancel = () => void navigate({ to: '/locations', search: {} });
 

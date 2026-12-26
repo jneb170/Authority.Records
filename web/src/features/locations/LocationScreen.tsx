@@ -247,7 +247,9 @@ function LocationEditor({
     forgetMatches();
     setOutdated(false);
   };
-  const reviewing = editing && duplicates && asksTheSame(duplicates.of, request) ? duplicates : undefined;
+  // The review is of one place: another one typed ends it, and typing the first again must not bring it back over what is being typed.
+  if (duplicates && !asksTheSame(duplicates.of, request)) setDuplicates(undefined);
+  const reviewing = editing ? duplicates : undefined;
   const canModify = canEdit && !outdated;
 
   const [confirmRelease, setConfirmRelease] = useState(false);

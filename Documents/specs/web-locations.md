@@ -209,8 +209,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Save** (Alt+S) creates and opens the new record in read mode with "Location #n
   created." (Blazor drops into modify mode with a fresh lock nobody asked for).
 - **Save and new** (Alt+N on this screen) creates and stays on a blank form with "Location
-  #n created" as a link, focus on Street #, for a clerk entering several addresses. City,
-  state and country carry over (a batch is usually one city) and become the form's new
+  #n created" as a link, focus on the first field of the kind (Street # for an address), for a clerk entering several.
+  The kind, city, state, county and country carry over (a batch is usually one kind in one city) and become the form's new
   defaults, so the unsaved-changes guard does not count them; every other field clears,
   coordinates and full address included, and the match panel resets.
 - Escape or Cancel with entered data asks first; without data it goes back to the list.
