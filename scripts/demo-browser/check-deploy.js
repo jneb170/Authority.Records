@@ -127,13 +127,15 @@ async function checkVisitorFlow() {
 
     await step(`React incident ${row.title || row.recordNumber}`, async () => {
       await t.page.goto(BASE + row.href, { waitUntil: 'load' });
-      // The screen's heading is the incident number, or "Incident {ID}" for a report without one
-      // (which the list shows as "ID {ID}"). Either is accepted: a visitor may type "ID 12" as a number.
+      // The screen's heading names the report by its incident number, or "Incident {ID}" for one without a number
+      // (which the list shows as "ID {ID}"); either is accepted, as a visitor may type "ID 12" as a number. Since
+      // roadmap 4.13 the h1 is "Incident {number} {headline}": the name must come first and be whole. A version from
+      // before that (a check run from a newer master than the one deployed) has the name alone.
       const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const names = [row.title, `Incident ${row.recordNumber}`].filter(Boolean).map(escape);
       await t.page
         .getByRole('heading', { level: 1 })
-        .filter({ hasText: new RegExp(`^\\s*(${names.join('|')})\\s*$`) })
+        .filter({ hasText: new RegExp(`^\\s*(Incident\\s+)?(${names.join('|')})(\\s|$)`) })
         .waitFor({ timeout: 20000 })
         .catch(async () => {
           throw new Error(`the incident did not open${await reactProblem(t.page)}`);
