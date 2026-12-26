@@ -27,10 +27,17 @@ internal sealed class BoundedXmlReader : IDisposable
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
 
     private readonly MeteredReader _source;
+    private readonly TextSeen? _seen;
     private readonly char[] _text = new char[4096];
 
-    public BoundedXmlReader(Stream part)
+    /// <summary>Is given each piece of the part's text, in order.</summary>
+    internal delegate void TextSeen(ReadOnlySpan<char> piece);
+
+    /// <param name="part">The part, which is closed with the reader.</param>
+    /// <param name="seen">Is given all the text there is, whoever reads it or skips it.</param>
+    public BoundedXmlReader(Stream part, TextSeen? seen = null)
     {
+        _seen = seen;
         _source = new MeteredReader(new StreamReader(part, StrictUtf8, detectEncodingFromByteOrderMarks: false));
         Xml = XmlReader.Create(_source, new XmlReaderSettings
         {
@@ -72,7 +79,10 @@ internal sealed class BoundedXmlReader : IDisposable
     public ReadOnlySpan<char> ReadText()
     {
         _source.Allow(MaxTagCharacters);
-        return _text.AsSpan(0, Xml.ReadValueChunk(_text, 0, _text.Length));
+        ReadOnlySpan<char> piece = _text.AsSpan(0, Xml.ReadValueChunk(_text, 0, _text.Length));
+        if (!piece.IsEmpty)
+            _seen?.Invoke(piece);
+        return piece;
     }
 
     /// <summary>Whether the exception says that the bytes are not what this check reads, rather than that reading them failed.</summary>
@@ -91,7 +101,9 @@ internal sealed class BoundedXmlReader : IDisposable
 
         public override int Read(char[] buffer, int index, int count)
         {
-            var read = inner.Read(buffer, index, count);
+            // As much as is asked for, not only what has been decoded: at each read, the XML reader starts a long closing tag again
+            // from its beginning. One character over what is allowed is enough to refuse.
+            var read = inner.ReadBlock(buffer, index, Math.Min(count, _allowed + 1));
             _allowed -= read;
             if (_allowed < 0)
                 throw new InvalidDataException("The XML holds a tag that is too long.");

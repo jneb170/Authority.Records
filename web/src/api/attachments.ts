@@ -157,7 +157,7 @@ export const attachmentKindTypes: Record<string, { label: string; types: readonl
 /**
  * Content types the browser may also report for a kind's files, never offered in the picker: the server takes them, or
  * says what to do about them (an older Office file, or one with macros). Windows with Excel on it reports a CSV file, which
- * is text, as a workbook.
+ * is text, as a workbook. Every `text/` type may be a text file (`kindsOfType`).
  */
 const otherKindTypes: Record<string, readonly string[]> = {
   Image: ['image/heic', 'image/heif'],
@@ -167,7 +167,7 @@ const otherKindTypes: Record<string, readonly string[]> = {
     'application/vnd.ms-word.document.macroenabled.12',
     'application/vnd.ms-excel.sheet.macroenabled.12',
   ],
-  Text: ['text/csv', 'text/tab-separated-values', 'text/markdown', 'application/vnd.ms-excel'],
+  Text: ['application/json', 'application/vnd.ms-excel'],
   Audio: ['audio/mp4a-latm'],
 };
 
@@ -180,7 +180,10 @@ export function pickerTypes(kinds: readonly string[]): string[] {
 export function kindsOfType(type: string): string[] {
   const t = type.toLowerCase();
   return Object.entries(attachmentKindTypes)
-    .filter(([kind, { types }]) => types.includes(t) || (otherKindTypes[kind] ?? []).includes(t))
+    .filter(
+      ([kind, { types }]) =>
+        types.includes(t) || (otherKindTypes[kind] ?? []).includes(t) || (kind === 'Text' && t.startsWith('text/')),
+    )
     .map(([kind]) => kind);
 }
 

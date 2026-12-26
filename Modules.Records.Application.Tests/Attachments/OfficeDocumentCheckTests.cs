@@ -81,6 +81,37 @@ public sealed class OfficeDocumentCheckTests
         Assert.True((await CheckAsync(OfficeSamples.Excel(Cell(formula)))).IsAccepted);
 
     [Fact]
+    public async Task A_sheet_with_a_check_box_or_a_button_is_taken()
+    {
+        // As Excel writes one: the sheet names it by the relationship to its settings, and an older drawing shows it.
+        Assert.True((await CheckAsync(WithControl("ctrlProp", "ctrlProps/ctrlProp1.xml",
+            "<formControlPr xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" objectType=\"CheckBox\" fmlaLink=\"$B$2\" lockText=\"1\"/>"))).IsAccepted);
+    }
+
+    /// <summary>A workbook whose sheet lists a control reached by a relationship of <paramref name="type"/> to a part holding <paramref name="settings"/>.</summary>
+    private static OfficeSamples WithControl(string type, string part, string settings) => OfficeSamples.Excel()
+        .Part("xl/worksheets/sheet2.xml",
+            $"<worksheet xmlns=\"{OfficeSamples.ExcelNamespace}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+            + " xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><sheetData/><controls><mc:AlternateContent><mc:Choice Requires=\"x14\">"
+            + "<control shapeId=\"1025\" r:id=\"rId9\" name=\"Check Box 1\"><controlPr defaultSize=\"0\" macro=\"[0]!Tick\"/></control></mc:Choice></mc:AlternateContent></controls></worksheet>",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
+        .Relationship("worksheet", "worksheets/sheet2.xml")
+        .Relationship(type, "../" + part, from: "xl/worksheets/sheet2.xml", identifier: "rId9")
+        .Part("xl/" + part, settings, "application/vnd.ms-excel.controlproperties+xml");
+
+    [Theory]
+    [InlineData("ctrlProp", "<ax:ocx ax:classid=\"{D7053240-CE69-11CD-A777-00DD01143C57}\" ax:persistence=\"persistPropertyBag\" xmlns:ax=\"http://schemas.microsoft.com/office/2006/activeX\"/>")]
+    [InlineData("image", "<a/>")]
+    [InlineData("control", "<a/>")]
+    public async Task An_activex_control_in_a_sheet_is_active(string relationship, string settings) =>
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, WithControl(relationship, "ctrlProps/ctrlProp1.xml", settings));
+
+    [Fact]
+    public async Task An_equation_in_a_sheets_text_box_is_taken() =>
+        Assert.True((await CheckAsync(OfficeSamples.Excel().Part("xl/drawings/drawing1.xml",
+            "<a><m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den/></m:f></m:oMath></a>"))).IsAccepted);
+
+    [Fact]
     public async Task A_file_streamed_as_it_was_written_is_taken()
     {
         // LibreOffice and many libraries write an entry's sizes after its data.
@@ -270,6 +301,20 @@ public sealed class OfficeDocumentCheckTests
                 await RefusedAsync(RecordFileRefusal.OfficeUnreadable,
                     OfficeSamples.Word().Part("customXml/item1.xml", $"<a>{new string('b', before)}{start}{held}</a>"));
         Assert.True((await CheckAsync(OfficeSamples.Word().Part("customXml/item1.xml", "<a>xmlData, binaryData</a>"))).IsAccepted);
+    }
+
+    [Theory]
+    // A content control can be bound to an attribute as well as to an element.
+    [InlineData("<a b=\"{0}\"/>")]
+    // Elements whose text another check reads: a field's instruction and a formula.
+    [InlineData("<w:instrText xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{0}</w:instrText>")]
+    [InlineData("<f>{0}</f>")]
+    public async Task A_word_document_held_as_text_is_found_wherever_it_is(string part)
+    {
+        const string held = "&lt;pkg:package&gt;&lt;pkg:part&gt;&lt;pkg:xmlData&gt;";
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word().Part("customXml/item1.xml", string.Format(part, held)));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Excel().Part("customXml/item1.xml", string.Format(part, held)));
+        Assert.True((await CheckAsync(OfficeSamples.Word().Part("customXml/item1.xml", string.Format(part, "PAGE")))).IsAccepted);
     }
 
     // What comes from outside
@@ -465,6 +510,9 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("<cfRule><colorScale><cfvo type=\"formula\" val=\"cmd|'/c calc'!A0\"/></colorScale></cfRule>", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("<sp textlink=\"'\\\\server\\share\\[b.xlsx]S'!A1\"/>", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("<calculatedItem formula=\"_xlfn.WEBSERVICE(A1)\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    // A pivot table's calculated field names the table's columns, which may have a slash.
+    [InlineData("<cacheField name=\"Rate\" formula=\"'Cleared/Closed'*2\"/>", RecordFileRefusal.None)]
+    [InlineData("<cacheField name=\"Rate\" formula=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("<formControlPr fmlaLink=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("<cfRule><cfvo type=\"num\" val=\"0\"/><cfvo type=\"max\"/></cfRule><sp macro=\"[0]!Go\" textlink=\"$A$1\"/>", RecordFileRefusal.None)]
     // A newer rule keeps its formula one element further in.

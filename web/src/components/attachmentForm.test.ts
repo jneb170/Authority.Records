@@ -68,6 +68,9 @@ describe('the file hint', () => {
     // Windows with Excel on it calls a CSV file a workbook.
     expect(checkFile(file('a.csv', 'application/vnd.ms-excel', 10), ['Text'], 25)).toBeUndefined();
     expect(checkFile(file('a.csv', 'text/csv', 10), ['OfficeDocument'], 25)).toMatch(/takes Word and Excel documents/);
+    // A contact card, a calendar entry, a log: text by whatever name.
+    for (const type of ['text/csv', 'text/vcard', 'text/calendar', 'text/x-log', 'application/json'])
+      expect(checkFile(file('a', type, 10), ['Text'], 25)).toBeUndefined();
   });
 
   it('offers the enabled kinds in the picker, without HEIC so an iPhone hands over a JPEG (A12)', () => {

@@ -54,7 +54,7 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     /// buffered file never changes, so the answer holds for the life of the upload, unless it was only that the agency did
     /// not take the kind and its setting has changed since.
     /// </summary>
-    /// <param name="kinds">The kinds the agency takes: a file of another is not read in full.</param>
+    /// <param name="kinds">The kinds the agency takes: a PDF or an office document is not read in full where its kind is not one.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
     internal async Task<RecordFileCheck> CheckAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
     {

@@ -52,6 +52,7 @@ internal static class OfficeDocumentCheck
     private const string SchemaLibraryNamespace = "http://schemas.openxmlformats.org/schemaLibrary/2006/main";
     private const string SvgNamespace = "http://www.w3.org/2000/svg";
     private const string XlinkNamespace = "http://www.w3.org/1999/xlink";
+    private const string ActiveXNamespace = "http://schemas.microsoft.com/office/2006/activeX";
 
     /// <summary>Data parts a document may hold, by content type; every image type is one too.</summary>
     private static readonly HashSet<string> DataContentTypes = new(StringComparer.Ordinal)
@@ -159,7 +160,7 @@ internal static class OfficeDocumentCheck
             if (type.EndsWith("+xml", StringComparison.Ordinal)
                 || type is "application/xml" or "text/xml" or "application/vnd.openxmlformats-officedocument.vmldrawing")
             {
-                var links = byName.TryGetValue(RelationshipsOf(entry.Name), out var own) ? CheckRelationships(package, own, cancellationToken) : [];
+                var links = byName.TryGetValue(RelationshipsOf(entry.Name), out var own) ? CheckRelationships(package, own, cancellationToken) : new Links();
                 CheckXml(package, entry, isWord, links, cancellationToken);
             }
             else if (type.StartsWith("image/", StringComparison.Ordinal) || DataContentTypes.Contains(type))
@@ -244,13 +245,20 @@ internal static class OfficeDocumentCheck
         };
     }
 
-    /// <summary>
-    /// Judges each relationship in the list, and answers the identifiers of those that lead outside the file, each with whether
-    /// it is a link a person clicks (or else the template the document was made from).
-    /// </summary>
-    private static Dictionary<string, bool> CheckRelationships(ZipPackage package, ZipPackage.Entry part, CancellationToken cancellationToken)
+    /// <summary>What a part's own XML is held to, by the identifiers of its relationships.</summary>
+    private sealed class Links
     {
-        var outside = new Dictionary<string, bool>(StringComparer.Ordinal);
+        /// <summary>Those that lead outside the file, each with whether it is a link a person clicks (or else the template the document was made from).</summary>
+        public Dictionary<string, bool> Outside { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Those that lead to a form control's settings: a worksheet's check box, button or list, which is no ActiveX control.</summary>
+        public HashSet<string> FormControls { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>Judges each relationship in the list, and answers what the part whose list it is may use them for.</summary>
+    private static Links CheckRelationships(ZipPackage package, ZipPackage.Entry part, CancellationToken cancellationToken)
+    {
+        var links = new Links();
         var identifiers = new HashSet<string>(StringComparer.Ordinal);
         ReadList(package, part, RelationshipsNamespace, "Relationships", cancellationToken, xml =>
         {
@@ -271,9 +279,11 @@ internal static class OfficeDocumentCheck
             if (!identifiers.Add(identifier))
                 throw new InvalidDataException("Two relationships have one identifier.");
             if (!isInside)
-                outside.Add(identifier, isLink);
+                links.Outside.Add(identifier, isLink);
+            else if (type.Equals("ctrlProp", StringComparison.OrdinalIgnoreCase))
+                links.FormControls.Add(identifier);
         });
-        return outside;
+        return links;
     }
 
     /// <summary>
@@ -344,44 +354,51 @@ internal static class OfficeDocumentCheck
         return true;
     }
 
-    /// <param name="links">The part's relationships that lead outside the file, as <see cref="CheckRelationships"/> answers them.</param>
+    /// <param name="links">What the part's relationships are, as <see cref="CheckRelationships"/> answers them.</param>
     private static void CheckXml(
-        ZipPackage package, ZipPackage.Entry part, bool isWord, Dictionary<string, bool> links, CancellationToken cancellationToken)
+        ZipPackage package, ZipPackage.Entry part, bool isWord, Links links, CancellationToken cancellationToken)
     {
-        using var reader = new BoundedXmlReader(package.Open(part));
+        // The hidden document's check is given every text, and not what the other two leave: a field's or a formula's may be one.
+        var hidden = new HiddenDocumentCheck();
+        using var reader = new BoundedXmlReader(package.Open(part), hidden.TakeText);
         var xml = reader.Xml;
         var fields = isWord ? new WordFieldCheck() : null;
         var formulas = isWord ? null : new FormulaCheck();
-        var texts = new HiddenDocumentCheck();
         for (var nodes = 1; reader.Read(); nodes++)
         {
             if ((nodes & 0xFFF) == 0)
                 cancellationToken.ThrowIfCancellationRequested();
+            hidden.TakeNode(xml);
             if (xml.NodeType == XmlNodeType.Element)
             {
-                CheckElement(xml);
-                if (links.Count > 0)
-                    CheckLinkUse(xml, links);
+                CheckElement(xml, links.FormControls);
+                if (links.Outside.Count > 0)
+                    CheckLinkUse(xml, links.Outside);
             }
 
             fields?.Take(reader);
             formulas?.Take(reader);
-            texts.Take(reader);
         }
 
         fields?.Finish();
     }
 
     /// <summary>What an element can bring in by itself, in Word and Excel alike.</summary>
-    private static void CheckElement(XmlReader xml)
+    /// <param name="xml">The element.</param>
+    /// <param name="formControls">The part's <see cref="Links.FormControls"/>.</param>
+    private static void CheckElement(XmlReader xml, HashSet<string> formControls)
     {
+        // An ActiveX control's settings, wherever they are: it needs no data part when they are written out.
+        if (xml.NamespaceURI == ActiveXNamespace)
+            throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
         switch (xml.LocalName)
         {
             // An online video's player: a web page inside the document, which runs when the picture is clicked.
             case "webVideoPr":
             // What an embedded file or a control is drawn with. Its relationship is refused by its type; this is for a file that
             // gives the relationship another type, since some programs follow its number alone.
-            case "altChunk" or "control" or "oleObject" or "OLEObject" when IsOffice(xml.NamespaceURI):
+            case "altChunk" or "oleObject" or "OLEObject" when IsOffice(xml.NamespaceURI):
+            case "control" when IsOffice(xml.NamespaceURI) && !(IsExcel(xml.NamespaceURI) && IsFormControl(xml, formControls)):
             // The document properties _AssemblyName and _AssemblyLocation: an add-in to load with the document, from a web address.
             case "property" when xml.GetAttribute("name")?.TrimStart().StartsWith("_Assembly", StringComparison.OrdinalIgnoreCase) == true:
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
@@ -402,8 +419,17 @@ internal static class OfficeDocumentCheck
 
         // Compared whole: a file may declare a namespace of a million characters once and use it on every element.
         static bool IsOffice(string elementNamespace) =>
-            WordFieldCheck.IsWord(elementNamespace) || elementNamespace is OfficeNamespace
-                or "http://schemas.openxmlformats.org/spreadsheetml/2006/main" or "http://purl.oclc.org/ooxml/spreadsheetml/main";
+            WordFieldCheck.IsWord(elementNamespace) || elementNamespace is OfficeNamespace || IsExcel(elementNamespace);
+
+        static bool IsExcel(string elementNamespace) =>
+            elementNamespace is "http://schemas.openxmlformats.org/spreadsheetml/2006/main" or "http://purl.oclc.org/ooxml/spreadsheetml/main";
+
+        // A sheet lists its form controls and its ActiveX controls the same way; only the relationship tells them apart.
+        static bool IsFormControl(XmlReader control, HashSet<string> formControls)
+        {
+            var identifiers = RelationshipAttributeNamespaces.Select(n => control.GetAttribute("id", n)).OfType<string>().ToList();
+            return identifiers.Count > 0 && identifiers.TrueForAll(formControls.Contains);
+        }
 
         // A link in an SVG picture is clicked; any other reference is drawn, from the picture itself or from outside it.
         static bool IsOutsideReference(XmlReader element, string? address) =>
@@ -430,9 +456,9 @@ internal static class OfficeDocumentCheck
     }
 
     /// <summary>
-    /// Reads the text the field and formula checks leave, for two things a part of any kind may bring in as text: a whole Word
-    /// document in one piece (<c>pkg:package</c>, escaped), which Word shows in a content control bound to it, fields and all;
-    /// and the address of an InfoPath form older editions open beside the document.
+    /// Reads every text and attribute for two things a part of any kind may bring in as text: a whole Word document in one piece
+    /// (<c>pkg:package</c>, escaped), which Word shows in a content control bound to the element or the attribute that holds it,
+    /// fields and all; and the address of an InfoPath form older editions open beside the document.
     /// </summary>
     private sealed class HiddenDocumentCheck
     {
@@ -444,31 +470,37 @@ internal static class OfficeDocumentCheck
         private int _kept;
         private bool _isFormAddress;
 
-        public void Take(BoundedXmlReader reader)
+        /// <summary>Takes the node the reader stands on, before anything reads its text.</summary>
+        public void TakeNode(XmlReader xml)
         {
-            var xml = reader.Xml;
-            if (xml.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
-            {
-                _isFormAddress = xml.NodeType == XmlNodeType.Element && xml.LocalName == "xsnLocation";
-                _kept = 0;
+            if (xml.NodeType is not (XmlNodeType.Element or XmlNodeType.EndElement))
                 return;
-            }
+            _isFormAddress = xml.NodeType == XmlNodeType.Element && xml.LocalName == "xsnLocation";
+            _kept = 0;
+            if (xml.NodeType != XmlNodeType.Element || !xml.HasAttributes)
+                return;
+            while (xml.MoveToNextAttribute())
+                CheckNames(xml.Value);
+            xml.MoveToElement();
+        }
 
-            if (xml.NodeType is not (XmlNodeType.Text or XmlNodeType.CDATA) || !xml.CanReadValueChunk)
-                return;
-            // The end of the piece before is kept in front of the next, so a name split between them (or by a comment) is found.
-            for (var piece = reader.ReadText(); !piece.IsEmpty; piece = reader.ReadText())
-            {
-                if (_isFormAddress && !piece.IsWhiteSpace())
-                    throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
-                piece.CopyTo(_joined.AsSpan(_kept));
-                ReadOnlySpan<char> joined = _joined.AsSpan(0, _kept + piece.Length);
-                foreach (var element in PartElements)
-                    if (joined.Contains(element, StringComparison.Ordinal))
-                        throw new InvalidDataException("The document holds another document as text.");
-                _kept = Math.Min(Longest, joined.Length);
-                joined[^_kept..].CopyTo(_joined);
-            }
+        /// <summary>Takes the next piece of text. The end of the one before is kept in front of it, so a name split between them (or by a comment) is found.</summary>
+        public void TakeText(ReadOnlySpan<char> piece)
+        {
+            if (_isFormAddress && !piece.IsWhiteSpace())
+                throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
+            piece.CopyTo(_joined.AsSpan(_kept));
+            ReadOnlySpan<char> joined = _joined.AsSpan(0, _kept + piece.Length);
+            CheckNames(joined);
+            _kept = Math.Min(Longest, joined.Length);
+            joined[^_kept..].CopyTo(_joined);
+        }
+
+        private static void CheckNames(ReadOnlySpan<char> text)
+        {
+            foreach (var element in PartElements)
+                if (text.Contains(element, StringComparison.Ordinal))
+                    throw new InvalidDataException("The document holds another document as text.");
         }
     }
 

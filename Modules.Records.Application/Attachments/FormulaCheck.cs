@@ -34,9 +34,10 @@ internal sealed class FormulaCheck
         switch (xml.NodeType)
         {
             case XmlNodeType.Element:
-                if (_formulas.Count > 0 && (_formulas.Count > 1 || !IsFormula(xml.LocalName)))
+                var isFormula = IsFormula(xml);
+                if (_formulas.Count > 0 && (_formulas.Count > 1 || !isFormula))
                     throw new InvalidDataException("The workbook holds a formula with something else in it.");
-                if (!xml.IsEmptyElement && IsFormula(xml.LocalName))
+                if (!xml.IsEmptyElement && isFormula)
                     _formulas.Push(new Open(xml.Depth, new StringBuilder()));
                 if (xml.HasAttributes)
                     TakeAttributes(xml);
@@ -70,10 +71,14 @@ internal sealed class FormulaCheck
                 case "macro" or "fmlaMacro":
                     JudgeMacro(xml.Value);
                     break;
-                // A shape's text and a control's cells, a calculated field, and the threshold of a colour scale.
-                case "textlink" or "formula" or "fmlaLink" or "fmlaRange" or "fmlaGroup" or "fmlaTxbx" or "fmlaPict":
+                // A shape's text and a control's cells, and the threshold of a colour scale.
+                case "textlink" or "fmlaLink" or "fmlaRange" or "fmlaGroup" or "fmlaTxbx" or "fmlaPict":
                 case "val" when isThreshold:
                     Judge(xml.Value);
+                    break;
+                // A pivot table's calculated field or item, which works on the table's own columns: 'Cleared/Closed' * 2.
+                case "formula":
+                    Judge(xml.Value, namesAreColumns: true);
                     break;
             }
         }
@@ -81,9 +86,11 @@ internal sealed class FormulaCheck
         xml.MoveToElement();
     }
 
-    private static bool IsFormula(string element) => element is
+    private static bool IsFormula(XmlReader element) => element.LocalName is
         "f" or "formula" or "formula1" or "formula2" or "definedName" or "calculatedColumnFormula" or "totalsRowFormula"
-        or "oldFormula" or "FmlaMacro" or "FmlaLink" or "FmlaRange" or "FmlaGroup" or "FmlaTxbx" or "FmlaPict";
+        or "oldFormula" or "FmlaMacro" or "FmlaLink" or "FmlaRange" or "FmlaGroup" or "FmlaTxbx" or "FmlaPict"
+        // A fraction in an equation written in a text box is an "f" too.
+        && element.NamespaceURI is not ("http://schemas.openxmlformats.org/officeDocument/2006/math" or "http://purl.oclc.org/ooxml/officeDocument/math");
 
     private static void JudgeMacro(string macro)
     {
@@ -96,7 +103,9 @@ internal sealed class FormulaCheck
     /// Reads the formula past its texts (<c>"…"</c>), its quoted names (<c>'…'</c>), where a doubled quote is a quote and reads
     /// the same as two of either in a row, and its table columns (<c>[…]</c>), whose names may hold any character.
     /// </summary>
-    private static void Judge(string formula)
+    /// <param name="formula">The formula.</param>
+    /// <param name="namesAreColumns">Whether a quoted name is a column's, which may hold a slash, and not a sheet's or a file's.</param>
+    private static void Judge(string formula, bool namesAreColumns = false)
     {
         for (var i = 0; i < formula.Length; i++)
         {
@@ -108,7 +117,7 @@ internal sealed class FormulaCheck
                 case '\'':
                     var end = End(formula, i);
                     // No sheet can have a slash in its name, so this is a file's.
-                    if (formula.AsSpan(i, end - i).IndexOfAny('\\', '/') >= 0)
+                    if (!namesAreColumns && formula.AsSpan(i, end - i).IndexOfAny('\\', '/') >= 0)
                         throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
                     i = end;
                     break;
