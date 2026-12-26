@@ -250,11 +250,12 @@ public sealed class AgencySetupAuditFailureTests(FailingRestrictedAccessAuditHos
         var row = Assert.Single(rows, r => r.EventType == FirstAdministratorAccount.AuditEvent);
         Assert.Equal((AuditCategories.Account, "Warning", agencyId, AuditSources.Api), (row.Category, row.Severity, row.AgencyId!.Value, row.Source));
         Assert.NotEqual(AuditOutcomes.Succeeded, row.Outcome);
-        // Who asked, from where, and in which request (CJIS AU-3): as the setup's own row says.
-        var request = Assert.Single(rows, r => r.RequestName == nameof(SetUpAgencyCommand) && r.EventType != FirstAdministratorAccount.AuditEvent);
+        // Who asked and in which request (CJIS AU-3), as the row of the agency made by the same request says. The test host has no
+        // client address: FirstAdministratorAccountTests holds the row to it.
+        var request = Assert.Single(rows, r => r.ActionType == AccountActions.AgencyChanged);
         Assert.NotNull(request.SessionId);
         Assert.NotNull(request.CorrelationId);
-        Assert.Equal((request.SessionId, request.CorrelationId, request.ClientAddress), (row.SessionId, row.CorrelationId, row.ClientAddress));
+        Assert.Equal((request.SessionId, request.CorrelationId), (row.SessionId, row.CorrelationId));
         Assert.DoesNotContain(email, row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
 
         // Nothing is left of the account, so the Users page can add them, as the answer says.

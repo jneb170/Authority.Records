@@ -2,11 +2,13 @@ using FluentValidation;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Tests.Users;
 using Modules.Records.Application.Users;
+using Modules.Records.Application.Users.Commands.CreateUserAccount;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Configurations;
@@ -151,13 +153,20 @@ public sealed class FirstAdministratorAccountTests
         // Taken by somebody else since the check.
         f.Users.CreateRefusals = [new UserAccountRefusal("DuplicateUserName", "Username 'dana.rivera@agency.example' is already taken.")];
 
-        var (account, notCreated) = await Subject(f).OpenAsync(NewAgency, Dana);
+        var caller = new AccountAuditContext.Caller((UserAdministrationFakes.Jurisdiction, null, Caller), AuditSources.Api, "203.0.113.7", "session-1", Guid.NewGuid());
+        CreatedUserAccount? account;
+        string? notCreated;
+        using (AccountAuditContext.Begin(caller))
+            (account, notCreated) = await Subject(f).OpenAsync(NewAgency, Dana);
 
         Assert.Null(account);
         Assert.Equal(FirstAdministratorAccount.NotCreated, notCreated);
         var row = Assert.Single(f.Audit.Entries);
         Assert.Equal((AuditCategories.Account, FirstAdministratorAccount.AuditAction, AuditOutcomes.Rejected, "Warning", NewAgency, Caller),
             (row.Category, row.ActionType, row.Outcome, row.Severity, row.AgencyId!.Value, row.UserId!.Value));
+        // From where, in which session and in which request (CJIS AU-3).
+        Assert.Equal((caller.Source, caller.ClientAddress, caller.SessionId, (Guid?)caller.CorrelationId),
+            (row.Source, row.ClientAddress, row.SessionId, row.CorrelationId));
         Assert.Contains("DuplicateUserName", row.Payload);
         Assert.DoesNotContain("rivera", row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(row.Subjects);
