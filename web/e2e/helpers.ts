@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
@@ -145,17 +145,47 @@ export function adminTwoStepCode(): Promise<string> {
   return nextTwoStepCode(adminKeyFile);
 }
 
+// The administrator's last sign-in, for the tests after it. Many tests sign the administrator in, and each code works once,
+// so a sign-in for every test would wait up to half a minute for its code. Kept for five minutes only, so a page still
+// meets a session as fresh as a test expects.
+const adminSessionFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'e2e', 'admin-session.json');
+const adminSessionMs = 5 * 60_000;
+
+/** Carries on the administrator's last sign-in in this browser, on the page a sign-in lands on; false when it can't. */
+async function resumeAdminSession(page: Page): Promise<boolean> {
+  if (!existsSync(adminSessionFile)) return false;
+  const saved = JSON.parse(readFileSync(adminSessionFile, 'utf8')) as {
+    signedInAt: number;
+    cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
+  };
+  if (Date.now() - saved.signedInAt > adminSessionMs) return false;
+  await page.context().addCookies(saved.cookies);
+  // A test may have signed it out or moved the server's clock, and a fresh database knows nothing of it.
+  const session = await page.request.get('/api/v1/auth/session');
+  if (session.ok() && ((await session.json()) as { state: string }).state === 'active') {
+    await page.goto('/');
+    await expect(page).not.toHaveURL(/\/account\//i);
+    return true;
+  }
+  await page.context().clearCookies();
+  return false;
+}
+
 /**
  * Signs in as the local demo's administrator (admin@demo.authorityrecords.dev, DEMO_ADMIN_PASSWORD) on the Razor
- * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does.
+ * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does. Within
+ * five minutes of the last one, that session is carried on instead.
  */
 export async function signInAsAdmin(page: Page) {
+  if (await resumeAdminSession(page)) return;
   await signInWithPassword(
     page,
     'admin@demo.authorityrecords.dev',
     process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3',
     adminKeyFile,
   );
+  mkdirSync(dirname(adminSessionFile), { recursive: true });
+  writeFileSync(adminSessionFile, JSON.stringify({ signedInAt: Date.now(), cookies: await page.context().cookies() }));
 }
 
 /**
