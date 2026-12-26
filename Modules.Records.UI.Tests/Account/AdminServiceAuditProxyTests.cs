@@ -6,9 +6,11 @@ using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Behaviors;
+using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Services.Audit;
@@ -425,10 +427,96 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         Assert.Equal(nameof(UnlockFromAHandler), row.RequestName);
     }
 
+    [Fact]
+    public async Task A_change_whose_password_is_not_confirmed_is_refused_before_the_service_runs_and_a_read_is_not()
+    {
+        // Roadmap 1.5 PR 7b (D19): the older pages' changes to users, agencies and jurisdictions pass no MediatR request.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var users = Users(Super(), gate: new Session(DateTime.UtcNow.AddMinutes(-16)));
+
+        Assert.NotEmpty(await users.GetAllAsync());
+        await Assert.ThrowsAsync<ReauthenticationRequiredException>(() => users.UpdateAsync(
+            user.Id, "Renamed", "Officer", "officer@example.test", isActive: true, user.AgencyId, ["Officer"], []));
+
+        var row = Assert.Single(_rows.Entries, r => r.Outcome != AuditOutcomes.Succeeded);
+        Assert.Equal((AuditOutcomes.Denied, "UserManagementService.Update"), (row.Outcome, row.RequestName));
+        Assert.Contains("password not confirmed", row.Message, StringComparison.Ordinal);
+        Assert.NotEqual("Renamed", (await Users(Super()).GetByIdAsync(user.Id))!.FirstName);
+
+        Assert.True((await Users(Super(), gate: new Session(DateTime.UtcNow)).UnlockAsync(user.Id)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Every_change_of_the_three_services_asks_and_no_read_does()
+    {
+        // By reflection, so a method added later is asked for by its name: one that is not a Get or an Is changes something.
+        await CheckAsync<IUserManagementService>();
+        await CheckAsync<IAgencyManagementService>();
+        await CheckAsync<IJurisdictionManagementService>();
+
+        async Task CheckAsync<TService>() where TService : class
+        {
+            var service = AdminServiceAuditProxy<TService>.Create(
+                DispatchProxy.Create<TService, FailingLookups>(), Recorder(), gate: new Session(DateTime.UtcNow.AddMinutes(-16)));
+            foreach (var method in typeof(TService).GetMethods())
+            {
+                var arguments = method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray();
+                var refused = await Record.ExceptionAsync(() => (Task)method.Invoke(service, arguments)!);
+                var read = method.Name.StartsWith("Get", StringComparison.Ordinal) || method.Name.StartsWith("Is", StringComparison.Ordinal);
+                Assert.True(read ? refused is TimeoutException : refused is ReauthenticationRequiredException, $"{method.Name}: {refused?.GetType().Name}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_call_inside_a_request_is_not_asked_a_second_time()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var behavior = new AuditBehavior<UnlockFromAHandler, Unit>(
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
+
+        // The pipeline decided for the request (ReauthenticationBehavior); at 0 a second question would refuse what it allowed.
+        await behavior.Handle(new UnlockFromAHandler(), async _ =>
+        {
+            Assert.True((await Users(Super(), gate: new Session(DateTime.UtcNow.AddMinutes(-16))).UnlockAsync(user.Id)).Succeeded);
+            return Unit.Value;
+        }, default);
+    }
+
+    [Fact]
+    public async Task At_zero_a_change_the_service_refuses_leaves_the_check_unspent()
+    {
+        // The services say no with a result, not an exception (a failed IdentityResult, a false): the person corrects it and sends
+        // it again without another password, as after a request's refusal.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var users = Users(Super(), gate: new Session(DateTime.UtcNow) { Window = TimeSpan.Zero, SignedIn = DateTime.UtcNow.AddMinutes(-5) });
+
+        Assert.False((await users.UnlockAsync(Guid.NewGuid().ToString())).Succeeded);
+        Assert.True((await users.UnlockAsync(user.Id)).Succeeded);
+
+        await Assert.ThrowsAsync<ReauthenticationRequiredException>(() => users.UnlockAsync(user.Id));
+    }
+
+    /// <summary>An open session whose password was given at <paramref name="authenticatedUtc"/>.</summary>
+    private sealed class Session(DateTime authenticatedUtc) : ISessionGate
+    {
+        public TimeSpan Window { get; init; } = TimeSpan.FromMinutes(15);
+
+        public DateTime SignedIn { get; init; } = authenticatedUtc;
+
+        public Task<SessionGateResult> CheckAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SessionGateResult(SessionGateStatus.Open, authenticatedUtc)
+            {
+                SessionId = "session",
+                SignedInUtc = SignedIn,
+                PrivilegedWindow = Window,
+            });
+    }
+
     [Audited(AuditKind.Admin)]
     private sealed record UnlockFromAHandler : IRequest<Unit>;
 
-    private IUserManagementService Users(ClaimsPrincipal caller, Guid? actor = null, IdentityTestHost? host = null)
+    private IUserManagementService Users(ClaimsPrincipal caller, Guid? actor = null, IdentityTestHost? host = null, ISessionGate? gate = null)
     {
         host ??= _host;
         var scope = host.Provider.CreateScope();
@@ -441,7 +529,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(
             _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), _coalescer, NullLogger<AdminCallAuditRecorder>.Instance);
-        return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
+        return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder, gate: gate);
     }
 
     private AdminCallAuditRecorder Recorder() => new(

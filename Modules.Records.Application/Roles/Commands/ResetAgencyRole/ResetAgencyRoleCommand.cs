@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRole;
 /// a default role that was never changed).
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ResetAgencyRoleCommand(string RoleName, long ExpectedVersion, bool ConfirmRestrictedAccess) : IRequest<long>;
 

@@ -20,6 +20,7 @@ namespace Modules.Records.Application.Configurations.ByRole;
 /// </summary>
 /// <param name="Roles">The roles' keys.</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetRoleOrderCommand(IReadOnlyList<string> Roles) : IRequest;
 
@@ -73,6 +74,7 @@ public sealed class SetRoleOrderHandler(
 
 /// <summary>Goes back to the standard order of the roles (roadmap 3.11, D21).</summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ResetRoleOrderCommand : IRequest;
 

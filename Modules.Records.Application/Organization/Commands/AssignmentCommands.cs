@@ -18,6 +18,7 @@ namespace Modules.Records.Application.Organization.Commands;
 /// <param name="ConfirmRestrictedAccess">Confirms the access the unit gives (roadmap 1.3R, R10): its members use a module limited to
 /// it or to a unit above it. Without it such an assignment is refused (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record AssignUserCommand(
     Guid UserId,
@@ -35,12 +36,14 @@ public sealed record AssignUserCommand(
 /// <param name="ConfirmRestrictedAccess">Confirms the access a later last day gives (roadmap 1.3R, R10), as on
 /// <see cref="AssignUserCommand"/>; an earlier one needs none.</param>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record EndAssignmentCommand(Guid AssignmentId, DateOnly EndsOn, long ExpectedVersion, bool ConfirmRestrictedAccess = false) : IRequest;
 
 /// <summary>Cancels an assignment that has not started; it stays in the history as cancelled.</summary>
 /// <param name="ExpectedVersion">As on <see cref="EndAssignmentCommand"/>.</param>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CancelAssignmentCommand(Guid AssignmentId, long ExpectedVersion) : IRequest;
 
@@ -254,6 +257,7 @@ public sealed class CancelAssignmentHandler(
 /// assignments: it is printed on every report they are named on from now.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetBadgeNumberCommand(Guid UserId, string? BadgeNumber) : IRequest;
 

@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 /// <c>Version</c> as the editor loaded it (0 for a default role never changed); returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record UpdateAgencyRoleCommand(
     [property: AuditKeep] string RoleName,

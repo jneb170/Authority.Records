@@ -64,6 +64,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { UsersScreen } = await import('./UsersScreen');
+const { ReauthenticatePrompt } = await import('../../layout/ReauthenticatePrompt');
 
 const options: UserOptions = {
   roles: [
@@ -403,6 +404,52 @@ describe('the users screen', () => {
     expect(await within(dialog).findByText(detail)).toBeInTheDocument();
     expect(email).toHaveValue('dana.r@agency.example');
     expect(screen.getByRole('dialog', { name: 'Edit Dana Rivera' })).toBeInTheDocument();
+  });
+
+  it('saves the user once the administrator has given their password again, with the change as it was (roadmap 1.5 PR 7b)', async () => {
+    // The screen's own request through the real client, to a server that wants the password first.
+    const { updateUser } = await vi.importActual<typeof import('./api')>('./api');
+    mock.update.mockImplementation((...args: Parameters<typeof updateUser>) => updateUser(...args));
+    const sent: { path: string; body: unknown }[] = [];
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
+        const path = new URL(request.url).pathname;
+        if (path === '/api/v1/auth/antiforgery')
+          return json(200, { headerName: 'RequestVerificationToken', requestToken: 't' });
+        sent.push({ path, body: await request.json() });
+        if (path === '/api/v1/auth/reauthenticate') return json(200, { state: 'active' });
+        return sent.length === 1
+          ? json(401, { status: 401, code: 'reauthentication-required', title: 'Password needed' })
+          : new Response(null, { status: 204 });
+      }),
+    );
+    try {
+      const u = userEvent.setup();
+      show();
+      render(<ReauthenticatePrompt user={{ userId: ME, email: 'avery@agency.example' } as CurrentUser} page="/admin/users" />);
+      await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Edit Dana Rivera' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Dana Rivera' });
+      await u.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
+      await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      const prompt = await screen.findByRole('dialog', { name: 'Confirm it’s you' });
+      await u.type(within(prompt).getByLabelText(/Password/), 'the password{Enter}');
+      expect(await screen.findByText('User updated successfully.')).toBeInTheDocument();
+      expect(sent.map((r) => r.path)).toEqual([
+        '/api/v1/users/u-dana',
+        '/api/v1/auth/reauthenticate',
+        '/api/v1/users/u-dana',
+      ]);
+      expect(sent[2]).toEqual(sent[0]);
+      expect(sent[0]?.body).toMatchObject({ isActive: false });
+      expect(mock.update).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows the last-administrator refusal as the server words it, on the dialog's Save and for a delete", async () => {

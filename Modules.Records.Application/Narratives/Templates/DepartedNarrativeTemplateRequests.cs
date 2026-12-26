@@ -83,6 +83,7 @@ public sealed class GetUserNarrativeTemplatesValidator : AbstractValidator<GetUs
 /// agencies, as deleting the account itself is.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record DeleteUserNarrativeTemplatesCommand(Guid UserId) : IRequest;
 

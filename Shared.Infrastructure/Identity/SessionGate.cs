@@ -26,9 +26,18 @@ public sealed class SessionGate(ICurrentUserContext currentUser, IServiceProvide
         var check = await services.GetRequiredService<SessionValidator>().CheckAsync(user, Step, cancellationToken);
         return check.Status switch
         {
-            SessionStatus.Open => new SessionGateResult(SessionGateStatus.Open, check.Session!.LastAuthenticatedUtc),
+            SessionStatus.Open => await OpenAsync(check.Session!, cancellationToken),
             SessionStatus.Locked => new SessionGateResult(SessionGateStatus.Locked),
             _ => new SessionGateResult(SessionGateStatus.Ended),
         };
     }
+
+    // The window comes from the settings the check above has just read its own limits from, so it costs no query of its own.
+    private async Task<SessionGateResult> OpenAsync(SessionState session, CancellationToken cancellationToken) =>
+        new(SessionGateStatus.Open, session.LastAuthenticatedUtc)
+        {
+            SessionId = session.Id,
+            SignedInUtc = session.SignedInUtc,
+            PrivilegedWindow = await services.GetRequiredService<ISessionLimits>().PrivilegedWindowAsync(session.LimitedBy, cancellationToken),
+        };
 }

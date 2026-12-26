@@ -19,6 +19,7 @@ namespace Modules.Records.Application.Roles.Commands.SetUserRoles;
 /// (<c>PUT /api/v1/users/{id}</c>) gives its roles the same way.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record SetUserRolesCommand(Guid UserId, [property: AuditKeep] IReadOnlyList<string> Roles) : IRequest<Unit>;
 

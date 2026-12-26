@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Users.Commands.ResetUserAuthenticator;
 /// factor, so they reset it on their two-step sign-in page (<see cref="OwnAuthenticatorResetRefusedException"/>).
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record ResetUserAuthenticatorCommand(Guid UserId) : IRequest<Unit>;
 
