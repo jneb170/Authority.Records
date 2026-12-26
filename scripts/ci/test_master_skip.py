@@ -45,8 +45,8 @@ class NeededChecks(unittest.TestCase):
         cases = {
             ("README.md",): set(),
             ("Documents/specs/x.md",): set(),
-            ("web/src/a.ts",): {"Accessibility crawl", "Front end"},
-            ("web/openapi/v1.json",): {"Accessibility crawl", "Build & Test", "Front end"},
+            ("web/src/a.ts",): {"Accessibility crawl", "Front end", "PostgreSQL smoke"},
+            ("web/openapi/v1.json",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},
             ("Modules.Records.UI/Shared/menu.json",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},
             ("Modules.Records.UI/wwwroot/js/theme.js",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},
             ("Modules.Records.UI/x.cs",): {"Accessibility crawl", "Build & Test", "PostgreSQL smoke"},
@@ -63,7 +63,10 @@ class NeededChecks(unittest.TestCase):
         self.assertEqual(docs, ms.DOCS_RE.pattern)
         self.assertEqual(re.search(r"DOCS_RE='([^']+)'", a11y).group(1), ms.DOCS_RE.pattern)
         self.assertEqual(re.search(r"OTHER_WORKFLOWS_RE='([^']+)'", deploy).group(1), ms.OTHER_WORKFLOWS_RE.pattern)
-        self.assertEqual(re.search(r"SKIP_RE='([^']+)'", a11y).group(1), ms.SMOKE_SKIP_RE.pattern)
+        # The smoke holds the deploy's visitor check, which a change to web/ alone can fail: it runs whenever the crawl does.
+        smoke = a11y[a11y.index("\n  smoke:\n") : a11y.index("\n  a11y:\n")]
+        self.assertIn("needs.changes.outputs.run != 'false' && needs.publish.result == 'success'", smoke)
+        self.assertIn("run: node scripts/demo-browser/check-deploy.js", smoke)
         self.assertIn("grep -qE '" + ms.FRONT_END_RE.pattern + "'", deploy)
 
 
@@ -84,13 +87,14 @@ class Decide(unittest.TestCase):
     def test_red_master_behind_a_docs_only_push_is_not_green(self):
         # m0 red on Build & Test; m1 docs-only (Build & Test, Front end skipped); m2 web-only on top.
         checks = {
-            "head": all_gated(OK) | {"Build & Test": SKIP, "PostgreSQL smoke": SKIP},
+            "head": all_gated(OK) | {"Build & Test": SKIP},
             "first": {"Build & Test": SKIP, "Front end": SKIP, "Accessibility crawl": OK, "PostgreSQL smoke": OK},
             "m0": all_gated(OK) | {"Build & Test": FAIL},
         }
         r = Repo(checks, {"first": "m0"}, ["web/src/a.ts"])
         skip, why = r.decide()
         self.assertFalse(skip, why)
+        self.assertIn("m0", why)
 
     def test_skipped_parent_walks_back_to_a_success(self):
         checks = {

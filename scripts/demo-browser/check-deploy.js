@@ -1,7 +1,9 @@
 // Checks that a running instance works the way a visitor would use it. Exits 1 on failure.
 // Used by the deploy workflow after each deploy (a failure rolls the deploy back), by the nightly
 // reset and by the on-demand demo check, all against the public site; it also works against a
-// local instance.
+// local instance. CI runs it against a freshly seeded one (a11y.yml, `PostgreSQL smoke`), so a changed
+// screen fails there first. That run cannot show what only a database kept over deploys lacks, such as a
+// permission the visitor's role there never received.
 //
 //   DEMO_BASE_URL=https://authorityrecords.dev EXPECTED_REVISION=<sha> node scripts/demo-browser/check-deploy.js
 //

@@ -72,7 +72,8 @@ below, and `deploy.sh rollback` then puts back the Caddyfile from before the dep
 a demo visitor, see the React home render, open the React incident list and its first incident, see a call from the simulated dispatch system and open the review queue, then load a Blazor page's server
 render and script, negotiate with the Blazor hub and complete its WebSocket handshake (no circuit is started), the one classic step kept while classic pages carry work: no classic page is open to a visitor
 since classic retirement B11b removed the arrest page it opened before) and runs `deploy.sh rollback` if
-that fails. Deploys are serialised by a concurrency group and are not cancelled
+that fails. CI runs the same script first, against a freshly seeded instance (`a11y.yml`, `PostgreSQL smoke`), which
+cannot show what only the host's kept database lacks. Deploys are serialised by a concurrency group and are not cancelled
 mid-flight. The nightly run then calls `.github/workflows/demo-reset.yml` to reset the demo
 data (see "Reset the demo data"), which runs the visitor check again;
 `.github/workflows/demo-check.yml` runs that check on demand only.

@@ -126,7 +126,7 @@ in `references/ci-and-finish.md`.
 
 What CI runs on a ready PR: every test project with the PostgreSQL tests, the `scripts/ci` tests, the two citation
 checks, the NuGet and npm audits, the front end's lint, typecheck, unit tests and build, the accessibility and layout
-crawls, the end-to-end tests and the PostgreSQL smoke. Only `Build & Test`, `Front end` and `Accessibility crawl` are
+crawls, the end-to-end tests and the PostgreSQL smoke (with the deploy's visitor check). Only `Build & Test`, `Front end` and `Accessibility crawl` are
 required by the ruleset, so GitHub lets a PR merge with the smoke, the image build or the deploy-script test red:
 read them all. Two holes, where `test-affected.py` is the only run before the merge: a PR that changes only `web/`
 (apart from `web/openapi/`) skips the .NET tests, and some read `web/` (the password scan reads `web/e2e`); a PR that
