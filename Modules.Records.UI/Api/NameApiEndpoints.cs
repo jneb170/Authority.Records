@@ -61,11 +61,11 @@ public static class NameApiEndpoints
         names.MapGet("/{id:guid}/last-report", GetLastReportAsync).Produces<NameLastReportDto>()
             .WithSummary("The newest report of your agency, among those you may open, that names the person or organization")
             .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there "
-                + "is no other (isVoided). lastReport is null when no report you may open names them, and never says whether another does. "
-                + "Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner "
-                + "of a vehicle, is left out. Needs records.read as well as name.read (403 "
-                + "without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your "
-                + "roles do not or the agency switched its module off.");
+                + "is no other (isVoided). lastReport is null when there is none, and never says whether one was left out: one you may not "
+                + "open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them "
+                + "only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as "
+                + "name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot "
+                + "read, because your roles do not or the agency switched its module off.");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
             .WithDescription("A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.");

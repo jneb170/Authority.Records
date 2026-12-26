@@ -200,7 +200,10 @@ internal static class LastReports
         }).ToList();
     }
 
-    /// <summary>The newest of these arrests, sorted as the arrest list is.</summary>
+    /// <summary>
+    /// The newest of these arrests by the date and time they are shown with. The arrest list sorts by the instant, which can differ only
+    /// between two within an hour or so of each other, entered on either side of a clock change or in two zones.
+    /// </summary>
     private static async Task<List<Report>> NewestAsync(
         IQueryable<ArrestReadModel> arrests, int skip, int take, CancellationToken cancellationToken) =>
         (await arrests.AsNoTracking()
@@ -212,7 +215,7 @@ internal static class LastReports
             RecordTimeZone.StoredWallClock(a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes), IsVoided: false))
         .ToList();
 
-    /// <summary>The newest of these citations, sorted as the citation list is.</summary>
+    /// <summary>The newest of these citations by the date and time they are shown with, as for arrests.</summary>
     private static async Task<List<Report>> NewestAsync(
         IQueryable<CitationReadModel> citations, int skip, int take, CancellationToken cancellationToken) =>
         (await citations.AsNoTracking()

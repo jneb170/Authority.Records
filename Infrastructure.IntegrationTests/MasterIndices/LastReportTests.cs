@@ -543,8 +543,8 @@ public sealed class LastReportTests : FieldContactHarness
         ? new PropertyItemDetailsInput { PropertyDescriptionCode = "10", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None }
         : new PropertyItemDetailsInput { PropertyDescriptionCode = "03", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Unknown, VehicleId = vehicle }))).Id;
 
-    private async Task OnReportAsync(Guid incident, Guid vehicle, ReportVehicleFactsInput? facts = null) =>
-        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, incident, vehicle,
+    private async Task OnReportAsync(Guid report, Guid vehicle, ReportVehicleFactsInput? facts = null, string type = InvolvementOwnerTypes.Incident) =>
+        await Send(new LinkVehicleInvolvementCommand(type, report, vehicle,
             await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, facts));
 
     private async Task StolenAsync(Guid incident, Guid item) =>
@@ -610,6 +610,27 @@ public sealed class LastReportTests : FieldContactHarness
         Assert.Equal((InvolvementOwnerTypes.Incident, older, March(2)), await NewestOfItemAsync(item));
         await SealAsync(RestrictableRecordTypes.Incident, older);
         Assert.Null(await NewestOfItemAsync(item));
+    }
+
+    [Fact]
+    public async Task A_vehicle_and_an_item_on_an_arrest_are_told_of_the_arrest()
+    {
+        AsEditor();
+        var vehicle = await VehicleAsync();
+        var item = await ItemAsync(await VehicleAsync());
+        var incident = await IncidentAsync(Noon(2));
+        await OnReportAsync(incident, vehicle);
+        await StolenAsync(incident, item);
+        var arrest = await ArrestAsync(await CreateNameAsync("Arrestedson", "Dale", Adult), 9);
+        await OnReportAsync(arrest, vehicle, type: InvolvementOwnerTypes.Arrest);
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Arrest, arrest, item, await RoleAsync(PicklistTypes.PropertyInvolvementRole, "EVIDENCE"), null));
+
+        AsReader();
+        Assert.Equal((InvolvementOwnerTypes.Arrest, arrest, March(9)), await NewestOfVehicleAsync(vehicle));
+        Assert.Equal((InvolvementOwnerTypes.Arrest, arrest, March(9)), await NewestOfItemAsync(item));
+        AsReader(Permissions.ArrestRead);
+        Assert.Equal((InvolvementOwnerTypes.Incident, incident, March(2)), await NewestOfVehicleAsync(vehicle));
+        Assert.Equal((InvolvementOwnerTypes.Incident, incident, March(2)), await NewestOfItemAsync(item));
     }
 
     /// <summary>The vehicle of a protected victim is not listed on their report for whoever may not see the name (#911), nor is the item naming it.</summary>
