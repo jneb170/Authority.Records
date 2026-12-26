@@ -89,7 +89,9 @@ public sealed class SetUpAgencyHandler(
         var failures = AgencyDefaults.Check(request.Choices, agencyId, agencyRoles);
         if (await agencies.IsCodeInUseAsync(jurisdictionId, code, cancellationToken))
             failures.Add(new ValidationFailure(nameof(SetUpAgencyCommand.Code), $"Another agency of the jurisdiction already uses the code {code}."));
-        if (request.Administrator is not null)
+        // Only once nothing else is wrong: a setup refused anyway must not say whether an address has an account, since asking
+        // that way would make nothing that shows it was asked.
+        if (failures.Count == 0 && request.Administrator is not null)
             failures.AddRange(await firstAdministrator.CheckAsync(agencyId, request.Administrator, cancellationToken));
         if (failures.Count > 0)
             throw new ValidationException(failures);

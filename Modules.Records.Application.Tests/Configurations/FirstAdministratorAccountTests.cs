@@ -179,6 +179,23 @@ public sealed class FirstAdministratorAccountTests
     }
 
     [Fact]
+    public async Task An_account_left_behind_is_recorded_as_one_with_what_refused_its_roles()
+    {
+        var f = Fakes();
+        AgencyIsMade(f);
+        // The store does not find the new account, so its roles cannot be given, and it cannot be removed either.
+        f.Users.OnCreate = null;
+        f.Users.DeleteRefusals = [new UserAccountRefusal("ConcurrencyFailure", "Changed meanwhile.")];
+
+        Assert.Equal((null, FirstAdministratorAccount.LeftWithoutRoles), await Subject(f).OpenAsync(NewAgency, Dana));
+
+        var row = Assert.Single(f.Audit.Entries);
+        Assert.Equal(AuditOutcomes.Failed, row.Outcome);
+        Assert.Contains("could not be given its roles or removed", row.Message);
+        Assert.DoesNotContain(nameof(InvalidOperationException), row.Payload);
+    }
+
+    [Fact]
     public async Task Setup_waits_for_the_turn_the_role_and_user_saves_share()
     {
         var f = Fakes();

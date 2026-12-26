@@ -127,13 +127,15 @@ public sealed class FirstAdministratorAccount(
         }
         catch (Exception failure)
         {
-            var outcome = RequestExceptionClassifier.Classify(failure);
+            // An account is there, with no role and a password nobody has: that is a failure, whatever refused its roles.
+            var left = failure is InvalidOperationException { Message: UserAccountOpening.AccountLeftWithoutRoles };
+            var outcome = left ? AuditOutcomes.Failed : RequestExceptionClassifier.Classify(failure);
             // A refusal's own text may quote the e-mail address, so only a failure is logged whole.
             logger.LogError(outcome == AuditOutcomes.Failed ? failure : null,
-                "Agency {AgencyId} was set up without its first administrator, whose account could not be made ({Outcome}, {Failure}).",
-                agencyId, outcome, failure.GetType().Name);
-            await RecordAsync(agencyId, administrator, failure, outcome);
-            return (null, failure is InvalidOperationException { Message: UserAccountOpening.AccountLeftWithoutRoles } ? LeftWithoutRoles : NotCreated);
+                "Agency {AgencyId} was set up without its first administrator ({Outcome}, {Failure}; an account with no role was left: {Left}).",
+                agencyId, outcome, failure.GetType().Name, left);
+            await RecordAsync(agencyId, administrator, failure, outcome, left);
+            return (null, left ? LeftWithoutRoles : NotCreated);
         }
     }
 
@@ -141,7 +143,7 @@ public sealed class FirstAdministratorAccount(
     /// The attempt's own row (CJIS AU-2 c): the setup succeeds, so no row of the request says that the account it asked for was
     /// refused or failed. Under the new agency, as the account's rows would have been.
     /// </summary>
-    private async Task RecordAsync(Guid agencyId, FirstAdministrator administrator, Exception failure, string outcome)
+    private async Task RecordAsync(Guid agencyId, FirstAdministrator administrator, Exception failure, string outcome, bool left)
     {
         var caller = AccountAuditContext.Current;
         try
@@ -163,10 +165,13 @@ public sealed class FirstAdministratorAccount(
                 ClientAddress = caller?.ClientAddress,
                 SessionId = caller?.SessionId,
                 CorrelationId = caller?.CorrelationId,
-                Message = "The agency was set up, but the account of its first administrator could not be made.",
+                Message = left
+                    ? "The agency was set up, but the account made for its first administrator could not be given its roles or removed."
+                    : "The agency was set up, but the account of its first administrator could not be made.",
                 Payload = System.Text.Json.JsonSerializer.Serialize(new
                 {
-                    Failure = RequestExceptionClassifier.Describe(failure),
+                    // Where an account was left, what refused its roles.
+                    Failure = RequestExceptionClassifier.Describe(left ? failure.InnerException ?? failure : failure),
                     Criteria = System.Text.Json.Nodes.JsonNode.Parse(AuditCriteria.Serialize(administrator, tokenizer)),
                 }),
             }, timeout.Token);

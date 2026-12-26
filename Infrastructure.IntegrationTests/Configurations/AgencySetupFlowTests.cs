@@ -267,12 +267,16 @@ public sealed class AgencySetupFlowTests : IDisposable
     {
         _directory.CodeInUse = true;
         _accounts.Refuses = [new UserAccountRefusal("DuplicateUserName", "Taken.")];
+        // A setup refused anyway does not say whether the address has an account.
         var refused = await Assert.ThrowsAsync<ValidationException>(() => SetUpAsync(WithAdministrator));
-        // Told together with what else is wrong.
-        Assert.Equal(["Administrator.Email", nameof(SetUpAgencyCommand.Code)], refused.Errors.Select(e => e.PropertyName).Order(StringComparer.Ordinal));
+        Assert.Equal(nameof(SetUpAgencyCommand.Code), Assert.Single(refused.Errors).PropertyName);
+        Assert.Empty(_accounts.Calls);
+
+        _directory.CodeInUse = false;
+        refused = await Assert.ThrowsAsync<ValidationException>(() => SetUpAsync(WithAdministrator));
+        Assert.Equal("Administrator.Email", Assert.Single(refused.Errors).PropertyName);
 
         // D37: a role that grants what the caller's own does not, in the agency about to be made.
-        _directory.CodeInUse = false;
         _accounts.Refuses = [];
         _roles.AdminLacks = Permissions.CaseSupervise;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetUpAsync(WithAdministrator with
