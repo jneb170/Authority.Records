@@ -266,7 +266,7 @@ public sealed class FilingPacketPdfDocument : IDocument
         }
 
         var hasArrests = files.Any(f => f.Arrest is not null);
-        var nameWidth = hasArrests ? 104 : 66; // "26-000123-ARR-A12.docx", or "CASE-A123.docx"
+        var nameWidth = hasArrests ? 126 : 66; // "AR-2026-000123-ARR-A12.docx", or "CASE-A123.docx"
         col.Item().Text($"Files on the report (INC){(hasArrests ? ", on the case (CASE) and on the defendant's arrests (the arrest's number and ARR)" : " and on the case (CASE)")}, listed and not printed. The files of this disclosure go along under "
                         + "the names given. Each SHA-256 was taken when its file was added: a copy whose SHA-256 matches is that file, unaltered.")
             .FontSize(SmallSize).FontColor(Muted);
