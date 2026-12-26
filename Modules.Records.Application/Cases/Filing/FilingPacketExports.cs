@@ -42,10 +42,8 @@ internal static class FilingPacketExports
         };
         if (filing.ArrestId is { } arrestId)
             records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
-        records.AddRange(FilingPacketArrests.ArrestsIn(packet)
-            .Concat((packet.ArrestFiles ?? []).Select(a => a.ArrestId))
+        records.AddRange(FilingPacketArrests.ArrestsIn(packet).Keys
             .Where(id => id != filing.ArrestId)
-            .Distinct()
             .Select(id => AuditSubject.ById(AuditSubjects.Arrest, id)));
         records.AddRange(packet.Persons
             .Select(p => p.NameRecordNumber())

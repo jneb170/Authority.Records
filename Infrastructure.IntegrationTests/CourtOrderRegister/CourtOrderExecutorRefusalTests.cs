@@ -445,23 +445,17 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     /// off that report nothing but what was sent leads from it to the packet.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task What_a_filing_that_stays_was_sent_of_the_arrest_stops_the_line_when_the_arrest_is_off_its_report(bool isFile)
+    [InlineData(OfArrest.Narrative, "Something of it was disclosed under a filing that stays.")]
+    [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.WordOfFile, "Another filing that stays keeps the packet as it was sent")]
+    public async Task What_a_filing_that_stays_was_sent_of_the_arrest_stops_the_line_when_the_arrest_is_off_its_report(OfArrest sent, string refusal)
     {
         var r = await WithoutTextArrestAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two were seen."));
-        if (isFile)
-            await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
-        else
-            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
-        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null);
-        await using (var db = CreateDb())
-            await db.IncidentArrestLinks.Where(l => l.ArrestId == r.ArrestId).ExecuteDeleteAsync();
+        await FileAndTakeOffReportAsync(r, sent);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Contains(
-            isFile ? "Another filing that stays keeps the packet as it was sent" : "Something of it was disclosed under a filing that stays.", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains(refusal, await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
     [Theory]

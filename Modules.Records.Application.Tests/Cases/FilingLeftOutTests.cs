@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Tests.Cases;
 public sealed class FilingLeftOutTests
 {
     private const string Never =
-        "what is recorded only on the report's citations, vehicles, property, people, places and other arrests, their narratives and files included";
+        "what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, "
+        + "their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held";
 
     private static FilingPacketArrestFiles Of(string number, int files, int narratives = 0) => new(Guid.NewGuid(), number, files, narratives);
 

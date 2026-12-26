@@ -174,20 +174,14 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     /// December 2026): it is a copy of the arrest once the arrest is off the report too.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_filing_that_was_sent_something_of_the_arrest_is_a_copy_of_it_whatever_it_names(bool isFile)
+    [InlineData(OfArrest.Narrative)]
+    [InlineData(OfArrest.File)]
+    [InlineData(OfArrest.WordOfFile)]
+    public async Task A_filing_that_was_sent_something_of_the_arrest_is_a_copy_of_it_whatever_it_names(OfArrest sent)
     {
         var r = await ArrestAsync();
-        if (isFile)
-            await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
-        else
-            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
-        var filingId = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null);
-        await Send(new ExportFilingPacketCommand(filingId, 1));
-        await using (var db = CreateDb())
-            await db.IncidentArrestLinks.Where(l => l.ArrestId == r.ArrestId).ExecuteDeleteAsync();
+        await Send(new ExportFilingPacketCommand(await FileAndTakeOffReportAsync(r, sent), 1));
 
         var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Assert.Equal([(CourtOrders.FilingPacketCopy, "Filing 1, disclosure 1"), (CourtOrders.ProsecutorFilingCopy, "Filing 1")],

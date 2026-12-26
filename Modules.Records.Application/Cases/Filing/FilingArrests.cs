@@ -28,7 +28,8 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketArrestFiles> Arre
     /// officer cannot read, or that a person's files are a protected victim's.
     /// </summary>
     internal const string NeverSent =
-        "what is recorded only on the report's citations, vehicles, property, people, places and other arrests, their narratives and files included";
+        "what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, "
+        + "their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held";
 
     /// <summary>What this filing leaves out besides, as the forms and the statement say it: "1 file of arrest 26-000123".</summary>
     /// <param name="replacedOn">The arrests with a narrative in the packet that has details replaced.</param>
@@ -99,9 +100,14 @@ internal sealed class FilingArrests
     /// <param name="IsSeen">The reader may open it. Of one they may not, only whether it has anything is known here.</param>
     /// <param name="IsClosed">Sealed, or held for a court order.</param>
     /// <param name="Incidents">Every report it is on.</param>
+    /// <param name="Narratives">None on one the reader may not open.</param>
+    /// <param name="Files"><inheritdoc cref="Narratives" path="/node()"/></param>
+    /// <param name="UnreadNarratives">Those on one the reader may not open. One of them can be on another arrest that they may.</param>
+    /// <param name="HasUnreadFiles">It has files, and the reader may not open it.</param>
     private sealed record OnArrest(
         DisclosableArrest Arrest, Guid? NameId, bool IsOnReport, bool IsSeen, bool IsClosed, IReadOnlyList<Guid?> Incidents,
-        IReadOnlyList<(DisclosableNarrative Narrative, IReadOnlyList<Guid?> Incidents)> Narratives, IReadOnlyList<Attachment> Files);
+        IReadOnlyList<(DisclosableNarrative Narrative, IReadOnlyList<Guid?> Incidents)> Narratives, IReadOnlyList<Attachment> Files,
+        IReadOnlyList<Guid> UnreadNarratives, bool HasUnreadFiles);
 
     /// <summary>What <paramref name="filing"/> sends of its arrests, and what it leaves out.</summary>
     public (IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableAttachment> Files, FilingLeftOut LeftOut) For(CaseFiling filing)
@@ -109,7 +115,7 @@ internal sealed class FilingArrests
         var narratives = new List<DisclosableNarrative>();
         var files = new List<DisclosableAttachment>();
         var leftOut = new List<FilingPacketArrestFiles>();
-        var hasUnread = false;
+        var unread = new List<OnArrest>();
         foreach (var a in _arrests)
         {
             var isNamed = a.Arrest.Id == filing.ArrestId;
@@ -118,7 +124,8 @@ internal sealed class FilingArrests
             if (!a.IsSeen)
             {
                 // One the filing names is no question here: such a filing is refused (CaseFilingSupport.HiddenArrest).
-                hasUnread |= a.IsOnReport && !a.IsClosed && a.NameId == filing.DefendantNameId;
+                if (a.IsOnReport && !a.IsClosed && a.NameId == filing.DefendantNameId)
+                    unread.Add(a);
                 continue;
             }
             if (a.IsClosed)
@@ -136,6 +143,8 @@ internal sealed class FilingArrests
             else if (a.Files.Count > 0)
                 leftOut.Add(new FilingPacketArrestFiles(a.Arrest.Id, a.Arrest.Number, a.Files.Count));
         }
+        // A narrative that goes with another arrest is not left out.
+        var hasUnread = unread.Exists(a => a.HasUnreadFiles || a.UnreadNarratives.Any(id => narratives.All(n => n.Id != id)));
         return (narratives, files, new FilingLeftOut(leftOut, hasUnread));
     }
 
@@ -205,12 +214,11 @@ internal sealed class FilingArrests
             .Select(a => new OnArrest(
                 new DisclosableArrest(a.Id, a.ArrestNum, a.RecordNumber), a.NameId, onReport.Contains(a.Id), seen.Contains(a.Id), closed.Contains(a.Id),
                 incidentsOfArrest.GetValueOrDefault(a.Id, []).Cast<Guid?>().ToList(),
-                narratives.Where(n => links.Any(l => l.ArrestId == a.Id && l.NarrativeId == n.Id))
+                narratives.Where(n => seen.Contains(a.Id) && links.Any(l => l.ArrestId == a.Id && l.NarrativeId == n.Id))
                     .Select(n => (n, incidentsOfNarrative.GetValueOrDefault(n.Id, []))).ToList(),
-                files[a.Id].OrderBy(f => f.Sequence).ToList()))
-            .Where(a => a.Narratives.Count > 0 || a.Files.Count > 0
-                || unseenWithFiles.Contains(a.Arrest.Id)
-                || (!a.IsSeen && links.Any(l => l.ArrestId == a.Arrest.Id && !seenNarratives.Contains(l.NarrativeId))))
+                files[a.Id].OrderBy(f => f.Sequence).ToList(),
+                seen.Contains(a.Id) ? [] : links.Where(l => l.ArrestId == a.Id).Select(l => l.NarrativeId).ToList(), unseenWithFiles.Contains(a.Id)))
+            .Where(a => a.Narratives.Count > 0 || a.Files.Count > 0 || a.UnreadNarratives.Count > 0 || a.HasUnreadFiles)
             .ToList(), pseudonyms);
     }
 

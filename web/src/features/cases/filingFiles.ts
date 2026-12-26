@@ -4,7 +4,7 @@ export const filesText = (count: number) => (count === 1 ? '1 file' : `${count} 
 
 /** What no packet holds, as the server's packet and statement say it (FilingLeftOut.NeverSent). */
 export const neverSent =
-  "what is recorded only on the report's citations, vehicles, property, people, places and other arrests, their narratives and files included";
+  'what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held';
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

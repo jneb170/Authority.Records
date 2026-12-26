@@ -42,7 +42,7 @@ const mount = (kind: FilingFormKind, over: Partial<CaseFiling> = {}) =>
   );
 
 const never =
-  "what is recorded only on the report's citations, vehicles, property, people, places and other arrests, their narratives and files included";
+  'what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held';
 
 describe('the files of a filing', () => {
   it('are counted with the narratives and log entries that go', () => {

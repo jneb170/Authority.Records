@@ -172,7 +172,8 @@ public class FilingPacketPdfDocumentTests
         Assert.Contains("2. Report and supplements (1)", without);
         Assert.Contains("3. Files (1 in this disclosure, 1 on the case)", without);
         Assert.Contains("Files on the report (INC) and on the case (CASE), listed", without);
-        Assert.DoesNotContain("\"arrest\":", packet.Serialize()[packet.Serialize().IndexOf("narratives", StringComparison.Ordinal)..]);
+        Assert.Contains("\"Arrest\":{\"Id\":", withArrests.Serialize());
+        Assert.DoesNotContain("\"Arrest\":{\"Id\":", packet.Serialize());
     }
 
     [Theory]

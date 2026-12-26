@@ -431,7 +431,10 @@ internal static class CourtOrderCopies
         }
     }
 
-    /// <summary>The filings that disclosed a narrative or a file of one of the arrests.</summary>
+    /// <summary>
+    /// The filings that disclosed a narrative or a file of one of the arrests, and those with a packet that names one: it can say that files of the arrest
+    /// are not in it.
+    /// </summary>
     private static async Task<List<Guid>> FilingsSentOfAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
     {
@@ -441,8 +444,12 @@ internal static class CourtOrderCopies
             .Where(l => l.OwnerType == NarrativeOwnerTypes.Arrest && arrestIds.Contains(l.OwnerId)).Select(l => l.NarrativeId).ToListAsync(cancellationToken);
         items.AddRange(await db.Attachments.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(f => f.OwnerType == AttachmentOwnerTypes.Arrest && arrestIds.Contains(f.OwnerId)).Select(f => f.Id).ToListAsync(cancellationToken));
-        return items.Count == 0 ? [] : await db.CaseFilings.AsNoTracking()
+        var filings = items.Count == 0 ? [] : await db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == access.AgencyId && f.DisclosedItems.Any(i => items.Contains(i.ItemId))).Select(f => f.Id).ToListAsync(cancellationToken);
+        foreach (var arrest in arrestIds.Select(id => id.ToString()))
+            filings.AddRange(await db.CaseFilingPackets.AsNoTracking()
+                .Where(p => p.AgencyId == access.AgencyId && p.Content.Contains(arrest)).Select(p => p.FilingId).ToListAsync(cancellationToken));
+        return filings.Distinct().ToList();
     }
 
     /// <summary>An arrest or a citation in the scope: its person, under every name record that stands for them, and its reports.</summary>
@@ -496,8 +503,8 @@ internal static class CourtOrderCopies
             {
                 var packet = FilingPacket.Deserialize(p.Content);
                 var numbers = packet.Persons.Append(packet.Defendant).Select(x => x.NameRecordNumber()).OfType<long>().ToHashSet();
-                var arrests = FilingPacketArrests.ArrestsIn(packet).Concat((packet.ArrestFiles ?? []).Select(a => a.ArrestId)).ToHashSet();
-                foreach (var e in events.Where(e => e.PersonNumbers.Overlaps(numbers) || arrests.Contains(e.RecordId)
+                var arrests = FilingPacketArrests.ArrestsIn(packet);
+                foreach (var e in events.Where(e => e.PersonNumbers.Overlaps(numbers) || arrests.ContainsKey(e.RecordId)
                                                     || (e.ArrestNumber is { Length: > 0 } arrest && packet.Arrest?.ArrestNumber == arrest)))
                     named.AddRange(reach.LinesOf(e.RecordId).Select(line => ((p.FilingId, p.DisclosureNumber), line)));
             }

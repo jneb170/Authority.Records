@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Printing;
@@ -12,9 +13,10 @@ namespace Modules.Records.Application.Cases.Filing;
 /// was sent, whoever sent it, and an arrest is a record of its own: it can be restricted, sealed or outside the reader's scope when the case is not.
 /// So each time a packet is handed out:
 /// <list type="bullet">
-/// <item>one that holds something of an arrest a court has closed since, or says that something of it is not there, is no longer held, for anybody but
-/// who may open that arrest;</item>
-/// <item>what it holds of any other arrest the reader may not open is left out, and the copy's cover says that something is, not of which record;</item>
+/// <item>one that names or holds something of an arrest a court has closed since, or says that something of it is not there, is no longer held, for
+/// anybody but who may open that arrest;</item>
+/// <item>what it holds of any other arrest the reader may not open is left out, its number too, and the copy's cover says that something is, not of which
+/// record. The number of the arrest that the filing itself names stays, as the rest of what the cover says of it (roadmap 1.3);</item>
 /// <item>a narrative's details of somebody protected on another report of the arrest, by a pseudonym recorded since, are replaced for a reader who
 /// may not see their name, as the arrest's own screens replace them.</item>
 /// </list>
@@ -26,29 +28,54 @@ internal static class FilingPacketArrests
     {
         var arrests = ArrestsIn(packet);
         var closed = new HashSet<Guid>();
-        foreach (var arrest in arrests.Concat((packet.ArrestFiles ?? []).Select(a => a.ArrestId)).Distinct())
+        foreach (var arrest in filing.ArrestId is { } itsOwn ? arrests.Keys.Append(itsOwn).Distinct() : arrests.Keys)
             if (!await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Arrest, arrest, cancellationToken))
                 closed.Add(arrest);
-        if (closed.Count > 0 && (await FilingArrests.ClosedByCourtOrderAsync(db, closed, cancellationToken)).Count > 0)
-            throw FilingPacketExports.NoLongerHeld();
-        if (arrests.Any(closed.Contains))
+        if (closed.Count > 0)
         {
-            var narratives = packet.Narratives.Where(n => n.Arrest is not { } on || !closed.Contains(on.Id)).ToList();
-            var files = packet.Attachments?.Where(f => f.Arrest is not { } on || !closed.Contains(on.Id)).ToList();
-            packet = packet with
-            {
-                Narratives = narratives,
-                Attachments = files,
-                Notices = [.. packet.Notices, LeftOutNotice(packet.Narratives.Count - narratives.Count, (packet.Attachments?.Count ?? 0) - (files?.Count ?? 0))],
-            };
+            if ((await FilingArrests.ClosedByCourtOrderAsync(db, closed, cancellationToken)).Count > 0)
+                throw FilingPacketExports.NoLongerHeld();
+            packet = Without(packet, closed, arrests.Where(a => closed.Contains(a.Key) && a.Key != filing.ArrestId).Select(a => a.Value).Distinct().ToList());
         }
         return await WithNamesDecidedAsync(db, user, caseRecord, filing, packet, cancellationToken);
     }
 
-    /// <summary>The arrests that a narrative or a file of the packet is on.</summary>
-    public static IReadOnlyList<Guid> ArrestsIn(FilingPacket packet) =>
-        packet.Narratives.Select(n => n.Arrest).Concat((packet.Attachments ?? []).Select(f => f.Arrest))
-            .OfType<FilingPacketArrestRef>().Select(a => a.Id).Distinct().ToList();
+    /// <summary>The arrests that the packet holds something of, or says it leaves something out of, each with its number.</summary>
+    public static IReadOnlyDictionary<Guid, string> ArrestsIn(FilingPacket packet) =>
+        packet.Narratives.Select(n => n.Arrest).Concat((packet.Attachments ?? []).Select(f => f.Arrest)).OfType<FilingPacketArrestRef>()
+            .Select(a => (a.Id, a.Number)).Concat((packet.ArrestFiles ?? []).Select(a => (Id: a.ArrestId, Number: a.ArrestNumber)))
+            .DistinctBy(a => a.Id).ToDictionary(a => a.Id, a => a.Number);
+
+    /// <param name="closed">The arrests whose narratives and files the reader does not get.</param>
+    /// <param name="numbers">The arrest numbers that the reader does not get, which the cover and the statement can say.</param>
+    private static FilingPacket Without(FilingPacket packet, IReadOnlySet<Guid> closed, IReadOnlyList<string> numbers)
+    {
+        var narratives = packet.Narratives.Where(n => n.Arrest is not { } on || !closed.Contains(on.Id)).ToList();
+        var files = packet.Attachments?.Where(f => f.Arrest is not { } on || !closed.Contains(on.Id)).ToList();
+        var leftOut = packet.ArrestFiles?.Where(a => !closed.Contains(a.ArrestId)).ToList();
+        var notices = packet.Notices.Select(n => WithoutNumbers(n, numbers)).ToList();
+        var statement = packet.Statement is { } signed ? signed with { Text = WithoutNumbers(signed.Text, numbers) } : null;
+
+        var (narrativesGone, filesGone) = (packet.Narratives.Count - narratives.Count, (packet.Attachments?.Count ?? 0) - (files?.Count ?? 0));
+        if (narrativesGone + filesGone > 0)
+            notices.Add(LeftOutNotice(narrativesGone, filesGone));
+        else if (statement != packet.Statement || !notices.SequenceEqual(packet.Notices))
+            notices.Add(NumberNotice);
+        return packet with
+        {
+            Narratives = narratives, Attachments = files, ArrestFiles = leftOut is { Count: > 0 } ? leftOut : null, Notices = notices, Statement = statement,
+        };
+    }
+
+    /// <summary>
+    /// A sentence of <see cref="FilingLeftOut"/> without the numbers of the arrests: "1 file of arrest 26-000123". It says a number after the word
+    /// "arrest" alone, or in a list after "arrests", so no other number in the sentence is taken for one.
+    /// </summary>
+    private static string WithoutNumbers(string text, IReadOnlyList<string> numbers) => numbers.Count == 0 ? text : Regex.Replace(
+        text, $@"(?<=\barrests? (?:.*, )?)(?:{string.Join("|", numbers.OrderByDescending(n => n.Length).Select(Regex.Escape))})(?![\w-])", NotShown,
+        RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    private const string NotShown = "[not shown]";
 
     private static async Task<FilingPacket> WithNamesDecidedAsync(
         IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, CaseFiling filing, FilingPacket packet, CancellationToken cancellationToken)
@@ -90,6 +117,10 @@ internal static class FilingPacketArrests
         return $"{counted} on a record that whoever made this copy cannot open {(narratives + files == 1 ? "is" : "are")} left out of it. "
             + "Somebody who can must make the copy the prosecutor is given.";
     }
+
+    /// <summary>On the cover of a copy that says "[not shown]" where the packet had an arrest's number, and has everything else.</summary>
+    internal const string NumberNotice =
+        "The number of an arrest that whoever made this copy cannot open is not shown in it. Somebody who can must make the copy the prosecutor is given.";
 
     /// <summary>On the cover of a copy with details replaced that were sent as recorded.</summary>
     internal const string ReplacedNotice =
