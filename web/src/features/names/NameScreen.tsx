@@ -42,6 +42,7 @@ import {
   displayNamesQuery,
   locationQuery,
   nameKeys,
+  nameLastReportQuery,
   nameLockRoutes,
   nameMugshotsQuery,
   nameQuery,
@@ -541,7 +542,7 @@ function NameProfile({
   const deceased = calendarDate(name.deceasedDate);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
   // What the header says, by the reads the cards below make, each asked for once: an organization's type, the photos
-  // (withheld without records.read, as their card is) and the primary address.
+  // (withheld without records.read, as their card is) and the primary address. And the newest report they are on.
   const { data: organizationTypes } = useQuery({ ...organizationTypesQuery, enabled: name.nameType === 'Business' });
   const { data: photos } = useQuery({ ...nameMugshotsQuery(name.id), enabled: canReadNames });
   const photo = photos?.find((p) => p.isPrimary) ?? photos?.[0];
@@ -551,6 +552,7 @@ function NameProfile({
     ...locationQuery(name.primaryLocationId ?? ''),
     enabled: name.primaryLocationId && canReadLocations ? readable : false,
   });
+  const lastReport = useQuery({ ...nameLastReportQuery(name.id), enabled: canReadNames ? readable : false });
 
   useEffect(() => {
     document.title = `${title} — Authority Records`;
@@ -584,6 +586,8 @@ function NameProfile({
           today,
           when,
           photo: photo && { src: photo.publicUrl, isPrimary: photo.isPrimary },
+          reports: sourceOf(lastReport, canReadNames),
+          switchedOffModules: user.switchedOffModules?.map((m) => m.key),
           address: name.primaryLocationId ? sourceOf(address, canReadLocations) : undefined,
         })}
         meta={

@@ -177,6 +177,14 @@ describe('PropertyScreen', () => {
         } as never,
       ],
       withheldReportTypes: ['Arrest'],
+      lastReport: {
+        reportType: 'Incident',
+        reportId: 'o',
+        recordNumber: 100,
+        reportNumber: '26-004583',
+        date: '2026-11-19',
+        isVoided: false,
+      },
     };
     show();
     expect(
@@ -187,7 +195,9 @@ describe('PropertyScreen', () => {
     ).toBeInTheDocument();
     const cells = document.querySelector('[data-record-summary]') as HTMLElement;
     expect(await within(cells).findByText('Stolen, Nov 20, 2026')).toBeInTheDocument();
-    expect(within(cells).getByText('Newest report you can open: Incident 26-004583')).toBeInTheDocument();
+    expect(
+      within(cells).getByText('Last on a report you can open: Incident 26-004583, Nov 19, 2026'),
+    ).toBeInTheDocument();
     expect(within(cells).getByText('Arlington PD')).toBeInTheDocument();
     const notice = screen.getByText(/^Arlington PD reports this item stolen/);
     expect(notice.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

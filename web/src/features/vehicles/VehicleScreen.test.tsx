@@ -86,8 +86,9 @@ let record: Vehicle = base;
 let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
 let statusEntries: unknown[] = [];
 let failReads = false;
-/** How many times the status history was read. */
+/** How many times the status history was read, and the reports. */
 let statusReads = 0;
+let reportReads = 0;
 
 const saveVehicle = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
@@ -156,7 +157,10 @@ vi.mock('./api', async (original) => ({
   }),
   vehicleReportsQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'reports'],
-    queryFn: () => Promise.resolve(reports),
+    queryFn: () => {
+      reportReads += 1;
+      return Promise.resolve(reports);
+    },
   }),
   vehicleStatusQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'status'],
@@ -192,6 +196,7 @@ describe('VehicleScreen', () => {
     statusEntries = [];
     failReads = false;
     statusReads = 0;
+    reportReads = 0;
     user.permissions = [
       'vehicle.read',
       'vehicle.write',
@@ -211,7 +216,7 @@ describe('VehicleScreen', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('says who, what and when in its header, asking for the status once, with a stolen notice above it (roadmap 4.13)', async () => {
+  it('says who, what and when in its header, asking for the status and the reports once, with a stolen notice above it (roadmap 4.13)', async () => {
     record = { ...base, statusNotices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Plano PD' }] };
     statusEntries = [
       {
@@ -223,18 +228,33 @@ describe('VehicleScreen', () => {
         isRemoved: false,
       },
     ];
+    reports = {
+      involvements: [],
+      propertyInvolvements: [],
+      withheldReportTypes: [],
+      lastReport: {
+        reportType: 'Arrest',
+        reportId: 'o',
+        recordNumber: 200,
+        reportNumber: 'AR-200',
+        date: '2026-12-02',
+        isVoided: false,
+      },
+    };
     const { container } = show();
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Vehicle No. 42 2003 Honda Accord' }),
     ).toBeInTheDocument();
     const cells = container.querySelector('[data-record-summary]') as HTMLElement;
     expect(await within(cells).findByText('Impounded, Nov 20, 2026')).toBeInTheDocument();
+    expect(within(cells).getByText('Last on a report you can open: Arrest AR-200, Dec 2, 2026')).toBeInTheDocument();
     expect(within(cells).getByText('ABC1234 (Texas)')).toBeInTheDocument();
     expect(within(cells).getByText('No owner listed')).toBeInTheDocument();
     expect(cells).not.toHaveTextContent(/stolen/i);
     const notice = screen.getByText(/^Stolen, Plano PD\. Contact that agency before you act on it/);
     expect(notice.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(statusReads).toBe(1);
+    expect(reportReads).toBe(1);
   });
 
   it('says in its header that a role cannot read names, not that there is no owner', async () => {
