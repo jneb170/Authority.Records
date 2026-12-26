@@ -35,8 +35,13 @@ internal static class AudioFileCheck
     /// <summary>More boxes than a recording has at any one level: a long one cut in fragments has two for each few seconds.</summary>
     private const int MaxBoxes = 50_000;
 
-    /// <summary>How far past its tag an MP3's first frame may be: some programs leave padding the tag does not count.</summary>
+    /// <summary>How far past a tag an MP3's next tag or its first frame may be: some programs leave padding the tag does not count.</summary>
     private const int Mp3SearchBytes = 64 * 1024;
+
+    /// <summary>More ID3 tags one after another than programs leave.</summary>
+    private const int MaxId3Tags = 8;
+
+    private const int Id3HeaderBytes = 10;
 
     /// <summary>The recording's content type, or null when the file is not one.</summary>
     public static async Task<string?> ContentTypeAsync(Stream content, ReadOnlyMemory<byte> head, CancellationToken cancellationToken)
@@ -49,47 +54,45 @@ internal static class AudioFileCheck
     }
 
     /// <summary>
-    /// Two MP3 frames in a row, each where the one before it ends: at the start of the file, or after its ID3 tag. One frame's
-    /// marker alone is eleven bits, which many files hold by chance.
+    /// Two MP3 frames in a row, each where the one before it ends: at the start of the file, or after its ID3 tags. One frame's
+    /// marker alone is eleven bits, which many files hold by chance. After a tag there may be zeros, and nothing else, before the next tag or the first frame: a player that skips the tag takes what follows it for what it is, which could be a video.
     /// </summary>
     private static async Task<bool> IsMp3Async(Stream content, ReadOnlyMemory<byte> head, CancellationToken cancellationToken)
     {
+        if (Id3TagLength(head.Span) is null && FrameLength(head.Span) is null)
+            return false;
+        // The first frame may start at the end of the search and is at most 1,441 bytes, with the next one's header.
+        var bytes = new byte[Mp3SearchBytes + 1441 + 4];
         long start = 0;
-        var search = 1;
-        if (Id3TagLength(head.Span) is { } tag)
+        // A program that does not know the tag a file has puts its own before it.
+        for (var tags = 0; tags <= MaxId3Tags && start < content.Length; tags++)
         {
-            start = tag;
-            search = Mp3SearchBytes;
-        }
-        else if (FrameLength(head.Span) is null)
-        {
-            return false;
-        }
-
-        if (start >= content.Length)
-            return false;
-        // The last frame looked for may start at the end of the search and is at most 1,441 bytes, with the next one's header.
-        var bytes = new byte[search + 1441 + 4];
-        content.Position = start;
-        var read = await content.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
-        for (var i = 0; i < search && i < read; i++)
-        {
-            if (FrameLength(bytes.AsSpan(i, read - i)) is not { } length)
+            content.Position = start;
+            var read = await content.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
+            var i = bytes.AsSpan(0, read).IndexOfAnyExcept((byte)0);
+            if (i < 0 || i >= Mp3SearchBytes)
+                return false;
+            if (Id3TagLength(bytes.AsSpan(i, read - i)) is { } tag)
+            {
+                start += i + tag;
                 continue;
-            var next = i + length;
+            }
+
+            if (FrameLength(bytes.AsSpan(i, read - i)) is not { } length)
+                return false;
+            var second = i + length;
             // The two share a version, a layer and a sampling rate.
-            if (next + 4 <= read && FrameLength(bytes.AsSpan(next, read - next)) is not null
-                && (bytes[next + 1] & 0xFE) == (bytes[i + 1] & 0xFE) && (bytes[next + 2] & 0x0C) == (bytes[i + 2] & 0x0C))
-                return true;
+            return second + 4 <= read && FrameLength(bytes.AsSpan(second, read - second)) is not null
+                && (bytes[second + 1] & 0xFE) == (bytes[i + 1] & 0xFE) && (bytes[second + 2] & 0x0C) == (bytes[i + 2] & 0x0C);
         }
 
         return false;
     }
 
-    /// <summary>The length of the ID3v2 tag the file opens with, header and footer included, or null without a well-formed one.</summary>
+    /// <summary>The length of the ID3v2 tag that starts here, header and footer included, or null without a well-formed one.</summary>
     private static long? Id3TagLength(ReadOnlySpan<byte> head)
     {
-        if (head.Length < 10 || !head.StartsWith("ID3"u8) || head[3] is < 2 or > 4 || head[4] == 0xFF
+        if (head.Length < Id3HeaderBytes || !head.StartsWith("ID3"u8) || head[3] is < 2 or > 4 || head[4] == 0xFF
             || ((head[6] | head[7] | head[8] | head[9]) & 0x80) != 0)
             return null;
         var size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9];
@@ -120,33 +123,20 @@ internal static class AudioFileCheck
     /// <summary>
     /// Whether the container's tracks are all sound, with at least one: the kind each track's handler names. Every box must
     /// fit the one it is in, and a track or a movie in the places players also look for one is refused: beside the movie, inside
-    /// another box, in space marked free, compressed, or in another file the movie refers to.
+    /// another box, at the start of space marked free, compressed, or in another file the movie refers to.
     /// </summary>
     private static async Task<bool> HoldsOnlySoundAsync(Stream content, CancellationToken cancellationToken)
     {
         if (await BoxesAsync(content, new Box(string.Empty, 0, 0, content.Length), null, cancellationToken) is not { } boxes
             || boxes.FindAll(b => MovieBoxes.Contains(b.Type)) is not [{ Type: "moov" } movie]
-            || await BoxesAsync(content, movie, "trak", cancellationToken) is not { } tracks)
+            || await BoxesAsync(content, movie, null, cancellationToken) is not { } parts
+            || parts.Exists(b => b.Type != "trak" && MovieBoxes.Contains(b.Type)))
             return false;
-        var known = tracks.Select(t => t.TypeAt).ToHashSet();
-        var buffer = new byte[64 * 1024];
-        foreach (var box in boxes)
-        {
-            var hidesMovie = box.Type switch
-            {
-                // The sound itself, where no player looks for a movie.
-                "mdat" => false,
-                // What a program that edits the file leaves behind may be an old movie's tracks, which no player reads: only a whole movie counts.
-                "free" or "skip" or "wide" => await HoldsMovieBoxAsync(content, box with { End = Math.Min(box.End, box.Start + 8) }, known, buffer, cancellationToken),
-                _ => await HoldsMovieBoxAsync(content, box, known, buffer, cancellationToken),
-            };
-            if (hidesMovie)
-                return false;
-        }
 
         var hasSound = false;
+        var known = new HashSet<long>();
         var start = new byte[12];
-        foreach (var track in tracks)
+        foreach (var track in parts.Where(b => b.Type == "trak"))
         {
             if (await OnlyBoxAsync(content, track, "mdia", cancellationToken) is not { } media
                 || await OnlyBoxAsync(content, media, "hdlr", cancellationToken) is not { } handler || handler.End - handler.Start < 12
@@ -164,24 +154,61 @@ internal static class AudioFileCheck
                 || used.Exists(f => !formats.Contains(f.Type)))
                 return false;
             hasSound |= kind == "soun";
+            known.Add(descriptions.TypeAt);
         }
 
-        return hasSound;
+        if (!hasSound)
+            return false;
+        var buffer = new byte[64 * 1024];
+        foreach (var box in boxes.Where(b => b != movie).Concat(parts))
+        {
+            var hidesMovie = box.Type switch
+            {
+                // The sound itself, where no player looks for a movie.
+                "mdat" => false,
+                // What a program that edits the file leaves behind may be an old movie's tracks, which no player reads: only a whole movie counts.
+                "free" or "skip" or "wide" => await StartsWithMovieAsync(content, box, cancellationToken),
+                _ => await HoldsMovieAsync(content, box, known, buffer, cancellationToken),
+            };
+            if (hidesMovie)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>A movie and its tracks, and the boxes that lead to one: a compressed movie, one moved, or one in another file.</summary>
     private static readonly string[] MovieBoxes = ["moov", "trak", "cmov", "hoov", "rmra", "rmda"];
 
-    private static readonly byte[][] MovieBoxTypes = [.. MovieBoxes.Select(System.Text.Encoding.Latin1.GetBytes)];
+    /// <summary>
+    /// What no movie plays without, wherever it is: the formats of a track's content, the data of a compressed movie, the address of one in
+    /// another file.
+    /// </summary>
+    private static readonly byte[][] MovieContents = ["stsd"u8.ToArray(), "cmvd"u8.ToArray(), "rdrf"u8.ToArray()];
+
+    /// <summary>Whether the first box inside this one is one of <see cref="MovieBoxes"/>, whatever length it says it has.</summary>
+    private static async Task<bool> StartsWithMovieAsync(Stream content, Box box, CancellationToken cancellationToken)
+    {
+        if (box.End - box.Start < 8)
+            return false;
+        var type = new byte[4];
+        content.Position = box.Start + 4;
+        await content.ReadExactlyAsync(type, cancellationToken);
+        return MovieBoxes.Contains(Letters(type));
+    }
 
     /// <summary>
-    /// Whether anything inside the box, at any depth, reads as the start of one of <see cref="MovieBoxes"/> but the tracks that are
-    /// known: its type, behind a length no longer than the file. Players differ in which boxes they look into, so every byte is looked at.
+    /// Whether anything inside the box, at any depth, is called by one of the names in <see cref="MovieContents"/>, but the formats of the tracks
+    /// that are known, or is a handler (<c>hdlr</c>) that calls its track video: some players go by the last one a track has, not by the one
+    /// in its place. Players differ in which boxes they look into, and read on where a box says it is longer than the one it is in: so
+    /// every byte is looked at, and no length. These names are looked for and not the movie's or the track's own, since a title may
+    /// hold one of those ("Hoover", "soundtrak") and none of these.
     /// </summary>
-    private static async Task<bool> HoldsMovieBoxAsync(Stream content, Box box, HashSet<long> known, byte[] buffer, CancellationToken cancellationToken)
+    private static async Task<bool> HoldsMovieAsync(Stream content, Box box, HashSet<long> known, byte[] buffer, CancellationToken cancellationToken)
     {
-        // A length and a type, less one byte: what the next piece needs of this one.
-        const int overlap = 7;
+        // A handler's name, its version and flags, four bytes of the older format's and the kind, less one byte: what the next piece needs of this one.
+        const int kindAt = 12;
+        const int overlap = kindAt + 4 - 1;
         var kept = 0;
         for (var position = box.Start; position < box.End;)
         {
@@ -200,14 +227,19 @@ internal static class AudioFileCheck
 
         bool HoldsOne(ReadOnlySpan<byte> piece, long pieceStart)
         {
-            foreach (var type in MovieBoxTypes)
+            foreach (var name in MovieContents)
             {
-                for (var from = 4; from < piece.Length && piece[from..].IndexOf(type) is >= 0 and var next; from += next + 1)
+                for (var from = 0; piece[from..].IndexOf(name) is >= 0 and var next; from += next + 1)
                 {
-                    var at = from + next;
-                    if (BinaryPrimitives.ReadUInt32BigEndian(piece[(at - 4)..]) <= content.Length && !known.Contains(pieceStart + at))
+                    if (!known.Contains(pieceStart + from + next))
                         return true;
                 }
+            }
+
+            for (var from = 0; piece[from..].IndexOf("hdlr"u8) is >= 0 and var next; from += next + 1)
+            {
+                if (piece[(from + next)..] is { Length: >= kindAt + 4 } handler && handler[kindAt..].StartsWith("vide"u8))
+                    return true;
             }
 
             return false;

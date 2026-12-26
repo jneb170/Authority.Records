@@ -350,6 +350,14 @@ public sealed class OfficeDocumentCheckTests
         shape = $"<v:shape gfxdata=\"{Convert.ToBase64String(parts.Build())}\"/>";
         Assert.True((await CheckAsync(OfficeSamples.Word(shape))).IsAccepted);
         await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(string.Concat(Enumerable.Repeat(shape, 6))));
+
+        // Folders take as long to read.
+        var folders = OfficeSamples.Word().Package();
+        for (var i = 0; i < 9_000; i++)
+            folders.Entry($"{i}/", string.Empty);
+        shape = $"<v:shape gfxdata=\"{Convert.ToBase64String(folders.Build())}\"/>";
+        Assert.True((await CheckAsync(OfficeSamples.Word(shape))).IsAccepted);
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(string.Concat(Enumerable.Repeat(shape, 6))));
     }
 
     [Theory]

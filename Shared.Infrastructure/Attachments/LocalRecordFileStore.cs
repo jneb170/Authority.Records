@@ -116,7 +116,8 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
         {
             cancellationToken.ThrowIfCancellationRequested();
             var key = Path.GetRelativePath(paths.Root, file.FullName).Replace(Path.DirectorySeparatorChar, '/');
-            if (key.StartsWith(prefix, StringComparison.Ordinal) && file.LastWriteTimeUtc <= cutoff)
+            // A file gone since the folder was read, such as a put's temporary one, answers a date in 1601: it is not an old file.
+            if (key.StartsWith(prefix, StringComparison.Ordinal) && file.LastWriteTimeUtc <= cutoff && file.Exists)
                 yield return key;
         }
 

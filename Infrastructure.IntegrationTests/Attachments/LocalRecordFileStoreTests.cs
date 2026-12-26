@@ -220,6 +220,24 @@ public sealed class LocalRecordFileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task List_LeavesOutAFileGoneSinceTheFolderWasRead()
+    {
+        // As a put's temporary file is, once it has its name.
+        for (var i = 0; i < 20; i++)
+            await _store.PutAsync($"att/j/a/2026/12/file-{i}", new MemoryStream(Bytes(1)), CancellationToken.None);
+        var listed = new List<string>();
+
+        await foreach (var key in _store.ListOlderThanAsync("att/", TimeSpan.Zero, CancellationToken.None))
+        {
+            listed.Add(key);
+            for (var i = 0; i < 20; i++)
+                await _store.DeleteAsync($"att/j/a/2026/12/file-{i}", CancellationToken.None);
+        }
+
+        Assert.Single(listed);
+    }
+
+    [Fact]
     public async Task StartUp_DeletesBufferedFilesOlderThanADay_AndNothingElse()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
