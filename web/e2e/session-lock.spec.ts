@@ -5,7 +5,7 @@
 // CI runs them in a step of their own against a host started with --test-clock (.github/workflows/a11y.yml).
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { adminTwoStepCode, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { adminTwoStepCode, forgetAdminSession, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 const minute = 60_000;
 
@@ -46,6 +46,8 @@ test.beforeEach(async ({ request, page }) => {
 
 test.afterEach(async ({ request }) => {
   await request.post('/test/clock/reset');
+  // An unlock at the moved clock is still to come at the one put back, so that session would count as just authenticated.
+  forgetAdminSession();
 });
 
 const lockScreen = (page: Page) => page.getByRole('dialog', { name: 'Session locked' });
@@ -139,14 +141,16 @@ test('an account with a second factor unlocks with its password and code, and a 
   const code = lock.getByLabel(/Authenticator or recovery code/);
   await expect(password).toBeFocused();
 
+  // A code works once (roadmap 1.5 PR 5a), but the wrong password is refused first, which leaves the code to be used.
+  const twoStepCode = await adminTwoStepCode();
   await password.fill('not-the-password');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock.getByRole('alert')).toContainText('That password or code was not accepted.');
   await expect(lock).toBeVisible();
 
   await password.fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock).toBeHidden();
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();

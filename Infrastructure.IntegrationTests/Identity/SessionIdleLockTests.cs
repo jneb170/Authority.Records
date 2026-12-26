@@ -261,11 +261,48 @@ public sealed class SessionIdleLockTests : IDisposable
         Assert.Equal(sid, wrong.SessionId);
         Assert.Equal(1, await AccessFailedCountAsync("officer@example.com"));
 
-        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, Totp.Code(key)));
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, Totp.Next(key)));
         Assert.Null((await RowAsync(sid)).LockedUtc);
         Assert.Equal(0, await AccessFailedCountAsync("officer@example.com"));
         Assert.Equal("Session unlocked with a password and an authenticator code.",
             Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.SessionUnlocked).Message);
+    }
+
+    [Fact]
+    public async Task A_code_used_to_unlock_one_session_does_not_unlock_another()
+    {
+        // The same officer locked at the desk and in the car: one code, two unlocks within the half minute it is shown.
+        await CreateUserAsync("officer@example.com");
+        var key = await EnrollAsync("officer@example.com");
+        var desk = await SignInAsync("officer@example.com", key);
+        var car = await SignInAsync("officer@example.com", key);
+        _clock.Now = Start + TimeSpan.FromMinutes(30);
+        await ForgetCodesAsync();
+        var code = Totp.Code(key);
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(desk, Password, code));
+        _audit.Clear();
+
+        Assert.Equal(ReauthenticationOutcome.Refused, await ReauthenticateAsync(car, Password, code));
+
+        var refused = Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.SecondFactorFailed);
+        Assert.Equal("Unlock refused: the authenticator code, or a later one, had already been used.", refused.Message);
+        Assert.Equal(SessionOf(car), refused.SessionId);
+        Assert.NotNull((await RowAsync(SessionOf(car))).LockedUtc);
+        Assert.Equal(1, await AccessFailedCountAsync("officer@example.com"));
+    }
+
+    [Fact]
+    public async Task A_wrong_password_leaves_the_code_given_with_it_to_be_used()
+    {
+        await CreateUserAsync("officer@example.com");
+        var key = await EnrollAsync("officer@example.com");
+        var principal = await SignInAsync("officer@example.com", key);
+        _clock.Now = Start + TimeSpan.FromMinutes(30);
+        await ForgetCodesAsync();
+        var code = Totp.Code(key);
+
+        Assert.Equal(ReauthenticationOutcome.Refused, await ReauthenticateAsync(principal, "not-the-password", code));
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, code));
     }
 
     [Fact]
@@ -687,7 +724,7 @@ public sealed class SessionIdleLockTests : IDisposable
         NullLogger<UserSessionSweeper>.Instance).SweepAsync();
 
     /// <summary>
-    /// A six-digit code the authenticator does not show now or in the steps either side, which Identity also accepts: the
+    /// A six-digit code the authenticator does not show now or in the steps either side, which are accepted too: the
     /// first of four fixed codes that none of those three is.
     /// </summary>
     private static string WrongCode(string key)
@@ -742,6 +779,14 @@ public sealed class SessionIdleLockTests : IDisposable
         return key;
     }
 
+    /// <summary>As if the last authenticator code of each account had been used a while ago.</summary>
+    private async Task ForgetCodesAsync()
+    {
+        using var scope = _provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)null));
+    }
+
     private async Task<string> RecoveryCodeAsync(string email)
     {
         using var scope = _provider.CreateScope();
@@ -762,7 +807,7 @@ public sealed class SessionIdleLockTests : IDisposable
         {
             using var scope = CreateRequestScope(null);
             Assert.True((await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>()
-                .TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false)).Succeeded);
+                .TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false)).Succeeded);
         }
         return _auth.Principal(IdentityConstants.ApplicationScheme)!;
     }
