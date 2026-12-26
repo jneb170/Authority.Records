@@ -51,6 +51,9 @@ public sealed class ScopedContextHolderTests
         [typeof(AuditingUserManager)] =
             "Is the scope's UserManager<ApplicationUser> (roadmap 1.4, recording refused password changes): holding the "
             + "scope's user store is what UserManager does, and every service that holds a UserManager is checked here.",
+        [typeof(RecordsAuthenticatorTokenProvider)] =
+            "Checks an authenticator code for the UserManager that made it (roadmap 1.5 PR 5a), which reads the key through the "
+            + "same context: at sign-in, enrolment and an unlock, each inside one request; never from a circuit.",
         [typeof(RecordsUserClaimsPrincipalFactory)] =
             "Builds the principal at sign-in and on the cookie's revalidation, each inside one request.",
         [typeof(ActiveUserSecurityStampValidator)] =

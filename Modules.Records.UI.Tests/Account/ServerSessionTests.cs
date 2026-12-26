@@ -456,7 +456,7 @@ public sealed class InsecureCookieTests(InsecureCookieTests.InsecureCookieHost h
         BaseAddress = new Uri(address),
         AllowAutoRedirect = false,
         HandleCookies = true,
-    }));
+    }), host.NextCodeAsync);
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];

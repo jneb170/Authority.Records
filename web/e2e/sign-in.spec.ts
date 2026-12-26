@@ -144,3 +144,28 @@ test('an ended session returns to sign-in on the next request, keeping where the
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   await expect(page).toHaveURL(/returnTo=%2Fapp%2Fincidents/);
 });
+
+test("a code page's form is sent once when its button is pressed twice", async ({ page }) => {
+  // A code works once (roadmap 1.5 PR 5a). The script /account/login-mfa, /account/mfa and /account/unlock load, on a page
+  // of its own whose answer waits until the button was pressed twice.
+  let sent = 0;
+  let pressedTwice = () => {};
+  const pressed = new Promise<void>((resolve) => (pressedTwice = resolve));
+  await page.route('**/submit-once-test', async (route) => {
+    if (route.request().method() !== 'POST') {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<form method="post" data-submit-once><button>Send</button></form><script src="/js/submitOnce.js"></script>',
+      });
+    }
+    sent++;
+    await pressed;
+    return route.fulfill({ contentType: 'text/html', body: '<p>Received</p>' });
+  });
+  await page.goto('/submit-once-test');
+  const send = page.getByRole('button', { name: 'Send' });
+  await send.click({ clickCount: 2, delay: 20, noWaitAfter: true });
+  pressedTwice();
+  await expect(page.getByText('Received')).toBeVisible();
+  expect(sent).toBe(1);
+});
