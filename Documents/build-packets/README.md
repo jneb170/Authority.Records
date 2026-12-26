@@ -125,7 +125,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 8 (PRs 2 to 7 are built), 1.13 PR 2,
-  1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a and PR 6b; its last is PR 8b. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -485,13 +485,8 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 ### 1.17 Field interviews and field contacts
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
-part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3,
-4a, 4b, 5 and 8a (all built). The rest is 4c, 6 (as 6a and 6b) and 9 (built), and 8b. Each server PR ships its own routes,
-so PR 7 is no longer a PR. Ten build PRs: the 8 packet is 8b's.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.17-pr8](1.17-pr8.md) | 8b (later): the search form, the index sections, the queues (8a, the stop screens, is built) | M | Opus `high` |  | nothing: 4c, 6a and 6b are built |
+part, [1.17-attack-notes](1.17-attack-notes.md)). Every PR is built (PR 8b, the remaining
+screens, last), which deleted its packet. No 1.17 packet is left.
 
 ### Arrest to court (post-MVP item 5)
 
