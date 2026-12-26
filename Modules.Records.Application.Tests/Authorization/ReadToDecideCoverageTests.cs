@@ -245,8 +245,9 @@ public sealed class ReadToDecideCoverageTests
                 + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),
             ["Cases/Filing/CaseFilingSupport.cs"] = (2,
                 "Whether the filing's arrest still exists, and the incident's date for the charge in force: refusals, which name neither."),
-            ["Cases/Filing/FilingArrestFiles.cs"] = (1,
-                "Whether an arrest of the defendant that the officer may not see has files: their statement excepts \"files on a record that I cannot read\", with nothing of the arrest."),
+            ["Cases/Filing/FilingArrests.cs"] = (1,
+                "Whether an arrest of the defendant that the officer may not see has narratives or files: their statement excepts \"narratives and files on a record that I "
+                + "cannot read\", with nothing of the arrest."),
             ["Cases/Filing/FilingPacketBuilder.cs"] = (1, "Whether the filing's arrest still exists: the packet is refused."),
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 

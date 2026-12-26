@@ -169,6 +169,31 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         Assert.Equal((CourtOrders.ProsecutorFilingCopy, "Filing 3"), (copy.Kind, copy.Reference));
     }
 
+    /// <summary>
+    /// A filing that names no arrest sends the narratives and files of those of its defendant's that were on the report (the owner's ruling of 26
+    /// December 2026): it is a copy of the arrest once the arrest is off the report too.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_filing_that_was_sent_something_of_the_arrest_is_a_copy_of_it_whatever_it_names(bool isFile)
+    {
+        var r = await ArrestAsync();
+        if (isFile)
+            await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
+        else
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
+        var filingId = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null);
+        await Send(new ExportFilingPacketCommand(filingId, 1));
+        await using (var db = CreateDb())
+            await db.IncidentArrestLinks.Where(l => l.ArrestId == r.ArrestId).ExecuteDeleteAsync();
+
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal([(CourtOrders.FilingPacketCopy, "Filing 1, disclosure 1"), (CourtOrders.ProsecutorFilingCopy, "Filing 1")],
+            (await CopiesAsync(orderId)).Copies.Select(c => (c.Kind, c.Reference)).Order());
+    }
+
     [Fact]
     public async Task A_citations_form_its_files_and_its_report_accepted_by_hand_are_copies()
     {

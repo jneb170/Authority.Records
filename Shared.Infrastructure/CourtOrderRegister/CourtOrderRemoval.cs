@@ -88,6 +88,7 @@ internal sealed partial class CourtOrderRemoval(
             personNames = await TakePersonAsync(personNames, cancellationToken);
             await FindIncidentsAsync(cancellationToken);
             await TakeFilingsAsync(personNames, cancellationToken);
+            await RefusePacketsOfFilesAsync(cancellationToken);
             await TakeProposalsAsync(personNames, cancellationToken);
             await TakeRequestsAsync(cancellationToken);
             await TakeKeyedAsync(cancellationToken);
@@ -252,7 +253,24 @@ internal sealed partial class CourtOrderRemoval(
             .Union(db.CaseFilingExports.IgnoreQueryFilters().AsNoTracking().Where(e => ids.Contains(e.FilingId)).Select(e => e.FilingId))
             .ToListAsync(cancellationToken);
         foreach (var line in sent.SelectMany(f => linesOn[rest[f]]).Distinct())
-            Refuse(line, "Another filing that stays keeps the packet as it was sent, which can name the person. That packet has to be dealt with first.");
+            Refuse(line, PacketStays);
+    }
+
+    private const string PacketStays =
+        "Another filing that stays keeps the packet as it was sent, which can name the person. That packet has to be dealt with first.";
+
+    /// <summary>
+    /// A packet can hold the files of an arrest that its filing does not name (the owner's ruling of 26 December 2026), and that was taken off the
+    /// case's report since: what the filing says it disclosed leads to it. A narrative sent so stops the order by itself
+    /// (<see cref="CourtOrderKeyRule.Stops"/>).
+    /// </summary>
+    private async Task RefusePacketsOfFilesAsync(CancellationToken cancellationToken)
+    {
+        if (order.Again)
+            return; // as the filings
+        var files = _taken.Ids(AttachmentStore).ToDictionary(id => id, id => _taken.LineOf(AttachmentStore, id));
+        foreach (var line in (await PacketsListingAsync(files, cancellationToken)).Where(p => !_taken.Has("CaseFilingPackets", p.Id)).Select(p => p.Line).Distinct())
+            Refuse(line, PacketStays);
     }
 
     /// <summary>

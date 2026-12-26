@@ -28,12 +28,12 @@ internal static class FilingPacketFiles
     public const string NoLongerHeld = "No longer held";
 
     /// <summary>
-    /// The index as a packet is built with it: every file on the case and its incident now, the report's first, each with whether
-    /// this disclosure sends it (new, or changed since it was sent) or an earlier one did.
+    /// The index as a packet is built with it: every file on the case, its incident and the arrests the filing sends now, the report's first, each with
+    /// whether this disclosure sends it (new, or changed since it was sent) or an earlier one did.
     /// </summary>
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview, where nothing was sent before.</param>
     /// <param name="sending">The files this disclosure sends.</param>
-    /// <param name="onCase">Every file on the case and its incident.</param>
+    /// <param name="onCase">Every file on the case, its incident and the arrests the filing sends.</param>
     public static async Task<IReadOnlyList<FilingPacketAttachment>> IndexAsync(
         IApplicationDbContext db, Guid agencyId, CaseFiling filing, CaseFilingDisclosure? disclosure,
         IReadOnlyList<DisclosableAttachment> sending, IReadOnlyList<DisclosableAttachment> onCase,
@@ -41,9 +41,14 @@ internal static class FilingPacketFiles
     {
         var labels = await AttachmentIndex.TypeLabelsAsync(db, agencyId, onCase.Select(f => f.File.TypeCode), cancellationToken);
         var sent = sending.Select(f => f.File.Id).ToHashSet();
+        var arrestNames = NamesInZip(onCase.Select(f => f.Arrest).OfType<DisclosableArrest>());
         return onCase.Select(f =>
         {
             var file = f.File;
+            // Each arrest numbers its files from ARR-A1, and a packet can hold two arrests'.
+            var (reference, name) = f.Arrest is { } arrest
+                ? ($"{arrest.Number} {file.Reference}".Trim(), $"{arrestNames[arrest.Id]}-{file.Reference}")
+                : (file.Reference, file.Reference);
             var earlier = filing.DisclosedItems
                 .Where(i => i.ItemType == CaseFilings.AttachmentItem && i.ItemId == file.Id
                             && (disclosure is null || i.DisclosureNumber < disclosure.Number))
@@ -51,7 +56,7 @@ internal static class FilingPacketFiles
             return new FilingPacketAttachment(
                 file.Id,
                 file.OwnerType,
-                file.Reference,
+                reference,
                 file.TypeCode is { } code ? labels.GetValueOrDefault(code, code) : AttachmentIndex.NoType,
                 file.Title,
                 RecordFileKinds.Describe(file.ContentType, file.FileKind),
@@ -67,19 +72,32 @@ internal static class FilingPacketFiles
                     ({ } n, false) => $"Sent with disclosure {n}",
                 },
                 sent.Contains(file.Id),
-                $"{file.Reference}.{RecordFileKinds.DownloadExtension(file.ContentType) ?? "bin"}");
+                $"{name}.{RecordFileKinds.DownloadExtension(file.ContentType) ?? "bin"}",
+                Arrest: f.Arrest is { } on ? new FilingPacketArrestRef(on.Id, on.Number) : null);
         }).ToList();
     }
 
     /// <summary>
-    /// The packet as <paramref name="user"/> may be handed it, with the files it lists. Decided on the files as they are now, whatever
-    /// the packet says of them: a pseudonym recorded since the packet was sent withholds at once, and a file the agency no longer
+    /// What each arrest is called in the names of its files: its number, as far as a file name can hold it. An agency types the number, so two can be
+    /// the same, or come to the same: then every one also has its record number.
+    /// </summary>
+    internal static IReadOnlyDictionary<Guid, string> NamesInZip(IEnumerable<DisclosableArrest> arrests)
+    {
+        var named = arrests.DistinctBy(a => a.Id).Select(a => (Arrest: a, Name: FilingPacket.InFileName(a.Number, "arrest"))).ToList();
+        var isEnough = named.DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Count() == named.Count;
+        return named.ToDictionary(a => a.Arrest.Id, a => isEnough ? a.Name : $"{a.Name}-{a.Arrest.RecordNumber}");
+    }
+
+    /// <summary>
+    /// The packet as <paramref name="user"/> may be handed it, with the files it lists. Decided on the files and the arrests as they are now,
+    /// whatever the packet says of them: a pseudonym recorded since the packet was sent withholds at once, and a file the agency no longer
     /// holds is not named. A clearance (D13) was given to the file as it is called now, so it shows a file under its present
     /// title only: what the packet called it before may name the victim.
     /// </summary>
     public static async Task<(FilingPacket Packet, IReadOnlyList<FilingPacketFile> Files)> ForReaderAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, FilingPacket packet, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, CaseFiling filing, FilingPacket packet, CancellationToken cancellationToken)
     {
+        packet = await FilingPacketArrests.ForReaderAsync(db, user, caseRecord, filing, packet, cancellationToken);
         if (packet.Attachments is not { Count: > 0 } rows)
             return (packet, []);
 
@@ -90,7 +108,11 @@ internal static class FilingPacketFiles
             .Where(a => ids.Contains(a.Id))
             .ToDictionaryAsync(a => a.Id, cancellationToken);
         var withholding = await AttachmentWithholding.ForOwnersAsync(
-            db, user, [(AttachmentOwnerTypes.Incident, caseRecord.IncidentId), (AttachmentOwnerTypes.Case, caseRecord.Id)], cancellationToken);
+            db, user,
+            [
+                (AttachmentOwnerTypes.Incident, caseRecord.IncidentId), (AttachmentOwnerTypes.Case, caseRecord.Id),
+                .. rows.Select(r => r.Arrest?.Id).OfType<Guid>().Distinct().Select(id => (AttachmentOwnerTypes.Arrest, id)),
+            ], cancellationToken);
 
         var files = rows.Select(row =>
         {

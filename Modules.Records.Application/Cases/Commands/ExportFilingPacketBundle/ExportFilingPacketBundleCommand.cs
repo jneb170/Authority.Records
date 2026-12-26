@@ -17,13 +17,13 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
 
 /// <summary>
 /// Hands out a filing packet with the files its disclosure sent (roadmap 1.8, D26), as one ZIP: the packet's PDF, each file
-/// named by its reference ("INC-A3.pdf"), and <c>manifest.csv</c> with each file's reference, type, title, size and SHA-256.
+/// named by its reference ("INC-A3.pdf", "26-000123-ARR-A1.pdf"), and <c>manifest.csv</c> with each file's reference, type, title, size and SHA-256.
 /// For the same people as the packet alone (<see cref="ExportFilingPacketCommand"/>), who must also hold <c>records.read</c>, as for a
 /// file's own download.
 /// </summary>
 /// <remarks>
 /// <para>
-/// It holds exactly the files its reader could download one by one: one that may name a protected victim (D12) is in it only
+/// It holds exactly the files its reader could download one by one: one on an arrest they may not open is not even listed (<see cref="FilingPacketArrests"/>); one that may name a protected victim (D12) is in it only
 /// for a holder of <c>records.pseudonym</c> over the report, whose row names each pseudonym in force; one removed since, only for a
 /// holder of <c>records.delete</c> (D8); one a scan has not passed, for nobody (D18). The manifest says of each file left out that it
 /// is, and why. A draft has sent nothing, so it has no files to hand out.
@@ -97,7 +97,7 @@ public sealed class ExportFilingPacketBundleHandler(
         var (packet, listed, leftOut) = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
         var sent = listed.Where(f => f.Row.IsSent).ToList();
         if (sent.Count == 0)
-            throw new InvalidOperationException("That disclosure sent no files. Print its packet instead.");
+            throw new InvalidOperationException("That disclosure has no files for you to download. Print its packet instead.");
 
         var included = sent.Where(f => !leftOut.ContainsKey(f.Row.Id)).ToList();
         // The packet says of itself which files may name a protected victim; the rest of what the ZIP lacks, here.
@@ -134,9 +134,10 @@ public sealed class ExportFilingPacketBundleHandler(
             }
             output.Position = 0;
 
-            // Every file the packet lists, not only those in the ZIP: its PDF, made before the copying, names them all.
+            // Every narrative and file the packet has, not only the files in the ZIP: its PDF was made before the copying.
             var now = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
-            if (!listed.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
+            if (!packet.Narratives.SequenceEqual(now.Packet.Narratives)
+                || !listed.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
                     .SequenceEqual(now.Listed.Select(f => (f.Row, now.LeftOut.GetValueOrDefault(f.Row.Id)))))
                 throw ChangedMeanwhile();
 
@@ -165,7 +166,7 @@ public sealed class ExportFilingPacketBundleHandler(
     {
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Exporting the filing packet", cancellationToken);
         var stored = await FilingPacketExports.StoredAsync(db, filing, disclosureNumber, cancellationToken);
-        var (packet, listed) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, stored, cancellationToken);
+        var (packet, listed) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, filing, stored, cancellationToken);
         return (packet, listed, await LeftOutAsync(caseRecord, listed.Where(f => f.Row.IsSent), cancellationToken));
     }
 

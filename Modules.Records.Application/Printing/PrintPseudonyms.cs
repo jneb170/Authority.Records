@@ -694,6 +694,26 @@ internal sealed class PrintPseudonyms
     public PseudonymSubstitution For(Guid? incidentId) => For([incidentId]);
 
     /// <summary>
+    /// What a case's filing packet withholds from the text of a record that is on <paramref name="incidentIds"/> besides the case's own incident (the
+    /// owner's rulings of 6 and 24 December 2026): the people protected on another of them, but for anybody protected on the case's own incident, whose
+    /// name its prosecutor is given, and the defendant. Each find becomes <see cref="PseudonymText.Withheld"/>, never the pseudonym, which is
+    /// the other case's; so what is sent does not depend on what whoever sends it may see. Loaded with the case's incident among those read, and
+    /// asking about the defendant.
+    /// </summary>
+    public PseudonymSubstitution ForFiling(IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId) =>
+        ForOthersOn(incidentIds, caseIncidentId, defendantNameId).WithoutPseudonyms();
+
+    /// <summary>As <see cref="ForFiling"/>, with each find replaced as the screens replace it.</summary>
+    public PseudonymSubstitution ForOthersOn(IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId)
+    {
+        var others = For(incidentIds.Where(id => id != caseIncidentId));
+        if (others.IsNothing)
+            return others;
+        var ownVictims = _byIncident.TryGetValue(caseIncidentId, out var own) ? own.Keys : Enumerable.Empty<Guid>();
+        return others.Without(ownVictims.Append(defendantNameId).Select(id => others.VictimOf(id)?.Person).OfType<Guid>().ToHashSet());
+    }
+
+    /// <summary>
     /// The incidents read on which the person <paramref name="nameId"/> names, resolved through merges, has a pseudonym in
     /// force (roadmap 1.27: a name's own involvements).
     /// </summary>
@@ -946,6 +966,18 @@ internal sealed class PseudonymSubstitution
 
     /// <summary>No victim here.</summary>
     public bool IsNothing => _victims.Count == 0;
+
+    /// <summary>The same for everybody here but <paramref name="people"/>, by <see cref="PrintPseudonyms.Victim.Person"/>.</summary>
+    internal PseudonymSubstitution Without(IReadOnlySet<Guid> people) =>
+        people.Count == 0 ? this : new(_victims.Where(v => !people.Contains(v.Key)).ToDictionary(v => v.Key, v => v.Value), _survivorOf, _called);
+
+    /// <summary>The same with <see cref="PseudonymText.Withheld"/> in a text wherever a pseudonym, or that a name is withheld, would stand.</summary>
+    internal PseudonymSubstitution WithoutPseudonyms() => new(_victims.ToDictionary(v => v.Key, v => v.Value with
+    {
+        NameCell = PrintPseudonyms.NameWithheld,
+        ShowsPseudonym = false,
+        Terms = v.Value.Terms.Select(t => t with { Replacement = null }).ToList(),
+    }), _survivorOf, _called);
 
     /// <summary>The victims here.</summary>
     public IEnumerable<PrintPseudonyms.Victim> Victims => _victims.Values;

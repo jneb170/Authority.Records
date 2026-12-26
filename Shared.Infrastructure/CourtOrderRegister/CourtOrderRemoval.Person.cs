@@ -572,7 +572,8 @@ internal sealed partial class CourtOrderRemoval
         _walk.FollowAsync(_taken, packets.Select(p => ("CaseFilingPackets", p.Id, p.Line)), null, Follows, cancellationToken);
 
     /// <summary>
-    /// What was sent holds the texts as they were: once one of the case or of its report is redacted, the packets of the case go, and of every
+    /// What was sent holds the texts as they were: once one of the case or of its report is redacted, the packets of the case go, and those of any
+    /// case that were sent a narrative or a file whose text is (an arrest's go with the filings of every case it is on); and of every
     /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded.
     /// </summary>
     private async Task TakeCopiesOfTextsAsync(CancellationToken cancellationToken)
@@ -588,6 +589,8 @@ internal sealed partial class CourtOrderRemoval
         await TakePacketsAsync(packets
             .Where(p => redacted.ContainsKey(p.CaseId) || redacted.ContainsKey(p.IncidentId) || (p.ArrestId is { } arrest && redacted.ContainsKey(arrest)))
             .Select(p => (p.Id, _casesCleared[p.CaseId].Line)).ToList(), cancellationToken);
+        await TakePacketsAsync(await PacketsHoldingAsync(RedactedIn("Narratives"), cancellationToken), cancellationToken);
+        await TakePacketsAsync(await PacketsListingAsync(RedactedIn(AttachmentStore), cancellationToken), cancellationToken);
 
         var ids = redacted.Keys.ToList();
         foreach (var copy in await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.RecordId) && c.Status == ReleaseCopies.Draft)
@@ -596,6 +599,26 @@ internal sealed partial class CourtOrderRemoval
                 Edit("ReleaseCopies", copy.Id, redacted[copy.RecordId], Discarding());
         foreach (var file in await FilesOfCopiesAsync(ids, cancellationToken))
             _taken.Add("ReleaseCopyFiles", file.Id, redacted[file.RecordId]);
+    }
+
+    private Dictionary<Guid, Guid> RedactedIn(string table) =>
+        _edits.Where(e => e.IsRedaction && e.Table == table).GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Line);
+
+    /// <summary>The packets, as they were sent, of the disclosures that sent one of <paramref name="narratives"/> (each with its line).</summary>
+    private async Task<List<(Guid Id, Guid Line)>> PacketsHoldingAsync(IReadOnlyDictionary<Guid, Guid> narratives, CancellationToken cancellationToken)
+    {
+        if (narratives.Count == 0)
+            return [];
+        var ids = narratives.Keys.ToList();
+        var sent = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking()
+            .SelectMany(f => f.DisclosedItems)
+            .Where(i => i.ItemType == CaseFilings.NarrativeItem && ids.Contains(i.ItemId))
+            .Select(i => new { i.FilingId, i.DisclosureNumber, i.ItemId }).ToListAsync(cancellationToken);
+        var filings = sent.Select(i => i.FilingId).Distinct().ToList();
+        return (await db.CaseFilingPackets.IgnoreQueryFilters().AsNoTracking().Where(p => filings.Contains(p.FilingId))
+                .Select(p => new { p.Id, p.FilingId, p.DisclosureNumber }).ToListAsync(cancellationToken))
+            .Select(p => (p.Id, Item: sent.Find(i => i.FilingId == p.FilingId && i.DisclosureNumber == p.DisclosureNumber)))
+            .Where(p => p.Item is not null).Select(p => (p.Id, narratives[p.Item!.ItemId])).ToList();
     }
 
     private async Task<List<(Guid Id, Guid RecordId)>> FilesOfCopiesAsync(List<Guid> records, CancellationToken cancellationToken) =>

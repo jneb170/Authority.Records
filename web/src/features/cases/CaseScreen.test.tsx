@@ -459,8 +459,9 @@ describe('the case page', () => {
       checklist: [],
       disclosures: [],
       undisclosed: [],
-      arrestFileCount: 0,
-      hasUnreadFiles: false,
+      disclosableCount: 0,
+      withheldFileCount: 0,
+      notSent: [],
     } as unknown as CaseFilings['filings'][number];
     const filed = {
       ...draft,
@@ -520,7 +521,7 @@ describe('the case page', () => {
     third.unmount();
 
     // A user who may not see a protected victim's name is told whose copy the prosecutor needs.
-    theFilings = filings({ filings: [filed], withheldFileCount: 1 });
+    theFilings = filings({ filings: [{ ...filed, withheldFileCount: 1 }] });
     mount();
     expect(
       await screen.findByText(

@@ -50,10 +50,12 @@ public sealed class DiscloseToProsecutorHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var onCase = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+        var onCase = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
         var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
-            throw new InvalidOperationException("The prosecutor already has everything on this case as it is now.");
+            throw new InvalidOperationException(onCase.LeftOut.HasUnread
+                ? "The prosecutor already has everything on this case that you can read, as it is now."
+                : "The prosecutor already has everything on this case as it is now.");
 
         var now = DateTime.UtcNow;
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);

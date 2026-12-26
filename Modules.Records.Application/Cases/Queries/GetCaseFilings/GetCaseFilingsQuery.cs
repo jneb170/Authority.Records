@@ -69,22 +69,36 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             Files = disclosable.Files
                 .Where(f => readsFiles && (!incidentHidden || f.File.OwnerType != AttachmentOwnerTypes.Incident)).ToList(),
         };
+        // Each filing sends its own defendant's arrests' narratives and files besides (the owner's ruling of 26 December 2026): those of the
+        // arrests this reader may see.
+        var arrestRecords = await FilingArrests.ReadAsync(db, caseRecord.IncidentId, filings, cancellationToken);
+        var sends = filings.ToDictionary(f => f.Id, f => disclosable.With(arrestRecords, f));
+        if (!readsFiles)
+            sends = sends.ToDictionary(s => s.Key, s => s.Value with
+            {
+                Files = [],
+                LeftOut = FilingLeftOut.Nothing,
+            });
         // One that may name a protected victim is named by its reference only to a reader who may not see it (D12). The prints ask
         // for the text as recorded and show no file by its title, so they are given none.
         var withholding = await AttachmentWithholding.ForOwnersAsync(
-            db, currentUser, disclosable.Files.Select(f => (f.File.OwnerType, f.File.OwnerId)), cancellationToken);
-        (string Label, DateTime LastChanged) FileShown(Attachment file)
+            db, currentUser, sends.Values.Append(disclosable).SelectMany(s => s.Files).Select(f => (f.File.OwnerType, f.File.OwnerId)), cancellationToken);
+        (string Label, DateTime LastChanged) FileShown(DisclosableAttachment item)
         {
+            var file = item.File;
+            var label = item.Arrest is { } arrest ? $"Arrest {arrest.Number}, file {file.Reference}" : $"File {file.Reference}";
             if (request.AsRecorded)
-                return ($"File {file.Reference}", file.ModifiedAt ?? file.CreatedAt);
+                return (label, file.ModifiedAt ?? file.CreatedAt);
             // Nor when it was last changed: a new title right after a pseudonym says what the old one held.
             if (withholding.Withholds(file))
-                return ($"File {file.Reference}: {AttachmentIndex.WithheldTitle.ToLowerInvariant()}", file.CreatedAt);
+                return ($"{label}: {AttachmentIndex.WithheldTitle.ToLowerInvariant()}", file.CreatedAt);
             withholding.RecordShown(file);
-            return ($"File {file.Reference}: {file.Title}", file.ModifiedAt ?? file.CreatedAt);
+            return ($"{label}: {file.Title}", file.ModifiedAt ?? file.CreatedAt);
         }
-        // How many files a disclosure sent is said only to a reader told of every file on the case and its incident.
+        // How many files a disclosure sent is said only to a reader told of every file on the case and its incident; and of what it sent of an arrest,
+        // only to one who may see that arrest.
         var countsFiles = readsFiles && !incidentHidden;
+        var onHiddenArrests = await OnHiddenArrestsAsync(caseRecord.IncidentId, filings, cancellationToken);
 
         // People on the report, and arrests linked to it with their charges.
         var involvements = await db.NameInvolvements.AsNoTracking()
@@ -207,16 +221,13 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
         // What each prosecutor has not received. A narrative's title is shown as its own list shows it, under the pseudonyms of
         // every record it is on; only the titles shown are read, so a true name that is not shown is not recorded as shown.
-        var pending = filings.Where(f => f.TakesDisclosures).ToDictionary(f => f.Id, disclosable.NotYetDisclosedTo);
+        var pending = filings.Where(f => f.TakesDisclosures).ToDictionary(f => f.Id, f => sends[f.Id].NotYetDisclosedTo(f));
         IReadOnlyDictionary<Guid, string> titles = pending.Values.SelectMany(x => x.Narratives).DistinctBy(n => n.Id).ToDictionary(n => n.Id, n => n.Title);
         if (!request.AsRecorded)
             titles = await ScreenPseudonyms.TitlesAsync(db, currentUser, titles, cancellationToken);
 
-        // The arrests' own files stay behind (D26): whoever files or discloses is told before they certify that everything goes.
-        var arrestFiles = readsFiles && filings.Count > 0
-            ? await IncidentArrestFiles.ReadAsync(db, caseRecord.IncidentId, filings.Select(f => f.ArrestId), cancellationToken)
-            : null;
-        // That there are some on a record the reader may not open is told only to somebody who could file: who works cases and sees the report.
+        // Whoever files or discloses is told what stays behind before they certify that everything goes. That there is something on a record the
+        // reader may not open is told only to somebody who could file: who works cases and sees the report.
         var mayFile = !incidentHidden && currentUser.HasPermission(Permissions.CaseWork);
 
         var nowUtc = DateTime.UtcNow;
@@ -228,7 +239,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 : null;
             var undisclosed = pending.TryGetValue(f.Id, out var items) ? Undisclosed(items, f, titles, screen, FileShown) : [];
             var defendant = Protected(f.DefendantNameId);
-            var onArrests = arrestFiles?.For(f);
+            var sending = sends[f.Id];
+            var leftOut = mayFile ? sending.LeftOut : sending.LeftOut with { HasUnread = false };
             // Withheld from a reader who cannot read arrests, or this arrest (restricted, or outside their arrest scope, PR 5).
             var hiddenArrest = f.ArrestId is { } named && (!access.CanReadArrests || hiddenArrests.Contains(named));
 
@@ -259,17 +271,23 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                     .Select(c => new CaseFilingChecklistDto(c.ItemCode, c.Label, c.Answer, CaseFilings.ChecklistAnswerLabel(c.Answer), screen.Text(c.Note)))
                     .ToList(),
                 f.Disclosures.OrderBy(d => d.Number)
-                    .Select(d => (Sent: d, Files: f.DisclosedItems.Count(i => i.DisclosureNumber == d.Number && i.ItemType == CaseFilings.AttachmentItem)))
-                    .Select(d => new CaseFilingDisclosureDto(
-                        d.Sent.Number, d.Sent.DisclosedAtUtc, UserName(d.Sent.CertifiedByUserId),
-                        // For anybody else the items are counted without them, or the count beside the rest would say how many.
-                        countsFiles ? d.Sent.ItemCount : d.Sent.ItemCount - d.Files,
-                        d.Sent.IsSupplemental,
-                        countsFiles ? d.Files : 0))
+                    .Select(d =>
+                    {
+                        var items = f.DisclosedItems.Where(i => i.DisclosureNumber == d.Number).ToList();
+                        var unsaid = items.Count(i => onHiddenArrests.Contains(i.ItemId));
+                        var files = items.Count(i => i.ItemType == CaseFilings.AttachmentItem && !onHiddenArrests.Contains(i.ItemId));
+                        return new CaseFilingDisclosureDto(
+                            d.Number, d.DisclosedAtUtc, UserName(d.CertifiedByUserId),
+                            // For anybody else the items are counted without them, or the count beside the rest would say how many.
+                            d.ItemCount - unsaid - (countsFiles ? 0 : files),
+                            d.IsSupplemental,
+                            countsFiles ? files : 0);
+                    })
                     .ToList(),
                 undisclosed,
-                onArrests?.Count ?? 0,
-                mayFile && onArrests is { HasUnread: true },
+                sending.Count,
+                sending.Files.Count(x => withholding.Withholds(x.File)),
+                leftOut.Phrases(sending.ArrestsWithDetailsReplaced),
                 hiddenArrest)
             {
                 Pseudonym = defendant?.PseudonymShown,
@@ -282,15 +300,13 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             CaseStatuses.IsWorking(caseRecord.Status),
             checklistBlocks,
             inCustodyDays,
-            disclosable.Count,
             filingDtos,
             // Lists of the name index and of arrests are withheld (null), not empty, from a reader who cannot read
             // them (the rule book, after #248).
             access.CanReadNames ? defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList() : null,
             access.CanReadArrests ? arrestOptions : null,
             Options(PicklistTypes.ProsecutorOffice),
-            Options(PicklistTypes.FilingChecklistItem),
-            disclosable.Files.Count(f => withholding.Withholds(f.File)));
+            Options(PicklistTypes.FilingChecklistItem));
 
         IReadOnlyList<FilingOptionDto> Options(string type) => picklists
             .Where(p => p.PicklistType == type && p.AgencyId == caseRecord.AgencyId && p.IsActive)
@@ -299,12 +315,37 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             .ToList();
     }
 
+    /// <summary>
+    /// What the filings' disclosures sent of arrests that this reader may not open, now restricted, sealed or out of their scope: narratives that are
+    /// not on the report, and files. Read to decide what a disclosure's count may say; only ids are read, and none is shown.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> OnHiddenArrestsAsync(Guid incidentId, IReadOnlyList<CaseFiling> filings, CancellationToken cancellationToken)
+    {
+        List<Guid> Sent(string type) => filings.SelectMany(f => f.DisclosedItems).Where(i => i.ItemType == type).Select(i => i.ItemId).Distinct().ToList();
+        var narratives = Sent(CaseFilings.NarrativeItem);
+        var files = Sent(CaseFilings.AttachmentItem);
+        var links = narratives.Count == 0 ? [] : await db.NarrativeLinks.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(l => narratives.Contains(l.NarrativeId)).Select(l => new { l.NarrativeId, l.OwnerType, l.OwnerId }).ToListAsync(cancellationToken);
+        var onReport = links.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId).Select(l => l.NarrativeId).ToHashSet();
+        var on = links.Where(l => l.OwnerType == NarrativeOwnerTypes.Arrest && !onReport.Contains(l.NarrativeId)).Select(l => (Item: l.NarrativeId, Arrest: l.OwnerId))
+            .Concat((files.Count == 0 ? [] : await db.Attachments.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.OwnerType == AttachmentOwnerTypes.Arrest && files.Contains(a.Id)).Select(a => new { a.Id, a.OwnerId }).ToListAsync(cancellationToken))
+                .Select(a => (Item: a.Id, Arrest: a.OwnerId)))
+            .ToList();
+        if (on.Count == 0)
+            return new HashSet<Guid>();
+        var arrests = on.Select(x => x.Arrest).Distinct().ToList();
+        var seen = (await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
+            .Where(a => arrests.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return on.GroupBy(x => x.Item).Where(g => !g.Any(x => seen.Contains(x.Arrest))).Select(g => g.Key).ToHashSet();
+    }
+
     private static CaseFilingChargeDto Charge(CaseFilingCharge c)
         => new(c.Sequence, c.ChargeId, c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts);
 
     private static IReadOnlyList<UndisclosedItemDto> Undisclosed(
         CaseDisclosableSet items, CaseFiling filing, IReadOnlyDictionary<Guid, string> titles, ScreenSubstitution screen,
-        Func<Attachment, (string Label, DateTime LastChanged)> fileShown)
+        Func<DisclosableAttachment, (string Label, DateTime LastChanged)> fileShown)
     {
         int? Earlier(string type, Guid id) => filing.DisclosedItems
             .Where(i => i.ItemType == type && i.ItemId == id)
@@ -314,7 +355,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         return items.Narratives
             .Select(n => new UndisclosedItemDto(
                 CaseFilings.NarrativeItem, n.Id,
-                $"Narrative #{n.RecordNumber}: {(string.IsNullOrWhiteSpace(titles[n.Id]) ? "untitled" : titles[n.Id])}",
+                $"{(n.Arrest is { } arrest ? $"Arrest {arrest.Number}, narrative" : "Narrative")} #{n.RecordNumber}: {(string.IsNullOrWhiteSpace(titles[n.Id]) ? "untitled" : titles[n.Id])}",
                 n.LastChangedAtUtc ?? n.WrittenAtUtc,
                 Earlier(CaseFilings.NarrativeItem, n.Id)))
             .Concat(items.Activities.Select(a => new UndisclosedItemDto(
@@ -324,7 +365,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 Shorten(screen.Text(a.Entry.Summary) ?? a.Entry.Summary),
                 a.Entry.StruckOnUtc ?? a.Entry.LoggedOnUtc,
                 Earlier(CaseFilings.ActivityItem, a.Entry.Id))))
-            .Concat(items.Files.Select(f => (f.File, Shown: fileShown(f.File), Sent: Earlier(CaseFilings.AttachmentItem, f.File.Id))).Select(f => new UndisclosedItemDto(
+            .Concat(items.Files.Select(f => (f.File, Shown: fileShown(f), Sent: Earlier(CaseFilings.AttachmentItem, f.File.Id))).Select(f => new UndisclosedItemDto(
                 CaseFilings.AttachmentItem, f.File.Id, f.Shown.Label, f.Sent is null ? f.File.CreatedAt : f.Shown.LastChanged, f.Sent)))
             .OrderBy(i => i.AtUtc)
             .ToList();

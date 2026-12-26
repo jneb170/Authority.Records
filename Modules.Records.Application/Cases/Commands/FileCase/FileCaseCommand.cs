@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Cases.Commands.FileCase;
 
 /// <summary>
 /// Sends a draft filing to the prosecutor. Everything the RMS holds on the case goes with it (the
-/// narratives on the incident, every activity-log entry, struck ones included, and the files on the case and its incident), the packet is
+/// narratives on the incident, every activity-log entry, struck ones included, and the files on the case and its incident), with the narratives and
+/// files of the defendant's arrests (the owner's ruling of 26 December 2026), the packet is
 /// built and stored exactly as sent, and the case moves to "Pending: prosecution".
 /// <paramref name="Certified"/> is the filing officer's statement that everything required to be
 /// disclosed has been given to the prosecutor (Texas CCP art. 2A.209). For the case's primary
@@ -60,8 +61,9 @@ public sealed class FileCaseHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Filing the case", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
-        if (items.Narratives.Count == 0)
+        var items = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
+        // The arrest's narratives do not stand in for the report's.
+        if (items.Narratives.All(n => n.Arrest is not null))
             throw new InvalidOperationException("The incident has no report narrative to send. Write it before filing.");
 
         var (checklistBlocks, _) = await CaseFilingSupport.GetSettingsAsync(db, caseRecord.AgencyId, cancellationToken);

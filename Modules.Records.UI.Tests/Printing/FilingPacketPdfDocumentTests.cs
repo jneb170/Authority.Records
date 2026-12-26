@@ -137,6 +137,44 @@ public class FilingPacketPdfDocumentTests
         Assert.Contains("3. ", text);
     }
 
+    [Fact]
+    public void An_arrests_narratives_and_files_stand_under_its_number_and_a_packet_without_any_reads_as_it_did()
+    {
+        var packet = Packet(preview: false) with { Attachments = [File("INC-A1", "Consent to search", "New", isSent: true)] };
+        var first = new FilingPacketArrestRef(Guid.NewGuid(), "AR-2026-000001");
+        var second = new FilingPacketArrestRef(Guid.NewGuid(), new string('7', 100)); // the longest an agency can type
+        FilingPacketNarrative Of(FilingPacketArrestRef arrest, long number, string title) =>
+            new(number, title, "Demo Admin", "11/17/2026 12:18", null, "Read the warning at the scene.", null, arrest, Guid.NewGuid());
+        var withArrests = packet with
+        {
+            Narratives = [.. packet.Narratives, Of(first, 30001, "Probable cause"), Of(first, 30002, "Transport"), Of(second, 30003, "Arrested again")],
+            Attachments =
+            [
+                .. packet.Attachments, File("AR-2026-000001 ARR-A1", "Booking sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Arrest = first },
+                File($"{second.Number} ARR-A1", "Property sheet", "New", isSent: true) with { OwnerType = AttachmentOwnerTypes.Arrest, Arrest = second },
+            ],
+        };
+
+        var stored = FilingPacket.Deserialize(withArrests.Serialize());
+        Assert.Equal(withArrests.Narratives, stored.Narratives);
+        Assert.Equal(withArrests.Attachments, stored.Attachments);
+        var text = Text(stored);
+        Assert.Contains("2. Report, supplements and arrest narratives (4)", text);
+        Assert.Contains("3. Files (3 in this disclosure, 3 in all)", text);
+        Assert.Contains("on the defendant's arrests (the arrest's number and ARR)", text);
+        // Once over its two narratives, and once on the cover, which names the filing's arrest.
+        int Named(string on) => on.Split("Arrest AR-2026-000001").Length - 1;
+        Assert.Equal(Named(Text(packet)) + 1, Named(text));
+        foreach (var word in new[] { "Probable", "Transport", "Booking", "Property", "ARR-A1" })
+            Assert.Contains(word, text);
+
+        var without = Text(packet);
+        Assert.Contains("2. Report and supplements (1)", without);
+        Assert.Contains("3. Files (1 in this disclosure, 1 on the case)", without);
+        Assert.Contains("Files on the report (INC) and on the case (CASE), listed", without);
+        Assert.DoesNotContain("\"arrest\":", packet.Serialize()[packet.Serialize().IndexOf("narratives", StringComparison.Ordinal)..]);
+    }
+
     [Theory]
     [InlineData("26-000123", "26-000123-filing-1-disclosure-1")]
     [InlineData("../..\\x:\n26 é", "x__26-filing-1-disclosure-1")]

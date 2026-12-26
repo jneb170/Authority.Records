@@ -2,6 +2,12 @@
 
 export const filesText = (count: number) => (count === 1 ? '1 file' : `${count} files`);
 
+/** What no packet holds, as the server's packet and statement say it (FilingLeftOut.NeverSent). */
+export const neverSent =
+  "what is recorded only on the report's citations, vehicles, property, people, places and other arrests, their narratives and files included";
+
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Who makes the copy the prosecutor is given, where this user's own leaves files out (D12). */
 export const someoneElseDownloads =
   "Somebody who may see protected victims' names must download the packet the prosecutor is given.";

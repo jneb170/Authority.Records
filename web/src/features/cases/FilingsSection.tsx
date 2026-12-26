@@ -318,12 +318,12 @@ export function FilingsSection({
                       );
                     })}
                   </ul>
-                  {mayOpenPacket && data.withheldFileCount > 0 && f.disclosures.some((d) => d.fileCount > 0) && (
+                  {mayOpenPacket && f.withheldFileCount > 0 && f.disclosures.some((d) => d.fileCount > 0) && (
                     <p>
-                      {data.withheldFileCount === 1
+                      {f.withheldFileCount === 1
                         ? '1 file on this case may name a protected victim'
-                        : `${data.withheldFileCount} files on this case may name a protected victim`}
-                      , so your copy leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
+                        : `${f.withheldFileCount} files on this case may name a protected victim`}
+                      , so your copy leaves {f.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
                     </p>
                   )}
                 </div>
