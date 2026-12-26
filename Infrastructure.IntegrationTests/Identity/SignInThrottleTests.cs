@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -35,6 +36,19 @@ public sealed class SignInThrottleTests
     {
         for (var i = 0; i < times; i++)
             Assert.False(Try(account(i), address, kind).IsRefused, $"Try {i + 1} was refused.");
+    }
+
+    [Fact]
+    public void Two_ways_to_write_one_name_are_one_count()
+    {
+        // The Kelvin sign and a decomposed letter: Identity's normalizer finds the same account for either.
+        var names = new UpperInvariantLookupNormalizer();
+        foreach (var (name, other) in new[] { ("mike@example.test", "mi\u212Ae@example.test"), ("jos\u00E9@example.test", "jose\u0301@example.test") })
+        {
+            Assert.Equal(names.NormalizeEmail(name), names.NormalizeEmail(other));
+            Wrong(SignInThrottle.TriesPerAccount, _ => name);
+            Assert.True(Try(other).IsRefused, name);
+        }
     }
 
     [Fact]

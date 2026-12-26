@@ -523,8 +523,8 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 }
 else
 {
-    // Roadmap 1.5 PR 7a (D16): with the demo off, a shared demo account left from when it was on is an ordinary account.
-    await DemoSeeder.RetireSharedAccountAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"));
+    // Roadmap 1.5 PR 7a (D16): with the demo off, accounts and sessions left from when it was on have no exemption.
+    await DemoSeeder.RetireAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"));
 }
 
 app.Run();

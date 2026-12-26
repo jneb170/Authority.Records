@@ -444,8 +444,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
   (`DemoModules.WithoutScreens`: none since roadmap 1.17 PR 8a) are switched off whatever the setting says.
 - **Turn the demo off:** `Demo__Enabled=false`. An agency's server must. Its demo accounts are then ordinary ones: they need a
-  second factor, and at the next start the shared one can lock and loses its published password. While the demo is on,
-  administrators see a banner on every page of the app that the server's sign-in settings do not meet the CJIS Security Policy.
+  second factor, and at the next start every demo visitor is signed out, and the shared account can lock and loses its published
+  password. While the demo is on, administrators see a banner on every page of the app that the server's sign-in settings do not
+  meet the CJIS Security Policy.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
   run **Actions → Demo reset → Run workflow**.

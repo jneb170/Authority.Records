@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Domain.Common;
 using Microsoft.AspNetCore.Identity;
@@ -481,24 +482,65 @@ public static class DemoSeeder
     }
 
     /// <summary>
-    /// For a host that does not run the demo (<c>Demo:Enabled</c> off): the shared demo account an earlier run of the demo left in the
-    /// accounts database has no exemption any more (roadmap 1.5, D16), so it gets lockout back, and a generated password in place of the
-    /// published one. Does nothing where there is no such account. Never throws.
+    /// For the start of a host that does not run the demo (<c>Demo:Enabled</c> off), where an earlier run of it may have left accounts
+    /// and sessions that have no exemption any more (roadmap 1.5, D16): every session the demo button opened ends, the shared account
+    /// gets lockout back, and it and the demo administrator get a generated password in place of a published one. Does nothing where
+    /// the demo never ran. Never throws: each step that fails is logged, and tried again at the next start.
     /// </summary>
-    public static async Task RetireSharedAccountAsync(IServiceProvider services, ILogger logger)
+    public static async Task RetireAsync(IServiceProvider services, ILogger logger)
     {
-        try
+        await StepAsync("the sessions its button opened could not be ended", EndDemoSessionsAsync);
+        await StepAsync("its shared account could not be made an ordinary one", async sp =>
         {
-            await using var scope = services.CreateAsyncScope();
-            var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
             if (await userMgr.FindByEmailAsync(DemoUserDefaults.Email) is { } account && await MakeOrdinaryAsync(userMgr, account, logger))
                 logger.LogWarning(
                     "The demo is off, so the demo account {Email} is an ordinary account: its published password was replaced with a " +
                     "generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
-        }
-        catch (Exception exception)
+        });
+        await StepAsync("its administrator's password could not be checked", async sp =>
         {
-            logger.LogWarning(exception, "The demo is off, but its shared account could not be made an ordinary one.");
+            var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            if (await userMgr.FindByEmailAsync(DemoUserDefaults.AdminEmail) is { } admin
+                && await HasPublishedPasswordAsync(userMgr, admin, null)
+                && await ReplacePasswordAsync(userMgr, admin, await GenerateAcceptedPasswordAsync(userMgr, admin), logger))
+                logger.LogWarning(
+                    "The demo is off, and the demo administrator {Email} still had a published password: it was replaced with a " +
+                    "generated one nobody knows.", DemoUserDefaults.AdminEmail);
+        });
+
+        async Task StepAsync(string failure, Func<IServiceProvider, Task> step)
+        {
+            try
+            {
+                await using var scope = services.CreateAsyncScope();
+                await step(scope.ServiceProvider);
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "The demo is off, but {Failure}.", failure);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ends every open session the demo button opened, each with its row. Nobody gave a password for one, so with the demo off its
+    /// holder could otherwise set up a second factor of their own and stay until the session's limit.
+    /// </summary>
+    private static async Task EndDemoSessionsAsync(IServiceProvider services)
+    {
+        var open = await services.GetRequiredService<AuthDbContext>().UserSessions.AsNoTracking()
+            .Where(s => s.EndedUtc == null && s.AuthenticationMethods == SessionMethods.Demo)
+            .OrderBy(s => s.Id)
+            .Select(s => s.Id)
+            .ToListAsync();
+        var sessions = services.GetRequiredService<ISessionStore>();
+        var audit = services.GetRequiredService<SignInAuditRecorder>();
+        foreach (var id in open)
+        {
+            if (await sessions.EndAsync(id, SessionEndReasons.Revoked) && await sessions.ReadAsync(id) is { } session)
+                await audit.RecordAsync(AuthenticationActions.SessionRevoked, nameof(DemoSeeder), session,
+                    "Session ended by the server: the demo is switched off.");
         }
     }
 

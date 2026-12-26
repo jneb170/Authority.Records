@@ -41,7 +41,8 @@ public static class SignInHostSettings
     /// <summary>
     /// Whether a request came from this machine: it names a loopback host, its connection's own peer is a loopback address, and it came
     /// through no proxy. The host alone is not enough, because the client chooses it; nor is the address, because production takes it
-    /// from <c>X-Forwarded-For</c>, whoever sent that. A request with no address is not from this machine.
+    /// from <c>X-Forwarded-For</c>, whoever sent that. A request with no address is not from this machine. A proxy on this machine that
+    /// adds none of <see cref="ProxyHeaders"/> cannot be told from a browser on it: the warning at start says so.
     /// </summary>
     public static bool IsThisMachine(HttpContext http) =>
         SessionCookies.IsLoopbackHost(http.Request.Host.Host)
@@ -73,7 +74,7 @@ public static class SignInHostSettings
 
         var looser = new List<string>();
         if (!options.RequireMfa)
-            looser.Add("Authentication:RequireMfa is false (CJIS IA-2). It holds only for a browser on this machine; everybody else still needs a second factor.");
+            looser.Add("Authentication:RequireMfa is false (CJIS IA-2). It holds only for a browser on this machine; everybody else still needs a second factor, unless a proxy on this machine passes their requests on without an X-Forwarded-For.");
         if (options.AllowInsecureCookies)
             looser.Add("Authentication:AllowInsecureCookies is true (CJIS IA-5). It holds only for requests to localhost or a loopback address.");
         if (options.MaxFailedAccessAttempts > MostFailedAccessAttempts)

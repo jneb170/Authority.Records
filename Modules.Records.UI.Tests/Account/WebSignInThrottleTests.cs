@@ -234,29 +234,34 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
 
     /// <summary>D16: a demo account an earlier run of the demo left behind, at the start of a host that does not run it.</summary>
     [Fact]
-    public async Task With_the_demo_off_its_shared_account_loses_its_published_password_and_can_lock()
+    public async Task With_the_demo_off_its_accounts_lose_their_published_passwords_and_the_shared_one_can_lock()
     {
         async Task<T> WithAsync<T>(Func<UserManager<ApplicationUser>, Task<T>> read)
         {
             using var scope = host.Services.CreateScope();
             return await read(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
         }
-        Task RetireAsync() => DemoSeeder.RetireSharedAccountAsync(host.Services, NullLogger.Instance);
+        Task RetireAsync() => DemoSeeder.RetireAsync(host.Services, NullLogger.Instance);
 
         await RetireAsync(); // No such account: nothing to do, and none is made.
         Assert.Null(await WithAsync(users => users.FindByEmailAsync(DemoUserDefaults.Email)));
 
-        await WithAsync(async users =>
+        async Task LeaveAsync(string email, string password)
         {
-            var left = new ApplicationUser
+            await WithAsync(async users =>
             {
-                UserName = DemoUserDefaults.Email, Email = DemoUserDefaults.Email, EmailConfirmed = true, FirstName = "Demo", LastName = "User",
-                IsActive = true, JurisdictionId = ApiTestHost.JurisdictionId, AgencyId = ApiTestHost.AgencyA,
-            };
-            left.PasswordHash = users.PasswordHasher.HashPassword(left, DemoUserDefaults.Password);
-            Assert.True((await users.CreateAsync(left)).Succeeded);
-            return await users.SetLockoutEnabledAsync(left, false);
-        });
+                var left = new ApplicationUser
+                {
+                    UserName = email, Email = email, EmailConfirmed = true, FirstName = "Demo", LastName = "User",
+                    IsActive = true, JurisdictionId = ApiTestHost.JurisdictionId, AgencyId = ApiTestHost.AgencyA,
+                };
+                left.PasswordHash = users.PasswordHasher.HashPassword(left, password);
+                Assert.True((await users.CreateAsync(left)).Succeeded);
+                return await users.SetLockoutEnabledAsync(left, email != DemoUserDefaults.Email);
+            });
+        }
+        await LeaveAsync(DemoUserDefaults.Email, DemoUserDefaults.Password);
+        await LeaveAsync(DemoUserDefaults.AdminEmail, DemoUserDefaults.LegacyAdminPassword);
 
         await RetireAsync();
 
@@ -265,8 +270,17 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
             var account = (await users.FindByEmailAsync(DemoUserDefaults.Email))!;
             Assert.True(await users.GetLockoutEnabledAsync(account));
             Assert.False(await users.CheckPasswordAsync(account, DemoUserDefaults.Password));
-            return Assert.IsType<bool>(await users.HasPasswordAsync(account));
+            Assert.True(await users.HasPasswordAsync(account));
+            var admin = (await users.FindByEmailAsync(DemoUserDefaults.AdminEmail))!;
+            Assert.False(await users.CheckPasswordAsync(admin, DemoUserDefaults.LegacyAdminPassword));
+
+            // A password of its own stays through the next start.
+            admin.PasswordHash = users.PasswordHasher.HashPassword(admin, ApiTestHost.Password);
+            return await users.UpdateAsync(admin);
         });
+        await RetireAsync();
+        Assert.True(await WithAsync(async users =>
+            await users.CheckPasswordAsync((await users.FindByEmailAsync(DemoUserDefaults.AdminEmail))!, ApiTestHost.Password)));
     }
 
     private static Task<HttpResponseMessage> SignInAsync(ApiClient client, string email, string password) =>
@@ -350,6 +364,33 @@ public sealed class DemoSignInThrottleTests(DemoSignInThrottleTests.DemoHost hos
 
         host.UseUp(address, SignInTryKind.SignIn, 1);
         await PressAsync(address, HttpStatusCode.Redirect);
+    }
+
+    /// <summary>
+    /// The start of a server whose demo was just switched off (D16). Otherwise whoever pressed the button before could give the demo
+    /// account a second factor of their own and stay.
+    /// </summary>
+    [Fact]
+    public async Task Switching_the_demo_off_ends_the_sessions_its_button_opened_and_no_others()
+    {
+        var (visitor, _) = host.ClientSomewhere();
+        using var _visitor = visitor;
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(visitor, "/account/login?handler=Demo")).StatusCode);
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var atWork = await host.SignedInAsync(officer);
+        Assert.Equal(HttpStatusCode.OK, (await visitor.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        await DemoSeeder.RetireAsync(host.Services, NullLogger.Instance);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await atWork.GetAsync("/api/v1/auth/me")).StatusCode);
+        var ended = (await host.AuthenticationRowsAsync()).Where(r => r.Message == "Session ended by the server: the demo is switched off.").ToList();
+        Assert.NotEmpty(ended);
+        Assert.All(ended, r => Assert.Equal(AuthenticationActions.SessionRevoked, r.ActionType));
+        Assert.DoesNotContain(ended, r => r.UserId == officer.UserId);
+
+        await DemoSeeder.RetireAsync(host.Services, NullLogger.Instance);
+        Assert.Equal(ended.Count, (await host.AuthenticationRowsAsync()).Count(r => r.Message == ended[0].Message));
     }
 
     private async Task PressAsync(string address, HttpStatusCode expected)

@@ -37,7 +37,7 @@ public enum SignInTryKind
 /// </para>
 /// <para>
 /// Signing in and re-authenticating are counted apart. Whoever floods the sign-in page from an address a station shares can hold up
-/// its new sign-ins for a minute at a time, and never the people already at work, who only unlock or confirm.
+/// its new sign-ins for as long as the flood lasts, and never the people already at work, who only unlock or confirm.
 /// </para>
 /// <para>
 /// The address is the connection's, after the forwarded-headers middleware: behind a proxy whose <c>X-Forwarded-For</c> the server does
@@ -154,13 +154,13 @@ public sealed class SignInThrottle(TimeProvider time, ILogger<SignInThrottle> lo
         http.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ? AuditSources.Api : AuditSources.Web;
 
     /// <summary>
-    /// The account as it is held: a digest of the name in the case Identity looks it up by. Of a fixed size whatever was typed, and
-    /// nothing typed stays in memory.
+    /// The account as it is held: a digest of the name in the form Identity looks it up by (<c>UpperInvariantLookupNormalizer</c>), so two
+    /// spellings that find one account are one count. Of a fixed size whatever was typed, and nothing typed stays in memory.
     /// </summary>
     private static string? Digest(string? account) =>
         string.IsNullOrWhiteSpace(account)
             ? null
-            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account.Trim().ToUpperInvariant())));
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account.Trim().Normalize().ToUpperInvariant())));
 
     /// <summary>One address's minute, under the gate.</summary>
     internal sealed class AddressWindow(DateTime fromUtc)
