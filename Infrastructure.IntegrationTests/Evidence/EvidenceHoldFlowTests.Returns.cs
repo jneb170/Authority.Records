@@ -440,7 +440,8 @@ public sealed partial class EvidenceHoldFlowTests
         var links = await Send(new GetNameLinksQuery(victim));
         Assert.DoesNotContain(links, l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient || l.RecordId == asked.Id);
         var other = await CreateNameAsync("Okafor", "Chidi");
-        Assert.Null((await Send(new GetNameMergePreviewQuery(await NameNumberAsync(victim), await NameNumberAsync(other))))!.First.EvidenceReturns);
+        var (victimNumber, otherNumber) = (await NameNumberAsync(victim), await NameNumberAsync(other));
+        Assert.Equal("name.merge.pseudonym", await CodeAsync(() => Send(new GetNameMergePreviewQuery(victimNumber, otherNumber))));
         AsCustodian(Custodian2);
         // They change nothing of it, and may still take it back.
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked.Id, 1, GiveBack with { RecipientNameId = victim }))));
