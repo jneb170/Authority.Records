@@ -44,6 +44,11 @@ describe('visibleNavigation', () => {
     expect(labels(['charge.seed'])).toEqual(['Charges']);
   });
 
+  it('shows Beats and districts to whoever reads locations, not to one who may only change them', () => {
+    expect(labels(['location.read'])).toContain('Beats and districts');
+    expect(labels(['admin.geofile'])).not.toContain('Beats and districts');
+  });
+
   it('shows Property only to a user who may read the property index, never for writing it alone', () => {
     expect(labels(['property.read'])).toEqual(['Property']);
     expect(labels(['property.write', 'property.delete', 'records.write'])).not.toContain('Property');

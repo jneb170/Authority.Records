@@ -173,5 +173,14 @@ describe('the case’s header', () => {
     expect(cell('Where', { location: failed })).toMatchObject({ lines: ['Could not be read'] });
     expect(cell('Where', { report: loading })).toEqual({ label: 'Where', loading: true });
     expect(cell('Where', { report: failed })).toMatchObject({ lines: ['Could not be read'] });
+    // Its report's beat stands with the address, and only where that is shown (roadmap 1.12, D20).
+    const report: CaseSources['report'] = read({
+      isDeleted: false,
+      areas: [
+        { layerId: 'b', layerKind: 'Beat', layerName: 'Beats', method: 'Coordinates', areaCode: '11', areaName: '11' },
+      ],
+    });
+    expect(JSON.stringify(cell('Where', { report }))).toContain('Beat 11');
+    expect(JSON.stringify(cell('Where', { report, location: notAllowed }))).not.toContain('Beat 11');
   });
 });

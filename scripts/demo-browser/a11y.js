@@ -256,6 +256,12 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/added-fields', admin: true, clicks: ['ul[aria-label="Added fields"] button:has-text("Preview")'], waitFor: '[role="dialog"]', as: 'added field preview' },
     // The structure screens (1.3R PR 2a), as the demo admin (visitors are Supervisors, without admin.org): the units, a
     // unit's panel (the demo seeds the default investigative units), the move and new-unit dialogs, and the shifts.
+    // Roadmap 1.12 PR 9: the agency's beats and districts, as anyone who reads locations sees them, and an administrator's windows.
+    { route: '/app/admin/areas', waitFor: '[role="row"][data-href]' },
+    { route: '/app/admin/areas', clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'ul[aria-label="Areas"] button'], waitFor: 'ul[aria-label="Areas"] button[aria-pressed="true"]', as: 'beats' },
+    { route: '/app/admin/areas', admin: true, clicks: ['button:has-text("New layer")'], waitFor: '[role="dialog"]', as: 'new area layer' },
+    { route: '/app/admin/areas', admin: true, clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'button:has-text("Load boundaries")'], waitFor: '[role="dialog"]', as: 'load boundaries' },
+    { route: '/app/admin/areas', admin: true, clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'button:has-text("Work out reports again")'], waitFor: '[role="dialog"]', as: 'work out report areas' },
     { route: '/app/admin/units', admin: true },
     { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a'], waitFor: 'h3:has-text("Members on a date")', as: 'unit' },
     { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a', 'button:text-is("Move")'], waitFor: '[role="dialog"]', as: 'unit move dialog' },
@@ -487,6 +493,8 @@ const DEFAULT_PAGES = [
     { route: '/app/reports/standard/offenses-by-period-and-area?compare=Both', waitFor: 'table', as: 'offenses report' },
     { route: '/app/reports/standard/clearance', waitFor: 'table', as: 'clearance report' },
     { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
+    // Roadmap 1.12 PR 9: only some of the agency's own beats.
+    { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['button:has-text("The whole agency")', '[role="option"]:has-text("Patrol beats")'], waitFor: 'fieldset label', as: 'report area choices' },
     { route: '/app/reports/daily-activity' },
     { route: '/app/analytics', waitFor: '[role="grid"]' },
     // The custom report builder (1.28 PR 8): a new report, run as a line chart, a list of records, the save dialog,
