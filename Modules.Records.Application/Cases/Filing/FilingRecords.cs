@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -94,9 +95,12 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
 /// <summary>What one filing sends of its records.</summary>
 /// <param name="SentBefore">The files sent before that would stay behind now: a copy leaves them out for whoever may not see the name they can hold.</param>
 /// <param name="Unnamed">The records whose person is protected on another report of the record: the packet does not say whose they are.</param>
+/// <param name="Unplaced">Those that were at the address of somebody protected on another report of the record, whose name the place would give away: it does not say where.</param>
+/// <param name="Named">The arrest that the filing names, if the reader may see it.</param>
 internal sealed record FilingSends(
     IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableAttachment> Files, IReadOnlyList<DisclosablePhoto> Photos,
-    FilingLeftOut LeftOut, IReadOnlyList<DisclosableAttachment> SentBefore, IReadOnlySet<Guid> Unnamed);
+    FilingLeftOut LeftOut, IReadOnlyList<DisclosableAttachment> SentBefore, IReadOnlySet<Guid> Unnamed,
+    IReadOnlySet<Guid> Unplaced, DisclosableRecord? Named);
 
 /// <summary>The kinds of records of the report, besides the report itself, that a filing sends narratives, files or photos of.</summary>
 public static class FilingRecordKinds
@@ -161,13 +165,14 @@ internal sealed class FilingRecords
     /// <param name="IsSeen">The reader may open it. Of one they may not, only whether it has anything is known here.</param>
     /// <param name="IsClosed">Sealed, or held for a court order; property, where another record it is on is.</param>
     /// <param name="Incidents">Every report it is on.</param>
+    /// <param name="Streets">What its place is known by, for one that is on a report with somebody protected.</param>
     /// <param name="Narratives">None on one the reader may not open.</param>
     /// <param name="Files"><inheritdoc cref="Narratives" path="/node()"/></param>
     /// <param name="Photos"><inheritdoc cref="Narratives" path="/node()"/></param>
     /// <param name="UnreadNarratives">Those on one the reader may not open. One of them can be on another record that they may.</param>
     /// <param name="HasUnreadFiles">It has files or photos, and the reader may not open it.</param>
     private sealed record OnRecord(
-        DisclosableRecord Record, Age Age, bool IsOnReport, bool IsSeen, bool IsClosed, IReadOnlyList<Guid?> Incidents,
+        DisclosableRecord Record, Age Age, bool IsOnReport, bool IsSeen, bool IsClosed, IReadOnlyList<Guid?> Incidents, IReadOnlyList<string> Streets,
         IReadOnlyList<(DisclosableNarrative Narrative, IReadOnlyList<Guid?> Incidents)> Narratives, IReadOnlyList<Attachment> Files,
         IReadOnlyList<DisclosablePhoto> Photos, IReadOnlyList<Guid> UnreadNarratives, bool HasUnreadFiles)
     {
@@ -242,13 +247,26 @@ internal sealed class FilingRecords
                 leftOut.Add(new FilingPacketRecordLeftOut(r.Record.Id, r.Record.Kind, r.Record.Number, keptFiles, kept, keptPhotos, reason));
         }
         var hasUnread = unread.Exists(r => r.HasUnreadFiles || r.UnreadNarratives.Any(id => !Goes(id)));
-        // Whoever is protected on another report of their own record is not named by the list of the records either.
+        // Whoever is protected on another report of their own record is not named where the packet says whose it is either, nor is their address where it says where it was.
         var unnamed = _records.Where(r => IsWithheld(OthersOn(r.Incidents, filing), r)).Select(r => r.Record.Id).ToHashSet();
-        return new FilingSends(narratives, files, photos, new FilingLeftOut(leftOut, hasUnread), sentBefore, unnamed);
+        var unplaced = _records.Where(r => IsAtTheirs(OthersOn(r.Incidents, filing), r)).Select(r => r.Record.Id).ToHashSet();
+        return new FilingSends(narratives, files, photos, new FilingLeftOut(leftOut, hasUnread), sentBefore, unnamed, unplaced,
+            _records.FirstOrDefault(r => r.IsSeen && r.Record.Id == filing.ArrestId)?.Record);
     }
+
+    /// <summary>
+    /// Without the citations and property, for a reader who may not see the report: which of them are on it is the report's to tell. The arrests they may see are listed on
+    /// the case for them too.
+    /// </summary>
+    public FilingRecords OfArrests() =>
+        new(_incidentId, _people, _records.Where(r => r.Record.Kind == FilingRecordKinds.Arrest).ToList(), _pseudonyms, _sent);
 
     /// <summary>The person on the record is one of those that the packet does not name.</summary>
     private static bool IsWithheld(PseudonymSubstitution others, OnRecord r) => r.Record.PersonNameId is { } person && others.VictimOf(person) is not null;
+
+    /// <summary>The record was at the address of one of those that the packet does not name: beside the mark in place of the name, it would say who they are.</summary>
+    private static bool IsAtTheirs(PseudonymSubstitution others, OnRecord r) =>
+        r.Record.LocationId is { } place && (others.IsVictimAddress(place, null) || r.Streets.Any(s => others.IsVictimAddress(null, s)));
 
     private PseudonymSubstitution OthersOn(IReadOnlyList<Guid?> incidents, CaseFiling filing) =>
         _pseudonyms.ForFiling(incidents, _incidentId, filing.DefendantNameId, _people);
@@ -337,14 +355,14 @@ internal sealed class FilingRecords
         var arrestIds = named.Union(onReport).ToList();
         var arrested = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
             .Where(a => arrestIds.Contains(a.Id) && !a.IsDeleted)
-            .Select(a => new { a.Id, a.ArrestNum, a.RecordNumber, a.NameId }).ToListAsync(cancellationToken);
+            .Select(a => new { a.Id, a.ArrestNum, a.RecordNumber, a.NameId, a.LocationId }).ToListAsync(cancellationToken);
         var citationIds = await db.IncidentCitationLinks.AsNoTracking().Where(l => l.IncidentId == incidentId)
             .Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken);
         var cited = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().ReadToDecide(db.Access)
             .Where(c => citationIds.Contains(c.Id) && !c.IsDeleted)
-            .Select(c => new { c.Id, c.CitationNum, c.RecordNumber, c.DefendantNameId }).ToListAsync(cancellationToken);
-        var records = arrested.Select(a => new DisclosableRecord(a.Id, FilingRecordKinds.Arrest, a.ArrestNum, a.RecordNumber, a.NameId))
-            .Concat(cited.Select(c => new DisclosableRecord(c.Id, FilingRecordKinds.Citation, c.CitationNum, c.RecordNumber, c.DefendantNameId))).ToList();
+            .Select(c => new { c.Id, c.CitationNum, c.RecordNumber, c.DefendantNameId, c.LocationId }).ToListAsync(cancellationToken);
+        var records = arrested.Select(a => new DisclosableRecord(a.Id, FilingRecordKinds.Arrest, a.ArrestNum, a.RecordNumber, a.NameId) { LocationId = a.LocationId })
+            .Concat(cited.Select(c => new DisclosableRecord(c.Id, FilingRecordKinds.Citation, c.CitationNum, c.RecordNumber, c.DefendantNameId) { LocationId = c.LocationId })).ToList();
         var closed = await ClosedByCourtOrderAsync(db, records.Select(r => r.Id).ToList(), cancellationToken);
         var ages = await AgesAsync(db, records, cancellationToken);
         // An item can be on the report twice, as stolen and as recovered, under one number.
@@ -391,15 +409,13 @@ internal sealed class FilingRecords
         unseenWithFiles.UnionWith(photos.Where(p => !seen.Contains(p.Record.Id)).Select(p => p.Record.Id));
 
         // What each item is on besides: the reports it leads to say whom its files can name, and a closed one closes them.
-        var itemsOn = items.Count == 0 ? [] : await db.PropertyInvolvements.AsNoTracking().ReadToDecide(db.Access)
-            .Where(p => items.Contains(p.PropertyItemId) && p.UnlinkedAtUtc == null)
-            .Select(p => new { p.PropertyItemId, p.OwnerType, p.OwnerId }).ToListAsync(cancellationToken);
-        var closedWithItems = await ClosedByCourtOrderAsync(db, itemsOn.Select(i => i.OwnerId).Distinct().ToList(), cancellationToken);
+        var itemsOn = await RecordsWithItemsAsync(db, items, cancellationToken);
+        var closedItems = await ClosedItemsAsync(db, itemsOn, cancellationToken);
         var linked = records.Where(r => r.Kind != FilingRecordKinds.Property && seen.Contains(r.Id)).Select(r => (r.Kind, r.Id))
             .Concat(itemsOn.Select(i => (Kind: i.OwnerType, Id: i.OwnerId))).Distinct().ToList();
         var incidentsOfLink = await PrintPseudonyms.IncidentsOfLinksAsync(db, linked, cancellationToken);
         var incidentsOf = records.Where(r => seen.Contains(r.Id)).ToDictionary(r => r.Id, r => (r.Kind == FilingRecordKinds.Property
-                ? itemsOn.Where(i => i.PropertyItemId == r.Id).SelectMany(i => incidentsOfLink(i.OwnerType, i.OwnerId))
+                ? itemsOn.Where(i => i.ItemId == r.Id).SelectMany(i => incidentsOfLink(i.OwnerType, i.OwnerId))
                 : incidentsOfLink(r.Kind, r.Id)).Distinct().Cast<Guid?>().ToList());
         var incidentsOfNarrative = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, seenNarratives, cancellationToken);
         var others = incidentsOf.Values.SelectMany(x => x).Concat(incidentsOfNarrative.Values.SelectMany(x => x)).OfType<Guid>()
@@ -415,19 +431,23 @@ internal sealed class FilingRecords
             : await PrintPseudonyms.LoadAsync(db, others.Append(incidentId).Cast<Guid?>(), cancellationToken,
                 asking: people.Concat(defendants).Concat(records.Select(r => r.PersonNameId).OfType<Guid>()).Distinct().Cast<Guid?>());
 
+        var streetsOf = (pseudonyms.IsEmpty ? []
+                : await ReleaseDecideReads.StreetLinesAsync(db, db.Access, records.Select(r => r.LocationId).OfType<Guid>().Distinct().ToList(), cancellationToken))
+            .ToLookup(x => x.Id, x => x.StreetLine);
+
         var read = new FilingRecords(incidentId, people, records
             .OrderBy(r => r.Kind switch { FilingRecordKinds.Arrest => 0, FilingRecordKinds.Citation => 1, _ => 2 })
             .ThenBy(r => r.Kind == FilingRecordKinds.Property ? string.Empty : r.Number, StringComparer.Ordinal).ThenBy(r => r.RecordNumber)
             .Select(r => new OnRecord(
                 r, ages.GetValueOrDefault(r.Id), r.Kind != FilingRecordKinds.Arrest || onReport.Contains(r.Id), seen.Contains(r.Id),
-                closed.Contains(r.Id) || itemsOn.Exists(i => i.PropertyItemId == r.Id && closedWithItems.Contains(i.OwnerId)),
-                incidentsOf.GetValueOrDefault(r.Id, []),
+                closed.Contains(r.Id) || closedItems.Contains(r.Id),
+                incidentsOf.GetValueOrDefault(r.Id, []), r.LocationId is { } place ? streetsOf[place].ToList() : [],
                 narratives.Where(n => seen.Contains(r.Id) && links.Any(l => l.RecordId == r.Id && l.NarrativeId == n.Id))
                     .Select(n => (n, (IReadOnlyList<Guid?>)incidentsOfNarrative.GetValueOrDefault(n.Id, []).Union(incidentsOf[r.Id]).ToList())).ToList(),
                 files[r.Id].OrderBy(f => f.Sequence).ToList(),
                 photos.Where(p => seen.Contains(r.Id) && p.Record.Id == r.Id).ToList(),
                 seen.Contains(r.Id) ? [] : links.Where(l => l.RecordId == r.Id).Select(l => l.NarrativeId).ToList(), unseenWithFiles.Contains(r.Id)))
-            .Where(r => r.Narratives.Count > 0 || r.Files.Count > 0 || r.Photos.Count > 0 || r.UnreadNarratives.Count > 0 || r.HasUnreadFiles)
+            .Where(r => named.Contains(r.Record.Id) || r.Narratives.Count > 0 || r.Files.Count > 0 || r.Photos.Count > 0 || r.UnreadNarratives.Count > 0 || r.HasUnreadFiles)
             .ToList(), pseudonyms, NothingSent);
         return pseudonyms.IsEmpty ? read : await read.WithSentAsync(db, filings, cancellationToken);
     }
@@ -488,6 +508,37 @@ internal sealed class FilingRecords
         var closed = await ClosedByCourtOrderAsync(db, on.Select(l => l.OwnerId).Distinct().ToList(), cancellationToken);
         return on.Where(l => closed.Contains(l.OwnerId)).GroupBy(l => l.MugshotId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)g.Select(l => l.OwnerId).ToList());
+    }
+
+    /// <summary>Every record that lists one of <paramref name="itemIds"/>, whoever asks.</summary>
+    public static async Task<IReadOnlyList<(Guid ItemId, string OwnerType, Guid OwnerId)>> RecordsWithItemsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken) =>
+        itemIds.Count == 0 ? [] : (await db.PropertyInvolvements.AsNoTracking().ReadToDecide(db.Access)
+                .Where(p => itemIds.Contains(p.PropertyItemId) && p.UnlinkedAtUtc == null)
+                .Select(p => new { p.PropertyItemId, p.OwnerType, p.OwnerId }).ToListAsync(cancellationToken))
+            .Select(p => (p.PropertyItemId, p.OwnerType, p.OwnerId)).ToList();
+
+    /// <summary>The items that are also on a record a court closed, of <paramref name="itemsOn"/>.</summary>
+    private static async Task<IReadOnlySet<Guid>> ClosedItemsAsync(
+        IApplicationDbContext db, IReadOnlyList<(Guid ItemId, string OwnerType, Guid OwnerId)> itemsOn, CancellationToken cancellationToken)
+    {
+        var closed = await ClosedByCourtOrderAsync(db, itemsOn.Select(i => i.OwnerId).Distinct().ToList(), cancellationToken);
+        return itemsOn.Where(i => closed.Contains(i.OwnerId)).Select(i => i.ItemId).ToHashSet();
+    }
+
+    /// <summary>
+    /// Those of <paramref name="itemIds"/> that are also on a record a court closed which the reader may not open: a packet made now would not have their files, and
+    /// neither has the reader's copy of one that was sent before.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ItemsClosedToAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken)
+    {
+        var on = await RecordsWithItemsAsync(db, itemIds, cancellationToken);
+        var closed = await ClosedByCourtOrderAsync(db, on.Select(i => i.OwnerId).Distinct().ToList(), cancellationToken);
+        var result = new HashSet<Guid>();
+        foreach (var (item, type, id) in on.Where(i => closed.Contains(i.OwnerId)))
+            if (!await AgencyRecordAccess.CanAccessOwnerAsync(db, type, id, cancellationToken))
+                result.Add(item);
+        return result;
     }
 
     /// <summary>The people on the case's incident, whom a packet names beside its defendant.</summary>

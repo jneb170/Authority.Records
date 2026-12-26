@@ -414,7 +414,106 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         await Assert.ThrowsAsync<AttachmentIntegrityException>(() => DownloadAsync(filingId));
         var alarm = Assert.Single(_audit.Entries, e => e.Category == AuditCategories.Integrity);
         Assert.Equal([altered], Ids(alarm, AuditSubjects.Mugshot));
-        Assert.StartsWith($"Booking photo {Arrest} {Named(altered)}: its stored file does not match the SHA-256 recorded in the packet", alarm.Message);
+        // By the photo alone: the arrest's number would stay in the log and the chain when a court order takes the arrest.
+        Assert.StartsWith($"Booking photo {Named(altered)}: its stored file does not match the SHA-256 recorded in the packet", alarm.Message);
+    }
+
+    /// <summary>The place of an arrest, a citation or the filing's own arrest is not given where it is the address of somebody protected on another report of it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Where_an_arrest_or_a_citation_was_is_not_said_when_it_is_a_protected_persons_address(bool isRecordedFirst)
+    {
+        var s = await CaseAsync();
+        var (elsewhere, involvement) = await ReportWithVictimAsync("Hiddenvale");
+        if (isRecordedFirst)
+            await PseudonymOnAsync(involvement);
+        await using var db = CreateDb();
+        var (theirs, other) = (await CreateLocationAsync("Larkspur Ln"), await CreateLocationAsync("Birchwood Ln"));
+        await db.Names.Where(n => n.LastOrBusinessName == "Hiddenvale").ExecuteUpdateAsync(n => n.SetProperty(x => x.PrimaryLocationId, theirs));
+        var arrest = await ArrestAsync(await CreateNameAsync("Bystander", "Lee", Adult), "AR-26-LEE", s.IncidentId, elsewhere);
+        var citation = await CitationAsync(await CreateNameAsync("Driver", "Kim", Adult), Cited, s.IncidentId);
+        await CitationAlsoOnAsync(citation, elsewhere);
+        var away = await ArrestAsync(await CreateNameAsync("Farley", "Jo", Adult), "AR-26-JO", s.IncidentId, elsewhere);
+        await NarrativeAsync(arrest, "Arrest", "Found asleep in the van.");
+        await NarrativeAsync(citation, "Stop", "Drove off.", NarrativeOwnerTypes.Citation);
+        await NarrativeAsync(away, "Arrest", "Found at the depot.");
+        // The filing's own arrest is there too, and has nothing on it.
+        db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, elsewhere, s.ArrestId, UserA));
+        await db.SaveChangesAsync();
+        await db.Arrests.Where(a => a.Id == arrest || a.Id == s.ArrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.LocationId, theirs));
+        await db.Arrests.Where(a => a.Id == away).ExecuteUpdateAsync(a => a.SetProperty(x => x.LocationId, other));
+        await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(c => c.SetProperty(x => x.LocationId, theirs));
+
+        var filingId = await FileAsync(s);
+        if (!isRecordedFirst)
+        {
+            Assert.All((await PacketAsync(filingId)).OtherRecords!, r => Assert.Contains(r.Number == "AR-26-JO" ? "100 Birchwood" : "100 Larkspur", r.Place));
+            await PseudonymOnAsync(involvement);
+            ActWith(Without(Permissions.RecordsPseudonym));
+        }
+
+        var packet = await PacketAsync(filingId);
+        // A citation's own screens show it as recorded, so a copy made later does too (the owner's ruling of 6 December 2026).
+        var cited = isRecordedFirst ? "[Withheld]" : "100 Larkspur Ln, Austin";
+        Assert.Equal([("AR-26-JO", "100 Birchwood Ln, Austin"), ("AR-26-LEE", "[Withheld]"), (Cited, cited)], packet.OtherRecords!.Select(r => (r.Number, r.Place)));
+        Assert.Equal("[Withheld]", packet.Arrest!.Location);
+        Assert.Equal(["Farley, Jo", "Bystander, Lee", "Driver, Kim"], packet.OtherRecords!.Select(r => r.Person));
+        if (isRecordedFirst)
+        {
+            Assert.EndsWith($"{Excepted}; the details of arrests {Arrest}, AR-26-LEE and citation {Cited} marked [Withheld].", packet.Statement!.Text);
+            Assert.DoesNotContain("Larkspur", packet.Serialize());
+        }
+        else
+        {
+            Assert.Contains(FilingPacketRecords.ReplacedNotice, packet.Notices);
+            ActWith(Holder);
+            Assert.Contains("100 Larkspur", (await PacketAsync(filingId)).Arrest!.Location);
+        }
+    }
+
+    [Fact]
+    public async Task What_the_packet_says_of_whose_an_arrest_is_changing_while_the_ZIP_is_put_together_refuses_it()
+    {
+        var s = await CaseAsync();
+        var (elsewhere, involvement) = await ReportWithVictimAsync("Hiddenvale");
+        await using var db = CreateDb();
+        var victim = await db.Names.Where(n => n.LastOrBusinessName == "Hiddenvale").Select(n => n.Id).SingleAsync();
+        // Nothing but the list of the arrests says whose this one is.
+        await NarrativeAsync(await ArrestAsync(victim, "AR-26-VERA", s.IncidentId, elsewhere), "Arrest", "Taken in at the depot.");
+        await AddAsync(AttachmentOwnerTypes.Incident, s.IncidentId, "Front door");
+        var filingId = await FileAsync(s);
+        _store.BeforeOpen = async _ => // the packet is made by now
+        {
+            _store.BeforeOpen = null;
+            ActWith(Holder);
+            await PseudonymOnAsync(involvement);
+            ActWith(Without(Permissions.RecordsPseudonym));
+        };
+        ActWith(Without(Permissions.RecordsPseudonym));
+
+        Assert.Equal("The files changed while they were being put together. Download them again.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ExportFilingPacketBundleCommand(filingId, 1)))).Message);
+
+        Assert.Equal("[V.H.]", Assert.Single((await DownloadAsync(filingId)).Packet.OtherRecords!).Person);
+    }
+
+    [Fact]
+    public async Task A_copy_leaves_out_the_files_of_an_item_that_is_on_a_report_a_court_closed_since()
+    {
+        var s = await CaseAsync();
+        var elsewhere = await CreateIncidentAsync(number: "26-CFB9");
+        await AddAsync(AttachmentOwnerTypes.Property, await ItemAsync(s.IncidentId, elsewhere), "The pry bar", 6_000);
+        await AddAsync(AttachmentOwnerTypes.Property, await ItemAsync(s.IncidentId), "The till", 5_000);
+        var filingId = await FileAsync(s);
+        await SealAsync(RestrictableRecordTypes.Incident, elsewhere);
+        ActWith(NoCustodian);
+
+        var zip = await DownloadAsync(filingId);
+
+        Assert.Equal(["item-2-PROP-A1.jpg"], zip.Files.Keys);
+        Assert.DoesNotContain("pry bar", zip.Packet.Serialize());
+        Assert.Equal([null, "The till"], zip.Packet.Attachments!.Select(a => a.Sha256 is null ? null : a.Title));
     }
 
     [Fact]

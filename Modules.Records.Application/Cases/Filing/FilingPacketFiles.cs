@@ -138,6 +138,8 @@ internal static class FilingPacketFiles
                 .. rows.Select(r => r.Record).OfType<FilingPacketRecordRef>().Distinct().Select(r => (r.Kind, r.Id)),
             ], cancellationToken);
         var photos = await PhotosAsync(db, user, rows, cancellationToken);
+        var closedItems = await FilingRecords.ItemsClosedToAsync(
+            db, rows.Select(r => r.Record).OfType<FilingPacketRecordRef>().Where(r => r.Kind == FilingRecordKinds.Property).Select(r => r.Id).ToHashSet(), cancellationToken);
 
         var files = rows.Select(row =>
         {
@@ -145,7 +147,7 @@ internal static class FilingPacketFiles
                 return !photos.TryGetValue(row.Id, out var photo) ? new FilingPacketFile(row, null, Withheld: false)
                     : photo.Photo is null ? new FilingPacketFile(row.Without(NoLongerHeld), null, Withheld: true)
                     : new FilingPacketFile(photo.IsOfVictim ? row.Without(AttachmentIndex.WithheldTitle) : row, null, photo.IsOfVictim, photo.Photo);
-            if (!held.TryGetValue(row.Id, out var file))
+            if (!held.TryGetValue(row.Id, out var file) || (row.Record is { } on && closedItems.Contains(on.Id)))
                 return new FilingPacketFile(row.Without(NoLongerHeld), null, Withheld: true);
             var isAsCleared = string.Equals(row.Title, file.Title, StringComparison.Ordinal);
             if (withholding.Withholds(file, clearanceCounts: isAsCleared))

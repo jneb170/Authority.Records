@@ -97,10 +97,11 @@ internal static class FilingPacketRecords
     {
         var onRecords = packet.Narratives.Where(n => n.Record is not null).ToList();
         var others = packet.OtherRecords ?? [];
-        if (onRecords.Count + others.Count == 0)
+        var itsArrest = packet.Arrest is not null ? filing.ArrestId : null;
+        if (onRecords.Count + others.Count == 0 && itsArrest is null)
             return packet;
         var arrests = onRecords.Select(n => (n.Record!.Id, n.Record.Kind)).Concat(others.Select(r => (r.Id, r.Kind)))
-            .Where(r => r.Kind == FilingRecordKinds.Arrest).Select(r => r.Id).Distinct().ToList();
+            .Where(r => r.Kind == FilingRecordKinds.Arrest).Select(r => r.Id).Concat(itsArrest is { } its ? [its] : []).Distinct().ToList();
         var ofArrests = await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrests, cancellationToken);
         var ofNarratives = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, onRecords.Select(n => n.Id).OfType<Guid>().ToList(), cancellationToken);
         // The arrest's reports even where the narrative was taken off it since, and the narrative's where it was put on another record.
@@ -113,7 +114,7 @@ internal static class FilingPacketRecords
             .Concat(await db.Arrests.AsNoTracking().ReadToDecide(db.Access).Where(a => arrests.Contains(a.Id) && a.NameId != null)
                 .Select(a => a.NameId!.Value).ToListAsync(cancellationToken)).Distinct().ToList();
         var screens = await ScreenPseudonyms.LoadAsync(
-            db, user, onRecords.SelectMany(n => IncidentsOf(n.Record!.Id, n.Id)).Concat(others.SelectMany(r => IncidentsOf(r.Id))).Append(caseRecord.IncidentId), cancellationToken,
+            db, user, onRecords.SelectMany(n => IncidentsOf(n.Record!.Id, n.Id)).Concat(arrests.SelectMany(id => IncidentsOf(id))).Append(caseRecord.IncidentId), cancellationToken,
             asking: named.Append(filing.DefendantNameId).Cast<Guid?>());
         if (screens.IsEmpty)
             return packet;
@@ -128,17 +129,28 @@ internal static class FilingPacketRecords
             isReplaced |= shown != n;
             return shown;
         }).ToList();
+        ScreenSubstitution On(Guid recordId) => screens.ForOthersOn(IncidentsOf(recordId), caseRecord.IncidentId, filing.DefendantNameId, named);
+        // The packet has the place in words alone, which are looked at as they are.
+        string? Place(Guid recordId, string? place)
+        {
+            if (!On(recordId).HidesAddress(null, place))
+                return place;
+            isReplaced = true;
+            return PseudonymText.Withheld;
+        }
         var records = others.Select(r =>
         {
-            var person = screens.ForOthersOn(IncidentsOf(r.Id), caseRecord.IncidentId, filing.DefendantNameId, named).Text(r.Person)!;
+            var shown = r with { Place = Place(r.Id, r.Place) };
+            var person = On(r.Id).Text(r.Person)!;
             if (person == r.Person)
-                return r;
+                return shown;
             isReplaced = true;
-            return r with { Person = person, NameRecordNumber = null };
+            return shown with { Person = person, NameRecordNumber = null };
         }).ToList();
+        var arrest = itsArrest is { } arrestId ? packet.Arrest! with { Location = Place(arrestId, packet.Arrest.Location) } : packet.Arrest;
         return !isReplaced ? packet : packet with
         {
-            Narratives = narratives, OtherRecords = packet.OtherRecords is null ? null : records, Notices = [.. packet.Notices, ReplacedNotice],
+            Arrest = arrest, Narratives = narratives, OtherRecords = packet.OtherRecords is null ? null : records, Notices = [.. packet.Notices, ReplacedNotice],
         };
     }
 

@@ -96,6 +96,7 @@ public sealed class ExportFilingPacketBundleHandler(
             throw new UnauthorizedAccessException("You don't have permission to open the files on this case. Ask someone who has to download them.");
 
         var (packet, listed, leftOut) = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
+        var decided = packet.Serialize();
         var sent = listed.Where(f => f.Row.IsSent).ToList();
         if (sent.Count == 0)
             throw new InvalidOperationException("That disclosure has no files for you to download. Print its packet instead.");
@@ -131,7 +132,7 @@ public sealed class ExportFilingPacketBundleHandler(
                     await using var entry = await zip.CreateEntry(file.Row.FileName!, CompressionLevel.NoCompression).OpenAsync(cancellationToken);
                     if (file.Photo is { } photo)
                         await AttachmentServing.CopyPhotoIntoAsync(
-                            entry, images, alarm, photo, file.Row.Record!.Id, file.Row.Reference, file.Row.Sha256!, file.Row.SizeBytes!.Value,
+                            entry, images, alarm, photo, file.Row.Record!.Id, DisclosablePhoto.ReferenceOf(photo.Id), file.Row.Sha256!, file.Row.SizeBytes!.Value,
                             nameof(ExportFilingPacketBundleCommand), cancellationToken);
                     else
                         await AttachmentServing.CopyIntoAsync(
@@ -140,9 +141,9 @@ public sealed class ExportFilingPacketBundleHandler(
             }
             output.Position = 0;
 
-            // Every narrative and file the packet has, not only the files in the ZIP: its PDF was made before the copying.
+            // All that the packet says, not only the files in the ZIP: its PDF was made before the copying.
             var now = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
-            if (!packet.Narratives.SequenceEqual(now.Packet.Narratives)
+            if (decided != now.Packet.Serialize()
                 || !listed.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
                     .SequenceEqual(now.Listed.Select(f => (f.Row, now.LeftOut.GetValueOrDefault(f.Row.Id)))))
                 throw ChangedMeanwhile();

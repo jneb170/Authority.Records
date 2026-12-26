@@ -12,7 +12,11 @@ namespace Modules.Records.Application.Cases.Filing;
 /// <param name="Kind">One of <see cref="FilingRecordKinds"/>.</param>
 /// <param name="Number">The arrest's or the citation's number, or the item's on the report.</param>
 /// <param name="PersonNameId">Who was arrested or cited; null for an item, and where nobody is named.</param>
-public sealed record DisclosableRecord(Guid Id, string Kind, string Number, long RecordNumber, Guid? PersonNameId);
+public sealed record DisclosableRecord(Guid Id, string Kind, string Number, long RecordNumber, Guid? PersonNameId)
+{
+    /// <summary>Where the arrest or the citation was; null for an item.</summary>
+    internal Guid? LocationId { get; init; }
+}
 
 /// <summary>A narrative on the case's incident (the report or a supplement) or on a record a filing sends, as it is now.</summary>
 public sealed record DisclosableNarrative(
@@ -77,7 +81,9 @@ public sealed record DisclosablePhoto(
     public long SizeBytes { get; init; }
 
     /// <summary>"PHOTO-3F9A21": from its id, so that it is the same in every packet, whatever photos were added or taken off since.</summary>
-    internal string Reference => $"PHOTO-{Id.ToString("N")[^6..].ToUpperInvariant()}";
+    internal string Reference => ReferenceOf(Id);
+
+    internal static string ReferenceOf(Guid photoId) => $"PHOTO-{photoId.ToString("N")[^6..].ToUpperInvariant()}";
 
     internal string Fingerprint => CaseDisclosableItems.PhotoFingerprint(Id);
 
@@ -106,16 +112,22 @@ public sealed record CaseDisclosableSet(
     /// <summary>The records whose person the packet does not name (<see cref="FilingSends.Unnamed"/>).</summary>
     internal IReadOnlySet<Guid> Unnamed { get; init; } = new HashSet<Guid>();
 
+    /// <summary>The records whose place the packet does not say (<see cref="FilingSends.Unplaced"/>).</summary>
+    internal IReadOnlySet<Guid> Unplaced { get; init; } = new HashSet<Guid>();
+
+    /// <summary>The arrest that the filing this was read for names, if the reader may see it.</summary>
+    internal DisclosableRecord? Named { get; init; }
+
     /// <summary>
-    /// All the records that the filing this was read for sends something of, sent before or not, as a packet lists them: arrests, citations and items, of each its
-    /// defendant's first.
+    /// The arrest that the filing this was read for names, and all the records it sends something of, sent before or not, as a packet lists them: arrests, citations and
+    /// items, of each its defendant's first.
     /// </summary>
     internal IReadOnlyList<DisclosableRecord> Listed { get; private init; } = [];
 
     /// <summary>With <see cref="Listed"/> as what is here makes it.</summary>
     private CaseDisclosableSet WithRecordsListed(CaseFiling filing) => this with
     {
-        Listed = Narratives.Select(n => n.Record).Concat(Files.Select(f => f.Record)).Concat(Photos.Select(p => p.Record)).OfType<DisclosableRecord>()
+        Listed = Narratives.Select(n => n.Record).Append(Named).Concat(Files.Select(f => f.Record)).Concat(Photos.Select(p => p.Record)).OfType<DisclosableRecord>()
             .DistinctBy(r => r.Id).OrderBy(r => r.Kind switch { FilingRecordKinds.Arrest => 0, FilingRecordKinds.Citation => 1, _ => 2 })
             .ThenBy(r => r.PersonNameId != filing.DefendantNameId).ThenBy(r => r.Number, StringComparer.Ordinal).ThenBy(r => r.RecordNumber).ToList(),
     };
@@ -133,7 +145,7 @@ public sealed record CaseDisclosableSet(
         return (this with
         {
             Narratives = [.. Narratives, .. sends.Narratives], Files = [.. Files, .. sends.Files], Photos = sends.Photos,
-            LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, Unnamed = sends.Unnamed,
+            LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, Unnamed = sends.Unnamed, Unplaced = sends.Unplaced, Named = sends.Named,
         }).WithRecordsListed(filing);
     }
 
@@ -157,9 +169,9 @@ public sealed record CaseDisclosableSet(
         return (this with { Photos = read, LeftOut = LeftOut with { Records = [.. LeftOut.Records, .. missing] } }).WithRecordsListed(filing);
     }
 
-    /// <summary>The records with details of somebody protected on another report replaced: in a narrative here, or in the packet's list of the records, which says whose each is.</summary>
+    /// <summary>The records with details of somebody protected on another report replaced: in a narrative here, or where the packet says whose each record is, and where it was.</summary>
     internal IReadOnlyList<DisclosableRecord> WithDetailsReplaced =>
-        Listed.Where(r => (r.Kind != FilingRecordKinds.Property && Unnamed.Contains(r.Id))
+        Listed.Where(r => Unnamed.Contains(r.Id) || Unplaced.Contains(r.Id)
                           || Narratives.Any(n => n.WholeFingerprint is not null && n.Record?.Id == r.Id)).ToList();
 
     public IReadOnlyList<CaseDisclosedItemRef> Refs =>

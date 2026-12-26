@@ -70,8 +70,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 .Where(f => readsFiles && (!incidentHidden || f.File.OwnerType != AttachmentOwnerTypes.Incident)).ToList(),
         };
         // Each filing sends the narratives, files and booking photos of the report's arrests, citations and property besides (the owner's rulings of 26 December
-        // 2026): those of the ones this reader may see.
+        // 2026): those of the ones this reader may see, and of one who may not see the report, of the arrests alone, as above.
         var records = await FilingRecords.ReadAsync(db, caseRecord.IncidentId, filings, cancellationToken);
+        if (incidentHidden)
+            records = records.OfArrests();
         var sends = filings.ToDictionary(f => f.Id, f => disclosable.With(records, f));
         if (!readsFiles)
             sends = sends.ToDictionary(s => s.Key, s => s.Value with
@@ -100,7 +102,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         // How many files a disclosure sent is said only to a reader told of every file on the case and its incident; and of what it sent of an arrest, a
         // citation or an item, only to one who may see that record.
         var countsFiles = readsFiles && !incidentHidden;
-        var onHidden = await OnHiddenRecordsAsync(caseRecord.IncidentId, filings, cancellationToken);
+        var onHidden = await OnHiddenRecordsAsync(caseRecord.IncidentId, incidentHidden, filings, cancellationToken);
 
         // People on the report, and arrests linked to it with their charges.
         var involvements = await db.NameInvolvements.AsNoTracking()
@@ -322,9 +324,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
     /// <summary>
     /// What the filings' disclosures sent of arrests, citations and items that this reader may not open, now restricted, sealed or out of their scope: narratives
-    /// that are not on the report, files and photos. Read to decide what a disclosure's count may say; only ids are read, and none is shown.
+    /// that are not on the report, files and photos. A citation or an item is hidden with the report. Read to decide what a disclosure's count may say; only ids are read, and none is shown.
     /// </summary>
-    private async Task<IReadOnlySet<Guid>> OnHiddenRecordsAsync(Guid incidentId, IReadOnlyList<CaseFiling> filings, CancellationToken cancellationToken)
+    private async Task<IReadOnlySet<Guid>> OnHiddenRecordsAsync(
+        Guid incidentId, bool incidentHidden, IReadOnlyList<CaseFiling> filings, CancellationToken cancellationToken)
     {
         List<Guid> Sent(string type) => filings.SelectMany(f => f.DisclosedItems).Where(i => i.ItemType == type).Select(i => i.ItemId).Distinct().ToList();
         var (narratives, files, photos) = (Sent(CaseFilings.NarrativeItem), Sent(CaseFilings.AttachmentItem), Sent(CaseFilings.PhotoItem));
@@ -343,7 +346,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         // As the packet's own copy asks: a deleted one is open to whoever may see deleted ones (D30).
         var seen = new HashSet<(string, Guid)>();
         foreach (var record in on.Select(x => x.Record).Distinct())
-            if (await AgencyRecordAccess.CanAccessOwnerAsync(db, record.OwnerType, record.OwnerId, cancellationToken))
+            if ((!incidentHidden || record.OwnerType == FilingRecordKinds.Arrest)
+                && await AgencyRecordAccess.CanAccessOwnerAsync(db, record.OwnerType, record.OwnerId, cancellationToken))
                 seen.Add(record);
         return on.GroupBy(x => x.Item).Where(g => !g.Any(x => seen.Contains(x.Record))).Select(g => g.Key).ToHashSet();
     }

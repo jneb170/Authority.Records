@@ -116,7 +116,7 @@ internal static class AttachmentServing
     /// Copies a booking photo into the filing packet's ZIP the same way. A photo's hash is recorded nowhere but in the packet, taken of its image when the packet was made.
     /// </summary>
     /// <param name="arrestId">The arrest whose photo the packet sent.</param>
-    /// <param name="reference">What the packet calls it.</param>
+    /// <param name="reference">What the packet calls it, without the arrest's number, which would stay in the log when a court order takes the arrest.</param>
     /// <param name="recordedSha256">The SHA-256 the packet says it has.</param>
     /// <param name="sizeBytes">The size the packet says it has.</param>
     public static Task CopyPhotoIntoAsync(

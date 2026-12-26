@@ -356,7 +356,8 @@ public static class FilingPacketBuilder
                     // #134: printed in the zone the arrest was entered in, with that zone's label, which may differ
                     // from the packet's zone after a change to the agency's setting.
                     RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown, dateTimePattern),
-                    arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
+                    onCase.Unplaced.Contains(arrest.Id) ? PseudonymText.Withheld
+                        : arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrestingOfficer,
                     FilingArrestLines.Numbers(arrestNumbers, state.State.ArrestTracking)),
             charges,
@@ -392,7 +393,8 @@ public static class FilingPacketBuilder
                     onCase.Unnamed.Contains(r.Record.Id) ? PseudonymText.Withheld : person is null ? "Not named" : FormatName(person),
                     person?.RecordNumber,
                     RecordTimeText(RecordTimes.Read(r.AtUtc, r.OffsetMinutes, r.TimeZoneId, r.At, zone), r.IsTimeUnknown, dateTimePattern),
-                    r.LocationId is { } place && locations.TryGetValue(place, out var at) ? Address(at) : null,
+                    onCase.Unplaced.Contains(r.Record.Id) ? PseudonymText.Withheld
+                        : r.LocationId is { } place && locations.TryGetValue(place, out var at) ? Address(at) : null,
                     r.Officer, r.Charges);
             }).ToList(),
         };
