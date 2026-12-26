@@ -53,19 +53,17 @@ internal sealed class RecordRemainderBuilder(
         switch (body.RecordType)
         {
             case AuditSubjects.Arrest:
-                var onArrest = await p.PseudonymsAsync(
-                    (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [body.RecordId], cancellationToken))[body.RecordId].Select(i => (Guid?)i), cancellationToken);
-                await ArrestAsync(body.RecordId, onArrest, cancellationToken);
-                await InvolvedAsync(InvolvementOwnerTypes.Arrest, body.RecordId, onArrest, cancellationToken);
+                var ofArrest = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [body.RecordId], cancellationToken))[body.RecordId];
+                await ArrestAsync(body.RecordId, await p.PseudonymsAsync(ofArrest.Cast<Guid?>(), cancellationToken), cancellationToken);
+                await InvolvedAsync(InvolvementOwnerTypes.Arrest, body.RecordId, ofArrest, cancellationToken);
                 break;
             case AuditSubjects.Citation:
-                var onCitation = await p.PseudonymsAsync(
-                    (await PrintPseudonyms.IncidentsOfCitationsAsync(db, [body.RecordId], cancellationToken))[body.RecordId].Select(i => (Guid?)i), cancellationToken);
                 await CitationAsync(body.RecordId, cancellationToken);
-                await InvolvedAsync(InvolvementOwnerTypes.Citation, body.RecordId, onCitation, cancellationToken);
+                await InvolvedAsync(InvolvementOwnerTypes.Citation, body.RecordId,
+                    (await PrintPseudonyms.IncidentsOfCitationsAsync(db, [body.RecordId], cancellationToken))[body.RecordId], cancellationToken);
                 break;
             case AuditSubjects.Incident:
-                await InvolvedAsync(InvolvementOwnerTypes.Incident, body.RecordId, await p.PseudonymsAsync([body.RecordId], cancellationToken), cancellationToken);
+                await InvolvedAsync(InvolvementOwnerTypes.Incident, body.RecordId, [body.RecordId], cancellationToken);
                 break;
             case AuditSubjects.Case:
                 await CaseAsync(body.RecordId, cancellationToken);
@@ -130,7 +128,8 @@ internal sealed class RecordRemainderBuilder(
     }
 
     /// <summary>The people, vehicles, property and places on a report, each with everything the report says of it.</summary>
-    private async Task InvolvedAsync(string ownerType, Guid ownerId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    /// <param name="incidents">Those whose pseudonyms it is printed under.</param>
+    private async Task InvolvedAsync(string ownerType, Guid ownerId, IReadOnlyList<Guid> incidents, CancellationToken cancellationToken)
     {
         var persons = await sender.Send(new GetReportPersonsQuery(ownerType, ownerId) { AsRecorded = true }, cancellationToken);
         var vehicles = (await sender.Send(new GetReportVehiclesQuery(ownerType, ownerId) { AsRecorded = true }, cancellationToken))?.Vehicles;
@@ -140,6 +139,9 @@ internal sealed class RecordRemainderBuilder(
             _notIncluded.Add("Vehicles and property" + NotAvailable);
             return;
         }
+        // Neither a vehicle nor an item keeps a copy of its driver or owner: they are asked about by their record, as the screens ask.
+        List<Guid?> driversAndOwners = [.. vehicles.SelectMany(v => new[] { v.DriverNameId, v.OwnerNameId }), .. property.Select(x => x.OwnerNameId)];
+        var pseudonyms = await p.PseudonymsAsync(incidents.Cast<Guid?>(), cancellationToken, asking: driversAndOwners);
         var places = await db.LocationInvolvements.AsNoTracking().Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId)
             .OrderBy(x => x.RoleId).ThenBy(x => x.SequenceNumber)
             .Select(x => new { x.LocationId, x.RoleId, x.SequenceNumber, x.InvolvedOn }).ToListAsync(cancellationToken);
@@ -175,8 +177,7 @@ internal sealed class RecordRemainderBuilder(
             ]);
         }
 
-        var people = await PeopleAsync(
-            [.. vehicles.SelectMany(v => new[] { v.DriverNameId, v.OwnerNameId }), .. property.Select(x => x.OwnerNameId)], pseudonyms, cancellationToken);
+        var people = await PeopleAsync(driversAndOwners, pseudonyms, cancellationToken);
         var label = await ReportParts.LabelsAsync(db, tenant,
         [
             .. property.Select(x => x.ValueSourceId), .. property.SelectMany(x => x.DrugLines).SelectMany(d => new Guid?[] { d.DrugTypeId, d.MeasurementId }),
@@ -262,7 +263,7 @@ internal sealed class RecordRemainderBuilder(
         }
         if (filings.Filings.Any(f => f.NamesHiddenArrest))
             _notIncluded.Add(currentUser.HasPermission(Permissions.ArrestRead) ? "The arrest of a filing" + NotAvailable : "The arrest of a filing (no permission)");
-        var pseudonyms = await p.PseudonymsAsync([detail.Summary.IncidentId], cancellationToken);
+        var pseudonyms = await p.PseudonymsAsync([detail.Summary.IncidentId], cancellationToken, asking: filings.Filings.Select(f => (Guid?)f.DefendantNameId));
         var dps = p.State.HasDpsOffenseCodeList;
         foreach (var f in filings.Filings.OrderBy(f => f.Number))
             Add(
@@ -270,7 +271,7 @@ internal sealed class RecordRemainderBuilder(
                 new($"Filing {f.Number}", f.StatusLabel),
                 // Called after the defendant, whose name the case report prints, surname first, unless that is a victim's (CaseFilingPseudonyms.CaseNumber).
                 new("Prosecutor's case number", pseudonyms.TextWithCodes(
-                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimOf(f.DefendantNameId, f.DefendantName) is null ? f.DefendantName?.Split(',')[0] : null)),
+                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimNamed(f.DefendantNameId, f.DefendantName, dateOfBirth: null) is null ? f.DefendantName?.Split(',')[0] : null)),
                 new("Arrest", ReportParts.Joined(", ", f.ArrestNum, f.ArrestedAtUtc is { } arrested ? p.Time(arrested) : null)),
                 new("Custody", f.CustodyLabel),
                 new("Drafted", By(f.DraftedAtUtc, f.DraftedByName)),
@@ -387,7 +388,7 @@ internal sealed class RecordRemainderBuilder(
                 return "Not shown";
             var called = n.NameType == NameTypes.Business ? n.LastOrBusinessName
                 : ReportParts.Joined(", ", n.LastOrBusinessName, ReportParts.Joined(" ", n.FirstName, n.MiddleName))!;
-            return pseudonyms.NameCell(id, called, n.DateOfBirth) ?? (n.IsDeleted && !seeDeleted ? "Deleted name record" : called);
+            return pseudonyms.VictimNamed(id, called, n.DateOfBirth)?.NameCell ?? (n.IsDeleted && !seeDeleted ? "Deleted name record" : called);
         };
     }
 

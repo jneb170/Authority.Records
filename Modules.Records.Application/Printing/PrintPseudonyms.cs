@@ -252,11 +252,17 @@ internal sealed class PrintPseudonyms
         // The vehicles that would say who they are: under every name record that stands for each of them, a duplicate nobody has merged too.
         var recordsOf = survivorOf.Where(x => victimPeople.Contains(x.Value)).Select(x => (x.Key, x.Value))
             .Concat(victimPeople.Select(p => (Key: p, Value: p))).DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value);
-        foreach (var (duplicate, person) in await VictimVehicles.DuplicatesAsync(db, victimPeople.Select(p => new VictimVehicles.KnownAs(p,
-                     [.. mergedNames.Where(m => m.Person == p).Select(m => ((string?)m.Last, m.First)),
-                         .. names.GetValueOrDefault(p) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Append((n.LastOrBusinessName, n.FirstName)) : []],
-                     names.GetValueOrDefault(p) is { } facts ? facts.OtherDatesOfBirth.Append(facts.DateOfBirth ?? default).Where(d => d != default).Select(d => d.Date).ToHashSet() : []))
-                     .ToList(), cancellationToken))
+        var knownAs = victimPeople.Select(p => new VictimVehicles.KnownAs(p,
+            [.. mergedNames.Where(m => m.Person == p).Select(m => ((string?)m.Last, m.First)),
+                .. names.GetValueOrDefault(p) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Append((n.LastOrBusinessName, n.FirstName)) : []],
+            names.GetValueOrDefault(p) is { } facts ? facts.OtherDatesOfBirth.Append(facts.DateOfBirth ?? default).Where(d => d != default).Select(d => d.Date).ToHashSet() : []))
+            .ToList();
+        foreach (var (duplicate, person) in await VictimVehicles.DuplicatesAsync(db, knownAs, cancellationToken))
+            recordsOf.TryAdd(duplicate, person);
+        // One corrected in the index since is still the victim's by what the report copied from it, and is shown there by the pseudonym.
+        foreach (var (duplicate, person) in VictimVehicles.DuplicatesAmong(knownAs, copies.Select(c => (c.NameId, c.Last, c.First, c.Born))
+                     .Concat(onRecords.Values.SelectMany(r => r).Select(r => r.Copy).OfType<ReleaseDecideReads.SnapshotFacts>()
+                         .Select(c => (c.SourceNameId, (string?)c.LastOrBusinessName, c.FirstName, c.DateOfBirth)))))
             recordsOf.TryAdd(duplicate, person);
         var vehiclesOf = await VictimVehicles.OfAsync(db, recordsOf, cancellationToken);
 
@@ -844,6 +850,13 @@ internal sealed class PseudonymSubstitution
                 && (born is null || v.Births.Count == 0 || v.Births.Contains(born.Value.Date)));
         }
     }
+
+    /// <summary>
+    /// As <see cref="VictimOf"/>, for a row that names the record and keeps no copy a report made of the person, but prints a name read elsewhere (in the
+    /// name index now, or in what a return kept): any name the record is known by goes, and so does the one printed.
+    /// </summary>
+    public PrintPseudonyms.Victim? VictimNamed(Guid? nameId, string? printedName, DateTime? dateOfBirth) =>
+        VictimOf(nameId) ?? VictimOf(nameId, printedName, dateOfBirth);
 
     /// <summary>No victim here.</summary>
     public bool IsNothing => _victims.Count == 0;

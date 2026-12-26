@@ -30,7 +30,7 @@ internal static class EvidencePrintRecipients
         DateTime? born = recipient is { } id
             ? await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == id).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken)
             : null;
-        var victim = recipient is null ? null : pseudonyms.VictimOf(recipient, name, born);
+        var victim = recipient is null ? null : pseudonyms.VictimNamed(recipient, name, born);
         if (areWordsHidden && !hasSealedItem)
         {
             // What was typed says a victim by the pseudonym. Of anyone else out of the printing person's sight, it is left out whole.

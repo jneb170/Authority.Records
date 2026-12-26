@@ -33,10 +33,15 @@ internal static class EvidenceRecipients
     /// <param name="items">What goes back to them: a duplicate record of a victim whom one of its reports hides from the caller is not found either.</param>
     public static async Task<EvidenceRecipient> RequireAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, IEnumerable<EvidenceItem> items, CancellationToken cancellationToken) =>
+        await FindForAsync(db, user, jurisdictionId, nameId, items, cancellationToken)
+        ?? throw new ValidationException([new ValidationFailure($"Terms.{nameof(EvidenceDispositionTerms.RecipientNameId)}", NotFoundMessage)]);
+
+    /// <summary>As <see cref="RequireAsync"/>, with null in place of the refusal.</summary>
+    public static async Task<EvidenceRecipient?> FindForAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, IEnumerable<EvidenceItem> items, CancellationToken cancellationToken) =>
         await FindAsync(db, user, jurisdictionId, nameId, cancellationToken) is { } found
             && (await ScreenPseudonyms.ReportsHidingPersonAsync(db, user, found.NameId, items.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken)).Count == 0
-        ? found
-        : throw new ValidationException([new ValidationFailure($"Terms.{nameof(EvidenceDispositionTerms.RecipientNameId)}", NotFoundMessage)]);
+        ? found : null;
 
     /// <summary>The recipient, by the record theirs was merged into, or null for one the caller cannot find.</summary>
     public static async Task<EvidenceRecipient?> FindAsync(
@@ -200,10 +205,19 @@ internal static class EvidenceRecipients
             : (person, false, (await RequestsWithUnseenAsync(db, user, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
     }
 
-    /// <summary>Records on the request's audit row that the true names of victims with a pseudonym among <paramref name="shown"/> were shown (1.27).</summary>
-    public static Task RecordShownAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken) =>
-        shown.Count == 0 ? Task.CompletedTask : ScreenPseudonyms.PeopleAsync(db, user, shown, cancellationToken);
+    /// <summary>
+    /// Records on the request's audit row that the true names of victims with a pseudonym among <paramref name="shown"/> were shown (1.27): by their own
+    /// record, or by a duplicate that a report hides from others (<see cref="IsHiddenAsync"/>).
+    /// </summary>
+    public static async Task RecordShownAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken)
+    {
+        if (shown.Count == 0)
+            return;
+        var victims = await ScreenPseudonyms.PeopleAsync(db, user, shown, cancellationToken);
+        foreach (var nameId in shown.Where(id => !victims.ContainsKey(id)))
+            await ScreenPseudonyms.RecordPersonShownAsync(db, user, nameId, await ReportsGivenBackAsync(db, nameId, cancellationToken), cancellationToken);
+    }
 
     /// <summary>
     /// The record each of <paramref name="nameIds"/> was merged into, at the end of the chain, or itself. Read past the caller's sight, to decide
@@ -273,6 +287,13 @@ internal static class EvidenceRecipients
     {
         if (await ScreenPseudonyms.ForNameAsync(db, user, nameId, cancellationToken) is { Hide: true })
             return true;
+        return (await ScreenPseudonyms.ReportsHidingPersonAsync(db, user, nameId, await ReportsGivenBackAsync(db, nameId, cancellationToken), cancellationToken)).Count > 0;
+    }
+
+    /// <summary>The reports the items came from that a request of the agency gives, or in an earlier version gave, back to this name record.</summary>
+    private static async Task<IReadOnlyList<(string OwnerType, Guid OwnerId)>> ReportsGivenBackAsync(
+        IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+    {
         var agencyId = db.Access.AgencyId;
         var given = db.EvidenceDispositionRequests
             .Where(r => r.AgencyId == agencyId && (r.RecipientNameId == nameId || r.TermsVersions.Any(t => t.RecipientNameId == nameId)))
@@ -280,7 +301,7 @@ internal static class EvidenceRecipients
         var reports = await db.EvidenceItems.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && given.Contains(i.Id))
             .Select(i => new { i.OwnerType, i.OwnerId }).Distinct().ToListAsync(cancellationToken);
-        return (await ScreenPseudonyms.ReportsHidingPersonAsync(db, user, nameId, reports.Select(r => (r.OwnerType, r.OwnerId)), cancellationToken)).Count > 0;
+        return reports.Select(r => (r.OwnerType, r.OwnerId)).ToList();
     }
 
     /// <summary>As the name index lists them: last name first.</summary>

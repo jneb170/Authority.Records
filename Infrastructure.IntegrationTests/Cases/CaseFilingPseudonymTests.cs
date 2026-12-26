@@ -327,6 +327,16 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
             () => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, from, target, "Wrong person.")))).Message;
         Assert.Equal(await RefusedAsync(s.SuspectNameId), await RefusedAsync(duplicate));
 
+        // On paper too, whoever prints it.
+        var number = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        foreach (var permissions in new[] { NonHolder, Holder })
+        {
+            ActWith(permissions);
+            var text = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintCaseReportCommand(IncidentRecordNumber: number))));
+            Assert.Contains("A.B. (pseudonym)", text);
+            Assert.DoesNotContain(last, text, StringComparison.OrdinalIgnoreCase);
+        }
+
         // One who may see the name still does, as the record has it now, with the pseudonym beside it.
         ActWith(Holder);
         var seen = (await FilingsAsync(s)).Filings[0];

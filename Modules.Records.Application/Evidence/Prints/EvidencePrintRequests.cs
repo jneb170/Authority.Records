@@ -590,7 +590,7 @@ public sealed class PrintEvidenceReceiptHandler(
         if (request.RecipientNameId is { } recipientId)
         {
             born = await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == recipientId).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken);
-            if (pseudonyms.VictimOf(recipientId, release.RecipientName, born) is { } victim)
+            if (pseudonyms.VictimNamed(recipientId, release.RecipientName, born) is { } victim)
                 return new Return(victim.NameCell, null, orderSaid, conditionSaid, born, pseudonyms);
         }
         return new Return(EvidencePrintRules.OneLine(release.RecipientName!), takerSaid, orderSaid, conditionSaid, born,

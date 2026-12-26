@@ -80,10 +80,29 @@ internal sealed partial class ScreenPseudonyms
         return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
     }
 
+    /// <summary>
+    /// Records on the request's audit row that this caller was shown the true name of the person <paramref name="nameId"/> names, where one of
+    /// <paramref name="reports"/> has them as a victim with a pseudonym and hides it from others (<see cref="ReportsHidingPersonAsync"/>).
+    /// </summary>
+    public static async Task RecordPersonShownAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
+    {
+        if (!user.HasPermission(Permissions.RecordsPseudonym))
+            return;
+        foreach (var (_, screen) in await ScreensAsync(db, user, reports, cancellationToken, asking: [nameId]))
+            _ = screen.Person(nameId);
+    }
+
     /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>
     private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> HidingScreensAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken,
-        IEnumerable<Guid?>? asking = null)
+        IEnumerable<Guid?>? asking = null) =>
+        (await ScreensAsync(db, user, reports, cancellationToken, asking)).Where(r => !r.Screen.SeesTrueName).ToList();
+
+    /// <summary>What each of <paramref name="reports"/> is shown under; none where the agency's screens show no pseudonym in force on any of them.</summary>
+    private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> ScreensAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken,
+        IEnumerable<Guid?>? asking)
     {
         var asked = reports.Distinct().ToList();
         if (asked.Count == 0)
@@ -96,7 +115,7 @@ internal sealed partial class ScreenPseudonyms
                 ? arrests[report.OwnerId].Cast<Guid?>().ToList()
                 : await IncidentsOfAsync(db, report.OwnerType, report.OwnerId, cancellationToken);
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken, asking);
-        return screens.IsEmpty ? [] : incidentsOf.Select(r => (Report: r.Key, Screen: screens.For(r.Value))).Where(r => !r.Screen.SeesTrueName).ToList();
+        return screens.IsEmpty ? [] : incidentsOf.Select(r => (Report: r.Key, Screen: screens.For(r.Value))).ToList();
     }
 
     /// <summary>

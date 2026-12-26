@@ -228,6 +228,13 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
         ActWith(NonHolder);
         Assert.Equal((true, null), await OwnerAsync(report));
         Assert.Equal((0, 2), await PointingAsync(report.Duplicate));
+
+        // Nor is the vehicle they drove identified beside the pseudonym, as none of the victim's is: its own page can name them.
+        ActWith(Holder);
+        await VehicleAsync(report, report.Duplicate, null);
+        ActWith(NonHolder);
+        var vehicle = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
+        Assert.Equal((true, "A.B.", true, (Guid?)null), (vehicle.DriverWithheld, vehicle.DriverPseudonym, vehicle.VehicleWithheld, vehicle.VehicleId));
     }
 
     [Fact]
