@@ -101,7 +101,7 @@ public class UnlockModel(
                 ModelState.AddModelError(CodeField, "Enter the code from your authenticator app, or a recovery code.");
                 break;
             case ReauthenticationOutcome.Refused:
-                ModelState.AddModelError(string.Empty, "That password or code was not accepted.");
+                ModelState.AddModelError(string.Empty, SecondFactorCodes.ReauthenticationRefused(Input.Code));
                 break;
             case ReauthenticationOutcome.CannotUnlock:
                 logger.LogInformation("A session that could not be unlocked was shown the way to sign in again.");

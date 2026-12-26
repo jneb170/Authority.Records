@@ -321,7 +321,7 @@ public static class AuthApiEndpoints
             ReauthenticationOutcome.CodeRequired => ValidationProblem(nameof(ReauthenticateRequest.Code),
                 "Enter the code from your authenticator app, or a recovery code."),
             ReauthenticationOutcome.Refused => ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode,
-                "Not accepted", "That password or code was not accepted."),
+                "Not accepted", SecondFactorCodes.ReauthenticationRefused(request.Code)),
             ReauthenticationOutcome.CannotUnlock => ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.ForbiddenCode,
                 "Sign in again", "This session cannot be unlocked. Sign out and sign in again."),
             _ => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
@@ -457,5 +457,5 @@ public static class AuthApiEndpoints
 
     private static IResult CodeRejected(bool recovery) =>
         ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Code not accepted",
-            recovery ? "That recovery code is not valid." : "That code is not valid. Codes change every 30 seconds.");
+            recovery ? "That recovery code is not valid." : SecondFactorCodes.AuthenticatorRefused);
 }

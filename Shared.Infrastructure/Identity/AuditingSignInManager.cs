@@ -206,7 +206,7 @@ public sealed class AuditingSignInManager(
         try
         {
             return await SecondStepAsync("TwoFactorRecoveryCodeSignIn", "the recovery code was wrong",
-                () => base.TwoFactorRecoveryCodeSignInAsync(recoveryCode));
+                () => RecoveryCodeSignInAsync(user, recoveryCode));
         }
         catch (AuditUnavailableException) when (user is not null)
         {
@@ -223,6 +223,27 @@ public sealed class AuditingSignInManager(
             }
             throw;
         }
+    }
+
+    /// <summary>
+    /// Identity's recovery-code sign-in, with what its authenticator sign-in does and it does not (roadmap 1.5 PR 5a, D12; CJIS
+    /// AC-7): an account locked out, or deactivated since its password was accepted, is refused before the code is looked at,
+    /// and a wrong code counts toward the lockout.
+    /// </summary>
+    private async Task<SignInResult> RecoveryCodeSignInAsync(ApplicationUser? user, string recoveryCode)
+    {
+        if (user is null)
+            return await base.TwoFactorRecoveryCodeSignInAsync(recoveryCode);
+
+        if (await PreSignInCheck(user) is { } refused)
+            return refused;
+
+        var result = await base.TwoFactorRecoveryCodeSignInAsync(recoveryCode);
+        if (result.Succeeded || !UserManager.SupportsUserLockout)
+            return result;
+
+        await UserManager.AccessFailedAsync(user);
+        return await UserManager.IsLockedOutAsync(user) ? await LockedOut(user) : result;
     }
 
     /// <summary>Puts a recovery code back among the account's unused ones (Identity keeps them as one token).</summary>
@@ -560,6 +581,7 @@ public sealed class AuditingSignInManager(
         if (code is not null)
         {
             var authenticator = SecondFactorCodes.IsAuthenticatorCode(code);
+            using var check = RecordsAuthenticatorTokenProvider.Watch();
             var accepted = authenticator
                 ? await UserManager.VerifyTwoFactorTokenAsync(user, Options.Tokens.AuthenticatorTokenProvider, SecondFactorCodes.Authenticator(code))
                 : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(user, SecondFactorCodes.Recovery(code))).Succeeded;
@@ -570,7 +592,7 @@ public sealed class AuditingSignInManager(
                 var lockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
                 var refused = lockedOut ? SignInResult.LockedOut : SignInResult.Failed;
                 await RecordReauthenticationRefusalAsync(session, refused, wasLockedOut: false, purpose,
-                    authenticator ? "the authenticator code was wrong" : "the recovery code was wrong", secondStep: true);
+                    authenticator ? WhyRefused(check, "the authenticator code was wrong") : "the recovery code was wrong", secondStep: true);
                 return refused;
             }
 
@@ -664,6 +686,7 @@ public sealed class AuditingSignInManager(
     {
         var user = await GetTwoFactorAuthenticationUserAsync();
         var wasLockedOut = user is not null && UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+        using var check = RecordsAuthenticatorTokenProvider.Watch();
         var result = await signIn();
         if (result.Succeeded)
             return result;
@@ -675,10 +698,20 @@ public sealed class AuditingSignInManager(
         }
         else
         {
-            await RecordRefusalAsync(user, result, wasLockedOut, step, wrong);
+            await RecordRefusalAsync(user, result, wasLockedOut, step, WhyRefused(check, wrong));
         }
         return result;
     }
+
+    /// <summary>
+    /// What a refused second step's row says of the code (roadmap 1.5 PR 5a): a right code used before is told apart from a
+    /// wrong one, since somebody else may have seen it. The person is told the same for both.
+    /// </summary>
+    private static string WhyRefused(RecordsAuthenticatorTokenProvider.CodeCheck check, string wrong) =>
+        check.AlreadyUsed ? "the authenticator code, or a later one, had already been used"
+        // Accepted, and so spent, but another request changed the account before this sign-in was done with it.
+        : check.Accepted ? "the code was right, but the account changed while it was checked"
+        : wrong;
 
     private Task RecordRefusalAsync(ApplicationUser user, SignInResult result, bool wasLockedOut, string step, string wrong)
     {

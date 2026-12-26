@@ -73,6 +73,22 @@ public sealed class AuditingUserManager(
     }
 
     /// <summary>
+    /// A new authenticator key's codes were never used, so the last step used goes with the key it was a code of (roadmap 1.5
+    /// PR 5a, <see cref="RecordsAuthenticatorTokenProvider"/>): the new app's first code works at once, and an administrator's
+    /// reset is a way back for an account whose stored step is ahead of the server's clock. After the save, and only the step
+    /// read before it, so no code is ever accepted twice.
+    /// </summary>
+    public override async Task<IdentityResult> ResetAuthenticatorKeyAsync(ApplicationUser user)
+    {
+        var accounts = services.GetRequiredService<AuthDbContext>();
+        var before = await RecordsAuthenticatorTokenProvider.LastStepAsync(accounts, user.Id);
+        var result = await base.ResetAuthenticatorKeyAsync(user);
+        if (result.Succeeded && before is { } step)
+            await RecordsAuthenticatorTokenProvider.ForgetStepAsync(accounts, user.Id, step);
+        return result;
+    }
+
+    /// <summary>
     /// Records a user's own change refused before it reached Identity (roadmap 1.5 PR 6b-1, <c>OwnPasswordChange</c>: a demo
     /// account, or the current password given as the new one) as the <see cref="AccountActions.PasswordChangeFailed"/> row
     /// Identity's own refusals get, with <paramref name="code"/> as its error.

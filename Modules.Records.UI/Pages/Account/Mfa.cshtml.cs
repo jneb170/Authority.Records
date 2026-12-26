@@ -96,7 +96,7 @@ public class MfaModel : PageModel
             user, _userManager.Options.Tokens.AuthenticatorTokenProvider, code);
         if (!valid)
         {
-            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Code)}", "That code is not valid. Check the time on your device and try the current code.");
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Code)}", SecondFactorCodes.AuthenticatorRefused);
             Input.Code = string.Empty;
             await LoadAsync(user);
             return Page();

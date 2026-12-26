@@ -89,7 +89,7 @@ public class LoginMfaModel : PageModel
             return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
         }
 
-        ModelState.AddModelError(string.Empty, UseRecoveryCode ? "That recovery code is not valid." : "That code is not valid. Codes change every 30 seconds.");
+        ModelState.AddModelError(string.Empty, UseRecoveryCode ? "That recovery code is not valid." : SecondFactorCodes.AuthenticatorRefused);
         Input.Code = string.Empty;
         return Page();
     }
