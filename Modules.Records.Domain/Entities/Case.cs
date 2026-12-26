@@ -772,8 +772,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>
     /// Sends a draft filing to the prosecutor with its first disclosure: the narratives, activity
     /// entries and files in <paramref name="items"/>, as they are now. <paramref name="certified"/> is the
-    /// filing officer's statement that everything required to be disclosed has been (Texas CCP art.
-    /// 2A.209). The case moves to "Pending: prosecution" unless it is already there.
+    /// filing officer's statement that everything required to be disclosed has been, but for what the packet
+    /// says is not in it (Texas CCP art. 2A.209). The case moves to "Pending: prosecution" unless it is already there.
     /// </summary>
     /// <param name="checklistBlocks">The agency's checklist mode is "Block": every item must be answered first.</param>
     /// <returns>The disclosure, whose number the caller uses to store the packet as sent.</returns>
@@ -876,7 +876,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!certified)
             throw new DomainException(
                 "case.filing.certify",
-                "Confirm that everything required to be disclosed is being given to the prosecutor.");
+                "Confirm the statement of what is given to the prosecutor.");
     }
 
     private static void EnsureNoOpenFilings(int openFilingCount, string action)

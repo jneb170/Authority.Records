@@ -30,7 +30,7 @@ public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseTo
     {
         RuleFor(x => x.FilingId).NotEmpty();
         RuleFor(x => x.Certified).Equal(true)
-            .WithMessage("Confirm that everything required to be disclosed is being given to the prosecutor.");
+            .WithMessage("Confirm the statement of what is given to the prosecutor.");
     }
 }
 

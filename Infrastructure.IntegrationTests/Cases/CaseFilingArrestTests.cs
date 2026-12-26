@@ -69,10 +69,10 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
 
     private async Task<CaseFilingDto> FilingAsync(Setup s, Guid filingId) => (await FilingsAsync(s)).Filings.Single(f => f.Id == filingId);
 
-    /// <summary>Puts the suspect's arrest on a second report too, whose victim, Vera Hiddenvale, has a pseudonym there.</summary>
-    private async Task<(Guid IncidentId, Guid PseudonymId)> OnAnotherReportAsync(Setup s, bool withPseudonym = true)
+    /// <summary>Puts the suspect's arrest on a second report too, whose victim, Vera Hiddenvale unless they are called something else, has a pseudonym there.</summary>
+    private async Task<(Guid IncidentId, Guid PseudonymId)> OnAnotherReportAsync(Setup s, bool withPseudonym = true, string last = "Hiddenvale")
     {
-        var (incidentId, involvement) = await ReportWithVictimAsync("Hiddenvale");
+        var (incidentId, involvement) = await ReportWithVictimAsync(last);
         await using (var db = CreateDb())
         {
             db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, s.ArrestId, UserA));
@@ -323,6 +323,90 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal("Suspectson followed Vera Hiddenvale home.", whole.Packet.Narratives[1].Content);
         Assert.Equal([$"{Number}-ARR-A1.jpg"], whole.Files.Keys);
         Assert.DoesNotContain(FilingPacketArrests.ReplacedNotice, whole.Packet.Notices);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Whoever_the_packet_names_keeps_their_name_beside_somebody_protected_elsewhere_who_shares_a_word_of_it(bool recordedSince)
+    {
+        var s = await CaseAsync();
+        // One shares the defendant's surname, the other that of this case's own victim, who is not on their report.
+        var suspects = await OnAnotherReportAsync(s, withPseudonym: !recordedSince, "Suspectson");
+        var victims = await OnAnotherReportAsync(s, withPseudonym: !recordedSince, "Pseudovictim");
+        await NarrativeAsync(s.ArrestId, "Probable cause for Suspectson",
+            "Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to Vera Suspectson, and Dale hid. Ms. Pseudovictim saw Suspectson, Vera leave.");
+        var filingId = await FileAsync(s);
+        if (recordedSince)
+        {
+            await PseudonymOnAsync(suspects.PseudonymId);
+            await PseudonymOnAsync(victims.PseudonymId);
+            ActWith(NonHolder);
+        }
+
+        // The defendant's surname and first name stay alone too; another's surname, alone, can be either person's.
+        var narrative = (await PacketAsync(filingId)).Narratives[1];
+        var theirs = recordedSince ? "[V.H.]" : "[Withheld]";
+        Assert.Equal("Probable cause for Suspectson", narrative.Title);
+        Assert.Equal($"Alma Pseudovictim pointed out Dale Suspectson. Suspectson ran to {theirs}, and Dale hid. Ms. [Withheld] saw {theirs} leave.", narrative.Content);
+    }
+
+    [Fact]
+    public async Task A_narrative_sent_with_details_replaced_is_not_offered_again_for_somebody_protected_since_but_is_once_it_says_more()
+    {
+        var s = await CaseAsync();
+        var (_, first) = await OnAnotherReportAsync(s);
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: false, "Quietwater");
+        var id = await NarrativeAsync(s.ArrestId, "Quietwater and the pry bar", "Suspectson followed Hiddenvale, then Quietwater.");
+        var filingId = await FileAsync(s);
+        await NothingWaitsAsync();
+
+        // To offer it again would send a second text that differs by one name, and so say whose.
+        await PseudonymOnAsync(involvement);
+        await NothingWaitsAsync();
+
+        await ChangeAsync("Suspectson followed Hiddenvale home, then Quietwater.");
+        await DiscloseAsync(filingId);
+        var changed = Assert.Single((await PacketAsync(filingId, 2)).Narratives);
+        Assert.Equal(("[Withheld] and the pry bar", "Suspectson followed [Withheld] home, then [Withheld].", "Changed since disclosure 1"),
+            (changed.Title, changed.Content, changed.ChangeNote));
+        await NothingWaitsAsync();
+
+        await WithdrawAsync(first);
+        await DiscloseAsync(filingId);
+        Assert.Equal("Suspectson followed Hiddenvale home, then [Withheld].", Assert.Single((await PacketAsync(filingId, 3)).Narratives).Content);
+
+        async Task NothingWaitsAsync()
+        {
+            Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+        }
+        async Task ChangeAsync(string content)
+        {
+            await using var db = CreateDb();
+            await db.Narratives.Where(n => n.Id == id).ExecuteUpdateAsync(u => u.SetProperty(n => n.Content, content));
+        }
+    }
+
+    [Fact]
+    public async Task A_later_disclosure_does_not_say_it_leaves_out_what_the_prosecutor_was_sent_before_somebody_was_protected()
+    {
+        var s = await CaseAsync();
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: false);
+        await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson followed Vera Hiddenvale home.");
+        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
+        var filingId = await FileAsync(s);
+        await PseudonymOnAsync(involvement);
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
+
+        Assert.Empty((await FilingAsync(s, filingId)).NotSent);
+        await DiscloseAsync(filingId);
+        Assert.Equal([OnEveryCover], (await PacketAsync(filingId, 2)).Notices.Where(n => n.Contains("not in this packet", StringComparison.OrdinalIgnoreCase) || n.Contains("[Withheld]", StringComparison.Ordinal)));
+
+        // A file added since stays behind, and is told of; so is a narrative's new detail.
+        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Property sheet", 6_000);
+        await NarrativeAsync(s.ArrestId, "Second statement", "Vera Hiddenvale called.");
+        Assert.Equal([$"1 file of arrest {Number}", $"the details marked [Withheld] in the narratives of arrest {Number}"], (await FilingAsync(s, filingId)).NotSent);
     }
 
     [Theory]

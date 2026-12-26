@@ -161,7 +161,7 @@ export function FilingsSection({
     <Section
       id="filing"
       title="Prosecutor filing"
-      lead="Everything on the case goes to the prosecutor with a filing; what is written or struck later is disclosed from here."
+      lead="A filing sends the prosecutor the report, the case and the defendant's arrests, but for what its form lists as not in the packet. What is written or struck later is disclosed from here."
     >
       {doneView}
       {discardProblem !== undefined && (

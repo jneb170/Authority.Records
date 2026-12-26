@@ -273,7 +273,7 @@ public static class FilingPacketBuilder
         var narratives = items.Narratives
             .Select(n => new FilingPacketNarrative(
                 n.RecordNumber,
-                string.IsNullOrWhiteSpace(n.Title) ? "Narrative" : n.Title,
+                n.PacketTitle,
                 UserName(n.AuthorUserId),
                 Local(n.WrittenAtUtc),
                 n.LastChangedAtUtc is { } changed ? Local(changed) : null,

@@ -40,7 +40,7 @@ public sealed class FileCaseValidator : AbstractValidator<FileCaseCommand>
         RuleFor(x => x.FilingId).NotEmpty();
         RuleFor(x => x.Method).Must(CaseFilings.IsMethod).WithMessage("Say how the case was sent to the prosecutor.");
         RuleFor(x => x.Certified).Equal(true)
-            .WithMessage("Confirm that everything required to be disclosed is being given to the prosecutor.");
+            .WithMessage("Confirm the statement of what is given to the prosecutor.");
         RuleFor(x => x.ProsecutorCaseNumber).MaximumLength(CaseFiling.MaxCaseNumberLength);
     }
 }

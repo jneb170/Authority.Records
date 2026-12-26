@@ -269,14 +269,20 @@ internal sealed partial class CourtOrderRemoval(
     {
         if (order.Again)
             return; // as the filings
+        foreach (var line in await PacketsOfArrestsAsync(cancellationToken))
+            Refuse(line, PacketStays);
+    }
+
+    /// <summary>The lines whose arrest, or a file that goes with it, a packet that stays holds something of (<see cref="RefusePacketsOfArrestsAsync"/>).</summary>
+    private async Task<IReadOnlyList<Guid>> PacketsOfArrestsAsync(CancellationToken cancellationToken)
+    {
         var files = _taken.Ids(AttachmentStore).ToDictionary(id => id, id => _taken.LineOf(AttachmentStore, id));
         var arrests = _taken.Ids("Arrests").Select(id => (Id: id, Line: _taken.LineOf("Arrests", id)))
             .Concat(OfAnother("Arrests").Select(i => (Id: i.Record, Line: i.Line.Id))).ToDictionary(a => a.Id, a => a.Line);
         var stored = _tables["CaseFilingPackets"];
         var naming = await _tables.SearchAsync(stored, stored.Column(nameof(CaseFilingPacket.Content)), null, arrests.Keys, cancellationToken);
-        foreach (var line in (await PacketsListingAsync(files, cancellationToken)).Concat(naming.Select(p => (p.Id, Line: arrests[p.Names])))
-                     .Where(p => !_taken.Has(stored.Name, p.Id)).Select(p => p.Line).Distinct())
-            Refuse(line, PacketStays);
+        return (await PacketsListingAsync(files, cancellationToken)).Concat(naming.Select(p => (p.Id, Line: arrests[p.Names])))
+            .Where(p => !_taken.Has(stored.Name, p.Id)).Select(p => p.Line).Distinct().ToList();
     }
 
     /// <summary>
@@ -630,7 +636,8 @@ internal sealed partial class CourtOrderRemoval(
         if ((reported && await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
             || await CourtOrderGather.NamedInContentAsync(db, _tables, _taken, order.AgencyId, cancellationToken)
             || await IsPersonThereAsync(cancellationToken)
-            || await WasSomethingSaidAsync(cancellationToken))
+            || await WasSomethingSaidAsync(cancellationToken)
+            || (!order.Again && (await PacketsOfArrestsAsync(cancellationToken)).Count > 0))
             throw Moved();
     }
 

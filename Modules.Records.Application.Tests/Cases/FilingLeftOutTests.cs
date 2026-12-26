@@ -44,4 +44,40 @@ public sealed class FilingLeftOutTests
             + "the details marked [Withheld] in the narratives of arrests 26-1, 26-4; narratives and files on a record that I cannot read",
             leftOut.Except(["26-1", "26-4"], ["Lab report", "Body-worn video"]));
     }
+
+    [Fact]
+    public void TheForms_SayTheSameNeverSent()
+    {
+        var forms = File.ReadAllText(Path.Combine(RepositoryRoot(), "web", "src", "features", "cases", "filingFiles.ts"));
+        Assert.Contains($"'{FilingLeftOut.NeverSent}'", forms, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Arrest 26-1 has 2 files of its own.", "Arrest [not shown] has 2 files of its own.")]
+    [InlineData("1 file of arrest 26-1; 1 file of arrest 26-10", "1 file of arrest [not shown]; 1 file of arrest 26-10")]
+    [InlineData("the narratives of arrests 26\n7, 26-1.", "the narratives of arrests 26\n7, [not shown].")]
+    [InlineData("filing 26-1 of the case", "filing 26-1 of the case")]
+    public void ACopyWithoutAnArrest_DoesNotSayItsNumber(string sentence, string shown) =>
+        Assert.Equal(shown, FilingPacketArrests.WithoutNumbers(sentence, ["26-1"]));
+
+    [Theory]
+    [InlineData("Told by [Withheld].", "Told by Vera.", true)]
+    [InlineData("[Withheld] and [Withheld] left", "Vera and Una and Ida left", true)]
+    [InlineData("Told by [Withheld].", "Told by [Withheld].", true)]
+    [InlineData("Told by Vera.", "Told by Vera.", true)]
+    [InlineData("Told by Vera.", "Told by [Withheld].", false)]
+    [InlineData("Told by [Withheld].", "Told of Vera.", false)]
+    [InlineData("Told by [Withheld] twice.", "Told by Vera.", false)]
+    [InlineData("ab[Withheld]ba", "aba", false)]
+    [InlineData("a[Withheld]b[Withheld]b", "a1b", false)]
+    public void ATextWithDetailsReplaced_FitsWhatItWasMadeFrom(string replaced, string text, bool fits) =>
+        Assert.Equal(fits, FilingArrests.Fills(replaced, text));
+
+    private static string RepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
 }

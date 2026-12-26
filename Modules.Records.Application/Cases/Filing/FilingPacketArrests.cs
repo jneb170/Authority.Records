@@ -69,11 +69,18 @@ internal static class FilingPacketArrests
 
     /// <summary>
     /// A sentence of <see cref="FilingLeftOut"/> without the numbers of the arrests: "1 file of arrest 26-000123". It says a number after the word
-    /// "arrest" alone, or in a list after "arrests", so no other number in the sentence is taken for one.
+    /// "arrest" alone, or in a list after "arrests", so no other number in the sentence is taken for one. A number is whatever the agency typed, a line
+    /// break included.
     /// </summary>
-    private static string WithoutNumbers(string text, IReadOnlyList<string> numbers) => numbers.Count == 0 ? text : Regex.Replace(
-        text, $@"(?<=\barrests? (?:.*, )?)(?:{string.Join("|", numbers.OrderByDescending(n => n.Length).Select(Regex.Escape))})(?![\w-])", NotShown,
-        RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    internal static string WithoutNumbers(string text, IReadOnlyList<string> numbers)
+    {
+        if (numbers.Count == 0)
+            return text;
+        var number = $@"(?:{string.Join("|", numbers.OrderByDescending(n => n.Length).Select(Regex.Escape))})(?![\w-])";
+        // What stands before is looked at only where a number is: from everywhere in a long text it would take too long.
+        return Regex.Replace(text, $@"(?={number})(?<=\b[Aa]rrests? (?:.*, )?){number}", NotShown,
+            RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+    }
 
     private const string NotShown = "[not shown]";
 
@@ -89,7 +96,8 @@ internal static class FilingPacketArrests
         IReadOnlyList<Guid?> IncidentsOf(FilingPacketNarrative n) =>
             [.. ofArrests[n.Arrest!.Id].Cast<Guid?>(), .. n.Id is { } id ? ofNarratives.GetValueOrDefault(id, []) : []];
         var screens = await ScreenPseudonyms.LoadAsync(
-            db, user, onArrests.SelectMany(IncidentsOf).Append(caseRecord.IncidentId), cancellationToken, asking: [filing.DefendantNameId]);
+            db, user, onArrests.SelectMany(IncidentsOf).Append(caseRecord.IncidentId), cancellationToken,
+            asking: await FilingArrests.NamedInPacketsAsync(db, caseRecord.IncidentId, [filing.DefendantNameId], cancellationToken));
         if (screens.IsEmpty)
             return packet;
 

@@ -584,8 +584,8 @@ public sealed class CaseFilingChecklistAnswer
 
 /// <summary>
 /// One sending of material to the prosecutor on a filing: number 1 goes with the filing, later ones
-/// are supplemental. The officer who sent it certified that everything required to be disclosed
-/// was. What was in it is <see cref="CaseFiling.DisclosedItems"/> with this number, and the packet
+/// are supplemental. The officer who sent the first certified that everything required to be disclosed
+/// was, but for what its packet says is not in it. What was in it is <see cref="CaseFiling.DisclosedItems"/> with this number, and the packet
 /// as sent is a <see cref="CaseFilingPacket"/>.
 /// </summary>
 public sealed class CaseFilingDisclosure

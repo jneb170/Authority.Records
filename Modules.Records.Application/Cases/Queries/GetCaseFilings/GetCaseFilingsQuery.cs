@@ -287,8 +287,9 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 undisclosed,
                 sending.Count,
                 sending.Files.Count(x => withholding.Withholds(x.File)),
-                // The checklist is the first filing's: a later disclosure can be the very thing that was to follow.
-                leftOut.Phrases(sending.ArrestsWithDetailsReplaced, f.IsDraft ? FilingLeftOut.ToFollow(f) : []),
+                // As the packet it would make now says it: a later disclosure tells of details replaced only in what it sends, and can itself be the very
+                // thing the first filing's checklist marked to follow.
+                leftOut.Phrases((items ?? sending).ArrestsWithDetailsReplaced, f.IsDraft ? FilingLeftOut.ToFollow(f) : []),
                 hiddenArrest)
             {
                 Pseudonym = defendant?.PseudonymShown,

@@ -87,7 +87,8 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketArrestFiles> Arre
 /// names: a protected victim's name goes only with their own case): their details in a narrative or its title become <see cref="PseudonymText.Withheld"/>,
 /// whoever files and whether or not the agency's screens show pseudonyms, as on a print; and since no code can read a name in a scan or a photo, and an
 /// arrest's file cannot be cleared (D13), its files stay behind. Somebody protected on this case's own report keeps their name, as in the
-/// rest of its packet (his ruling of 6 December 2026), and so does the defendant.
+/// rest of its packet (his ruling of 6 December 2026), and so does the defendant. Whoever else the packet names keeps their whole name beside a
+/// protected person who shares their surname, and the defendant the surname alone too (<see cref="PseudonymSubstitution.Beside"/>).
 /// </para>
 /// <para>
 /// Of an arrest a court sealed, or that is held for a court order, nothing goes, and nothing is told beside it to its custodian either (3.3 D25): only a filing that
@@ -96,14 +97,19 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketArrestFiles> Arre
 /// </remarks>
 internal sealed class FilingArrests
 {
-    public static readonly FilingArrests None = new(Guid.Empty, [], PrintPseudonyms.None);
+    private static readonly IReadOnlyDictionary<(Guid, int, Guid), (string, string)> NothingSent = new Dictionary<(Guid, int, Guid), (string, string)>();
+
+    public static readonly FilingArrests None = new(Guid.Empty, [], PrintPseudonyms.None, NothingSent);
 
     private readonly Guid _incidentId;
     private readonly IReadOnlyList<OnArrest> _arrests;
     private readonly PrintPseudonyms _pseudonyms;
+    private readonly IReadOnlyDictionary<(Guid FilingId, int Disclosure, Guid NarrativeId), (string Title, string Content)> _sent;
 
-    private FilingArrests(Guid incidentId, IReadOnlyList<OnArrest> arrests, PrintPseudonyms pseudonyms) =>
-        (_incidentId, _arrests, _pseudonyms) = (incidentId, arrests, pseudonyms);
+    /// <param name="sent">Narratives as a packet sent them, where that is not how they would go now (<see cref="WithSentAsync"/>).</param>
+    private FilingArrests(Guid incidentId, IReadOnlyList<OnArrest> arrests, PrintPseudonyms pseudonyms,
+        IReadOnlyDictionary<(Guid, int, Guid), (string, string)> sent) =>
+        (_incidentId, _arrests, _pseudonyms, _sent) = (incidentId, arrests, pseudonyms, sent);
 
     /// <param name="IsOnReport">Linked to the case's incident, so it speaks for its person on a filing that does not name it.</param>
     /// <param name="IsSeen">The reader may open it. Of one they may not, only whether it has anything is known here.</param>
@@ -118,7 +124,10 @@ internal sealed class FilingArrests
         IReadOnlyList<(DisclosableNarrative Narrative, IReadOnlyList<Guid?> Incidents)> Narratives, IReadOnlyList<Attachment> Files,
         IReadOnlyList<Guid> UnreadNarratives, bool HasUnreadFiles);
 
-    /// <summary>What <paramref name="filing"/> sends of its arrests, and what it leaves out.</summary>
+    /// <summary>
+    /// What <paramref name="filing"/> sends of its arrests, and what it leaves out: nothing that its prosecutor was sent before, as it is now, by a filing
+    /// made when nobody was protected yet or the arrest was not closed.
+    /// </summary>
     public (IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableAttachment> Files, FilingLeftOut LeftOut) For(CaseFiling filing)
     {
         var narratives = new List<DisclosableNarrative>();
@@ -149,33 +158,91 @@ internal sealed class FilingArrests
                 if (narratives.All(n => n.Id != narrative.Id))
                     narratives.Add(Shown(narrative, incidents, filing) with { Arrest = a.Arrest });
             if (a.Files.Count > 0 && _pseudonyms.ForFiling(a.Incidents, _incidentId, filing.DefendantNameId).IsNothing)
-                files.AddRange(a.Files.Select(f => new DisclosableAttachment(f, CaseDisclosableItems.AttachmentFingerprint(f)) { Arrest = a.Arrest }));
-            else if (a.Files.Count > 0)
-                leftOut.Add(new FilingPacketArrestFiles(a.Arrest.Id, a.Arrest.Number, a.Files.Count));
+                files.AddRange(a.Files.Select(f => FileOf(a, f)));
+            else if (NotSent(a) is > 0 and var kept)
+                leftOut.Add(new FilingPacketArrestFiles(a.Arrest.Id, a.Arrest.Number, kept));
         }
+        int NotSent(OnArrest a) => a.Files.Count(f => !FileOf(a, f).IsSentOn(filing));
         // A narrative that goes with another arrest is not left out.
         bool Goes(Guid narrativeId) => narratives.Exists(n => n.Id == narrativeId);
         if (namedButClosed is { } closed)
         {
-            var kept = closed.Narratives.Count(n => !Goes(n.Narrative.Id));
-            if (kept + closed.Files.Count > 0)
-                leftOut.Add(new FilingPacketArrestFiles(closed.Arrest.Id, closed.Arrest.Number, closed.Files.Count, kept));
+            var (kept, keptFiles) = (closed.Narratives.Count(n => !Goes(n.Narrative.Id) && !Shown(n.Narrative, n.Incidents, filing).IsSentOn(filing)), NotSent(closed));
+            if (kept + keptFiles > 0)
+                leftOut.Add(new FilingPacketArrestFiles(closed.Arrest.Id, closed.Arrest.Number, keptFiles, kept));
         }
         var hasUnread = unread.Exists(a => a.HasUnreadFiles || a.UnreadNarratives.Any(id => !Goes(id)));
         return (narratives, files, new FilingLeftOut(leftOut, hasUnread));
     }
 
+    private static DisclosableAttachment FileOf(OnArrest a, Attachment file) =>
+        new(file, CaseDisclosableItems.AttachmentFingerprint(file)) { Arrest = a.Arrest };
+
     private DisclosableNarrative Shown(DisclosableNarrative narrative, IReadOnlyList<Guid?> incidents, CaseFiling filing)
     {
         var others = _pseudonyms.ForFiling(incidents, _incidentId, filing.DefendantNameId);
         var (title, content) = (others.Text(narrative.Title)!, others.Text(narrative.Content)!);
-        return title == narrative.Title && content == narrative.Content ? narrative : narrative with
+        if (title == narrative.Title && content == narrative.Content)
+            return narrative;
+        var shown = narrative with
         {
             Title = title,
             Content = content,
             Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content),
             WholeFingerprint = narrative.Fingerprint,
         };
+        // The text as it was sent, with fewer details replaced: nothing in it has changed since, and it says all that the text would say now. To offer it
+        // again would send two texts that differ only by the name of somebody protected since.
+        return filing.LastDisclosureOf(CaseFilings.NarrativeItem, narrative.Id, shown.Fingerprint) is { Unchanged: false } last
+            && _sent.TryGetValue((filing.Id, last.Disclosure.Number, narrative.Id), out var sent)
+            && Fills(sent.Title, narrative.PacketTitle) && Fills(sent.Content, narrative.Content)
+            && Fills(shown.PacketTitle, sent.Title) && Fills(shown.Content, sent.Content)
+            ? shown with { SaysNothingNew = true }
+            : shown;
+    }
+
+    /// <summary>Whether <paramref name="text"/> is <paramref name="replaced"/> with something in place of each <see cref="PseudonymText.Withheld"/>.</summary>
+    internal static bool Fills(string replaced, string text)
+    {
+        var parts = replaced.Split(PseudonymText.Withheld);
+        if (parts.Length == 1)
+            return replaced == text;
+        var (at, end) = (parts[0].Length, text.Length - parts[^1].Length);
+        if (at > end || !text.StartsWith(parts[0], StringComparison.Ordinal) || !text.EndsWith(parts[^1], StringComparison.Ordinal))
+            return false;
+        // The first place each part can be leaves the most text for those after it.
+        foreach (var part in parts[1..^1])
+        {
+            var found = text.IndexOf(part, at, end - at, StringComparison.Ordinal);
+            if (found < 0)
+                return false;
+            at = found + part.Length;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// With what the packets say of the narratives that would go now with other details replaced than when they were last sent: a pseudonym was recorded
+    /// or withdrawn since, or the text was changed, which their fingerprints cannot tell apart.
+    /// </summary>
+    private async Task<FilingArrests> WithSentAsync(
+        IApplicationDbContext db, IReadOnlyCollection<CaseFiling> filings, CancellationToken cancellationToken)
+    {
+        var differing = filings.SelectMany(f => For(f).Narratives
+                .Where(n => n.WholeFingerprint is not null && !n.IsSentOn(f))
+                .Select(n => f.LastDisclosureOf(CaseFilings.NarrativeItem, n.Id, n.Fingerprint) is { } last
+                    ? (FilingId: f.Id, Disclosure: last.Disclosure.Number, NarrativeId: n.Id) : default))
+            .Where(x => x != default).ToHashSet();
+        if (differing.Count == 0)
+            return this;
+        var (ids, numbers) = (differing.Select(x => x.FilingId).Distinct().ToList(), differing.Select(x => x.Disclosure).Distinct().ToList());
+        var packets = await db.CaseFilingPackets.AsNoTracking()
+            .Where(p => ids.Contains(p.FilingId) && numbers.Contains(p.DisclosureNumber))
+            .Select(p => new { p.FilingId, p.DisclosureNumber, p.Content }).ToListAsync(cancellationToken);
+        return new FilingArrests(_incidentId, _arrests, _pseudonyms, packets
+            .SelectMany(p => FilingPacket.Deserialize(p.Content).Narratives.Where(n => n.Id is not null)
+                .Select(n => (Key: (p.FilingId, p.DisclosureNumber, n.Id!.Value), Text: (n.Title, n.Content))))
+            .Where(n => differing.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Text));
     }
 
     public static async Task<FilingArrests> ReadAsync(
@@ -224,9 +291,10 @@ internal sealed class FilingArrests
         var others = incidentsOfArrest.Values.SelectMany(x => x).Concat(incidentsOfNarrative.Values.SelectMany(x => x).OfType<Guid>())
             .Distinct().Where(id => id != incidentId).ToList();
         var pseudonyms = others.Count == 0 ? PrintPseudonyms.None
-            : await PrintPseudonyms.LoadAsync(db, others.Append(incidentId).Cast<Guid?>(), cancellationToken, asking: defendants.Cast<Guid?>());
+            : await PrintPseudonyms.LoadAsync(db, others.Append(incidentId).Cast<Guid?>(), cancellationToken,
+                asking: await NamedInPacketsAsync(db, incidentId, defendants, cancellationToken));
 
-        return new FilingArrests(incidentId, arrests
+        var read = new FilingArrests(incidentId, arrests
             .OrderBy(a => a.ArrestNum, StringComparer.Ordinal).ThenBy(a => a.RecordNumber)
             .Select(a => new OnArrest(
                 new DisclosableArrest(a.Id, a.ArrestNum, a.RecordNumber), a.NameId, onReport.Contains(a.Id), seen.Contains(a.Id), closed.Contains(a.Id),
@@ -236,8 +304,17 @@ internal sealed class FilingArrests
                 files[a.Id].OrderBy(f => f.Sequence).ToList(),
                 seen.Contains(a.Id) ? [] : links.Where(l => l.ArrestId == a.Id).Select(l => l.NarrativeId).ToList(), unseenWithFiles.Contains(a.Id)))
             .Where(a => a.Narratives.Count > 0 || a.Files.Count > 0 || a.UnreadNarratives.Count > 0 || a.HasUnreadFiles)
-            .ToList(), pseudonyms);
+            .ToList(), pseudonyms, NothingSent);
+        return pseudonyms.IsEmpty ? read : await read.WithSentAsync(db, filings, cancellationToken);
     }
+
+    /// <summary>Whom the packets of a case's filings name themselves: the defendants, and the people on the case's incident.</summary>
+    public static async Task<IReadOnlyList<Guid?>> NamedInPacketsAsync(
+        IApplicationDbContext db, Guid incidentId, IEnumerable<Guid> defendants, CancellationToken cancellationToken) =>
+        (await db.NameInvolvements.AsNoTracking()
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == incidentId && i.UnlinkedAtUtc == null)
+            .Select(i => i.NameId).ToListAsync(cancellationToken))
+        .Concat(defendants).Distinct().Cast<Guid?>().ToList();
 
     /// <summary>Those of <paramref name="arrestIds"/> that a court sealed, or that are held for a court order, whoever asks.</summary>
     public static async Task<IReadOnlySet<Guid>> ClosedByCourtOrderAsync(

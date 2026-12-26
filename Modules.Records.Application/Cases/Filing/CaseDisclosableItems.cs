@@ -30,6 +30,20 @@ public sealed record DisclosableNarrative(
     /// receive, and one who was sent it with details replaced is offered it again once they no longer are.
     /// </summary>
     public string? WholeFingerprint { get; init; }
+
+    /// <summary>
+    /// The prosecutor on the filing this was read for was last sent the same text with fewer details replaced (<c>FilingArrests</c>): somebody was
+    /// protected since.
+    /// </summary>
+    internal bool SaysNothingNew { get; init; }
+
+    /// <summary>The title a packet gives it.</summary>
+    internal string PacketTitle => string.IsNullOrWhiteSpace(Title) ? "Narrative" : Title;
+
+    /// <summary>Whether the prosecutor on <paramref name="filing"/> has all that it says.</summary>
+    internal bool IsSentOn(CaseFiling filing) => SaysNothingNew
+        || new[] { Fingerprint, WholeFingerprint }.OfType<string>()
+            .Any(f => filing.LastDisclosureOf(CaseFilings.NarrativeItem, Id, f) is { Unchanged: true });
 }
 
 /// <summary>An activity-log entry on the case, struck or not, as it is now.</summary>
@@ -40,6 +54,9 @@ public sealed record DisclosableAttachment(Attachment File, string Fingerprint)
 {
     /// <summary>The arrest it is on; null for the case's and the report's.</summary>
     public DisclosableArrest? Arrest { get; init; }
+
+    /// <summary>Whether the prosecutor on <paramref name="filing"/> has it as it is now.</summary>
+    internal bool IsSentOn(CaseFiling filing) => filing.LastDisclosureOf(CaseFilings.AttachmentItem, File.Id, Fingerprint) is { Unchanged: true };
 }
 
 /// <summary>
@@ -79,17 +96,12 @@ public sealed record CaseDisclosableSet(
             .ToList();
 
     /// <summary>The items the prosecutor on <paramref name="filing"/> has not received in their present form: new, or changed since sent.</summary>
-    public CaseDisclosableSet NotYetDisclosedTo(CaseFiling filing)
+    public CaseDisclosableSet NotYetDisclosedTo(CaseFiling filing) => this with
     {
-        bool Has(string type, Guid id, string fingerprint) => filing.LastDisclosureOf(type, id, fingerprint) is { Unchanged: true };
-        return this with
-        {
-            Narratives = Narratives.Where(n => !Has(CaseFilings.NarrativeItem, n.Id, n.Fingerprint)
-                && !(n.WholeFingerprint is { } whole && Has(CaseFilings.NarrativeItem, n.Id, whole))).ToList(),
-            Activities = Activities.Where(a => !Has(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)).ToList(),
-            Files = Files.Where(f => !Has(CaseFilings.AttachmentItem, f.File.Id, f.Fingerprint)).ToList(),
-        };
-    }
+        Narratives = Narratives.Where(n => !n.IsSentOn(filing)).ToList(),
+        Activities = Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList(),
+        Files = Files.Where(f => !f.IsSentOn(filing)).ToList(),
+    };
 
     /// <summary>
     /// What an officer can truthfully certify of a supplemental disclosure of this set. "Discovered or acquired after" the filing

@@ -458,6 +458,23 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Contains(refusal, await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_packet_that_another_filing_sends_of_the_arrest_before_the_commit_refuses_the_order()
+    {
+        var r = await WithoutTextArrestAsync();
+        var stays = await ArrestAsync("AR-26-STAYS", "Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, stays.IncidentId, "Report", "Two were seen."));
+        await FileAsync(await OpenCaseAsync(stays.IncidentId), stays.NameId, stays.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Executor.BeforeCommit = db => db.CaseFilingPackets.IgnoreQueryFilters()
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.Content, $"{{\"ArrestFiles\":[{{\"ArrestId\":\"{r.ArrestId:D}\"}}]}}"));
+
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+
+        Executor.BeforeCommit = null;
+        await CarryOutAsync(orderId);
+    }
+
     [Theory]
     [InlineData(InvolvementOwnerTypes.Incident)]
     [InlineData(InvolvementOwnerTypes.Arrest)]
