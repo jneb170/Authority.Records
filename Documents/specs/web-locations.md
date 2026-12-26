@@ -31,7 +31,7 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **Item finished** (#274): `ARCHITECTURE.md`, the conventions skill (the lock holder's
       name), report to the conductor. Left for later: the relationships view, lock takeover
       in the shared banner, open by record number, and the possible-duplicate check on save
-      (waits for roadmap 1.12); the map is untested against a real key (the demo has none).
+      (built in roadmap 1.12 PR 8a); the map is untested against a real key (the demo has none).
 
 ## Who it is for
 
@@ -123,17 +123,22 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   title the street line, meta the apt/suite, city, state and ZIP, the common place name and
   the lock badge. Action: "Related records", the React Relationships screen by record number
   (classic retirement B3); the "Open in the classic view" link went with the classic page in A4.
-- **The form is sectioned**, one `<section>` with an `h2` each:
-  1. **Street address**: street #, pre-direction, street name (required), street type,
-     post-direction, apt/suite.
-  2. **City, state and ZIP**: city (required), state, ZIP, country.
-  3. **Place and notes**: common place name, GPS coordinates, full address, comments.
-  4. **Map** (see [The map](#the-map)).
+- **The form is by kind** (roadmap 1.12 PR 8a; the rules and what each choice settled are in
+  [1.12, "PR 8a"](1.12-location-index.md#pr-8a-the-location-form-by-kind)). A street address, intersection, named place,
+  described place or coordinates only: chosen first while editing; while reading, the header's meta line says it for every kind but a street address. Then, each part only
+  where the kind has it:
+  1. **Where it is**: the street (with a second one for an intersection), unit type and number, city, state, ZIP, county and
+     country; a named place's name or a described place's description comes before them.
+  2. **Coordinates**: latitude and longitude, where the point came from, and the map (see [The map](#the-map)).
+     Coordinate text nobody could read is shown here, with a tick to take it away.
+  3. **About the place**: names, premise type, floors, full address and comments.
+
+  Parts 2 and 3 are one line of buttons ("Not entered yet", `EmptyParts`) while they are blank, and a blank field is left out while reading.
 - **How 1.12 extends it.** Each section is a file in `web/src/features/locations/sections/`
   with its part of the Zod schema, its labels and its server-field map; `locationForm.ts`
   merges them, and `LocationFields.tsx` lays them out. Rules that cross sections (1.12's
   "an intersection has no street number but two streets") go in one form-level
-  `superRefine` in `locationForm.ts`, not in a section. A map pick becomes form values in
+  `superRefine` in `locationForm.ts`, not in a section (what each kind needs, since PR 8a). A map pick becomes form values in
   one pure function, `map/placeFields.ts`; a section that 1.12 adds and that a map pick
   should fill (an intersection's second street, a beat) adds its fields there.
 - **Record facts** aside: record #, created, and updated only when the record has been
@@ -160,11 +165,13 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   and Resume editing when the user already holds the lock; renew on input (`watch` →
   `noteActivity`); F2 Modify, Alt+S Save, Escape Release, from the agency's hotkeys.
 - `canEdit` is `location.write`. Locations have no lifecycle state.
-- **Save** sends every field: `toLocationRequest(values, location)` builds the body with
-  `satisfies Required<LocationRequest>`, so a field the contract gains (1.12) is a type
+- **Save** sends every field with its `kind`: `toUpdateLocationRequest(values, location)` builds the body with
+  `satisfies Required<LocationRequest>`, so a field the contract gains is a type
   error until the screen handles it. A field the user did not change goes back exactly as
-  loaded; a changed field that is blank is sent as `null`. Text is never trimmed (the server
-  stores what it gets; the required rule refuses blanks and spaces, as `NotEmpty` does).
+  loaded; a changed field that is blank, and a field the kind does not have, is sent as `null`.
+- **Possible matches** (1.12 PR 8a): a save asks the server's check too (`checkMatches`), which looks only where the kind,
+  the address or a named place's names changed. A 409 `location.possible-duplicate` shows the review above the form
+  ([New](#new-applocationsnew)); nothing was saved, and the lock is kept.
 - **Record versions** (#278): the save body is `UpdateLocationRequest`
   (`toUpdateLocationRequest`), whose `expectedVersion` is the version of the read the
   form's values were loaded from: the screen moves it only while the form is clean, so a
@@ -178,8 +185,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   see [Decisions](#decisions-taken)). A failed release only leaves the lock to lapse.
 - Release with unsaved edits asks: Discard and release, or Cancel (focus on Cancel).
   Leaving the route or closing the tab with unsaved edits asks first (`useBlocker`).
-- A 400 `validation` puts each error on its field (`StreetAddress`, `City`, `StreetNumber`,
-  `Zip`, `AptSuite`, `Coordinates`, `CommonPlaceName`, `Comments`, `Address`); anything
+- A 400 `validation` puts each error on its field (`locationServerFields`); anything
   else is a `ProblemMessage`, the edits kept on screen (a 409 names the holder when the 409
   does; a 404, the location deleted by another user meanwhile, says so).
 
@@ -190,29 +196,21 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   state (`settings.state`, matched to the State picklist item by its value), so a Texas
   agency starts at Texas and any other agency at its own.
 - **Search before create** (`rms-data-entry`: duplicate master records are the most
-  expensive data-quality problem). When the user leaves the street name or city field, or
-  the map fills them, and both have a value, the screen asks `GET /locations` with
-  `addressContains` set to the street name, with any leading direction and trailing street
-  type or post-direction stripped (`parseStreet`, below), plus `city`, 25 rows sorted by
-  address. The number is not part of the search (the server matches "number street" as one
-  string, so "4521 Maple" would miss a stored "4521 N Maple Ave"); the locations at the
-  typed number are listed first instead. The panel shows "Already in the index" right after
-  the city section, so it is seen before Save at any width, with five of them, each a link
-  that opens it. One request per field exit, never per keystroke. It never blocks the
-  create (two units at one address are separate records). The panel is a labelled region
-  with a polite
-  count; a refusal (a role that may create but not read) hides it. The match is a contains
-  on the street name, so it over-matches rather than misses; a proper server-side check
-  waits for roadmap 1.12. The typed address travels in the request's query string, which
-  is not logged (production logs ASP.NET Core at Warning, the API's error log writes the
-  path only, Caddy keeps no access log) and, being a `fetch`, never enters the browser's
-  history; only the "See all in the list" link, which the user follows, puts it in the
-  app's URL, as the list's own filters do.
+  expensive data-quality problem), on the server's matcher since roadmap 1.12 PR 8a (`LocationMatches.tsx`,
+  `useMatchRequest.ts`). When the focus leaves a field, or the map fills them, and what is typed names a place, the screen
+  asks `POST /locations/matches`: one request per field exit, never per keystroke, and the typed address travels in the
+  body only. "May already be in the index" follows the address, so it is seen before Save: the three likeliest first, each
+  a link that opens in a new tab, with its strength and why it is listed. It is a labelled region with a
+  polite count, and it stops nothing by itself; a refusal (a role that may create but not read) hides it.
+- **The save checks again** (`checkMatches`). Where the agency asks for it (`LocationDuplicateOnCreate`, `Confirm`), a strong match is a
+  409 and nothing is created: "Is it one of these?" lists every one of them and takes the focus, and "Create anyway" after "I have checked" sends
+  the ids shown as `confirmedDifferentFrom`. Typing another place ends the review. A deleted match offers **Restore** to a
+  holder of `location.delete`.
 - **Save** (Alt+S) creates and opens the new record in read mode with "Location #n
   created." (Blazor drops into modify mode with a fresh lock nobody asked for).
 - **Save and new** (Alt+N on this screen) creates and stays on a blank form with "Location
-  #n created" as a link, focus on Street #, for a clerk entering several addresses. City,
-  state and country carry over (a batch is usually one city) and become the form's new
+  #n created" as a link, focus on the first field of the kind (Street # for an address), for a clerk entering several.
+  The kind, city, state, county and country carry over (a batch is usually one kind in one city) and become the form's new
   defaults, so the unsaved-changes guard does not count them; every other field clears,
   coordinates and full address included, and the match panel resets.
 - Escape or Cancel with entered data asks first; without data it goes back to the list.
@@ -223,23 +221,29 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 
 ### Form rules (Zod)
 
-Each mirrors `CreateLocationCommandValidator` and `UpdateLocationDetailsCommandValidator`
-(the same rules), named in a comment beside it:
+Each mirrors `LocationRules.Check` or the save's validator (the same rules on a create and a save), named in a comment beside it.
+
+| Kind | Needs |
+|---|---|
+| Street address | street name, city |
+| Intersection | both streets, city |
+| Named place | a name (not asked where the server showed none), and a city or a point |
+| Described place | a description, and a city or a point |
+| Coordinates only | a point |
 
 | Field | Rule |
 |---|---|
-| Street name | required (not blank or spaces), ≤ 200 |
-| City | required (not blank or spaces), ≤ 100 |
+| Street name, cross street name | ≤ 200 |
+| City, county | ≤ 100 |
 | Street # | ≤ 20 |
 | ZIP | ≤ 10 |
-| Apt / suite | ≤ 50 |
-| GPS coordinates | ≤ 100; when not "latitude, longitude" in range, a hint under the field, not an error (the server refuses new text it cannot read, 422 `location.coordinates-unreadable`, and takes back what was stored before: roadmap 1.12 PR 3) |
-| Common place name | ≤ 250 |
-| Comments | ≤ 500 |
-| Full address | ≤ 500 |
+| Unit number | ≤ 50 |
+| Latitude, longitude | decimal degrees in range, both or neither, not 0, 0 (`sections/point.ts`); a pair south and east is questioned in a note, not refused |
+| Place names | at most 10 in all, each ≤ 250 |
+| Description, comments, full address | ≤ 500 |
 
-Nothing else is checked on the client. No rule is a per-agency setting today; when 1.12
-adds required location fields they come from `useAgencySettings()`.
+A location field an agency requires (`LocationRequiredFields`: ZIP, county, a point) is the server's to say, on its field; the client does
+not mark it.
 
 ### The map
 
@@ -261,11 +265,12 @@ address: keyboard and screen-reader users type the fields.
   pre-direction, street name, post-direction and street type by `parseStreet.ts`, a port of
   `Modules.Records.Application/Locations/StreetParser.cs` with its test cases
   (`StreetParserTests.cs`), which handles post-directions; the state and country match the
-  agency's picklist items by value. Filled fields are marked dirty and announced ("Address
-  filled from the map") in a polite live region. Coordinates typed into the field move the
-  marker once the typing pauses.
+  agency's picklist items by value. Since 1.12 PR 8a a pick follows the kind: it fills the county, an intersection's two streets where Google names a corner, and no street for a described place or a bare point; and it says where the point came from (`Geocoder` with the
+  geocoder's quality, or `MapPin`). Filled fields are marked dirty and announced ("Address
+  filled from the map") in a polite live region. Coordinates typed into the two boxes move the
+  marker once the typing pauses, and their source is `Typed`.
 - **What reaches Google**: while a map is open, its coordinates, what is typed into the
-  map's search box, the point picked, and coordinates typed into the form's GPS field (the
+  map's search box, the point picked, and coordinates typed into the form's latitude and longitude (the
   map pans there once the typing pauses). Nothing typed into the form's other fields, and nothing while the map
   is closed. The note above the map says so.
 - **Keyboard**: Escape inside the map's search box is left to it (the Release and Cancel
@@ -300,7 +305,7 @@ change `/api/v1`; each goes to the conductor for the API track.
 | Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the shared lock banner's (another session), not this item's |
 | Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); not used yet: the screens address a location by id |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | On `master` (#698) |
-| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
+| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Built in roadmap 1.12 PR 4b: `POST /locations/matches`; used since PR 8a |
 | Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | On `master` (#262): `GET /users/display-names`; used in PR 3 |
 | Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. Used in PR 3 |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
@@ -316,8 +321,8 @@ classic retirement A4 removed that page), a neutral label where it does not.
 | Filters | Always visible, applied on Search | Faster for the dispatcher and clerk than a collapsed panel; no request per keystroke |
 | After a save | Release the lock (Blazor keeps it) | The same as the React incident editor; a lock held after the work is done blocks others until it lapses |
 | After create | Open the record read-only, no lock; plus "Save and new" | No lock nobody asked for; batches of addresses are a clerk's real workflow |
-| Possible matches | On leaving street name or city, five rows, non-blocking, over-matching | Search before create without a request per keystroke; two units at one address are valid |
-| Coordinates format | A hint, not an error | The server takes back stored text that nobody could read (roadmap 1.12 PR 3), so the client must not refuse it; new text it cannot read is the server's to refuse |
+| Possible matches | The server's matcher (roadmap 1.12 PR 8a), on leaving a field; the save asks to confirm where the agency chose so | Search before create without a request per keystroke; until PR 8a this was a contains search of the list that never blocked |
+| Coordinates | Two numbers with a source (roadmap 1.12 PR 8a) | Every reader needs numbers; the text of before is only shown where nobody could read it |
 | Map in read mode | "Show map", not loaded by itself | Each load sends a location to Google; the user decides |
 | Map search | Our own labelled field geocoded by Google, not `PlaceAutocompleteElement` | Its input lives in Google's markup, out of reach of our label, errors and keys |
 | Map pin | `google.maps.Marker` until a map id setting exists | `AdvancedMarkerElement` needs a map id; `Marker` still works |
@@ -338,13 +343,13 @@ at desktop and phone width, light and dark.
 - **Vitest**: the list's search schema and defaults; `locationForm` (each rule, blanks and
   spaces refused, untouched fields sent as loaded, changed blanks sent as `null`, the
   server-field map); the picklist options and labels (the foreign or retired item kept);
-  the address lines; the coordinates hint; `parseStreet` (the `StreetParserTests` cases);
-  the possible-match parameters; the map's fill rule against a `google.maps` stub.
+  the address lines; what each kind needs and sends, and the point's source; `parseStreet` (the `StreetParserTests` cases);
+  the possible-match request and the 409 review; the map's fill rule by kind against a `google.maps` stub.
 - **Playwright** (`web/e2e/locations.spec.ts`, against the local demo): filter, sort and
   page in the URL and restored with Back; open a record from the list; Modify, edit, Save
   and the value re-read; a client error in the summary; a second visitor reads the record
-  as locked; release with unsaved changes asks; create with a possible match shown, then
-  Save and new; keyboard-only create; no console or CSP errors.
+  as locked; release with unsaved changes asks; create with a possible match shown, confirmed as another place, then
+  Save and new; an intersection, and places with no address; keyboard-only create; no console or CSP errors.
 - The axe crawl entries above.
 
 ## Not in this item

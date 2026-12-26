@@ -218,8 +218,10 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         Assert.Empty(await WhyAsync(place));
     }
 
-    [Fact]
-    public async Task Coordinates_nobody_can_read_stay_there_until_somebody_gives_the_point()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Coordinates_nobody_can_read_stay_there_until_somebody_gives_the_point_or_takes_them_away(bool dismissed)
     {
         var place = await OnStreetAsync("Main", "100");
         await using (var db = CreateDb())
@@ -232,9 +234,19 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         await VerifyAsync(place);
         Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
 
-        await Send(Versioned(new SaveLocationCommand(
-            place, LocationKinds.Address, "Main", "Plano", "100", Latitude: 33.05, Longitude: -96.7, CoordinateSource: CoordinateSources.MapPin)));
-        Assert.Empty(await WhyAsync(place));
+        var save = new SaveLocationCommand(place, LocationKinds.Address, "Main", "Plano", "100");
+        await Send(Versioned(save with { Comments = "Gate" }));
+        Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
+        // A point sent as text is refused beside the dismissal too, and is not lost without a word.
+        Assert.Equal(nameof(SaveLocationCommand.Coordinates), Assert.Single((await Assert.ThrowsAsync<ValidationException>(async () =>
+            await Send(Versioned(save with { Coordinates = "33.05, -96.7", DismissUnreadCoordinates = dismissed })))).Errors).PropertyName);
+        Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
+        // The recorded text sent back with it, as a client that returns what it read does, says nothing.
+        await Send(Versioned(dismissed ? save with { Coordinates = "behind the store", DismissUnreadCoordinates = true }
+            : save with { Latitude = 33.05, Longitude = -96.7, CoordinateSource = CoordinateSources.MapPin }));
+        Assert.DoesNotContain(LocationReviewReasons.CoordinatesUnreadable, await WhyAsync(place));
+        await using (var db = CreateDb())
+            Assert.Equal(dismissed ? null : "33.05,-96.7", await db.Locations.Where(l => l.Id == place).Select(l => l.Coordinates).SingleAsync());
     }
 
     // ---- Hazard notes ----
