@@ -244,14 +244,14 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
 
     /// <summary>
     /// The holds the user placed on field contacts (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
-    /// nothing else bounds how many one contact has. Not aggregates, and counted whatever became of the contact.
+    /// nothing else bounds how many one contact has. Read through the tenant and agency filters, as the responses are.
     /// </summary>
     private Task<int> ContactHoldsPlacedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
-        _db.FieldContactHolds.IgnoreQueryFilters().CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
+        _db.FieldContactHolds.CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
 
     private async Task AddContactHoldsByPlacer(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
     {
-        var rows = await _db.FieldContactHolds.IgnoreQueryFilters()
+        var rows = await _db.FieldContactHolds
             .Where(h => h.JurisdictionId == jurisdictionId && h.PlacedAtUtc >= cutoff)
             .GroupBy(h => h.PlacedByUserId)
             .Select(g => new { PlacedBy = g.Key, Count = g.Count() })
