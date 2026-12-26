@@ -35,7 +35,7 @@ import {
 } from './locationForm';
 import { parseStreet } from './parseStreet';
 import { asksTheSame, useMatchRequest } from './useMatchRequest';
-import { useIsOpen } from './useIsOpen';
+import { useIsOpen } from '../../components/useIsOpen';
 import styles from './locations.module.css';
 
 const formId = 'new-location-dialog';

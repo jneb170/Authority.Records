@@ -1,7 +1,14 @@
 // The agency's area layers (roadmap 1.12, D14) in words: "Beat 11 (Park Blvd west)". The kinds are AreaLayerKinds'.
-import type { AreaLayer, LocationArea } from './api';
+import type { AreaLayer } from './areaLayers';
+import type { components } from './schema.gen';
 
-const kindLabels: Record<string, string> = {
+/** What both a location (where it is today) and a report (where it was on its own day) say of one layer. */
+export type PlacedArea = Pick<
+  components['schemas']['LocationAreaDto'] & components['schemas']['ReportAreaDto'],
+  'layerId' | 'layerKind' | 'layerName' | 'method' | 'areaCode' | 'areaName'
+>;
+
+export const areaKindLabels: Record<string, string> = {
   Beat: 'Beat',
   Sector: 'Sector',
   District: 'District',
@@ -10,11 +17,12 @@ const kindLabels: Record<string, string> = {
   CouncilDistrict: 'Council district',
   CensusTract: 'Census tract',
   County: 'County',
+  Other: 'Other',
 };
 
 /** What an area of the layer is called: its kind, or the layer's own name where the kind says nothing ("Other") or two layers share it. */
 export const layerLabel = (kind: string, name: string, kinds: readonly string[]) =>
-  kinds.filter((k) => k === kind).length > 1 ? name : (kindLabels[kind] ?? name);
+  kind === 'Other' || kinds.filter((k) => k === kind).length > 1 ? name : (areaKindLabels[kind] ?? name);
 
 /** "11 (Park Blvd west)", or the code alone where the name adds nothing to it. */
 export function areaText(code: string, name: string | null | undefined, label: string): string {
@@ -23,8 +31,8 @@ export function areaText(code: string, name: string | null | undefined, label: s
   return isSaid ? code : `${code} (${own})`;
 }
 
-/** Each layer's answer for one location, in words. */
-export const areaFacts = (areas: readonly LocationArea[]) => {
+/** Each layer's answer for one place, in words. */
+export const areaFacts = (areas: readonly PlacedArea[]) => {
   const kinds = areas.map((a) => a.layerKind);
   return areas.map((a) => {
     const label = layerLabel(a.layerKind, a.layerName, kinds);
@@ -40,6 +48,13 @@ export const areaFacts = (areas: readonly LocationArea[]) => {
     };
   });
 };
+
+/** The areas a report was in, on one line under its address: "Beat 11 · District 1". Undefined where it was in none that is known. */
+export function areaLine(areas: readonly PlacedArea[] | undefined): string | undefined {
+  const kinds = (areas ?? []).map((a) => a.layerKind);
+  const known = (areas ?? []).filter((a) => a.areaCode);
+  return known.map((a) => `${layerLabel(a.layerKind, a.layerName, kinds)} ${a.areaCode}`).join(' · ') || undefined;
+}
 
 /** The one value a filter by area has for a layer and a code of it, and back. */
 export const areaKey = (layerId: string, code: string) => `${layerId}/${code}`;

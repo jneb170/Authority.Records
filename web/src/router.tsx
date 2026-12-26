@@ -38,6 +38,7 @@ import { vehicleRoutes } from './features/vehicles/routes';
 import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
+import { geofileRoutes } from './features/geofile/routes';
 import { helpRoutes } from './features/help/routes';
 import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
@@ -72,6 +73,7 @@ const routeTree = rootRoute.addChildren([
     startRoute,
     ...incidentRoutes,
     ...locationRoutes,
+    ...geofileRoutes,
     ...nameRoutes,
     ...arrestRoutes,
     ...citationRoutes,

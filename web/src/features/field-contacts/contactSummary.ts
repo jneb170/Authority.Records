@@ -2,6 +2,7 @@
 // reason, when and where. A pure function over the contact the server already gave this user, in the words of the parts
 // below: what they say is withheld is said to be withheld here, never left out and never "none".
 import type { SummaryCell } from '../../components/RecordSummary';
+import { areaLine } from '../../api/areaText';
 import { firstLine } from '../../components/summaryCells';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import type { FieldContact, FieldContactOptions } from './api';
@@ -65,7 +66,7 @@ export function contactSummary(contact: FieldContact, options: FieldContactOptio
       label: 'Where',
       lines: [where ?? (contact.locationHidden ? 'Not shown to you' : 'No location chosen')],
       muted: !where,
-      notes: contact.locationDetail ? [contact.locationDetail] : [],
+      notes: [contact.locationDetail, where && areaLine(contact.areas)].filter((note): note is string => Boolean(note)),
     },
   ];
   return { headline: headlineOf(contact, options), cells };

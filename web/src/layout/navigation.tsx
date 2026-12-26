@@ -32,6 +32,7 @@ import {
   Landmark,
   ListChecks,
   ListOrdered,
+  Map as MapIcon,
   MapPin,
   MapPinCheck,
   MapPinned,
@@ -251,6 +252,13 @@ export const navigation: NavSection[] = [
         icon: icon(FileText),
         anyOf: [Permissions.adminPicklists],
         to: '/narrative-templates',
+      },
+      // The agency's beats and districts (roadmap 1.12 PR 9): anyone who reads locations looks up a boundary; admin.geofile changes them.
+      {
+        label: 'Beats and districts',
+        icon: icon(MapIcon),
+        anyOf: [Permissions.locationRead],
+        to: '/admin/areas',
       },
       // The Charges screen (classic retirement B5b).
       {

@@ -16,7 +16,7 @@ export interface CitationSources {
   location: Source<Location> | undefined;
 }
 
-type Cited = Pick<Citation, 'atTimeOfName' | 'offenseDetails' | 'courtAppearanceZone' | 'isIssued'>;
+type Cited = Pick<Citation, 'atTimeOfName' | 'offenseDetails' | 'courtAppearanceZone' | 'isIssued' | 'areas'>;
 
 /**
  * The violation the citation is written for, or its first charge. The first is a line of its own on the citation, so how
@@ -82,7 +82,7 @@ function whatCell(citation: Cited, { charges, court }: CitationSources, clock: s
 /** The place, and the words the officer wrote of it, which are the citation's own whoever may read locations. */
 function placeCell(citation: Cited, location: CitationSources['location']): SummaryCell | undefined {
   const written = citation.offenseDetails?.occurredAtText?.trim();
-  const cell = whereCell(location);
+  const cell = whereCell(location, citation.areas);
   if (!written || !cell || cell.loading) return cell;
   if (!location) return { label: 'Where', lines: [written] };
   return { ...cell, notes: [...(cell.notes ?? []), written] };

@@ -175,8 +175,9 @@ function ReportOutcome({
 }) {
   const { data: settings } = useAgencySettings();
   const meta = result.metadata;
-  const rowsLabel = report.rows.find((r) => r.key === meta.rows)?.label ?? 'Row';
-  const columnsLabel = report.columns.find((c) => c.key === meta.columns)?.label;
+  const rows = report.rows.find((r) => r.key === meta.rows);
+  const rowsLabel = rows?.label ?? 'Row';
+  const columns = report.columns.find((c) => c.key === meta.columns);
   const measure = result.measures?.[0];
   const kind = measure ? kinds.get(measure.key) : undefined;
   const totalColumn = (result.columns ?? []).length > 0 ? 'total' : null;
@@ -233,9 +234,7 @@ function ReportOutcome({
       <section className={styles.runFacts} aria-label="About this run">
         <p className={styles.period}>
           <strong>{period}</strong>
-          {columnsLabel && meta.columns !== 'none'
-            ? ` · ${rowsLabel} by ${lowerFirst(columnsLabel)}`
-            : ` · ${rowsLabel}`}
+          {columns && meta.columns !== 'none' ? ` · ${rowsLabel} by ${inSentence(columns)}` : ` · ${rowsLabel}`}
         </p>
         <p className={styles.note}>
           As of {settings ? formatAsOf(meta.asOfUtc, settings.timeZoneId, settings.timeDisplayFormat) : '…'}
@@ -261,7 +260,7 @@ function ReportOutcome({
       </section>
       {measure && byRow.length > 0 && (
         <BarChart
-          title={`${measure.title} by ${lowerFirst(rowsLabel)}`}
+          title={`${measure.title} by ${rows ? inSentence(rows) : 'row'}`}
           subtitle={
             byRow.length > maxBars
               ? `${period}. The first ${maxBars} of ${byRow.length.toLocaleString()} rows, in the report's order; the table below holds every one.`
@@ -367,8 +366,9 @@ export function figureNotes(result: ReportResult, kinds: ReturnType<typeof measu
   return notes;
 }
 
-/** "FBI category" stays as it is, "Most serious charge" reads "most serious charge" inside a sentence. */
-const lowerFirst = (text: string) => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+/** "FBI category" stays as it is, "Most serious charge" reads "most serious charge" inside a sentence; an area layer keeps the name the agency gave it. */
+const inSentence = ({ key, label }: { key: string; label: string }) =>
+  /^[A-Z][a-z]/.test(label) && !key.startsWith('layer:') ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 
 /** The run's as-of instant in the agency's zone and clock. */
 export const formatAsOf = (utc: string, timeZone: string, clock: string) =>
