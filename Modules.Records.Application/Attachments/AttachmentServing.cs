@@ -53,25 +53,30 @@ internal static class AttachmentServing
     /// open of the file that nothing checked before it is sent (a store whose streams cannot seek, 1.6I's object store, compares
     /// its own stored checksum instead, as A7 allows, and is refused here until then).
     /// </summary>
-    public static async Task<Sha256Stream> OpenVerifiedAsync(
-        IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string requestName, CancellationToken cancellationToken)
+    public static Task<Sha256Stream> OpenVerifiedAsync(
+        IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string requestName, CancellationToken cancellationToken) =>
+        OpenVerifiedAsync(ct => store.OpenReadAsync(attachment.StorageKey, ct), alarm, FaultOf(attachment, requestName), cancellationToken);
+
+    /// <param name="fault">What the alarm says of the file if it fails; its problem is filled in here.</param>
+    private static async Task<Sha256Stream> OpenVerifiedAsync(
+        Func<CancellationToken, Task<Stream?>> open, AttachmentIntegrityAlarm alarm, AttachmentIntegrityFault fault, CancellationToken cancellationToken)
     {
         Stream? content = null;
         try
         {
-            content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
+            content = await open(cancellationToken);
             if (content is null)
-                await RefuseAsync(alarm, attachment, AttachmentFileProblem.Missing, actualSha256: null, requestName, error: null);
+                await RefuseAsync(alarm, fault with { Problem = AttachmentFileProblem.Missing }, error: null);
             if (!content!.CanSeek)
                 throw new NotSupportedException(
                     "The record file store returned a stream that cannot seek, so the file served could not be the file checked (roadmap 1.8, A7).");
 
             var actual = await RecordFileHashes.ComputeAsync(content, cancellationToken);
-            if (!RecordFileHashes.AreEqual(actual, attachment.Sha256))
-                await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, actual, requestName, error: null);
+            if (!RecordFileHashes.AreEqual(actual, fault.ExpectedSha256))
+                await RefuseAsync(alarm, fault with { Problem = AttachmentFileProblem.Mismatch, ActualSha256 = actual }, error: null);
 
             content.Position = 0;
-            return new Sha256Stream(content, attachment.Sha256);
+            return new Sha256Stream(content, fault.ExpectedSha256);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or AttachmentIntegrityException or NotSupportedException))
         {
@@ -79,7 +84,7 @@ internal static class AttachmentServing
             // much an integrity failure as a missing file.
             if (content is not null)
                 await content.DisposeAsync();
-            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Unreadable, actualSha256: null, requestName, exception);
+            await RefuseAsync(alarm, fault with { Problem = AttachmentFileProblem.Unreadable }, exception);
             throw;
         }
         catch
@@ -101,15 +106,40 @@ internal static class AttachmentServing
         CancellationToken cancellationToken)
     {
         if (!RecordFileHashes.AreEqual(attachment.Sha256, recordedSha256))
-            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, recordedSha256, requestName, error: null);
-        await using var content = await OpenVerifiedAsync(store, alarm, attachment, requestName, cancellationToken);
+            await RefuseAsync(
+                alarm, FaultOf(attachment, requestName) with { Problem = AttachmentFileProblem.Mismatch, ActualSha256 = recordedSha256 }, error: null);
+        await CopyIntoAsync(
+            output, ct => store.OpenReadAsync(attachment.StorageKey, ct), alarm, FaultOf(attachment, requestName), attachment.SizeBytes, cancellationToken);
+    }
+
+    /// <summary>
+    /// Copies a booking photo into the filing packet's ZIP the same way. A photo's hash is recorded nowhere but in the packet, taken of its image when the packet was made.
+    /// </summary>
+    /// <param name="arrestId">The arrest whose photo the packet sent.</param>
+    /// <param name="reference">What the packet calls it.</param>
+    /// <param name="recordedSha256">The SHA-256 the packet says it has.</param>
+    /// <param name="sizeBytes">The size the packet says it has.</param>
+    public static Task CopyPhotoIntoAsync(
+        Stream output, IMugshotStorageService images, AttachmentIntegrityAlarm alarm, Mugshot photo, Guid arrestId, string reference, string recordedSha256,
+        long sizeBytes, string requestName, CancellationToken cancellationToken) =>
+        CopyIntoAsync(
+            output, ct => images.OpenReadAsync(photo.StoragePath, ct), alarm,
+            new AttachmentIntegrityFault(
+                photo.Id, AttachmentOwnerTypes.Arrest, arrestId, reference, recordedSha256, AttachmentFileProblem.Missing, ActualSha256: null, requestName, IsPhoto: true),
+            sizeBytes, cancellationToken);
+
+    private static async Task CopyIntoAsync(
+        Stream output, Func<CancellationToken, Task<Stream?>> open, AttachmentIntegrityAlarm alarm, AttachmentIntegrityFault fault, long sizeBytes,
+        CancellationToken cancellationToken)
+    {
+        await using var content = await OpenVerifiedAsync(open, alarm, fault, cancellationToken);
         try
         {
-            await content.CopyVerifiedAsync(output, attachment.SizeBytes, cancellationToken);
+            await content.CopyVerifiedAsync(output, sizeBytes, cancellationToken);
         }
         catch (RecordFileIntegrityException mismatch)
         {
-            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, mismatch.ActualSha256, requestName, mismatch);
+            await RefuseAsync(alarm, fault with { Problem = AttachmentFileProblem.Mismatch, ActualSha256 = mismatch.ActualSha256 }, mismatch);
         }
     }
 
@@ -163,13 +193,12 @@ internal static class AttachmentServing
         };
     }
 
-    private static async Task RefuseAsync(
-        AttachmentIntegrityAlarm alarm, Attachment attachment, AttachmentFileProblem problem, string? actualSha256, string requestName,
-        Exception? error)
+    private static AttachmentIntegrityFault FaultOf(Attachment attachment, string requestName) => new(
+        attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, attachment.Sha256, AttachmentFileProblem.Missing, ActualSha256: null, requestName);
+
+    private static async Task RefuseAsync(AttachmentIntegrityAlarm alarm, AttachmentIntegrityFault fault, Exception? error)
     {
-        await alarm.RaiseAsync(new AttachmentIntegrityFault(
-            attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, attachment.Sha256, problem, actualSha256,
-            requestName), error);
+        await alarm.RaiseAsync(fault, error);
         throw new AttachmentIntegrityException();
     }
 }

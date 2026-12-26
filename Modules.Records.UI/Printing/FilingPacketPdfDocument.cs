@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Printing;
 /// <summary>
 /// Draws a <see cref="FilingPacket"/> as the PDF bundle a prosecutor's office receives: a cover sheet
 /// (case, defendant, custody, charges, offense, officers, handling notices), a table of contents, the
-/// people on the report, the report and supplements in date order, the narratives of the defendant's arrests, the list of the files, the activity log, the packet
+/// people on the report, the report and supplements in date order, the narratives of its arrests and citations, the list of the files, the activity log, the packet
 /// checklist and the signed disclosure statement. Pure layout: the packet holds every word, already
 /// formatted, so a stored packet always prints the same.
 /// </summary>
@@ -179,6 +179,10 @@ public sealed class FilingPacketPdfDocument : IDocument
             }
         });
 
+        // The owner's ruling of 26 December 2026: whose each arrest and citation is that the packet has something of. None in a packet stored before.
+        if (_p.OtherRecords is { Count: > 0 } records)
+            col.Item().Element(x => OtherRecords(x, records));
+
         col.Item().Element(x => Section(x, "Offense"));
         col.Item().Element(x => Fields(x,
         [
@@ -194,11 +198,40 @@ public sealed class FilingPacketPdfDocument : IDocument
         col.Item().Element(x => Fields(x, _p.Officers.Select(o => (o.Role, o.Name)).ToArray()));
     });
 
+    private void OtherRecords(IContainer c, IReadOnlyList<FilingPacketRecord> records) => c.Column(col =>
+    {
+        col.Item().Element(x => Section(x, _p.Arrest is null ? "Arrests and citations in this packet" : "Other arrests and citations in this packet"));
+        col.Item().Table(t =>
+        {
+            t.ColumnsDefinition(cd =>
+            {
+                cd.RelativeColumn(1.5f);
+                cd.RelativeColumn(1.7f);
+                cd.RelativeColumn(1.5f);
+                cd.RelativeColumn(2);
+                cd.RelativeColumn(1.7f);
+                cd.RelativeColumn(2.6f);
+            });
+            HeaderRow(t, "Record", "Person", "Date", "Place", "Arresting officer", "Charges");
+            foreach (var record in records)
+                Cells(t,
+                    FilingRecordKinds.Title(record.Kind, record.Number), record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
+                    record.Charges.Count == 0 ? "—" : string.Join("\n", record.Charges));
+        });
+    });
+
     // A packet stored before files were part of one (roadmap 1.8, D26) has no such section, and its PDF reads as it did.
     private int AfterFiles => _p.Attachments is null ? 3 : 4;
 
     // A packet with none, one stored before arrests' narratives were sent among them (the owner's ruling of 26 December 2026), reads as it did.
-    private string NarrativesTitle => _p.Narratives.Any(n => n.Arrest is not null) ? "2. Report, supplements and arrest narratives" : "2. Report and supplements";
+    private string NarrativesTitle =>
+        (_p.Narratives.Any(n => n.Record?.Kind == FilingRecordKinds.Arrest), _p.Narratives.Any(n => n.Record?.Kind == FilingRecordKinds.Citation)) switch
+        {
+            (true, true) => "2. Report, supplements, arrest and citation narratives",
+            (true, false) => "2. Report, supplements and arrest narratives",
+            (false, true) => "2. Report, supplements and citation narratives",
+            _ => "2. Report and supplements",
+        };
 
     private void Contents(IContainer c) => c.Column(col =>
     {
@@ -206,7 +239,7 @@ public sealed class FilingPacketPdfDocument : IDocument
         col.Item().Text($"1. People on the report ({_p.Persons.Count})");
         col.Item().Text($"{NarrativesTitle} ({_p.Narratives.Count})");
         if (_p.Attachments is { } files)
-            col.Item().Text($"3. Files ({files.Count(f => f.IsSent)} in this disclosure, {files.Count} {(files.Any(f => f.Arrest is not null) ? "in all" : "on the case")})");
+            col.Item().Text($"3. Files ({files.Count(f => f.IsSent)} in this disclosure, {files.Count} {(files.Any(f => f.Record is not null) ? "in all" : "on the case")})");
         col.Item().Text($"{AfterFiles}. Activity log ({_p.Activities.Count})");
         col.Item().Text($"{AfterFiles + 1}. Packet checklist ({_p.Checklist.Count})");
         col.Item().Text($"{AfterFiles + 2}. Disclosure statement");
@@ -236,16 +269,16 @@ public sealed class FilingPacketPdfDocument : IDocument
         if (_p.Narratives.Count == 0)
             col.Item().Text(_p.IsSupplemental ? "No new or changed narratives in this disclosure." : "None.").FontColor(Muted);
 
-        FilingPacketArrestRef? arrest = null;
+        FilingPacketRecordRef? record = null;
         foreach (var n in _p.Narratives)
         {
-            // An arrest's narratives stand together, after the report's.
-            var isFirstOfArrest = n.Arrest is not null && n.Arrest != arrest;
-            arrest = n.Arrest;
+            // An arrest's or a citation's narratives stand together, after the report's.
+            var isFirstOfRecord = n.Record is not null && n.Record != record;
+            record = n.Record;
             col.Item().PaddingTop(6).Column(item =>
             {
-                if (isFirstOfArrest)
-                    item.Item().PaddingTop(4).PaddingBottom(4).Text($"Arrest {n.Arrest!.Number}").Bold().FontSize(11).FontColor(Muted);
+                if (isFirstOfRecord)
+                    item.Item().PaddingTop(4).PaddingBottom(4).Text(FilingRecordKinds.Title(n.Record!.Kind, n.Record.Number)).Bold().FontSize(11).FontColor(Muted);
                 item.Item().Text($"{n.Title} (narrative #{n.RecordNumber})").Bold().FontSize(11);
                 var meta = $"Written {n.WrittenAt} by {n.Author}" + (n.LastChangedAt is { } changed ? $"; last changed {changed}" : "");
                 item.Item().Text(meta).FontSize(SmallSize).FontColor(Muted);
@@ -265,10 +298,13 @@ public sealed class FilingPacketPdfDocument : IDocument
             return;
         }
 
-        var hasArrests = files.Any(f => f.Arrest is not null);
-        var nameWidth = hasArrests ? 126 : 66; // "AR-2026-000123-ARR-A12.docx", or "CASE-A123.docx"
-        col.Item().Text($"Files on the report (INC){(hasArrests ? ", on the case (CASE) and on the defendant's arrests (the arrest's number and ARR)" : " and on the case (CASE)")}, listed and not printed. The files of this disclosure go along under "
-                        + "the names given. Each SHA-256 was taken when its file was added: a copy whose SHA-256 matches is that file, unaltered.")
+        var hasRecords = files.Any(f => f.Record is not null);
+        var hasPhotos = files.Any(f => f.IsPhoto);
+        // "AR-2026-000123-PHOTO-3F9A21.jpg", "AR-2026-000123-ARR-A12.docx", or "CASE-A123.docx"
+        var nameWidth = hasPhotos ? 150 : hasRecords ? 126 : 66;
+        col.Item().Text($"Files on the report (INC){(hasRecords ? ", on the case (CASE) and, each with the record's number, on the report's arrests (ARR, and PHOTO for a booking photo), citations (CIT) and property (PROP)" : " and on the case (CASE)")}, "
+                        + "listed and not printed. The files of this disclosure go along under the names given. "
+                        + $"Each SHA-256 was taken when its file was added{(hasPhotos ? ", a booking photo's when this packet was made" : "")}: a copy whose SHA-256 matches is that file, unaltered.")
             .FontSize(SmallSize).FontColor(Muted);
         if (_p.IsSupplemental && files.All(f => !f.IsSent))
             col.Item().Text("No new or changed files in this disclosure.").FontColor(Muted);

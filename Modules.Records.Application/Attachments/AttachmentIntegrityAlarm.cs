@@ -32,19 +32,20 @@ public sealed class AttachmentIntegrityAlarm(
             fault.Problem switch
             {
                 AttachmentFileProblem.Missing =>
-                    "The stored file of attachment {AttachmentId} ({Reference}) is missing from the file store; it was not served ({RequestName}). Restore it from backup (roadmap 1.8, D16).",
+                    "The stored file of {Subject} {AttachmentId} ({Reference}) is missing from the file store; it was not served ({RequestName}). Restore it from backup (roadmap 1.8, D16).",
                 AttachmentFileProblem.Unreadable =>
-                    "The stored file of attachment {AttachmentId} ({Reference}) could not be read from the file store; it was not served ({RequestName}). Check the store and restore it from backup (roadmap 1.8, D16).",
+                    "The stored file of {Subject} {AttachmentId} ({Reference}) could not be read from the file store; it was not served ({RequestName}). Check the store and restore it from backup (roadmap 1.8, D16).",
                 _ =>
-                    "The stored file of attachment {AttachmentId} ({Reference}) does not match the SHA-256 recorded when it was stored; it was not served ({RequestName}). It may have been altered (roadmap 1.8, D16).",
+                    "The stored file of {Subject} {AttachmentId} ({Reference}) does not match its recorded SHA-256; it was not served ({RequestName}). It may have been altered (roadmap 1.8, D16).",
             },
-            fault.AttachmentId, fault.Reference, fault.RequestName);
+            fault.IsPhoto ? "booking photo" : "attachment", fault.AttachmentId, fault.Reference, fault.RequestName);
 
         var scope = AuditScope.Current;
         // The request's actor and origin as its row reads them, or, outside the pipeline (PR 5's streaming check, after the
         // request's row is written), the signed-in user and the HTTP request's own origin, so the row names the session and
         // the address the file was going to.
         var (jurisdictionId, agencyId, userId) = scope?.Actor ?? AuditActor.Of(tenant);
+        var what = fault.IsPhoto ? "Booking photo" : "Attachment";
         var entry = new AuditAccessEntry
         {
             Category = AuditCategories.Integrity,
@@ -63,14 +64,14 @@ public sealed class AttachmentIntegrityAlarm(
             RequestName = fault.RequestName,
             Subjects =
             [
-                AuditSubject.ById(AuditSubjects.Attachment, fault.AttachmentId),
+                AuditSubject.ById(fault.IsPhoto ? AuditSubjects.Mugshot : AuditSubjects.Attachment, fault.AttachmentId),
                 AuditSubject.ById(AuditSubjects.FromOwnerType(fault.OwnerType), fault.OwnerId),
             ],
             Message = fault.Problem switch
             {
-                AttachmentFileProblem.Missing => $"Attachment {fault.Reference}: its stored file is missing, so it was not served.",
-                AttachmentFileProblem.Unreadable => $"Attachment {fault.Reference}: its stored file could not be read, so it was not served.",
-                _ => $"Attachment {fault.Reference}: its stored file does not match the SHA-256 recorded when it was stored, so it was not served.",
+                AttachmentFileProblem.Missing => $"{what} {fault.Reference}: its stored file is missing, so it was not served.",
+                AttachmentFileProblem.Unreadable => $"{what} {fault.Reference}: its stored file could not be read, so it was not served.",
+                _ => $"{what} {fault.Reference}: its stored file does not match the SHA-256 recorded {(fault.IsPhoto ? "in the packet it was sent with" : "when it was stored")}, so it was not served.",
             },
             // The hashes and what was wrong only: a file's SHA-256 is printed with the record (D25); never a byte, a name, a
             // path or the store's error.
@@ -100,9 +101,12 @@ public sealed class AttachmentIntegrityAlarm(
 /// <summary>A stored file that failed its check (roadmap 1.8, D16): which attachment, what was wrong, and what was read instead.</summary>
 /// <param name="ActualSha256">The SHA-256 read from the store, or null when the file was missing or could not be read.</param>
 /// <param name="RequestName">The request that was to serve it, or the endpoint whose streaming check failed.</param>
+/// <param name="IsPhoto">
+/// A booking photo sent with a filing packet, not an attachment: <paramref name="AttachmentId"/> is the photo's, and its SHA-256 the one the packet recorded.
+/// </param>
 public sealed record AttachmentIntegrityFault(
     Guid AttachmentId, string OwnerType, Guid OwnerId, string Reference, string ExpectedSha256, AttachmentFileProblem Problem,
-    string? ActualSha256, string RequestName);
+    string? ActualSha256, string RequestName, bool IsPhoto = false);
 
 /// <summary>What was wrong with a stored file that was to be served (roadmap 1.8, D16).</summary>
 public enum AttachmentFileProblem

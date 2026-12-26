@@ -177,6 +177,7 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     [InlineData(OfArrest.Narrative)]
     [InlineData(OfArrest.File)]
     [InlineData(OfArrest.WordOfFile)]
+    [InlineData(OfArrest.Photo)]
     public async Task A_filing_that_was_sent_something_of_the_arrest_is_a_copy_of_it_whatever_it_names(OfArrest sent)
     {
         var r = await ArrestAsync();
@@ -184,6 +185,20 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         await Send(new ExportFilingPacketCommand(await FileAndTakeOffReportAsync(r, sent), 1));
 
         var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal([(CourtOrders.FilingPacketCopy, "Filing 1, disclosure 1"), (CourtOrders.ProsecutorFilingCopy, "Filing 1")],
+            (await CopiesAsync(orderId)).Copies.Select(c => (c.Kind, c.Reference)).Order());
+    }
+
+    /// <summary>A filing sends the narratives and files of the report's citations too, whosever they are (the owner's second ruling of 26 December 2026).</summary>
+    [Theory]
+    [InlineData(OfArrest.Narrative)]
+    [InlineData(OfArrest.File)]
+    public async Task A_filing_that_was_sent_something_of_a_citation_is_a_copy_of_it(OfArrest sent)
+    {
+        var r = await ArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Taken from the till."));
+
+        var orderId = await OrderAsync((CourtOrders.CitationRecord, await FileWithCitationTakenOffReportAsync(r, sent)));
         Assert.Equal([(CourtOrders.FilingPacketCopy, "Filing 1, disclosure 1"), (CourtOrders.ProsecutorFilingCopy, "Filing 1")],
             (await CopiesAsync(orderId)).Copies.Select(c => (c.Kind, c.Reference)).Order());
     }

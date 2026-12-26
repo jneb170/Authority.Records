@@ -648,8 +648,8 @@ function ActFormBody({
     caseNumber: `Prosecutor's number, filing ${filing.number}`,
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
   const lead = {
-    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${filing.disclosableCount} ${filing.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries, and the narratives and files of the defendant's arrests, included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
-    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything on the case, its report and the defendant's arrests not yet disclosed goes, but for what is named below.`,
+    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${filing.disclosableCount} ${filing.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries, and the narratives, files and booking photos of the report's arrests, citations and property, included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
+    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything on the case, its report and the report's arrests, citations and property not yet disclosed goes, but for what is named below.`,
     decide: 'What the prosecutor decided. A return can become a task for the investigator.',
     caseNumber: "The prosecutor's own case or cause number for this filing. Leave it empty to clear it.",
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];

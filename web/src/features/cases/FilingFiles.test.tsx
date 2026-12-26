@@ -42,14 +42,14 @@ const mount = (kind: FilingFormKind, over: Partial<CaseFiling> = {}) =>
   );
 
 const never =
-  'other details of the report, the case and the arrests, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
+  'other details of the report, the case, the arrests, the citations and the property, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, field contacts, vehicles, people and places of the report and its arrests, their files and photos included; arrests and citations that are not on the report, or are of a juvenile other than the defendant, their narratives, files and photos included; anything that a court order closed; physical evidence; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
 
 describe('the files of a filing', () => {
   it('are counted with the narratives and log entries that go', () => {
     mount('file');
     expect(
       screen.getByText(
-        /5 narratives, log entries and files \(struck entries, and the narratives and files of the defendant's arrests, included\)/,
+        /5 narratives, log entries and files \(struck entries, and the narratives, files and booking photos of the report's arrests, citations and property, included\)/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
@@ -90,16 +90,21 @@ describe('the files of a filing', () => {
     },
   );
 
-  it("on the defendant's arrests that stay behind are named in the server's words, and one nobody named stays unnamed", () => {
-    mount('file', { notSent: ['2 files of arrest 26-000123', 'narratives and files on a record that I cannot read'] });
+  it("on the report's records that stay behind are named in the server's words, and one nobody named stays unnamed", () => {
+    mount('file', {
+      notSent: [
+        '2 files and 1 booking photo of arrest 26-000123',
+        'narratives and files on a record that I cannot read',
+      ],
+    });
     const said = screen.getByText('Not everything goes with the packet').closest('[role=status]');
     expect(said).toHaveTextContent(
-      `2 files of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
+      `2 files and 1 booking photo of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
     );
     expect(
       screen.getByRole('checkbox', {
         name: new RegExp(
-          `${never}; 2 files of arrest 26-000123; narratives and files on a record that I cannot read\\.`,
+          `${never}; 2 files and 1 booking photo of arrest 26-000123; narratives and files on a record that I cannot read\\.`,
         ),
       }),
     ).toBeInTheDocument();

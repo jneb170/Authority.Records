@@ -379,7 +379,7 @@ internal static class CourtOrderCopies
         var ids = reach.Ids;
         var reports = events.SelectMany(e => e.Incidents).Distinct().ToList();
         // A filing sends the narratives and files of every arrest of its defendant that was on the report then, on it still or not.
-        var sentOf = await FilingsSentOfAsync(db, access, events.Where(e => e.ArrestNumber is not null).Select(e => e.RecordId).ToList(), cancellationToken);
+        var sentOf = await FilingsSentOfAsync(db, access, events.Select(e => e.RecordId).ToList(), cancellationToken);
         var filings = await db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == access.AgencyId
                         && (ids.Contains(f.CaseId) || ids.Contains(f.IncidentId) || reports.Contains(f.IncidentId)
@@ -432,23 +432,25 @@ internal static class CourtOrderCopies
     }
 
     /// <summary>
-    /// The filings that disclosed a narrative or a file of one of the arrests, and those with a packet that names one: it can say that files of the arrest
-    /// are not in it.
+    /// The filings that disclosed a narrative, a file or a booking photo of one of the arrests and citations, and those with a packet that names one: it can say that files
+    /// of the record are not in it.
     /// </summary>
     private static async Task<List<Guid>> FilingsSentOfAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
-        if (arrestIds.Count == 0)
+        if (recordIds.Count == 0)
             return [];
         var items = await db.NarrativeLinks.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(l => l.OwnerType == NarrativeOwnerTypes.Arrest && arrestIds.Contains(l.OwnerId)).Select(l => l.NarrativeId).ToListAsync(cancellationToken);
+            .Where(l => (l.OwnerType == NarrativeOwnerTypes.Arrest || l.OwnerType == NarrativeOwnerTypes.Citation) && recordIds.Contains(l.OwnerId)).Select(l => l.NarrativeId).ToListAsync(cancellationToken);
         items.AddRange(await db.Attachments.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(f => f.OwnerType == AttachmentOwnerTypes.Arrest && arrestIds.Contains(f.OwnerId)).Select(f => f.Id).ToListAsync(cancellationToken));
+            .Where(f => (f.OwnerType == AttachmentOwnerTypes.Arrest || f.OwnerType == AttachmentOwnerTypes.Citation) && recordIds.Contains(f.OwnerId)).Select(f => f.Id).ToListAsync(cancellationToken));
+        items.AddRange(await db.MugshotLinks.AsNoTracking()
+            .Where(l => l.OwnerType == MugshotOwnerTypes.Arrest && recordIds.Contains(l.OwnerId)).Select(l => l.MugshotId).ToListAsync(cancellationToken));
         var filings = items.Count == 0 ? [] : await db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == access.AgencyId && f.DisclosedItems.Any(i => items.Contains(i.ItemId))).Select(f => f.Id).ToListAsync(cancellationToken);
-        foreach (var arrest in arrestIds.Select(id => id.ToString()))
+        foreach (var record in recordIds.Select(id => id.ToString()))
             filings.AddRange(await db.CaseFilingPackets.AsNoTracking()
-                .Where(p => p.AgencyId == access.AgencyId && p.Content.Contains(arrest)).Select(p => p.FilingId).ToListAsync(cancellationToken));
+                .Where(p => p.AgencyId == access.AgencyId && p.Content.Contains(record)).Select(p => p.FilingId).ToListAsync(cancellationToken));
         return filings.Distinct().ToList();
     }
 
@@ -488,7 +490,7 @@ internal static class CourtOrderCopies
         }).ToList();
     }
 
-    /// <summary>The lines each stored packet names, by its filing and disclosure: the person's record number, the arrest's number, or something of the arrest.</summary>
+    /// <summary>The lines each stored packet names, by its filing and disclosure: the person's record number, the arrest's number, or something of the arrest or the citation.</summary>
     private static async Task<ILookup<(Guid FilingId, int Disclosure), Guid>> NamedInPacketsAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> filingIds, IReadOnlyList<ScopeEvent> events, Reach reach,
         CancellationToken cancellationToken)
@@ -502,9 +504,9 @@ internal static class CourtOrderCopies
             foreach (var p in packets)
             {
                 var packet = FilingPacket.Deserialize(p.Content);
-                var numbers = packet.Persons.Append(packet.Defendant).Select(x => x.NameRecordNumber()).OfType<long>().ToHashSet();
-                var arrests = FilingPacketArrests.ArrestsIn(packet);
-                foreach (var e in events.Where(e => e.PersonNumbers.Overlaps(numbers) || arrests.ContainsKey(e.RecordId)
+                var numbers = packet.NameRecordNumbers();
+                var records = FilingPacketRecords.RecordsIn(packet);
+                foreach (var e in events.Where(e => e.PersonNumbers.Overlaps(numbers) || records.ContainsKey(e.RecordId)
                                                     || (e.ArrestNumber is { Length: > 0 } arrest && packet.Arrest?.ArrestNumber == arrest)))
                     named.AddRange(reach.LinesOf(e.RecordId).Select(line => ((p.FilingId, p.DisclosureNumber), line)));
             }
