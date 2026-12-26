@@ -80,11 +80,22 @@ export function LocationScreen({ id, showPastNotes = false }: { id: string; show
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  /** The locations whose Verify has not ended. Kept here: the editor goes while another location loads, and takes its own state with it. */
+  const [verifyingIds, setVerifyingIds] = useState<readonly string[]>([]);
   // Once the location is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and
   // lose unsaved edits on a weak connection: it is shown above the form instead (LocationEditor).
   if (location && settings)
     return (
-      <LocationEditor location={location} settings={settings} refreshError={error} showPastNotes={showPastNotes} />
+      <LocationEditor
+        location={location}
+        settings={settings}
+        refreshError={error}
+        showPastNotes={showPastNotes}
+        verifying={verifyingIds.includes(location.id)}
+        onVerifying={(isVerifying) =>
+          setVerifyingIds((ids) => (isVerifying ? [...ids, location.id] : ids.filter((id) => id !== location.id)))
+        }
+      />
     );
   // A location in another jurisdiction, deleted, or never there is a 404 (GetLocationByIdQuery answers null).
   if (!uuid.test(id) || notFound) return <LocationNotFound />;
@@ -98,11 +109,16 @@ function LocationEditor({
   settings,
   refreshError,
   showPastNotes,
+  verifying,
+  onVerifying,
 }: {
   location: Location;
   settings: AgencySettings;
   refreshError: unknown;
   showPastNotes: boolean;
+  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. */
+  verifying: boolean;
+  onVerifying: (isVerifying: boolean) => void;
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -117,9 +133,6 @@ function LocationEditor({
   );
 
   const editing = lock.mode === 'editing';
-  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. Of one location: this editor is not remounted for another. */
-  const [verifyingId, setVerifyingId] = useState<string>();
-  const verifying = verifyingId === location.id;
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -468,9 +481,7 @@ function LocationEditor({
         // Not beside an edit: what is confirmed is the record as it was read, and a save that moves the place takes it back.
         canVerify={canModify && !editing && lock.mode !== 'acquiring' && !heldByOther && !unsaved}
         isVerifying={verifying}
-        onVerifying={(isVerifying) =>
-          setVerifyingId((id) => (isVerifying ? location.id : id === location.id ? undefined : id))
-        }
+        onVerifying={onVerifying}
       />
 
       <LockBanner

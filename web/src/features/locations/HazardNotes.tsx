@@ -1,7 +1,7 @@
 // The hazard notes on a place (roadmap 1.12, D17), first on its page: a dog, weapons, a gate code. The agency's own, and apart from them
 // what other agencies of the jurisdiction share. They belong to the agency and not to the shared location, so none of this takes the
 // record's lock; a review, a change and a removal send the version the note was shown with, so nobody confirms what they have not read.
-// The server decides what each reader is shown: a report they may not open, or that would tell where a victim lives, reads "a report".
+// The server decides what each reader is shown: a report they may not open, or on which a victim's name is hidden from them, reads "a report".
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';

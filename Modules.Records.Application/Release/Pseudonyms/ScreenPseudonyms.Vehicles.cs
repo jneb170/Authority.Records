@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
@@ -58,10 +60,21 @@ internal sealed partial class ScreenPseudonyms
         (await HidingScreensAsync(db, user, reports, cancellationToken, asking: [nameId])).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
 
     /// <summary>
-    /// The reports among <paramref name="reports"/> that are, or are linked to, an incident on which a victim has a pseudonym and this caller may
-    /// not see who it is. A record that says something of a place names none of them as its source: the place can be that victim's home (roadmap
-    /// 1.12, D17). A citation counts, as a field contact's link to one does, though its own screens keep the true name: it leads to its incident. It does
-    /// not lead to one whose seal is closed to the caller: nothing on the citation tells of that one, and a source kept back would (3.3 D25).
+    /// The reports among <paramref name="reports"/>, each one this caller can open, that are, or are linked to, an incident on which a victim has a
+    /// pseudonym and they may not see who it is. A record that says something of a place names none of them as its source: the place can be that
+    /// victim's home (roadmap 1.12, D17). A citation counts, as a field contact's link to one does, though its own screens keep the true name: it leads
+    /// to its incident.
+    /// <para>
+    /// An incident the caller cannot open, for whatever reason, does not count behind a citation (the owner's rulings of 26 December 2026): the
+    /// citation's own page does not say that there is one, and a source kept back would, and that it protects a victim. So the incidents are those that
+    /// <see cref="AgencyRecordAccess"/> would open, a deleted one for whoever may still see it, unlike those a contact or a print is shown under
+    /// (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>), which hide a name whatever the caller can see.
+    /// </para>
+    /// <para>
+    /// Behind an arrest it does count: the arrest's files tell whoever may list them that a victim on it has a pseudonym
+    /// (<see cref="AttachmentWithholding.WithholdsNewFile"/>, the same incidents), so a source kept back tells them nothing new, and the arrest named
+    /// would lead them from the place to that victim.
+    /// </para>
     /// </summary>
     public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingAVictimAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
@@ -71,11 +84,12 @@ internal sealed partial class ScreenPseudonyms
             return new HashSet<(string, Guid)>();
         var linked = await PrintPseudonyms.IncidentsOfLinksAsync(db, asked, cancellationToken);
         var cited = asked.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).SelectMany(r => linked(r.OwnerType, r.OwnerId)).Distinct().ToList();
-        var closed = cited.Count == 0
+        var open = cited.Count == 0
             ? []
-            : await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => cited.Contains(id)).ToHashSetAsync(cancellationToken);
+            : await db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(db.Access)
+                .Where(i => cited.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
         var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId)
-            .Where(id => r.OwnerType != InvolvementOwnerTypes.Citation || !closed.Contains(id)).Cast<Guid?>().ToList());
+            .Where(id => r.OwnerType != InvolvementOwnerTypes.Citation || open.Contains(id)).Cast<Guid?>().ToList());
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
         return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
     }

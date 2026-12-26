@@ -20,7 +20,7 @@ public static class PremiseNoteStates
 /// <summary>One of the reader's own agency's hazard notes on a place (roadmap 1.12, D17).</summary>
 /// <param name="Category">What the agency's list calls <paramref name="CategoryCode"/>, or the code where the list no longer has it.</param>
 /// <param name="SourceType">One of <c>PremiseNoteSources</c>.</param>
-/// <param name="SourceOwnerType">The report it was learned from, only when the reader may read that report and is shown who its victims are.</param>
+/// <param name="SourceOwnerType">The report it was learned from, only when the reader may read that report, and no victim's name is hidden from them on it or on an incident it is linked to: a citation's only where they can open that incident.</param>
 /// <param name="LapsesOn">The first day it is out of view unless somebody reviews it before.</param>
 /// <param name="State">One of <see cref="PremiseNoteStates"/>.</param>
 /// <param name="Version">What a change of the note has to be sent with.</param>
