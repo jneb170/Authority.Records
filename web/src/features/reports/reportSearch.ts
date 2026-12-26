@@ -108,6 +108,10 @@ export const splitList = (text: string) =>
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
+/** A list as the form holds it: what was typed, or the entries ticked, one of which may have a comma of its own. */
+export type Entries = string | readonly string[];
+export const entriesOf = (x: Entries): readonly string[] => (typeof x === 'string' ? splitList(x) : x);
+export const textOf = (x: Entries): string => (typeof x === 'string' ? x : joinList(x));
 
 export const reportSearch = z.object({
   period: z.enum(relativePeriods).optional().catch(undefined),

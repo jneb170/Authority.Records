@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { areaLayersQuery, layerAreasQuery } from '../../api/areaLayers';
 import { areaText, layerLabel } from '../../api/areaText';
 import { CheckboxField, TextField } from '../../components/fields';
-import { joinList, maxAreas, splitList } from './reportSearch';
+import { entriesOf, maxAreas, textOf, type Entries } from './reportSearch';
 import styles from './reports.module.css';
 
 export function ReportAreaFilter({
@@ -14,9 +14,9 @@ export function ReportAreaFilter({
   error,
 }: {
   layer: { id: string; name: string };
-  /** The codes as typed text: "11, 12". */
-  value: string;
-  onChange: (value: string) => void;
+  /** The codes, ticked or typed ("11, 12"). */
+  value: Entries;
+  onChange: (value: Entries) => void;
   error: string | undefined;
 }) {
   const { data: layers, isPending } = useQuery(areaLayersQuery);
@@ -33,14 +33,14 @@ export function ReportAreaFilter({
       <TextField
         label={`Codes of ${layer.name}`}
         help={`Separated by commas (11, 12), up to ${maxAreas}.`}
-        value={value}
+        value={textOf(value)}
         onChange={onChange}
         maxLength={500}
         error={error}
         mono
       />
     );
-  const codes = splitList(value);
+  const codes = entriesOf(value);
   const isChosen = (code: string) => codes.some((c) => c.toUpperCase() === code.toUpperCase());
   const label = layerLabel(inForce.kind, inForce.name, []);
   // A code the address names that the boundaries of today no longer have: the report still counts it.
@@ -62,7 +62,7 @@ export function ReportAreaFilter({
             label={text}
             isSelected={isChosen(code)}
             onChange={(on) =>
-              onChange(joinList(on ? [...codes, code] : codes.filter((c) => c.toUpperCase() !== code.toUpperCase())))
+              onChange(on ? [...codes, code] : codes.filter((c) => c.toUpperCase() !== code.toUpperCase()))
             }
           />
         ))}

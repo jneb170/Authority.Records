@@ -284,7 +284,11 @@ function Layer({
           layers={layers}
           onCancel={() => setOpen(undefined)}
           onRefused={() => void refresh()}
-          onSaved={(_, stillOpen) => {
+          onSaved={(saved, stillOpen) => {
+            // At once, so that the window opened again starts from what was just saved.
+            queryClient.setQueryData(allAreaLayersQuery.queryKey, (all) =>
+              all?.map((l) => (l.id === saved.id ? saved : l)),
+            );
             void refresh();
             if (stillOpen) setOpen(undefined);
           }}

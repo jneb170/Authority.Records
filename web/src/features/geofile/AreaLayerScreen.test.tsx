@@ -368,6 +368,21 @@ it('a save after another administrator’s change is refused again, not sent wit
   expect(sent.map((s) => (s.body as { version: number }).version)).toEqual([3, 3]);
 });
 
+it('a layer just changed is changed again from what was saved, before the list is read again', async () => {
+  answers[beats.id] = () => json({ ...beats, name: 'Beats of 2027', version: 4 });
+  const client = newClient();
+  show(<AreaLayerScreen layerId={beats.id} asked={undefined} />, client);
+  await userEvent.click(await screen.findByRole('button', { name: 'Change layer' }));
+  vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Beats of 2027' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Change layer' }));
+  const again = await screen.findByRole('dialog');
+  await userEvent.click(within(again).getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]?.body).toMatchObject({ name: 'Beats of 2027', version: 4 });
+});
+
 it('areas of the kind Other are called what the layer is, and those of two words by both', async () => {
   layers = [
     { ...beats, kind: 'CensusTract' },

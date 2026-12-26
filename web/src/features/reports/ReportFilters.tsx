@@ -15,12 +15,15 @@ import {
   comparisons,
   dateBasisLabels,
   defaultPeriod,
+  entriesOf,
   groupingLabels,
   groupings,
   joinList,
   relativeLabels,
   relativePeriods,
   splitList,
+  textOf,
+  type Entries,
   type ReportSearch,
 } from './reportSearch';
 import styles from './reports.module.css';
@@ -53,7 +56,8 @@ const places = 'places';
 export function ReportFilters({ report, search, defaultCompare, onRun, canFilterAreas, units }: ReportFiltersProps) {
   const [draft, setDraft] = useState<ReportSearch>(search);
   const [period, setPeriod] = useState<string>(search.from && search.to ? custom : (search.period ?? defaultPeriod));
-  const [areas, setAreas] = useState(joinList(search.areas));
+  const [areas, setAreas] = useState<Entries>(search.areas ?? []);
+  const [areaError, setAreaError] = useState<string>();
   const layers = canFilterAreas && report.takesAreas ? report.areaLayers : [];
   // A layer the report no longer takes is not kept: the server has just refused it.
   const [areasOf, setAreasOf] = useState(
@@ -61,18 +65,22 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
   );
   const layer = layers.find((l) => l.id === areasOf);
   const [codes, setCodes] = useState(joinList(search.codes));
+  // What was wrong is said until it is changed.
+  const changeAreas = (changed: Entries) => {
+    setAreas(changed);
+    setAreaError(undefined);
+  };
   const set = (change: Partial<ReportSearch>) => setDraft((d) => ({ ...d, ...change }));
 
   const columns = draft.columns ?? report.columns[0]?.key;
   const [missing, setMissing] = useState(false);
-  const [areaError, setAreaError] = useState<string>();
   const [codeError, setCodeError] = useState<string>();
   const run = (e: FormEvent) => {
     e.preventDefault();
     const isCustom = period === custom;
     // Chosen dates need both ends: with one, the run would fall back to the year to date.
     const lacksDates = isCustom && (!draft.from || !draft.to);
-    const chosenAreas = layers.length > 0 && areasOf === everyArea ? [] : splitList(areas);
+    const chosenAreas = layers.length > 0 && areasOf === everyArea ? [] : [...entriesOf(areas)];
     // A layer with nothing of it chosen would run for the whole agency, without a word.
     const lacksArea = layers.length > 0 && areasOf !== everyArea && chosenAreas.length === 0;
     const wrongAreas = lacksArea
@@ -203,7 +211,10 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             help={`${report.codesAre}, separated by commas (13A, 220). Empty for every code.`}
             error={codeError}
             value={codes}
-            onChange={setCodes}
+            onChange={(changed) => {
+              setCodes(changed);
+              setCodeError(undefined);
+            }}
             maxLength={500}
             mono
           />
@@ -219,8 +230,7 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             selectedKey={areasOf}
             onSelectionChange={(chosen) => {
               setAreasOf(chosen);
-              setAreas('');
-              setAreaError(undefined);
+              changeAreas('');
             }}
           />
         )}
@@ -229,12 +239,12 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             label={layers.length === 0 ? 'Areas' : 'ZIP codes or cities'}
             help={`${layers.length === 0 ? 'ZIP codes or cities, separated' : 'Separated'} by commas.${layers.length === 0 ? ' Empty for the whole agency.' : ''}`}
             error={areaError}
-            value={areas}
-            onChange={setAreas}
+            value={textOf(areas)}
+            onChange={changeAreas}
             maxLength={500}
           />
         )}
-        {layer && <ReportAreaFilter layer={layer} value={areas} onChange={setAreas} error={areaError} />}
+        {layer && <ReportAreaFilter layer={layer} value={areas} onChange={changeAreas} error={areaError} />}
       </div>
       <div className={styles.filterActions}>
         <Button type="submit" variant="primary">

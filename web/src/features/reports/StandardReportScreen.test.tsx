@@ -252,6 +252,19 @@ it('runs with the URL as it is, and puts the filters in the URL only on Run', as
   });
 });
 
+it('codes with no comma between them do not run for every code', async () => {
+  const user = userEvent.setup();
+  mount({});
+  const box = await screen.findByRole('textbox', { name: /Codes/ });
+  await user.click(box);
+  await user.paste('13A 13B 13C 220 23A 23B 23C');
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(await screen.findByText(/Put a comma between codes/)).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+  await user.clear(box);
+  expect(screen.queryByText(/Put a comma between codes/)).toBeNull();
+});
+
 it("runs by a layer of the agency's own areas, which the catalog offers among the rows", async () => {
   const user = userEvent.setup();
   mount({});
@@ -313,10 +326,26 @@ describe('counting some areas only', () => {
     expect(await screen.findByText('Choose at least one, or choose the whole agency.')).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     await user.click(within(group).getByRole('checkbox', { name: '11' }));
+    expect(screen.queryByText('Choose at least one, or choose the whole agency.')).toBeNull();
     await user.click(within(group).getByRole('checkbox', { name: /Lakeside/ }));
     await user.click(screen.getByRole('button', { name: 'Run report' }));
     expect(navigate).toHaveBeenCalledWith({
       search: expect.objectContaining({ layer: beats, areas: ['11', '2'] }) as ReportSearch,
+    });
+  });
+
+  it('an area whose code has a comma in it is one area', async () => {
+    areas = [area('N'), area('N,1')];
+    const user = userEvent.setup();
+    mount({});
+    await areasOf(user, 'Patrol beats');
+    const box = await screen.findByRole('checkbox', { name: 'N,1' });
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(navigate).toHaveBeenCalledWith({
+      search: expect.objectContaining({ layer: beats, areas: ['N,1'] }) as ReportSearch,
     });
   });
 
