@@ -1061,7 +1061,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
     {
         AsAdminA();
         var record = (await Send(new CreateNameCommand(
-            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, dateOfBirth, null, null, null, null, null, null,
+            "Person", NextSurname(), "John", null, null, null, dateOfBirth, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber;
         return (await Send(new GetNameByRecordNumberQuery(record)))!.Id;
     }

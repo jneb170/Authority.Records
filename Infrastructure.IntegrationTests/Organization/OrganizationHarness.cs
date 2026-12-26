@@ -47,6 +47,22 @@ public abstract class OrganizationHarness : IDisposable
     private readonly Actor _actor = new();
     protected readonly FakeUserDirectory Directory = new();
 
+    /// <summary>
+    /// Surnames whose Soundex codes all differ, so the duplicate check never takes two people a test creates for one. It
+    /// reads letters only, so a number or a random suffix after one surname does not tell two people apart.
+    /// </summary>
+    private static readonly string[] Surnames =
+    [
+        "Abbott", "Barnes", "Castillo", "Delgado", "Ellison", "Fletcher", "Garza", "Holloway", "Ibarra", "Jennings",
+        "Kowalski", "Lindqvist", "Mercado", "Novak", "Okafor", "Pruitt", "Quintero", "Ramsey", "Salazar", "Thornton",
+        "Underwood", "Villarreal", "Whitaker", "Xiong", "Yarbrough", "Zamora"
+    ];
+
+    private int _surnamesUsed;
+
+    /// <summary>A surname no other person in this test was given by this method.</summary>
+    protected string NextSurname() => Surnames[_surnamesUsed++];
+
     /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
     protected readonly TestRecordsCustodians Custodians = new();
 
