@@ -67,8 +67,8 @@ public static class AuthApiEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .WithSummary("Sign in with email and password")
-            .WithDescription("Needs noticeAcknowledged true, once the user has been shown the notice from GET /auth/options: 400 " +
-                "notice-not-acknowledged without it, or when noticeVersion is not the server's present notice, before any credential " +
+            .WithDescription("Needs noticeAcknowledged true and the noticeVersion the user was shown, both from GET /auth/options: 400 " +
+                "notice-not-acknowledged without them, or when the server's notice is another by now, before any credential " +
                 "is checked. 401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary " +
                 "password whose 7 days have passed. 403 password-change-required, with no session, for an account that must " +
                 "set a new password first (a temporary password from an administrator, or a reset second factor): it sets it " +
@@ -153,9 +153,9 @@ public static class AuthApiEndpoints
         ActiveAgencySwitcher agencies)
     {
         // The logon notice first (roadmap 1.5 PR 4, D10; CJIS AC-8): nothing is looked up or checked for a client that does not
-        // say its user acknowledged it, or that showed another text.
+        // say its user acknowledged it, or that does not name this text as the one it showed.
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
-        if (!request.NoticeAcknowledged || !notice.IsVersion(request.NoticeVersion ?? notice.Version))
+        if (!request.NoticeAcknowledged || !notice.IsVersion(request.NoticeVersion))
         {
             await audit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, "ApiSignIn",
                 "Sign-in refused: the notice shown before signing in was not acknowledged.", attemptedName: request.Email);

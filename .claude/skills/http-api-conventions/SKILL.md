@@ -121,7 +121,7 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 ## Authentication
 
 - **Same accounts, same cookie.** `POST /api/v1/auth/sign-in` (with `noticeAcknowledged: true`
-  once the client has shown the notice of `GET /auth/options`), then
+  and the `noticeVersion` of the notice the client showed, from `GET /auth/options`), then
   `/sign-in/mfa` when the account has an authenticator (`AuthApiEndpoints.cs`). The
   session is the web app's Identity cookie, `__Host-AuthorityRecords`: HttpOnly,
   SameSite=Lax, Secure and path `/` on every host but a loopback one that allows insecure
@@ -292,7 +292,7 @@ in the remarks on `ApiProblems`:
 | 400 | `validation` | FluentValidation, with `errors` keyed by the validator's property names (`Details.Description`, `LastOrBusinessName`), exactly as the UI receives them |
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; an unsafe request without `X-Active-Agency` from an account in more than one agency, or a header that is not one agency id; a missing or bad token (a missing header is refused before the body is read, 1.8 A5) |
 | 400 | `invalid-upload` | An attachment upload whose body is not the form (`AttachmentUploadReader`, 1.8 A6): malformed multipart, no file part, a second one, an unknown or repeated part, a text part over 8 KB or not UTF-8; refused before any request runs, so no audit row |
-| 400 | `notice-not-acknowledged` | `POST /auth/sign-in` without `noticeAcknowledged: true`, or naming a `noticeVersion` other than the one `GET /auth/options` gives now (roadmap 1.5 PR 4, CJIS AC-8); before any credential is checked |
+| 400 | `notice-not-acknowledged` | `POST /auth/sign-in` without `noticeAcknowledged: true` and the `noticeVersion` that `GET /auth/options` gives now (roadmap 1.5 PR 4, CJIS AC-8); before any credential is checked |
 | 401 | `unauthenticated` | Not signed in |
 | 401 | `session-locked` | The session locked for inactivity (roadmap 1.5 PR 3a): every route but `GET auth/session`, `POST auth/reauthenticate`, the antiforgery token and sign-out, answered before anything else (`agency-changed` included); `SessionStateMiddleware` |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required`, `password-change-required`, `own-password-reset`, `own-authenticator-reset`, `DemoAccount` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); an administrator's reset of their own password from user administration (classic B1a, with `setPasswordPath`) or of their own authenticator app (classic B1b, with `mfaPath`); a demo account's reset, deactivation, deletion, e-mail change or role change while the demo runs (`DemoAccount`, the owner's rulings); in user administration, a role the caller cannot give, and the deactivation or deletion of their own account or of a user who holds more (`forbidden`, roadmap 1.3 PR 7b), and a role taken away from or a reactivation of such a user (1.3 PR 7b-2); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor; an account that must set a new password first (roadmap 1.5 PR 6b-1: its sign-in, and every route but the exempt ones) |

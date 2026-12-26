@@ -32,7 +32,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         AssertHostCookie(antiforgery, SessionCookies.Antiforgery);
         client.AntiforgeryToken = await TokenOfAsync(antiforgery);
 
-        var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
+        var password = await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
         AssertHostCookie(password, SessionCookies.TwoFactorUserId);
 
         await client.RefreshAntiforgeryTokenAsync();
@@ -445,7 +445,7 @@ public sealed class InsecureCookieTests(InsecureCookieTests.InsecureCookieHost h
         using var client = Client("http://records.example");
 
         await client.RefreshAntiforgeryTokenAsync();
-        var signIn = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
+        var signIn = await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
 
         // The antiforgery cookie is Secure, so a plain-HTTP client never sends it back: the post is refused.
         Assert.Equal(HttpStatusCode.BadRequest, signIn.StatusCode);

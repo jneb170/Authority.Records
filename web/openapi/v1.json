@@ -64786,7 +64786,7 @@
     },
     "/api/v1/auth/sign-in": {
       "post": {
-        "description": "Needs noticeAcknowledged true, once the user has been shown the notice from GET /auth/options: 400 notice-not-acknowledged without it, or when noticeVersion is not the server's present notice, before any credential is checked. 401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary password whose 7 days have passed. 403 password-change-required, with no session, for an account that must set a new password first (a temporary password from an administrator, or a reset second factor): it sets it on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up two-step sign-in first.",
+        "description": "Needs noticeAcknowledged true and the noticeVersion the user was shown, both from GET /auth/options: 400 notice-not-acknowledged without them, or when the server's notice is another by now, before any credential is checked. 401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary password whose 7 days have passed. 403 password-change-required, with no session, for an account that must set a new password first (a temporary password from an administrator, or a reset second factor): it sets it on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up two-step sign-in first.",
         "requestBody": {
           "content": {
             "application/json": {

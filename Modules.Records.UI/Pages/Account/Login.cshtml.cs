@@ -63,12 +63,15 @@ public class LoginModel : PageModel
     [BindProperty]
     public InputModel Input { get; set; } = default!;
 
-    /// <summary>The notice the submitted form showed (<see cref="LogonNotice.Version"/>), from its hidden field.</summary>
-    [BindProperty]
+    /// <summary>
+    /// The notice the submitted form showed (<see cref="LogonNotice.Version"/>), from its hidden field. From the form alone, as
+    /// <see cref="NoticeAcknowledged"/> is: an unticked box sends nothing, and a link's query must not answer for it.
+    /// </summary>
+    [BindProperty, FromForm]
     public string? NoticeVersion { get; set; }
 
     /// <summary>Whether the submitted form's box was ticked, where the notice asks for a tick.</summary>
-    [BindProperty]
+    [BindProperty, FromForm]
     public bool NoticeAcknowledged { get; set; }
 
     /// <summary>The notice shown before every field and every sign-in button (roadmap 1.5 PR 4, D10; CJIS AC-8).</summary>

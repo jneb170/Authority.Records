@@ -59,18 +59,21 @@ public sealed partial class LogonNoticeTests(ApiTestHost host) : IClassFixture<A
     [Theory]
     [InlineData("not said")]
     [InlineData("said no")]
+    [InlineData("no version")]
     [InlineData("another version")]
     public async Task The_api_refuses_a_sign_in_that_does_not_acknowledge_the_notice_before_checking_anything(string how)
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = host.NewClient();
+        var version = (await OptionsAsync(client)).GetProperty("noticeVersion").GetString();
         await client.RefreshAntiforgeryTokenAsync();
         var before = (await host.AuthenticationRowsAsync()).Count;
 
         var response = await client.PostAsync("/api/v1/auth/sign-in", how switch
         {
             "not said" => new { email = officer.Email, password = "Wrong-Pass-1!" },
-            "said no" => (object)new { email = officer.Email, password = "Wrong-Pass-1!", noticeAcknowledged = false },
+            "said no" => (object)new { email = officer.Email, password = "Wrong-Pass-1!", noticeAcknowledged = false, noticeVersion = version },
+            "no version" => new { email = officer.Email, password = "Wrong-Pass-1!", noticeAcknowledged = true },
             _ => new { email = officer.Email, password = "Wrong-Pass-1!", noticeAcknowledged = true, noticeVersion = "0123456789abcdef" },
         });
 
@@ -291,14 +294,16 @@ public sealed partial class LogonNoticeCheckboxTests(LogonNoticeCheckboxTests.Ch
         Assert.Equal("checkbox", options.GetProperty("noticeAcknowledgement").GetString());
     }
 
-    [Fact]
-    public async Task An_unticked_sign_in_form_is_refused_with_the_notice_still_shown_and_a_ticked_one_signs_in()
+    [Theory]
+    [InlineData("/account/login")]
+    [InlineData("/account/login?NoticeAcknowledged=true")] // a link does not tick the box
+    public async Task An_unticked_sign_in_form_is_refused_with_the_notice_still_shown_and_a_ticked_one_signs_in(string address)
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
         using var client = host.NewClient();
         var before = (await host.AuthenticationRowsAsync()).Count;
 
-        var unticked = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+        var unticked = await SignInPageAuditTests.PostFormAsync(client, address,
             ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
 
         Assert.Equal(HttpStatusCode.OK, unticked.StatusCode);
@@ -308,7 +313,7 @@ public sealed partial class LogonNoticeCheckboxTests(LogonNoticeCheckboxTests.Ch
         Assert.Equal(AuthenticationActions.NoticeNotAcknowledged, Assert.Single((await host.AuthenticationRowsAsync()).Skip(before)).ActionType);
         Assert.Empty(await host.SessionsOfAsync(officer.UserId));
 
-        var ticked = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+        var ticked = await SignInPageAuditTests.PostFormAsync(client, address,
             ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password), ("NoticeAcknowledged", "true"));
 
         Assert.Equal(HttpStatusCode.Redirect, ticked.StatusCode);

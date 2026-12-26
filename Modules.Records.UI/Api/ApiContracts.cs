@@ -43,8 +43,8 @@ namespace Modules.Records.UI.Api;
 /// <c>noticeAcknowledgement</c> is <c>checkbox</c>). CJIS AC-8, roadmap 1.5 PR 4.
 /// </param>
 /// <param name="NoticeVersion">
-/// The <c>noticeVersion</c> the user was shown. Refused when the server's notice is another by now; without one, the user is
-/// taken to have been shown the server's present notice.
+/// Required: the <c>noticeVersion</c> the user was shown, which the sign-in's audit row keeps. Refused when the server's notice
+/// is another by now.
 /// </param>
 public sealed record SignInRequest(string? Email, string? Password, bool NoticeAcknowledged = false, string? NoticeVersion = null);
 
