@@ -452,9 +452,11 @@ internal sealed partial class ScreenPseudonyms
             return stored;
         throw Refused(refusal);
 
-        static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
         FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message) { ErrorCode = code }]);
     }
+
+    /// <summary>How many times the text has <see cref="PseudonymText.Withheld"/> in it.</summary>
+    internal static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
 
     /// <summary>Whether the text sent is the one shown, line endings and surrounding spaces aside, which a form can change.</summary>
     internal static bool IsSentBack(string? shown, string? submitted) => Plain(shown) == Plain(submitted);

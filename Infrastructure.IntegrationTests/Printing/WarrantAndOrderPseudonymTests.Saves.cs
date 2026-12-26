@@ -359,6 +359,29 @@ public sealed partial class WarrantAndOrderPseudonymTests
     }
 
     [Fact]
+    public async Task A_charge_shown_before_the_victims_street_was_corrected_is_not_saved_over_it()
+    {
+        var report = await ReportAsync();
+        var warrant = (await Send(new CreateWarrantCommand(await WarrantDetailsAsync(report.Suspect) with
+        {
+            BondNote = null, CautionNote = null, Notes = null, Charges = [new(null, $"Burglary of {Street}"), new(null, "Failure to appear")],
+        }))).Id;
+        await Send(new LinkWarrantRecordsCommand(warrant, report.Incident, null, null));
+        ActWith(NonHolder);
+        var opened = await WarrantShownAsync(warrant);
+        Assert.Equal("Burglary of [Withheld]", opened.Charges[0].OffenseText);
+
+        // She never lived there: no version of the warrant moves, and nothing in the charge is replaced from here on.
+        await using (var db = CreateDb())
+            await db.Set<NameAddress>().Where(a => a.NameId == report.Victim).ExecuteDeleteAsync();
+        Assert.Equal($"Burglary of {Street}", (await WarrantShownAsync(warrant)).Charges[0].OffenseText);
+        var refused = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new UpdateWarrantCommand(warrant, SentBack(opened) with { PaperLocation = "Records, drawer 4" }, opened.Version)));
+        Assert.Equal(("Details.Charges", PseudonymScreens.TextOutdatedMessage), (refused.Errors.Single().PropertyName, refused.Errors.Single().ErrorMessage));
+        Assert.Equal($"Burglary of {Street}", (await StoredWarrantAsync(warrant)).Charges.OrderBy(c => c.Sequence).First().OffenseText);
+    }
+
+    [Fact]
     public async Task Why_a_lock_was_taken_over_is_told_under_the_pseudonym_and_the_audit_log_withholds_it()
     {
         const string reason = "Alma Pseudovictim is waiting on it.";

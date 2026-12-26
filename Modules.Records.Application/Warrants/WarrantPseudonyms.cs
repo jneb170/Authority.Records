@@ -176,16 +176,27 @@ internal sealed class WarrantPseudonyms
             var (offense, number) = (shown.Text(charge.OffenseText), shown.Number(charge.OriginalCaseNumber));
             if (offense == charge.OffenseText && number == charge.OriginalCaseNumber)
                 continue;
-            var found = left.FindIndex(i => ScreenPseudonyms.IsSentBack(offense, saved[i].OffenseText) && ScreenPseudonyms.IsSentBack(number, saved[i].OriginalCaseNumber));
+            bool IsBack(int i) => ScreenPseudonyms.IsSentBack(offense, saved[i].OffenseText) && ScreenPseudonyms.IsSentBack(number, saved[i].OriginalCaseNumber);
+            // Two can be shown alike: the one with the same codes is taken first.
+            var found = left.FindIndex(i => IsBack(i) && (saved[i].ChargeId, saved[i].Counts, saved[i].NcicOffenseCode) == (charge.ChargeId, charge.Counts, charge.NcicOffenseCode));
             if (found < 0)
-                throw new ValidationException([new ValidationFailure($"{nameof(UpdateWarrantCommand.Details)}.{nameof(WarrantDetails.Charges)}", ChargeMessage)
-                {
-                    ErrorCode = PseudonymScreens.TextWithheldCode
-                }]);
+                found = left.FindIndex(IsBack);
+            if (found < 0)
+                throw Refused(ChargeMessage);
             saved[left[found]] = saved[left[found]] with { OffenseText = charge.OffenseText, OriginalCaseNumber = charge.OriginalCaseNumber };
             left.RemoveAt(found);
         }
+        // Something was replaced when the form was opened and is not now, as ScreenPseudonyms.TextToSave has it for any other text.
+        if (WithheldIn(saved.SelectMany(c => new[] { c.OffenseText, c.OriginalCaseNumber }))
+            > WithheldIn(warrant.Charges.SelectMany(c => new[] { c.OffenseText, c.OriginalCaseNumber })))
+            throw Refused(PseudonymScreens.TextOutdatedMessage);
         return saved;
+
+        static int WithheldIn(IEnumerable<string?> texts) => texts.Sum(ScreenPseudonyms.WithheldIn);
+        static ValidationException Refused(string message) => new([new ValidationFailure($"{nameof(UpdateWarrantCommand.Details)}.{nameof(WarrantDetails.Charges)}", message)
+        {
+            ErrorCode = PseudonymScreens.TextWithheldCode
+        }]);
     }
 
     /// <summary>
