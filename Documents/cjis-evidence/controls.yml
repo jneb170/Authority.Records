@@ -346,11 +346,12 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      Five wrong passwords or codes lock the account until an administrator releases it. Wrong recovery codes are not
-      counted, and a host setting can loosen the limit.
-    closed_by: [1.5 PR 5, 1.5 PR 7a]
+      Five wrong passwords or codes lock the account until an administrator releases it, and no host setting loosens
+      that. Wrong recovery codes are not counted.
+    closed_by: [1.5 PR 5]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
+      - test: SignInHardeningTests.LockoutLooserThanThePolicy_IsIgnored_InProduction
 
   - id: "AC-8"
     title: System use notification before sign-in
@@ -1278,24 +1279,25 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      Every account needs an authenticator app or a recovery code, but a host setting can turn that off and demo
-      accounts are exempt even with the demo off. Operators reach the host with an SSH key alone.
-    closed_by: [1.5 PR 7a, 1.6 PR 7, O7]
+      Every account needs an authenticator app or a recovery code; the host setting that turns this off is ignored over
+      a network, and demo accounts are exempt only while the demo is on. Operators reach the host with an SSH key alone.
+    closed_by: [1.6 PR 7, O7]
     evidence:
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected
+      - test: MfaEnforcementMiddlewareTests.EnforcementOff_IsIgnored_OverANetwork
+      - test: MfaEnforcementMiddlewareTests.DemoAccounts_AreOrdinary_WithTheDemoOff
 
   - id: "IA-2(2)"
     title: Two factors for other accounts
     cloud: both
     hands: [application]
-    status: partly
-    stops_at: >-
-      Every account needs an authenticator app or a recovery code, but a host setting can turn that off and demo
-      accounts are exempt even with the demo off.
-    closed_by: [1.5 PR 7a]
+    status: met
     evidence:
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
+      - test: MfaEnforcementMiddlewareTests.EnforcementOff_IsIgnored_OverANetwork
+      - test: MfaEnforcementMiddlewareTests.DemoAccounts_AreOrdinary_WithTheDemoOff
+      - test: LooseHostSignInTests.A_password_alone_signs_in_from_this_machine_only
       - test: SignInHardeningTests.EnrolledUser_NeedsAuthenticatorCode_AndTheSessionIsMarkedMultiFactor
 
   - id: "IA-2(8)"
@@ -1656,9 +1658,10 @@ controls:
     cloud: both
     hands: [application]
     status: partly
-    stops_at: A host setting can raise the limit, and wrong recovery codes are not counted.
-    closed_by: [1.5 PR 5, 1.5 PR 7a]
+    stops_at: Wrong recovery codes are not counted.
+    closed_by: [1.5 PR 5]
     evidence:
+      - test: SignInHardeningTests.LockoutLooserThanThePolicy_IsIgnored_InProduction
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
       - test: ForcedPasswordChangeTests.Five_wrong_current_passwords_lock_the_account_and_end_the_session
 
@@ -2638,12 +2641,13 @@ controls:
     hands: [hosting, application]
     status: not-met
     stops_at: >-
-      Sign-in through the API is limited per address, searches and uploads per user, and another
-      system's calls per key, by the minute and at once, and what it hands in, by the day. The
-      sign-in pages have no limit, and nothing stands in front of the host.
-    closed_by: [1.5 PR 7a, 1.6 PR 8a]
+      Wrong passwords and codes are limited per address, searches and uploads per user, and another
+      system's calls per key, by the minute and at once, and what it hands in, by the day. Nothing
+      stands in front of the host.
+    closed_by: [1.6 PR 8a]
     evidence:
-      - code: Modules.Records.UI/Api/RecordsApi.cs#SignInRateLimitPolicy
+      - test: SignInThrottleTests.Sixty_wrong_tries_from_one_address_are_allowed_a_minute_whatever_the_accounts
+      - test: WebSignInThrottleTests.The_eleventh_wrong_password_for_a_name_is_refused_with_how_long_to_wait_and_one_row
       - test: SystemsMessageTests.A_key_has_only_so_many_calls_under_way_at_once
       - test: SystemsMessageTests.A_connection_hands_in_a_days_worth_and_no_more
 
@@ -3262,7 +3266,7 @@ controls:
     stops_at: >-
       The same two factors are asked for on every device. A compensating control, and the device management it needs,
       are the agency's and the state's.
-    closed_by: [1.5 PR 7a, O15]
+    closed_by: [O15]
     evidence:
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
 
