@@ -20,6 +20,7 @@ import { useNoticesOnNavigate } from './maintenanceNotice';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
+import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
 import { currentEntryOf, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
@@ -129,6 +130,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               </div>
             )}
             <NoAgencyBanner user={user} />
+            <SignInSettingsBanner user={user} />
             <InstallationNoticeBanner user={user} />
             {/* Not for a role whose agency took config.read from it: a refused read is logged, each time the tab is shown. */}
             {inAgency && hasPermission(user, Permissions.configRead) && <MaintenanceBanner />}

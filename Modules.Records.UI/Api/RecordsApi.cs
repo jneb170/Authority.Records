@@ -56,20 +56,6 @@ public static class RecordsApi
                 await SystemsApi.OnLimitedAsync(context.HttpContext, atOnce: !timed);
                 await RateLimitRefusal(context.HttpContext).ExecuteAsync(context.HttpContext);
             };
-            // One partition per client address. Behind Caddy that is the visitor's address: the container trusts
-            // the proxy's X-Forwarded-For (ASPNETCORE_FORWARDEDHEADERS_ENABLED in deploy/aws/docker-compose.yml).
-            options.AddPolicy(AuthApiEndpoints.SignInRateLimitPolicy, http =>
-            {
-                var limits = http.RequestServices.GetRequiredService<IOptions<ApiOptions>>().Value.SignIn;
-                return RateLimitPartition.GetFixedWindowLimiter(
-                    ClientAddressKey(http.Connection.RemoteIpAddress),
-                    _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = Math.Max(1, limits.PermitLimit),
-                        Window = TimeSpan.FromSeconds(Math.Max(1, limits.WindowSeconds)),
-                        QueueLimit = 0,
-                    });
-            });
             // Roadmap 1.14, A6: one user runs at most two searches at once, whatever sessions or tabs they come from, and a
             // third is refused at once (no queue) until one ends. The route requires a signed-in user, whom the
             // authorization middleware has already established.
@@ -178,26 +164,18 @@ public static class RecordsApi
     }
 
     /// <summary>
-    /// The answer to a request a rate limit refused, by the policy that refused it (roadmap 1.14, A6): sign-in keeps its
-    /// own words, a search is <c>search-busy</c>, an attachment upload <c>upload-busy</c> (roadmap 1.8, A6), a filing packet
+    /// The answer to a request a rate limit refused, by the policy that refused it (roadmap 1.14, A6): a search is
+    /// <c>search-busy</c>, an attachment upload <c>upload-busy</c> (roadmap 1.8, A6), a filing packet
     /// with its files <c>download-busy</c> (1.8, D26), and any other limit says only that there were too many requests.
     /// </summary>
     internal static IResult RateLimitRefusal(HttpContext http) =>
         http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
         {
-            AuthApiEndpoints.SignInRateLimitPolicy => ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode,
-                "Too many sign-in attempts", "Wait a minute before trying to sign in again."),
             SearchApiEndpoints.ConcurrencyPolicy => ApiProblems.SearchBusy(),
             AttachmentApiEndpoints.UploadConcurrencyPolicy => ApiProblems.UploadBusy(),
             OutputApiEndpoints.FilingBundleConcurrencyPolicy => ApiProblems.DownloadBusy(),
             _ => ApiProblems.ForStatus(StatusCodes.Status429TooManyRequests),
         };
-
-    /// <summary>One key per client: an IPv4 address and its IPv4-mapped IPv6 form are the same client.</summary>
-    internal static string ClientAddressKey(System.Net.IPAddress? address) =>
-        address is null ? "unknown"
-        : address.IsIPv4MappedToIPv6 ? address.MapToIPv4().ToString()
-        : address.ToString();
 
     /// <summary>
     /// For API requests the tenant and the user come from the signed-in session alone: <see cref="HttpTenantProvider"/> and

@@ -1,0 +1,31 @@
+@* The banner that tells an administrator this server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo
+   (roadmap 1.5 PR 7a, D18), on the pages the host still serves: the words and the rule of the React app's
+   (web/src/layout/SignInSettingsBanner.tsx, SignInSettingsNotice). Not dismissible. The layout shows it once the agency is known. *@
+@using Microsoft.AspNetCore.Authorization
+@using Modules.Records.UI.Services
+@inject AuthenticationStateProvider AuthState
+@inject IAuthorizationService Authorization
+@inject IServiceProvider Services
+
+@if (_shown)
+{
+    <div class="alert alert-warning top-header-agency-banner sign-in-settings-banner" role="status">
+        <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>This server's sign-in settings do not meet the CJIS Security Policy. Its log names each one when it starts.
+    </div>
+}
+
+@code {
+    private bool _shown;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        foreach (var permission in SignInSettingsNotice.ToldPermissions)
+        {
+            if (!(await Authorization.AuthorizeAsync(user, permission)).Succeeded)
+                continue;
+            _shown = SignInSettingsNotice.Concerns(user, Services);
+            return;
+        }
+    }
+}

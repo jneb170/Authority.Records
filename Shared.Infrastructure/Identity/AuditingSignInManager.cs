@@ -37,6 +37,7 @@ public sealed class AuditingSignInManager(
     IUserConfirmation<ApplicationUser> confirmation,
     SignInAuditRecorder audit,
     ISessionStore sessions,
+    AccountCheckGate gate,
     TimeProvider clock)
     : SignInManager<ApplicationUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
 {
@@ -183,10 +184,33 @@ public sealed class AuditingSignInManager(
         return result;
     }
 
+    /// <summary>
+    /// The check's turn at <paramref name="user"/>'s account (roadmap 1.5 PR 7a), which is read again once it comes, so every wrong try
+    /// counts and the sixth finds the account locked, however many are sent at once. Held until the check's outcome is saved. None
+    /// for an account that never locks (the shared demo account): there is no count to keep.
+    /// </summary>
+    private async Task<IDisposable?> TurnAsync(ApplicationUser user)
+    {
+        if (!user.LockoutEnabled)
+            return null;
+        var turn = await gate.EnterAsync(user.Id, Context.RequestAborted);
+        try
+        {
+            await ((AuditingUserManager)UserManager).ReadAgainAsync(user);
+            return turn;
+        }
+        catch
+        {
+            turn.Dispose();
+            throw;
+        }
+    }
+
     public override async Task<SignInResult> CheckPasswordSignInAsync(ApplicationUser user, string password, bool lockoutOnFailure)
     {
         // Called by PasswordSignInAsync, and by itself where a caller only checks the password (the API's enrolment check).
         CredentialStep.Value ??= Password;
+        using var turn = await TurnAsync(user);
         var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
         var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
         if (!result.Succeeded)
@@ -575,6 +599,7 @@ public sealed class AuditingSignInManager(
         ApplicationUser user, SessionState session, string password, string? code, string purpose)
     {
         CredentialStep.Value = Reauthentication;
+        using var turn = await TurnAsync(user);
         var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
 
         // Identity's own check: refused for an account that may not sign in or is locked out, and a wrong password counts.
@@ -634,6 +659,7 @@ public sealed class AuditingSignInManager(
     public async Task<SignInResult> CheckCurrentPasswordAsync(ApplicationUser user, SessionState session, string password)
     {
         CredentialStep.Value = PasswordChange;
+        using var turn = await TurnAsync(user);
         var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
 
         var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
@@ -701,6 +727,7 @@ public sealed class AuditingSignInManager(
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)
     {
         var user = await GetTwoFactorAuthenticationUserAsync();
+        using var turn = user is null ? null : await TurnAsync(user);
         var wasLockedOut = user is not null && UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
         using var check = RecordsAuthenticatorTokenProvider.Watch();
         var result = await signIn();

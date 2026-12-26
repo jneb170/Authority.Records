@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
@@ -28,6 +30,7 @@ public class SetPasswordModel(
     OwnPasswordChange passwords,
     SignInManager<ApplicationUser> signInManager,
     IAccountRules rules,
+    SignInThrottle throttle,
     TimeProvider time,
     ILogger<SetPasswordModel> logger) : PageModel
 {
@@ -83,11 +86,19 @@ public class SetPasswordModel(
         if (!ModelState.IsValid)
             return Cleared();
 
+        // Before the current password is checked, counted as an unlock is (roadmap 1.5 PR 7a, D17).
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+        {
+            this.Refuse(attempt);
+            return Cleared();
+        }
+
         OwnPasswordChangeResult result;
         try
         {
-            result = await passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty, Input.NewPassword ?? string.Empty,
-                HttpContext.RequestAborted);
+            result = await attempt.WatchAsync(passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty,
+                Input.NewPassword ?? string.Empty, HttpContext.RequestAborted));
         }
         catch (AuditUnavailableException)
         {
@@ -100,6 +111,10 @@ public class SetPasswordModel(
             TempData["LoginError"] = "Your password was changed, but your session could not be renewed. Sign in with your new password.";
             return SignIn();
         }
+
+        // The current password was right. A new one the rules refuse is not a wrong try, however many are turned down.
+        if (result.Outcome is OwnPasswordChangeOutcome.Changed or OwnPasswordChangeOutcome.SamePassword or OwnPasswordChangeOutcome.Refused)
+            attempt.GiveBack();
 
         switch (result.Outcome)
         {
