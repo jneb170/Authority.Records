@@ -1469,17 +1469,21 @@ controls:
     stops_at: >-
       An outside system's key ends after at most 365 days, whatever the agency sets, and the Interfaces pages say so
       from a month before a live one does. The secret that a connection signs what it sends with ends in the same way.
-      Nothing makes a password expire, and a password found on the banned list
-      later is not looked for.
-    closed_by: [1.5 PR 6b]
+      A sign-in asks for a new password after at most 365 days, and as soon as the one used is on the banned list. The
+      secret of a person's authenticator app does not end by itself.
+    closed_by: [unplanned]
     evidence:
+      - test: PasswordRecheckTests.A_password_older_than_the_agency_allows_must_be_changed_and_one_a_second_younger_need_not
+      - test: PasswordRecheckTests.A_password_of_unknown_age_starts_to_age_at_its_next_sign_in_with_no_row_of_its_own
+      - test: SettingsCatalogTests.The_longest_password_age_is_bounded_by_the_cjis_year_and_needs_admin_users
       - test: InterfaceKeyTests.No_key_lives_past_a_year_and_a_shorter_life_is_the_agencys_choice
       - test: InterfaceKeyFlowTests.The_agency_is_told_a_month_before_its_live_key_ends_and_after_it_has
       - test: InterfaceSigningSecretTests.It_signs_until_the_agencys_days_are_over_a_year_at_most
       - test: InterfaceSendingFlowTests.A_secret_that_ends_soon_is_told_of_on_the_connections_list
     verify: >-
-      The quoted first clause names no authenticator type, so whether every password must change yearly has to be
-      confirmed in the policy PDF (the digest's note under IA-5).
+      The quoted first clause names no authenticator type. It is read here as passwords, which are changed yearly;
+      whether it also covers an authenticator app's secret has to be confirmed in the policy PDF (the digest's note
+      under IA-5).
 
   - id: "IA-5 c, h, i"
     title: Authenticators are strong enough, and their holders protect them
@@ -1593,10 +1597,11 @@ controls:
     hands: [application, vendor]
     status: partly
     stops_at: >-
-      A list of more than 100,000 is bundled and checked when a password is set. Refreshing it every quarter is the
-      vendor's task, and passwords already in use are not compared again.
-    closed_by: [1.5 PR 6b, O16]
+      A list of more than 100,000 is bundled and checked when a password is set, and again at a sign-in once the list is
+      another or 90 days have passed. Refreshing it every quarter is the vendor's task.
+    closed_by: [O16]
     evidence:
+      - test: PasswordRecheckTests.A_password_not_on_the_list_is_looked_up_again_after_ninety_days_or_with_another_list
       - test: BannedPasswordListTests.The_list_has_at_least_a_hundred_thousand_entries_and_its_version_is_the_one_the_settings_page_shows
       - doc: .claude/skills/production-operations/references/runbook.md#Refresh the banned password list
 
@@ -1652,12 +1657,9 @@ controls:
     title: A password is never truncated
     cloud: both
     hands: [application]
-    status: partly
-    stops_at: >-
-      The server keeps a password whole or refuses it. The fields of the change password page hold 256 characters, so
-      the browser cuts a longer pasted one without a word.
-    closed_by: [1.5 PR 6b]
+    status: met
     evidence:
+      - test: SetPasswordPageTests.The_new_password_fields_cut_nothing_and_the_server_says_when_a_password_is_too_long
       - test: RecordsPasswordValidatorTests.A_hundred_character_passphrase_with_spaces_is_accepted_and_kept_whole
       - test: RecordsPasswordValidatorTests.Up_to_256_characters_are_accepted_and_257_refused
 
@@ -1698,10 +1700,14 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      An administrator can reset the password, which must then be changed. Nothing finds a password that was listed
-      after it was chosen.
-    closed_by: [1.5 PR 6b, O15]
+      A sign-in finds a password that came onto the banned list after it was chosen, and asks for a new one before
+      anything else. An administrator can reset a password, which must then be changed; hearing of other evidence, such
+      as a lost note, and resetting it then is the agency's procedure.
+    closed_by: [O15]
     evidence:
+      - test: PasswordRecheckTests.A_password_found_on_the_list_at_a_sign_in_must_be_changed_and_the_session_says_so_from_its_start
+      - test: PasswordRecheckTests.An_account_with_a_second_factor_is_told_only_after_its_code_and_nothing_before_says_so
+      - test: SetPasswordPageTests.A_web_sign_in_with_a_listed_or_old_password_leads_to_the_page_and_a_new_one_opens_the_workspace
       - test: SetPasswordPageTests.A_web_sign_in_is_confined_to_setting_the_password_then_to_enrolment_in_the_same_session
 
   - id: "IA-5(1)(a)(16), (17)"

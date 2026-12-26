@@ -92,6 +92,7 @@ describe('the sign-in screen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toHaveFocus();
     expect(screen.getByText('This account needs a new password first')).toBeInTheDocument();
+    expect(screen.queryByText(/wait for the next one/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Set a new password' })).toHaveAttribute(
       'href',
       `/account/login?returnUrl=${encodeURIComponent('/app/incidents')}`,
@@ -116,6 +117,8 @@ describe('the sign-in screen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Set a new password' })).toBeInTheDocument();
+    // Signing in again to set it needs a code this one no longer is.
+    expect(screen.getByText(/too old or on a list of leaked passwords/)).toHaveTextContent('wait for the next one');
     expect(mock.navigate).not.toHaveBeenCalled();
   });
 

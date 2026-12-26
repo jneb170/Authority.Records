@@ -359,7 +359,6 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
-| [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
 

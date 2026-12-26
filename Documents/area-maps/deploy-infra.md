@@ -83,7 +83,7 @@ State that assumes one process (1.6I PR 8):
 | `Modules.Records.Application/ModuleAccess/AgencyModules.cs` | 60-110 | `Invalidate` (60), `Lifetime` (108) | The same for modules. |
 | `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 72-72 | `Invalidate` (72) | The same for units and assignments. |
 | `Modules.Records.UI/Api/RecordsApi.cs` | 47-75 | `AddRateLimiter` (47) | The search across indices' two at once per user (1.14 PR 4), an attachment's upload (1.8 PR 5) and a filing packet with its files (1.8 PR 7b), each by user and by host; a refusal worded by its policy (`RateLimitRefusal`). The limits on wrong sign-in tries, counted per process and per client address, are `Shared.Infrastructure/Identity/SignInThrottle.cs` (1.5 PR 7a). |
-| `Shared.Infrastructure/Identity/AuditingSignInManager.cs` | 55-62 | `RevokedSessions` (60) | A static memory that only spares duplicate audit rows; the session row is the authority. |
+| `Shared.Infrastructure/Identity/AuditingSignInManager.cs` | 63-70 | `RevokedSessions` (68) | A static memory that only spares duplicate audit rows; the session row is the authority. |
 
 ## Entry points
 

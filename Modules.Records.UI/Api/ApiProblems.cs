@@ -174,8 +174,8 @@ public static class ApiProblems
     public const string MfaRequiredCode = "mfa-required";
 
     /// <summary>
-    /// 403 for an account that must set a new password first (roadmap 1.5, D14): its temporary password, or a reset second
-    /// factor. Sign-in issues no session; a session the web app's sign-in issued is confined to <c>/account/set-password</c>.
+    /// 403 for an account that must set a new password first (roadmap 1.5, D14): its temporary password, a reset second factor,
+    /// or a password that is on the banned list or too old. Sign-in issues no session; a session the web app's sign-in issued is confined to <c>/account/set-password</c>.
     /// </summary>
     public const string PasswordChangeRequiredCode = "password-change-required";
     public const string NotFoundCode = "not-found";

@@ -452,6 +452,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
     private sealed class FixedMinimum(int minimum) : IAccountRules
     {
         public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(minimum);
+
+        public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider

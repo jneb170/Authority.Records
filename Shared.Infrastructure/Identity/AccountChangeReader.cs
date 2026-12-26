@@ -77,15 +77,24 @@ internal sealed class AccountChangeReader(
     internal const string RecoveryCodesToken = "RecoveryCodes";
 
     /// <summary>
-    /// Columns that every save moves, that repeat another column, or that no save writes (the last authenticator code used,
-    /// roadmap 1.5 PR 5a, which the sign-in rows describe): never a change of their own, and in no row.
+    /// Columns that every save moves, that repeat another column, or that no save writes (roadmap 1.5: the last authenticator
+    /// code used, which the sign-in rows describe, and when the password was last compared with the banned list): never a
+    /// change of their own, and in no row.
     /// </summary>
     private static readonly HashSet<string> Noise =
-        ["ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName", nameof(ApplicationUser.LastAuthenticatorStep)];
+    [
+        "ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName", nameof(ApplicationUser.LastAuthenticatorStep),
+        nameof(ApplicationUser.PasswordListCheckedUtc), nameof(ApplicationUser.PasswordListVersion),
+    ];
 
-    /// <summary>What a sign-in writes to the account itself, which its sign-in rows already record.</summary>
-    internal static readonly IReadOnlySet<string> SignInColumns =
-        new HashSet<string> { "AccessFailedCount", "LockoutEnd", "SecurityStamp", "ConcurrencyStamp", "PasswordHash" };
+    /// <summary>
+    /// What a sign-in writes to the account itself, which its sign-in rows already record. <c>PasswordChangedUtc</c> among them: a
+    /// sign-in sets it only where it was empty, to its own time, for the password's age to count from.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> SignInColumns = new HashSet<string>
+    {
+        "AccessFailedCount", "LockoutEnd", "SecurityStamp", "ConcurrencyStamp", "PasswordHash", nameof(ApplicationUser.PasswordChangedUtc),
+    };
 
     /// <summary>Named, never written.</summary>
     private static readonly HashSet<string> Secrets = ["PasswordHash", "SecurityStamp"];
@@ -311,11 +320,14 @@ internal sealed class AccountChangeReader(
             && names.All(n => n is nameof(ApplicationUser.PasswordChangeRequired) or nameof(ApplicationUser.TemporaryPasswordExpiresUtc)
                 or nameof(ApplicationUser.PasswordChangedUtc)))
         {
-            return forced.To is string reason && reason.Length > 0
-                ? $"A new password is required at the next sign-in ({reason})."
-                : withNewPassword
-                    ? "The required password change is done."
-                    : "The required password change was cleared without a new password.";
+            return forced.To switch
+            {
+                PasswordChangeReasons.Listed => "A new password is required: a sign-in found the password on the list of common or leaked ones (Listed).",
+                PasswordChangeReasons.Expired => "A new password is required: a sign-in found the password older than the agency allows (Expired).",
+                string { Length: > 0 } reason => $"A new password is required at the next sign-in ({reason}).",
+                _ when withNewPassword => "The required password change is done.",
+                _ => "The required password change was cleared without a new password.",
+            };
         }
 
         if (names is [nameof(ApplicationUser.TemporaryPasswordExpiresUtc)])

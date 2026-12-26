@@ -26,6 +26,12 @@ namespace Shared.Infrastructure.Identity;
 /// (<see cref="UserSession"/>, roadmap 1.5 D1) are written. Signing out, revocation and a new sign-in in the same browser
 /// end that record, so no copy of the cookie works afterwards (D2); each ending writes the session's one end row (D21).
 /// </para>
+/// <para>
+/// A password that signs in is compared again with the banned list at the first step, and with its age, once the sign-in is
+/// done, before its session is issued (<see cref="PasswordRecheck"/>, D14). One that may not go on being used gives the session
+/// the claim that confines it to setting a new one, or, for a caller that issues no such session
+/// (<see cref="IssuingNoConfinedSession"/>), ends the sign-in as <see cref="NewPasswordFirst"/>.
+/// </para>
 /// </remarks>
 public sealed class AuditingSignInManager(
     UserManager<ApplicationUser> userManager,
@@ -38,6 +44,7 @@ public sealed class AuditingSignInManager(
     SignInAuditRecorder audit,
     ISessionStore sessions,
     AccountCheckGate gate,
+    PasswordRecheck rechecks,
     TimeProvider clock)
     : SignInManager<ApplicationUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
 {
@@ -91,6 +98,47 @@ public sealed class AuditingSignInManager(
     {
         public ExpiredTemporaryPassword() => IsNotAllowed = true;
     }
+
+    /// <summary>
+    /// A sign-in whose credentials were right, given no session because its account must set a new password first (D14), for a
+    /// caller that asked for that (<see cref="IssuingNoConfinedSession"/>). It is <see cref="SignInResult.IsNotAllowed"/>, so a
+    /// caller that does not know it refuses it.
+    /// </summary>
+    public sealed class NewPasswordFirst : SignInResult
+    {
+        internal NewPasswordFirst(string reason)
+        {
+            Reason = reason;
+            IsNotAllowed = true;
+        }
+
+        /// <summary>Why (<see cref="PasswordChangeReasons"/>).</summary>
+        public string Reason { get; }
+    }
+
+    /// <summary>True while the caller wants no session for an account that must set a new password first.</summary>
+    private static readonly AsyncLocal<bool> NoConfinedSession = new();
+
+    /// <summary>
+    /// Marks the sign-in step the caller is about to make as one that gives no session to an account that must set a new password
+    /// first, which it ends as <see cref="NewPasswordFirst"/> (the API's, D14). Without it the session is issued, confined to
+    /// <c>/account/set-password</c>.
+    /// </summary>
+    public static IDisposable IssuingNoConfinedSession()
+    {
+        var previous = NoConfinedSession.Value;
+        NoConfinedSession.Value = true;
+        return new Restore(() => NoConfinedSession.Value = previous);
+    }
+
+    /// <summary>True while <see cref="PasswordSignInAsync(ApplicationUser, string, bool, bool)"/> runs: a sign-in, not a check alone.</summary>
+    private bool _signingIn;
+
+    /// <summary>Whether the password of the sign-in in progress was on the banned list, for the end of the sign-in.</summary>
+    private bool _listed;
+
+    /// <summary>Why the sign-in in progress was given no session (<see cref="NewPasswordFirst"/>).</summary>
+    private string? _newPasswordFirst;
 
     /// <summary>True while the cookie is issued again in the session where its user has just changed the password (D15).</summary>
     private static readonly AsyncLocal<bool> PasswordJustChanged = new();
@@ -175,13 +223,30 @@ public sealed class AuditingSignInManager(
         ApplicationUser user, string password, bool isPersistent, bool lockoutOnFailure)
     {
         CredentialStep.Value = Password;
-        var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        SignInResult result;
+        (_signingIn, _listed) = (true, false);
+        try
+        {
+            result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        }
+        finally
+        {
+            _signingIn = false;
+        }
         if (result.RequiresTwoFactor)
         {
             await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, "PasswordSignIn", user,
                 "Password accepted; a second factor is required.", noticeVersion: AcknowledgedNotice.Value);
         }
-        return result;
+        return Outcome(result);
+    }
+
+    /// <summary><paramref name="result"/>, or why the sign-in it accepted got no session (<see cref="NewPasswordFirst"/>).</summary>
+    private SignInResult Outcome(SignInResult result)
+    {
+        var reason = _newPasswordFirst;
+        _newPasswordFirst = null;
+        return result.Succeeded && reason is not null ? new NewPasswordFirst(reason) : result;
     }
 
     /// <summary>
@@ -207,6 +272,20 @@ public sealed class AuditingSignInManager(
     }
 
     public override async Task<SignInResult> CheckPasswordSignInAsync(ApplicationUser user, string password, bool lockoutOnFailure)
+    {
+        var result = await CheckPasswordInTurnAsync(user, password, lockoutOnFailure);
+
+        // Roadmap 1.5 (D14): the only moment the password is in hand. Told once the sign-in is done, not here (RequireAsync); a
+        // second step's cookie, issued next, carries the outcome to it. After the account's turn: the range check may wait.
+        if (result.Succeeded && _signingIn)
+        {
+            _listed = await rechecks.IsListedAsync(user, password);
+            PasswordRecheck.Remember(Context, user, _listed);
+        }
+        return result;
+    }
+
+    private async Task<SignInResult> CheckPasswordInTurnAsync(ApplicationUser user, string password, bool lockoutOnFailure)
     {
         // Called by PasswordSignInAsync, and by itself where a caller only checks the password (the API's enrolment check).
         CredentialStep.Value ??= Password;
@@ -244,23 +323,32 @@ public sealed class AuditingSignInManager(
         var user = await GetTwoFactorAuthenticationUserAsync();
         try
         {
-            return await SecondStepAsync("TwoFactorRecoveryCodeSignIn", "the recovery code was wrong",
+            var result = await SecondStepAsync("TwoFactorRecoveryCodeSignIn", "the recovery code was wrong",
                 () => RecoveryCodeSignInAsync(user, recoveryCode));
+            // Right, but no session: its user signs in again where the new password is set.
+            if (result is NewPasswordFirst && user is not null)
+                await GiveBackAsync(user);
+            return result;
         }
         catch (AuditUnavailableException) when (user is not null)
         {
-            // Identity redeems the code before it issues the session, and no session was issued: give the code back, or
-            // a user on their last code could not sign in until an administrator reset their authenticator.
+            await GiveBackAsync(user);
+            throw;
+        }
+
+        // Identity redeems the code before it issues the session, and no session was issued: give the code back, or a user on
+        // their last code could not sign in until an administrator reset their authenticator.
+        async Task GiveBackAsync(ApplicationUser account)
+        {
             try
             {
-                await RestoreRecoveryCodeAsync(user, recoveryCode);
+                await RestoreRecoveryCodeAsync(account, recoveryCode);
             }
             catch (Exception exception)
             {
-                // The sign-in is still refused for its audit row (503 on the API), not for this.
+                // The sign-in is still refused for its own reason (its audit row, 503 on the API), not for this.
                 Logger.LogError(exception, "A recovery code could not be given back after its sign-in was refused.");
             }
-            throw;
         }
     }
 
@@ -310,7 +398,8 @@ public sealed class AuditingSignInManager(
     /// Every session Identity issues comes through here. A new one gets a new <c>sid</c> and its server-side row (roadmap
     /// 1.5, D1), and ends the session it replaces in this browser; the same user's cookie issued again outside a sign-in (a
     /// second factor enrolled or reset) keeps the id it has (1.4, D16) and its row. No cookie is issued unless both the row
-    /// and the audit row are written.
+    /// and the audit row are written. A sign-in with a password learns here, its second factor done, whether that password must
+    /// be replaced first (D14).
     /// </summary>
     public override async Task SignInWithClaimsAsync(
         ApplicationUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims)
@@ -372,6 +461,14 @@ public sealed class AuditingSignInManager(
         }
         else
         {
+            // Before the session, so its cookie carries the reason and confines it from the first request.
+            if (CredentialStep.Value is not null && !demo
+                && await rechecks.RequireAsync(user, _listed) is { } reason && NoConfinedSession.Value)
+            {
+                _newPasswordFirst = reason;
+                return;
+            }
+
             await CreateSessionAsync(user, sessionId, attribution, MethodsOf(CredentialStep.Value, demo));
             var how = CredentialStep.Value is { } step ? $"Signed in with {step}."
                 : demo ? "Signed in to the demo without a password."
@@ -729,10 +826,11 @@ public sealed class AuditingSignInManager(
         var user = await GetTwoFactorAuthenticationUserAsync();
         using var turn = user is null ? null : await TurnAsync(user);
         var wasLockedOut = user is not null && UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+        _listed = user is not null && await PasswordRecheck.WasListedAsync(Context, user);
         using var check = RecordsAuthenticatorTokenProvider.Watch();
         var result = await signIn();
         if (result.Succeeded)
-            return result;
+            return Outcome(result);
 
         if (user is null)
         {

@@ -692,6 +692,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("PasswordListCheckedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordListVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("text");
 

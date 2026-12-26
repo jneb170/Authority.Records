@@ -2836,6 +2836,28 @@ public static class SettingsCatalog
             LegalBasisFor = _ => "CJIS Security Policy IA-5(1)(a)(5): a password has at least 8 characters.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
+        new()
+        {
+            Key = ConfigurationKeys.PasswordMaxAgeDays,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Longest password age (days)",
+            Description = "How many days a password may be used. The first sign-in after that asks for a new one before anything else. " +
+                          "Applies to accounts whose own agency is this one, and counts from the day each person last set their password, " +
+                          "or, for a password set before this was kept, from the first sign-in after that. A sign-in also asks for a new " +
+                          "password when the one used has come onto the list of common or leaked passwords. A shorter age applies from the " +
+                          "next sign-in; nobody is signed out.",
+            Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinPasswordMaxAgeDays,
+            Maximum = ConfigurationKeys.MaxPasswordMaxAgeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultPasswordMaxAgeDays.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPasswordMaxAgeDays, ConfigurationKeys.MaxPasswordMaxAgeDays,
+                $"PasswordMaxAgeDays must be a whole number of days from {ConfigurationKeys.MinPasswordMaxAgeDays} " +
+                $"to {ConfigurationKeys.MaxPasswordMaxAgeDays}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5 f: authenticators are changed annually, read here to include passwords.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
 
         // ---- Keyboard shortcuts (roadmap 5.3 and 3.11, D12): the region's, the agency's over them, and a person's own over both ----
         Shortcut(ConfigurationKeys.HotkeyNew, "New", "start a new record", ClientHotkeysDto.Default.New),

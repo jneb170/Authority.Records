@@ -75,7 +75,8 @@ public static class AuthApiEndpoints
                 "notice-not-acknowledged without them, or when the server's notice is another by now, before any credential " +
                 "is checked. 401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary " +
                 "password whose 7 days have passed. 403 password-change-required, with no session, for an account that must " +
-                "set a new password first (a temporary password from an administrator, or a reset second factor): it sets it " +
+                "set a new password first (a temporary password from an administrator, a reset second factor or, for an account " +
+                "without a second factor, a password that is too old or on the list of leaked ones): it sets it " +
                 "on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up " +
                 "two-step sign-in first. " + TooManyTries);
 
@@ -85,8 +86,10 @@ public static class AuthApiEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Complete sign-in with an authenticator or recovery code")
             .WithDescription("401 sign-in-failed for a wrong or blank code (counted toward the lockout), or when the password step " +
-                "is missing or expired. 403 password-change-required, with no session and the code not checked, for an account " +
-                "that must set a new password first: it sets it on the web app's /account/set-password. " + TooManyTries);
+                "is missing or expired. 403 password-change-required, with no session, for an account that must set a new password " +
+                "first: it sets it on the web app's /account/set-password. A password that is too old, or on the list of leaked " +
+                "ones, is told only after a right code, which is then used up: signing in to the web app takes a new one. " +
+                "For any other reason the code is not checked. " + TooManyTries);
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");
@@ -207,17 +210,16 @@ public static class AuthApiEndpoints
         // Roadmap 1.5 (D14): an account that must set a new password first (a temporary password, or a second factor an
         // administrator reset) gets no session here, before any second factor: it sets the password on the web app's
         // /account/set-password, then enrols. The password is checked (and counts toward the lockout) only to decide which
-        // refusal to give. Demo accounts are exempt while the demo is on (D16).
-        if (PasswordChangeReasons.Applying(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason)
+        // refusal to give. Demo accounts are exempt while the demo is on (D16). An account with a second factor whose password is
+        // listed or too old is told only after its code, below: the password alone must not tell that much.
+        if (PasswordChangeReasons.Applying(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason
+            && (!user.TwoFactorEnabled || PasswordChangeReasons.ToldBeforeSecondFactor(reason)))
         {
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
             {
                 attempt.GiveBack();
-                await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
-                    $"Sign-in refused: the account must set a new password first ({reason}).");
-                return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
-                    $"This account must set a new password before it can sign in here. Sign in to the web app to set it ({SetPasswordModel.PagePath}).");
+                return await RefuseForNewPasswordAsync(audit, user, reason);
             }
             return ReferenceEquals(check, AuditingSignInManager.TemporaryPasswordExpired) ? TemporaryPasswordExpired() : SignInFailed();
         }
@@ -242,11 +244,16 @@ public static class AuthApiEndpoints
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7), as on the sign-in page.
         Microsoft.AspNetCore.Identity.SignInResult result;
         using (AuditingSignInManager.AcknowledgingNotice(notice.Version))
+        using (AuditingSignInManager.IssuingNoConfinedSession())
             result = await attempt.WatchAsync(signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true));
 
         // The password was right, so the try does not count; the code step has a try of its own.
-        if (result.Succeeded || result.RequiresTwoFactor)
+        if (result.Succeeded || result.RequiresTwoFactor || result is AuditingSignInManager.NewPasswordFirst)
             attempt.GiveBack();
+
+        // No second factor to wait for, and the password is on the banned list or too old (D14).
+        if (result is AuditingSignInManager.NewPasswordFirst first)
+            return await RefuseForNewPasswordAsync(audit, user, first.Reason);
 
         if (result.RequiresTwoFactor)
             return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));
@@ -283,15 +290,14 @@ public static class AuthApiEndpoints
         }
 
         // Roadmap 1.5 (D14): an account that must set a new password gets no session here either, whichever page took its
-        // password (the web app's sign-in issues the same second-step cookie). Refused before the code, which is not spent.
+        // password (the web app's sign-in issues the same second-step cookie). Refused before the code, which is not spent, but
+        // for a password that is listed or too old: that is told only once the code was right, below.
         if (PasswordChangeReasons.Applying(await signInManager.CreateUserPrincipalAsync(user),
-                Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason)
+                Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason
+            && PasswordChangeReasons.ToldBeforeSecondFactor(reason))
         {
             await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
-            await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
-                $"Sign-in refused: the account must set a new password first ({reason}).");
-            return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
-                $"This account must set a new password before it can sign in here. Sign in to the web app to set it ({SetPasswordModel.PagePath}).");
+            return await RefuseForNewPasswordAsync(audit, user, reason);
         }
 
         if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Length > 32)
@@ -301,10 +307,20 @@ public static class AuthApiEndpoints
             return CodeRejected(request.UseRecoveryCode);
         }
 
-        var result = await attempt.WatchAsync(request.UseRecoveryCode
-            ? signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
-            : signInManager.TwoFactorAuthenticatorSignInAsync(
-                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false));
+        Microsoft.AspNetCore.Identity.SignInResult result;
+        using (AuditingSignInManager.IssuingNoConfinedSession())
+        {
+            result = await attempt.WatchAsync(request.UseRecoveryCode
+                ? signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
+                : signInManager.TwoFactorAuthenticatorSignInAsync(
+                    LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false));
+        }
+
+        if (result is AuditingSignInManager.NewPasswordFirst first)
+        {
+            attempt.GiveBack();
+            return await RefuseForNewPasswordAsync(audit, user, first.Reason);
+        }
 
         var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
         if (result.Succeeded)
@@ -323,6 +339,18 @@ public static class AuthApiEndpoints
         }
 
         return CodeRejected(request.UseRecoveryCode);
+    }
+
+    /// <summary>
+    /// The refusal of an account that must set a new password before it may sign in here (roadmap 1.5, D14), with its row. Given
+    /// only once every credential it may be told after was right.
+    /// </summary>
+    private static async Task<IResult> RefuseForNewPasswordAsync(SignInAuditRecorder audit, ApplicationUser user, string reason)
+    {
+        await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
+            $"Sign-in refused: the account must set a new password first ({reason}).");
+        return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
+            $"This account must set a new password before it can sign in here. Sign in to the web app to set it ({SetPasswordModel.PagePath}).");
     }
 
     private static async Task<IResult> GetSessionAsync(ClaimsPrincipal user, SessionReauthenticator sessions, CancellationToken cancellationToken) =>

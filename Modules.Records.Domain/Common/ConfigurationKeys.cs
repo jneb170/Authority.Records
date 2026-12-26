@@ -1300,6 +1300,25 @@ public static class ConfigurationKeys
     public const int MaxPasswordLength = 256;
 
     /// <summary>
+    /// The most days a password may be used before a sign-in asks for a new one (roadmap 1.5 PR 6b, D14; CJIS Security Policy
+    /// IA-5 f): <see cref="MinPasswordMaxAgeDays"/> to <see cref="MaxPasswordMaxAgeDays"/>, default
+    /// <see cref="DefaultPasswordMaxAgeDays"/>. As <see cref="PasswordMinimumLength"/>, the account's primary agency's value
+    /// applies; an account in no agency (Super) gets the default.
+    /// </summary>
+    public const string PasswordMaxAgeDays = "PasswordMaxAgeDays";
+
+    /// <summary>The owner's choice of 6 December 2026 (spec 1.5, "Owner decisions", 4), and the longest.</summary>
+    public const int DefaultPasswordMaxAgeDays = 365;
+
+    public const int MinPasswordMaxAgeDays = 30;
+
+    /// <summary>
+    /// IA-5 f, read as a yearly change of passwords too, until the policy's own text or the state's CJIS office says otherwise.
+    /// No agency may set more.
+    /// </summary>
+    public const int MaxPasswordMaxAgeDays = 365;
+
+    /// <summary>
     /// The version of the banned password list bundled with the application (its download date), shown on the settings
     /// page beside <see cref="PasswordMinimumLength"/>. Repeats the <c>Version</c> line of
     /// <c>Shared.Infrastructure/Identity/BannedPasswords/version.txt</c>; <c>BannedPasswordListTests</c> fails when they

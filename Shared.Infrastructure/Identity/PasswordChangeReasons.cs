@@ -8,8 +8,8 @@ namespace Shared.Infrastructure.Identity;
 /// <see cref="ApplicationUser.PasswordChangeRequired"/> holds it. A new password the user sets clears it.
 /// </summary>
 /// <remarks>
-/// PR 6b-1 sets <see cref="Temporary"/> and <see cref="Recovery"/>; PR 6b-2 adds <c>Listed</c> (the banned list's re-check at
-/// sign-in) and <c>Expired</c> (<c>PasswordMaxAgeDays</c>), both told only after the second factor. With a reason set the
+/// An administrator's action sets <see cref="Temporary"/> and <see cref="Recovery"/>; a sign-in finds <see cref="Listed"/> and
+/// <see cref="Expired"/> (<see cref="PasswordRecheck"/>), and tells them only after the second factor. With a reason set the
 /// session is confined to <c>/account/set-password</c> (<c>MustChangePasswordMiddleware</c>) and the API refuses to sign
 /// in (403 <c>password-change-required</c>). Demo accounts are exempt while <c>Demo:Enabled</c> (D16).
 /// </remarks>
@@ -24,6 +24,22 @@ public static class PasswordChangeReasons
 
     /// <summary>An administrator reset the second factor: a new password with the new enrolment (IA-5(1)(a)(2)).</summary>
     public const string Recovery = "Recovery";
+
+    /// <summary>
+    /// At a sign-in, the password was found on the list of common and leaked ones it was not on when it was set
+    /// (IA-5(1)(a)(1), (15)).
+    /// </summary>
+    public const string Listed = "Listed";
+
+    /// <summary>At a sign-in, the password was older than the primary agency's <c>PasswordMaxAgeDays</c> (IA-5 f).</summary>
+    public const string Expired = "Expired";
+
+    /// <summary>
+    /// Whether an account with a second factor may be told <paramref name="reason"/> once its password was right, before its code.
+    /// Not <see cref="Listed"/> or <see cref="Expired"/>: whoever holds the password alone learns nothing about it (D14). An
+    /// administrator set the others, and the account's holder waits for them.
+    /// </summary>
+    public static bool ToldBeforeSecondFactor(string reason) => reason is not (Listed or Expired);
 
     /// <summary>The longest reason, the column's length.</summary>
     public const int MaxLength = 16;

@@ -12,12 +12,16 @@ public sealed class ApplicationUser : IdentityUser
 
     /// <summary>
     /// Why the account must set a new password before it may do anything else (<see cref="PasswordChangeReasons"/>; roadmap
-    /// 1.5, D14), or null. Set by an administrator's create, password reset or second-factor reset and by the Super
-    /// bootstrap; cleared by the user's new password on <c>/account/set-password</c>.
+    /// 1.5, D14), or null. Set by an administrator's create, password reset or second-factor reset, by the Super bootstrap,
+    /// and by a sign-in with a password that is on the banned list or too old (<see cref="PasswordRecheck"/>); cleared by the
+    /// user's new password on <c>/account/set-password</c>.
     /// </summary>
     public string? PasswordChangeRequired { get; set; }
 
-    /// <summary>When the user last set their own password (D14); null until they first do, or for an account made before 1.5 PR 6b.</summary>
+    /// <summary>
+    /// When the user last set their own password (D14), which <c>PasswordMaxAgeDays</c> counts from. Null until they first do; an
+    /// account whose password is from before the date was kept gets its next sign-in's time, so its age counts from then.
+    /// </summary>
     public DateTime? PasswordChangedUtc { get; set; }
 
     /// <summary>When the <see cref="PasswordChangeReasons.Temporary"/> password stops working (D14); null for any other password.</summary>
@@ -30,6 +34,17 @@ public sealed class ApplicationUser : IdentityUser
     /// here may be older than the database's: decide nothing by it.
     /// </summary>
     public long? LastAuthenticatorStep { get; private set; }
+
+    /// <summary>
+    /// When a sign-in last found the password not on the banned list (roadmap 1.5, D14; CJIS IA-5(1)(a)(1)), and in
+    /// <see cref="PasswordListVersion"/> which list that was: the next look comes with another list or after
+    /// <see cref="PasswordRecheck.RecheckAfter"/>. Null when none has looked yet. Stored only by <see cref="PasswordRecheck"/>'s
+    /// conditional update, never by a save of the account.
+    /// </summary>
+    public DateTime? PasswordListCheckedUtc { get; private set; }
+
+    /// <summary>The <see cref="BannedPasswords.BannedPasswordList.Version"/> the password was last compared with, and was not on.</summary>
+    public string? PasswordListVersion { get; private set; }
 
     public string FullName => $"{FirstName} {LastName}".Trim();
 }
