@@ -26,10 +26,8 @@
   background: var(--color-surface);
 }
 
-/* The search's boxes, two beside each other on a phone, so that what it finds is not a screen away. */
 .searchForm {
   composes: filters;
-  grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
 }
 
 .filterActions {
@@ -265,6 +263,11 @@
   .filters,
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Two beside each other where they fit, so that what the search finds is not a screen away. */
+  .searchForm {
+    grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
   }
 
   .card {
