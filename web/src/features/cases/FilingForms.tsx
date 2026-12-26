@@ -696,7 +696,7 @@ function ActFormBody({
           kind={filing.notSent.length > 0 ? 'warning' : 'info'}
           title={
             filing.notSent.length > 0
-              ? "Not all of the defendant's arrests goes with the packet"
+              ? "Not everything on the defendant's arrests goes with the packet"
               : 'What the packet does not hold'
           }
         >
@@ -782,7 +782,7 @@ function ActFormBody({
           </>
         )}
         {(kind === 'file' || kind === 'disclose') && (
-          <Certification formId={formId} control={control} leftOut={filing} />
+          <Certification formId={formId} control={control} filing={filing} />
         )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
@@ -884,11 +884,11 @@ function Choice<T extends Record<string, unknown>>({
 function Certification({
   formId,
   control,
-  leftOut,
+  filing,
 }: {
   formId: string;
   control: Control<ActValues>;
-  leftOut: FilesLeftOut;
+  filing: Pick<CaseFiling, 'notSent'>;
 }) {
   const { field, fieldState } = useController({ name: 'certified', control });
   return (
@@ -899,7 +899,7 @@ function Certification({
         onChange={field.onChange}
         isRequired
         error={fieldState.error?.message}
-        label={certificationText(leftOut)}
+        label={certificationText(filing)}
       />
     </div>
   );

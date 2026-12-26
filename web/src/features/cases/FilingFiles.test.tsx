@@ -90,7 +90,9 @@ describe('the files of a filing', () => {
 
   it("on the defendant's arrests that stay behind are named in the server's words, and one nobody named stays unnamed", () => {
     mount('file', { notSent: ['2 files of arrest 26-000123', 'narratives and files on a record that I cannot read'] });
-    const said = screen.getByText("Not all of the defendant's arrests goes with the packet").closest('[role=status]');
+    const said = screen
+      .getByText("Not everything on the defendant's arrests goes with the packet")
+      .closest('[role=status]');
     expect(said).toHaveTextContent(
       `2 files of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
     );
