@@ -4,7 +4,7 @@ export const filesText = (count: number) => (count === 1 ? '1 file' : `${count} 
 
 /** What no packet holds, as the server's packet and statement say it (FilingLeftOut.NeverSent). */
 export const neverSent =
-  'other details of the report, the case and the arrests, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
+  'other details of the report, the case, the arrests, the citations and the property, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, field contacts, vehicles, people and places of the report, its arrests, its citations and its property, their files and photos included; arrests, citations and property that are not on the report, and arrests and citations of a juvenile other than the defendant, their narratives, files and photos included; anything that a court order closed; physical evidence; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
 
 /** What a filing leaves out, said to its reader: the statement says it as the officer who signs. */
 export const leftOutFor = (notSent: string[]) =>

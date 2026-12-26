@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
@@ -13,6 +14,7 @@ using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.ReadModels;
@@ -95,6 +97,11 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
 
         /// <summary>That a file of it is not in the packet: the arrest is on another report with a protected victim too, whom the file can name.</summary>
         WordOfFile,
+
+        Photo,
+
+        /// <summary>Nothing is on it: the packet lists it, as it lists every one of the report.</summary>
+        Listed,
     }
 
     /// <summary>Files the report's case on the arrest's person, naming no arrest, and takes the arrest off its reports: what was sent alone leads to it.</summary>
@@ -102,7 +109,9 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     {
         if (sent == OfArrest.Narrative)
             await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
-        else
+        else if (sent == OfArrest.Photo)
+            await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, r.ArrestId, "booking.jpg", "image/jpeg", TestUploads.Jpeg(), MakePrimary: true));
+        else if (sent != OfArrest.Listed)
             await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
         if (sent == OfArrest.WordOfFile)
         {
@@ -117,9 +126,25 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         }
         var filingId = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null);
         await using var db = CreateDb();
-        Assert.Equal(sent == OfArrest.WordOfFile, (await db.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content.Contains("\"ArrestFiles\":", StringComparison.Ordinal));
+        Assert.Equal(sent == OfArrest.WordOfFile, (await db.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content.Contains("\"LeftOut\":", StringComparison.Ordinal));
         await db.IncidentArrestLinks.Where(l => l.ArrestId == r.ArrestId).ExecuteDeleteAsync();
         return filingId;
+    }
+
+    /// <summary>As <see cref="FileAndTakeOffReportAsync"/>, for a citation of somebody else who is not named on the report: the citation, off it again.</summary>
+    protected async Task<Guid> FileWithCitationTakenOffReportAsync(Record r, OfArrest sent)
+    {
+        var driver = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        var citationId = await CitationAsync(driver, "CT-26-SENT", r.IncidentNumber);
+        if (sent == OfArrest.Narrative)
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Stop", "Drove off from the shed."));
+        else if (sent != OfArrest.Listed)
+            await AddFileAsync(AttachmentOwnerTypes.Citation, citationId);
+        await Send(new ExportFilingPacketCommand(await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null), 1));
+        await using var db = CreateDb();
+        Assert.Contains(citationId.ToString(), (await db.CaseFilingPackets.SingleAsync()).Content, StringComparison.Ordinal);
+        await db.IncidentCitationLinks.Where(l => l.CitationId == citationId).ExecuteDeleteAsync();
+        return citationId;
     }
 
     /// <summary>Opens the incident's case and gives it an investigator, without whom nothing is filed; the incident is open.</summary>

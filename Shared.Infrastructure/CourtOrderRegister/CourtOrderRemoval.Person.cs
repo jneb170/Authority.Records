@@ -534,7 +534,7 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// The packets of other filings in the cases, as they were sent, that say who the person is: every person on the report stands in one by the
+    /// The packets of other filings in the cases, as they were sent, that say who the person is: every person on the report, and on an arrest or a citation it lists, stands in one by the
     /// number of their name record. One that cannot be read may hold them.
     /// </summary>
     private async Task<List<(Guid Id, Guid Line)>> PacketsNamingAsync(CancellationToken cancellationToken)
@@ -559,7 +559,7 @@ internal sealed partial class CourtOrderRemoval
             try
             {
                 var packet = FilingPacket.Deserialize(content);
-                return packet.Persons.Append(packet.Defendant).Any(p => p.NameRecordNumber() is { } number && person.Contains(number));
+                return packet.NameRecordNumbers().Overlaps(person);
             }
             catch (Exception exception) when (exception is JsonException or InvalidOperationException or NullReferenceException or ArgumentNullException)
             {
@@ -673,7 +673,7 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// The packets, as they were sent, that list one of <paramref name="files"/> (each with the line it goes with): a packet holds what the file
+    /// The packets, as they were sent, that list one of <paramref name="files"/>, booking photos among them (each with the line it goes with): a packet holds what the file
     /// was called. One that cannot be read may list it. A file is listed only by the packets of a filing that sent it.
     /// </summary>
     private async Task<List<(Guid Id, Guid Line)>> PacketsListingAsync(IReadOnlyDictionary<Guid, Guid> files, CancellationToken cancellationToken)
@@ -683,7 +683,7 @@ internal sealed partial class CourtOrderRemoval
         var ids = files.Keys.ToList();
         var filings = (await db.CaseFilings.IgnoreQueryFilters().AsNoTracking()
                 .SelectMany(f => f.DisclosedItems)
-                .Where(i => i.ItemType == CaseFilings.AttachmentItem && ids.Contains(i.ItemId))
+                .Where(i => (i.ItemType == CaseFilings.AttachmentItem || i.ItemType == CaseFilings.PhotoItem) && ids.Contains(i.ItemId))
                 .Select(i => new { i.FilingId, i.ItemId }).ToListAsync(cancellationToken))
             .GroupBy(i => i.FilingId).ToDictionary(g => g.Key, g => files[g.First().ItemId]);
         var filingIds = filings.Keys.ToList();

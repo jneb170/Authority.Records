@@ -11,7 +11,7 @@ internal static class FilingPacketExports
     /// <summary>
     /// The packet stored with a disclosure. It is the record of what was disclosed to the prosecutor, so it is exported as stored to
     /// anyone who may print this case's packets and see its incident, whatever else they can read now (roadmap 1.3, decided in the
-    /// spec); but for its files and what it holds of arrests, which <see cref="FilingPacketFiles.ForReaderAsync"/> decides for each reader.
+    /// spec); but for its files and what it holds of the report's records, which <see cref="FilingPacketFiles.ForReaderAsync"/> decides for each reader.
     /// </summary>
     public static async Task<FilingPacket> StoredAsync(
         IApplicationDbContext db, CaseFiling filing, int disclosureNumber, CancellationToken cancellationToken) =>
@@ -26,8 +26,8 @@ internal static class FilingPacketExports
 
     /// <summary>
     /// The records the packet sends out, as it holds them: the case, its incident, the defendant and the arrest the filing
-    /// names, every other arrest it holds a narrative or a file of or says has some, every other person on the report (victims, witnesses, juveniles), each by the
-    /// name record number the packet prints for them, and each narrative (the report's, its supplements and the arrests'). A stored packet holds no other id for its
+    /// names, every arrest, citation and item it holds or says something of, every other person on the report or on one of those (victims, witnesses, juveniles), each by the
+    /// name record number the packet prints for them, and each narrative (the report's, its supplements and the records'). A stored packet holds no other id for its
     /// people. The places in it (the incident's, the arrest's, the people's addresses) are named through those records.
     /// </summary>
     public static IReadOnlyList<AuditSubject> RecordsIn(
@@ -42,14 +42,11 @@ internal static class FilingPacketExports
         };
         if (filing.ArrestId is { } arrestId)
             records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
-        records.AddRange(FilingPacketArrests.ArrestsIn(packet).Keys
-            .Where(id => id != filing.ArrestId)
-            .Select(id => AuditSubject.ById(AuditSubjects.Arrest, id)));
-        records.AddRange(packet.Persons
-            .Select(p => p.NameRecordNumber())
-            .OfType<long>()
+        records.AddRange(FilingPacketRecords.RecordsIn(packet).Values
+            .Where(r => r.Id != filing.ArrestId)
+            .Select(r => AuditSubject.ById(AuditSubjects.FromOwnerType(r.Kind), r.Id)));
+        records.AddRange(packet.NameRecordNumbers()
             .Where(n => n != defendantNumber)
-            .Distinct()
             .Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)));
         records.AddRange(packet.Narratives
             .Select(n => AuditSubject.ByNumber(AuditSubjects.Narrative, n.RecordNumber))

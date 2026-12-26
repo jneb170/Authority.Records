@@ -465,7 +465,10 @@ describe('LocationScreen', () => {
   });
 
   it('another location opened while one is verified can be edited at once', async () => {
-    verifyLocation.mockReturnValue(new Promise<void>(() => {}));
+    let finishOther = () => {};
+    verifyLocation
+      .mockReturnValueOnce(new Promise<void>(() => {}))
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finishOther = resolve)));
     const events = userEvent.setup();
     record = base;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -477,12 +480,20 @@ describe('LocationScreen', () => {
     const { rerender } = render(page(base.id));
     await events.click(await screen.findByRole('button', { name: 'Verify' }));
     const other = { ...base, id: '22222222-2222-4222-8222-222222222222', recordNumber: 5001 };
-    client.setQueryData(['locations', 'detail', other.id], other);
     record = other;
     rerender(page(other.id));
     expect(await screen.findByText('Location · #5001')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Verify' })).toBeEnabled();
+
+    // Verified too, and to its end, it does not open the first again, whose Verify has not ended.
+    await events.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
+    finishOther();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled());
+    record = base;
+    rerender(page(base.id));
+    expect(await screen.findByText(`Location · #${base.recordNumber}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
   });
 
   it('starts no edit while Verify holds the lock, which it lets go at its end', async () => {

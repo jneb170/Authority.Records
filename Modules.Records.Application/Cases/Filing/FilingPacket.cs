@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions.Audit;
 
@@ -6,7 +7,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// A prosecutor's filing packet: the cover sheet, the charges, the people in the report, the report
-/// and supplements, the narratives of the defendant's arrests, the list of files, the activity log, the agency's checklist and the disclosure statement. Built
+/// and supplements, the narratives of the report's arrests and citations, the list of files, the activity log, the agency's checklist and the disclosure statement. Built
 /// from the record, never typed by hand. When a case is filed (and at each later disclosure) the
 /// packet is stored exactly as built (<see cref="Domain.Entities.CaseFilingPacket"/>) and every PDF
 /// of it is drawn from that copy, so what the prosecutor received can always be shown.
@@ -17,7 +18,7 @@ namespace Modules.Records.Application.Cases.Filing;
 /// </summary>
 /// <param name="Title">e.g. "Filing 1 – Disclosure 2 (supplemental)" or "Filing 1 – Draft preview".</param>
 /// <param name="IsPreview">A draft's preview: not sent, not certified, stamped as such.</param>
-/// <param name="Narratives">The report and supplements in this disclosure, oldest first, then the narratives of each arrest it sends.</param>
+/// <param name="Narratives">The report and supplements in this disclosure, oldest first, then the narratives of each arrest and citation it sends.</param>
 /// <param name="Activities">The activity-log entries in this disclosure, struck ones included and marked.</param>
 /// <param name="Notices">Handling notices printed on the cover: protected victim details, juveniles, items pending.</param>
 public sealed record FilingPacket(
@@ -54,21 +55,27 @@ public sealed record FilingPacket(
     public const int CurrentSchemaVersion = 1;
 
     /// <summary>
-    /// The files on the case, its incident and the arrests it sends, listed and not included (roadmap 1.8, D25 and D26): all of them, each with whether this
+    /// The files on the case, its incident and the records it sends, and the arrests' booking photos, listed and not included (roadmap 1.8, D25 and D26): all of them, each with whether this
     /// disclosure sends it. The files themselves go along in the packet's ZIP. Null in a packet stored before files were
     /// part of one, whose PDF reads as it did.
     /// </summary>
     public IReadOnlyList<FilingPacketAttachment>? Attachments { get; init; }
 
     /// <summary>
-    /// The arrests whose own files, or narratives, the packet says it leaves out (roadmap 1.8, D26), as <see cref="Notices"/> and the statement
+    /// The records whose own files, narratives or photos the packet says it leaves out (roadmap 1.8, D26), as <see cref="Notices"/> and the statement
     /// name them, so an export's audit row can. Null when there are none.
     /// </summary>
-    public IReadOnlyList<FilingPacketArrestFiles>? ArrestFiles { get; init; }
+    public IReadOnlyList<FilingPacketRecordLeftOut>? LeftOut { get; init; }
+
+    /// <summary>
+    /// Every arrest and citation of the report that goes with the filing, with something of its own in the packet or not, but the arrest that the filing names
+    /// (<see cref="Arrest"/>): whose it is, when, where, by whom and for what. Null when there are none, and in a packet stored before it said so.
+    /// </summary>
+    public IReadOnlyList<FilingPacketRecord>? OtherRecords { get; init; }
 
     /// <summary>
     /// The records this packet sends out, for the export's audit row (roadmap 1.4 PR 4c): the case, its incident, the
-    /// defendant, the arrest, and each narrative in the packet. Set by the export, never stored with the packet nor
+    /// defendant, the arrests, citations and items, and each narrative in the packet. Set by the export, never stored with the packet nor
     /// returned to a client: a stored packet is the record of what was disclosed, and stays as it was sent.
     /// </summary>
     [JsonIgnore]
@@ -81,6 +88,10 @@ public sealed record FilingPacket(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = false,
     };
+
+    /// <summary>The name record numbers of everybody the packet names: its defendant, the people on the report, and whose the other arrests and citations are.</summary>
+    public IReadOnlySet<long> NameRecordNumbers() =>
+        Persons.Append(Defendant).Select(p => p.NameRecordNumber()).Concat((OtherRecords ?? []).Select(r => r.NameRecordNumber)).OfType<long>().ToHashSet();
 
     /// <summary>
     /// What the packet's files are named: the case number, the filing, and the disclosure or "draft-preview", without an extension.
@@ -106,8 +117,41 @@ public sealed record FilingPacket(
     public string Serialize() => JsonSerializer.Serialize(this, Json);
 
     public static FilingPacket Deserialize(string content)
-        => JsonSerializer.Deserialize<FilingPacket>(content, Json)
+        => JsonSerializer.Deserialize<FilingPacket>(AsStoredNow(content), Json)
            ?? throw new InvalidOperationException("The stored filing packet could not be read.");
+
+    /// <summary>
+    /// A packet stored when arrests alone were sent (#1011) says "Arrest" of what is <see cref="FilingPacketNarrative.Record"/> now, and "ArrestFiles" of
+    /// <see cref="LeftOut"/>. Read as anything else it would show an arrest's narrative as the report's, and to somebody who may not open the arrest.
+    /// </summary>
+    private static string AsStoredNow(string content)
+    {
+        const string arrest = "Arrest", files = "ArrestFiles";
+        // The arrest a filing names is "Arrest" too, with no id.
+        if (!content.Contains($"\"{arrest}\":{{\"Id\":", StringComparison.Ordinal) && !content.Contains($"\"{files}\":", StringComparison.Ordinal))
+            return content;
+        var packet = JsonNode.Parse(content)!.AsObject();
+        foreach (var row in new[] { nameof(Narratives), nameof(Attachments) }.SelectMany(list => packet[list]?.AsArray() ?? []).OfType<JsonObject>())
+            if (row[arrest] is JsonObject on)
+            {
+                row.Remove(arrest);
+                on[nameof(FilingPacketRecordRef.Kind)] = FilingRecordKinds.Arrest;
+                row[nameof(FilingPacketNarrative.Record)] = on;
+            }
+        if (packet[files] is JsonArray leftOut)
+        {
+            packet.Remove(files);
+            packet[nameof(LeftOut)] = new JsonArray(leftOut.OfType<JsonObject>().Select(a => (JsonNode)new JsonObject
+            {
+                [nameof(FilingPacketRecordLeftOut.Id)] = a["ArrestId"]?.DeepClone(),
+                [nameof(FilingPacketRecordLeftOut.Kind)] = FilingRecordKinds.Arrest,
+                [nameof(FilingPacketRecordLeftOut.Number)] = a["ArrestNumber"]?.DeepClone(),
+                [nameof(FilingPacketRecordLeftOut.Files)] = a["Count"]?.DeepClone(),
+                [nameof(FilingPacketRecordLeftOut.Narratives)] = a["Narratives"]?.DeepClone() ?? 0,
+            }).ToArray());
+        }
+        return packet.ToJsonString();
+    }
 }
 
 /// <summary>The defendant, or a person listed on the report.</summary>
@@ -173,7 +217,7 @@ public sealed record FilingPacketOffense(string? OccurredOn, string? Location, s
 public sealed record FilingPacketOfficer(string Role, string Name);
 
 /// <param name="ChangeNote">For a supplemental disclosure, "Changed since disclosure 1" when an earlier version was sent.</param>
-/// <param name="Arrest">The arrest it is on (the owner's ruling of 26 December 2026); null for the report's, and in a packet stored before arrests' were sent.</param>
+/// <param name="Record">The arrest or the citation it is on (the owner's rulings of 26 December 2026); null for the report's, and in a packet stored before arrests' were sent.</param>
 /// <param name="Id">The narrative; null in a packet stored before it was kept.</param>
 public sealed record FilingPacketNarrative(
     long RecordNumber,
@@ -183,11 +227,23 @@ public sealed record FilingPacketNarrative(
     string? LastChangedAt,
     string Content,
     string? ChangeNote,
-    FilingPacketArrestRef? Arrest = null,
+    FilingPacketRecordRef? Record = null,
     Guid? Id = null);
 
-/// <summary>The arrest that a narrative or a file of the packet is on.</summary>
-public sealed record FilingPacketArrestRef(Guid Id, string Number);
+/// <summary>The arrest, the citation or the item that a narrative or a file of the packet is on.</summary>
+/// <param name="Kind">"Arrest", "Citation" or "Property".</param>
+/// <param name="Number">The arrest's or the citation's number, or the item's on the report.</param>
+public sealed record FilingPacketRecordRef(Guid Id, string Kind, string Number);
+
+/// <summary>An arrest or a citation of the report that goes with the filing, besides the arrest that the filing names.</summary>
+/// <param name="Person">Who was arrested or cited; <c>[Withheld]</c> for somebody protected on another report of the record.</param>
+/// <param name="NameRecordNumber">Their name record's number, for the export's audit row; null for one the packet does not name.</param>
+/// <param name="Officer">The arresting officer of record; null for a citation.</param>
+/// <param name="Charges">Each offense, with its statute and counts.</param>
+/// <param name="Note">In a later disclosure, that no earlier one had it; null for one that was sent before, and in the first.</param>
+public sealed record FilingPacketRecord(
+    Guid Id, string Kind, string Number, string Person, long? NameRecordNumber, string Date, string? Place, string? Officer, IReadOnlyList<string> Charges,
+    string? Note = null);
 
 public sealed record FilingPacketActivity(
     string PerformedAt,
@@ -198,12 +254,12 @@ public sealed record FilingPacketActivity(
     string? ChangeNote);
 
 /// <summary>
-/// A file on the case, its incident or an arrest the packet sends, as the packet lists it (roadmap 1.8, D26). A stored packet holds every value, whoever sent
+/// A file on the case, its incident or a record the packet sends, or a booking photo of an arrest, as the packet lists it (roadmap 1.8, D26). A stored packet holds every value, whoever sent
 /// it; a copy for a reader the file is withheld from holds its reference, type, date and status only
 /// (<c>FilingPacketFiles.ForReaderAsync</c>).
 /// </summary>
-/// <param name="OwnerType">"Incident", "Case" or "Arrest": the record it is on.</param>
-/// <param name="Reference">"INC-A3" or "CASE-A1": the prefix keeps the incident's files apart from the case's own. An arrest's says which arrest: "26-000123 ARR-A1".</param>
+/// <param name="OwnerType">"Incident", "Case", "Arrest", "Citation" or "Property": the record it is on.</param>
+/// <param name="Reference">"INC-A3" or "CASE-A1": the prefix keeps the incident's files apart from the case's own. Another record's says which: "26-000123 ARR-A1", "Item 3 PROP-A1".</param>
 /// <param name="Type">The agency's label for its type.</param>
 /// <param name="Title">Its title; for a file withheld from the reader, why it is not said.</param>
 /// <param name="Kind">What the file is, from its bytes ("PDF"); null when withheld.</param>
@@ -213,7 +269,8 @@ public sealed record FilingPacketActivity(
 /// <param name="IsSent">This disclosure sends it: it is new, or changed since it was sent. Its file is in the packet's ZIP.</param>
 /// <param name="FileName">What it is named in the ZIP ("INC-A3.pdf", "26-000123-ARR-A1.pdf"); null when withheld.</param>
 /// <param name="IsWithheld">The reader of this copy may not see the file, or the agency no longer holds it.</param>
-/// <param name="Arrest">The arrest it is on; null for the case's and the report's.</param>
+/// <param name="Record">The arrest, the citation or the item it is on; null for the case's and the report's.</param>
+/// <param name="IsPhoto">A booking photo: <paramref name="Id"/> is the photo's, not an attachment's.</param>
 public sealed record FilingPacketAttachment(
     Guid Id,
     string OwnerType,
@@ -230,7 +287,8 @@ public sealed record FilingPacketAttachment(
     bool IsSent,
     string? FileName,
     bool IsWithheld = false,
-    FilingPacketArrestRef? Arrest = null)
+    FilingPacketRecordRef? Record = null,
+    bool IsPhoto = false)
 {
     /// <summary>The row for a reader who may not see the file: <paramref name="why"/> in place of its title, and nothing else of it.</summary>
     public FilingPacketAttachment Without(string why) => this with
@@ -239,8 +297,20 @@ public sealed record FilingPacketAttachment(
     };
 }
 
-/// <summary>An arrest with files of its own (<paramref name="Count"/>), or narratives, which the packet does not send.</summary>
-public sealed record FilingPacketArrestFiles(Guid ArrestId, string ArrestNumber, int Count, int Narratives = 0);
+/// <summary>A record of the report with files, narratives or booking photos of its own, so many of which the packet does not send.</summary>
+/// <param name="Reason"><see cref="AgeUnknown"/>, <see cref="Nobody"/> or <see cref="NoImage"/>; null where the packet says only that they are not in it.</param>
+public sealed record FilingPacketRecordLeftOut(
+    Guid Id, string Kind, string Number, int Files = 0, int Narratives = 0, int Photos = 0, string? Reason = null)
+{
+    /// <summary>Of a person whose age is not known, who may be a juvenile.</summary>
+    public const string AgeUnknown = "AgeUnknown";
+
+    /// <summary>With no person on it, whose age could be known.</summary>
+    public const string Nobody = "Nobody";
+
+    /// <summary>Photos whose stored image is missing.</summary>
+    public const string NoImage = "NoImage";
+}
 
 public sealed record FilingPacketChecklistItem(string Item, string Answer, string? Note);
 
