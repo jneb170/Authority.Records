@@ -254,6 +254,55 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal((other, EvidenceDispositionStatus.Requested, 3), await RecipientAsync(asked));
     }
 
+    /// <summary>
+    /// A second name record of the victim, one nobody has merged into theirs, is the victim to whoever the item's own report shows the pseudonym: as
+    /// the owner that report records, as whom somebody else gave the item back to, and on paper.
+    /// </summary>
+    [Fact]
+    public async Task A_duplicate_record_of_a_victim_is_no_more_named_as_whom_an_item_goes_back_to()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        await PseudonymousVictimAsync(coat, "Pseudovictim", onTheReport: true);
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        AsCommander();
+        var (duplicate, other) = (await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1)), await CreateNameAsync("Okafor", "Chidi"));
+        await OwnedByAsync(coat, duplicate);
+
+        // With nobody named, as where the report records no owner; and named, as a record that is not there.
+        AsCustodian();
+        const string field = "Terms.RecipientNameId";
+        Assert.Equal(field, await FieldAsync(() => Send(new RequestEvidenceDispositionCommand(Return, GiveBack, [coat.Item]))));
+        Assert.Equal(field, await FieldAsync(() => Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = duplicate }, [coat.Item]))));
+        var first = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = other }, [coat.Item]))).Id;
+        Assert.Equal(field, await FieldAsync(() => Send(new ChangeDispositionRequestCommand(first, 1, GiveBack with { RecipientNameId = duplicate }))));
+        await Send(new CancelEvidenceDispositionCommand(first, "Asked by somebody else."));
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { Reason = "Alma Pseudovictim asked for it." }, [coat.Item]))).Id;
+        Assert.Equal((duplicate, "Pseudovictim, Alma"), await NamedAsync());
+        AsCustodian();
+        Assert.Equal(((Guid?)null, null), await NamedAsync());
+        Assert.Equal("A.B. (pseudonym)", FieldOf(await PrintRequestAsync(asked), "Back to"));
+        Assert.DoesNotContain("Pseudovictim", Words(await PrintRequestAsync(asked)), StringComparison.OrdinalIgnoreCase);
+        // The record's own page names neither the request nor the report.
+        AsCommander(Permissions.RecordsPseudonym);
+        Assert.All(await Send(new GetNameLinksQuery(duplicate)), l => Assert.Equal(GetNameLinksHandler.WithheldType, l.RecordType));
+
+        // Changed to somebody else, it still says that it once named somebody they may not see.
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = other }));
+        AsCustodian();
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = other }))));
+
+        async Task<(Guid?, string?)> NamedAsync()
+        {
+            var terms = (await Send(new GetEvidenceDispositionQuery(asked)))!.Terms;
+            Assert.Equal(terms.RecipientName is null, terms.RecipientNotShown);
+            return (terms.RecipientNameId, terms.RecipientName);
+        }
+    }
+
     /// <summary>What the request's last row in the audit trail names.</summary>
     private IReadOnlyList<AuditSubject> LastRowNames(string requestName) => _audit.Entries.Last(e => e.RequestName == requestName).Subjects;
 

@@ -323,10 +323,11 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["Printing/PrintPseudonyms.cs"] = (10,
+            ["Printing/PrintPseudonyms.cs"] = (11,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them, and the incidents a field contact's own links, arrests and citations lead to: the terms a "
-                + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; and which places are named or "
+                + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; the copies a linked arrest or citation made of "
+                + "somebody a row names by the record alone, to tell whether they are one of the victims; and which places are named or "
                 + "described in typed text, where the victims' names are replaced."),
             ["Printing/VictimVehicles.cs"] = (12,
                 "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "

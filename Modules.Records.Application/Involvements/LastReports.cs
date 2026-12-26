@@ -61,19 +61,17 @@ internal static class LastReports
     /// report, as the owner of property on it, or as the driver or owner of a vehicle on it (the last two for a caller who reads those).
     /// <para>
     /// Victim pseudonyms (roadmap 1.27): a report on which the person is shown to this caller by a pseudonym is passed over without a word,
-    /// in whichever part it names them, since its date and number beside the name would say who the pseudonym stands for. The person is
-    /// looked for as the report's own people are: by the record, and by the name and date of birth, both as the record has them now and
-    /// as the report copied them, which finds a duplicate of the victim's record too. An arrest
-    /// hides whom the incidents it is linked to protect, but not its own arrestee. A citation hides nobody, whoever it names: its screens
-    /// keep the true name, as an arrest's do its arrestee's (the owner's rulings of 6 and 7 December 2026), and passing over a report that
-    /// shows the person elsewhere would tell that it is tied to a protected victim, on an incident the caller may not even open.
-    /// For a caller who may see the name, naming the report is recorded.
+    /// in whichever part it names them, since its date and number beside the name would say who the pseudonym stands for. Whether it is them is
+    /// asked as the report's own parts ask it, of the record alone (<see cref="PseudonymSubstitution.VictimOf"/>), so a duplicate of the victim's
+    /// record is found too. An arrest hides whom the incidents it is linked to protect, but not its own arrestee. A citation hides nobody,
+    /// whoever it names: its screens keep the true name, as an arrest's do its arrestee's (the owner's rulings of 6 and 7 December 2026), and
+    /// passing over a report that shows the person elsewhere would tell that it is tied to a protected victim, on an incident the caller may
+    /// not even open. For a caller who may see the name, naming the report is recorded.
     /// </para>
     /// </summary>
-    /// <param name="printedName">The name as the record has it now (<see cref="ScreenSubstitution.PrintedName"/>).</param>
     public static async Task<LastReportDto?> OfNameAsync(
         IApplicationDbContext db, ICurrentUserContext user, IAgencyWallClock clock, Guid jurisdictionId,
-        Guid nameId, string? printedName, DateTime? dateOfBirth, CancellationToken cancellationToken)
+        Guid nameId, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var found = new List<Shown>();
@@ -106,11 +104,10 @@ internal static class LastReports
 
         if (InOrder(found, s => s.Report).FirstOrDefault() is not { } newest)
             return null;
-        foreach (var (name, born) in newest.Copies)
-            newest.Screen?.Person(nameId, name, born);
+        newest.Screen?.Person(nameId);
         return ToDto(newest.Report);
 
-        static Shown Plain(Report report) => new(report, null, []);
+        static Shown Plain(Report report) => new(report, null);
 
         // The newest report of one type that does not hide the person from the caller, if there is one.
         async Task<IReadOnlyList<Shown>> NewestShowingAsync(Func<int, int, Task<List<Report>>> readAsync)
@@ -119,36 +116,23 @@ internal static class LastReports
             {
                 var page = await readAsync(skip, PageSize);
                 var incidentsOf = await PrintPseudonyms.IncidentsOfLinksAsync(db, page.Select(r => (r.Type, r.Id)).ToList(), cancellationToken);
-                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)).Cast<Guid?>(), cancellationToken);
+                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)).Cast<Guid?>(), cancellationToken, asking: [nameId]);
                 if (screens.IsEmpty)
                     return page.Take(1).Select(Plain).ToList();
-                var copies = await CopiesAsync(page.Select(r => r.Id).ToList());
                 foreach (var report in page)
                 {
                     var screen = screens.For(incidentsOf(report.Type, report.Id).Cast<Guid?>());
-                    IReadOnlyList<(string? Name, DateTime? Born)> person = [(printedName, dateOfBirth), .. copies[report.Id]];
-                    if (!person.Any(p => screen.PersonWithoutReveal(nameId, p.Name, p.Born) is { Hide: true }))
-                        return [new Shown(report, screen, person)];
+                    if (screen.PersonWithoutReveal(nameId) is not { Hide: true })
+                        return [new Shown(report, screen)];
                 }
                 if (page.Count < PageSize)
                     return [];
             }
         }
-
-        // The person as the reports copied them.
-        async Task<ILookup<Guid, (string? Name, DateTime? Born)>> CopiesAsync(IReadOnlyList<Guid> reportIds) =>
-            (await db.NameInvolvements.AsNoTracking()
-                .Where(i => i.NameId == nameId && reportIds.Contains(i.OwnerId) && i.Snapshot != null)
-                .Select(i => new PersonCopy(i.OwnerId, i.Snapshot!.FirstName, i.Snapshot.MiddleName, i.Snapshot.LastOrBusinessName, i.Snapshot.DateOfBirth))
-                .ToListAsync(cancellationToken))
-            .ToLookup(c => c.ReportId, c => (ScreenSubstitution.PrintedName(c.First, c.Middle, c.Last), c.Born));
     }
 
     /// <param name="Screen">What the report shows its victims by; null when no report that was read with it has a pseudonym.</param>
-    /// <param name="Copies">The person as their record and the report have them.</param>
-    private sealed record Shown(Report Report, ScreenSubstitution? Screen, IReadOnlyList<(string? Name, DateTime? Born)> Copies);
-
-    private sealed record PersonCopy(Guid ReportId, string? First, string? Middle, string? Last, DateTime? Born);
+    private sealed record Shown(Report Report, ScreenSubstitution? Screen);
 
     /// <summary>
     /// The reports of one type, of the caller's agency, with an entry naming the person. Which of them the caller may open is left to the

@@ -114,8 +114,9 @@ internal static class OrganizationPeopleRules
             _pseudonyms = pseudonyms;
         }
 
+        /// <param name="personIds">Everyone <see cref="Provenance"/> will be asked about.</param>
         public static async Task<SourceScreen> LoadAsync(
-            IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string? OwnerType, Guid? OwnerId)> sources,
+            IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string? OwnerType, Guid? OwnerId)> sources, IEnumerable<Guid?> personIds,
             CancellationToken cancellationToken)
         {
             var owners = sources
@@ -126,7 +127,7 @@ internal static class OrganizationPeopleRules
             var incidentsOf = new Dictionary<Guid, IReadOnlyList<Guid?>>();
             foreach (var (type, id) in owners)
                 incidentsOf[id] = await ScreenPseudonyms.IncidentsOfAsync(db, type, id, cancellationToken);
-            var pseudonyms = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+            var pseudonyms = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(x => x), cancellationToken, asking: personIds);
             return new SourceScreen(db.Access, await VisibleNumbersAsync(db, owners, cancellationToken), incidentsOf, pseudonyms);
         }
 

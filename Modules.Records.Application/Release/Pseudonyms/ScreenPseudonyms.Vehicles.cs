@@ -55,7 +55,7 @@ internal sealed partial class ScreenPseudonyms
     public static async Task<IReadOnlySet<(string OwnerType, Guid OwnerId)>> ReportsHidingPersonAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, IEnumerable<(string OwnerType, Guid OwnerId)> reports,
         CancellationToken cancellationToken) =>
-        (await HidingScreensAsync(db, user, reports, cancellationToken)).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
+        (await HidingScreensAsync(db, user, reports, cancellationToken, asking: [nameId])).Where(s => s.Screen.Matches(nameId)).Select(s => s.Report).ToHashSet();
 
     /// <summary>
     /// The reports among <paramref name="reports"/> that are, or are linked to, an incident on which a victim has a pseudonym and this caller may
@@ -82,7 +82,8 @@ internal sealed partial class ScreenPseudonyms
 
     /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>
     private static async Task<IReadOnlyList<((string OwnerType, Guid OwnerId) Report, ScreenSubstitution Screen)>> HidingScreensAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken,
+        IEnumerable<Guid?>? asking = null)
     {
         var asked = reports.Distinct().ToList();
         if (asked.Count == 0)
@@ -94,7 +95,7 @@ internal sealed partial class ScreenPseudonyms
             incidentsOf[report] = report.OwnerType == InvolvementOwnerTypes.Arrest
                 ? arrests[report.OwnerId].Cast<Guid?>().ToList()
                 : await IncidentsOfAsync(db, report.OwnerType, report.OwnerId, cancellationToken);
-        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
+        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken, asking);
         return screens.IsEmpty ? [] : incidentsOf.Select(r => (Report: r.Key, Screen: screens.For(r.Value))).Where(r => !r.Screen.SeesTrueName).ToList();
     }
 

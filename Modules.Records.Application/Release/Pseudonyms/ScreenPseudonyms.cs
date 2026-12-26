@@ -1,3 +1,5 @@
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -123,8 +125,10 @@ internal sealed partial class ScreenPseudonyms
     public bool IsEmpty => _pseudonyms.IsEmpty;
 
     /// <summary>The pseudonyms in force on <paramref name="incidentIds"/>, where the agency's screens show them.</summary>
+    /// <param name="asking"><inheritdoc cref="PrintPseudonyms.LoadAsync" path="/param[@name='asking']"/></param>
     public static async Task<ScreenPseudonyms> LoadAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
+        IEnumerable<Guid?>? asking = null)
     {
         var ids = incidentIds.OfType<Guid>().Distinct().ToList();
         if (ids.Count == 0)
@@ -136,7 +140,7 @@ internal sealed partial class ScreenPseudonyms
             .ToHashSet();
         if (protecting.Count == 0 || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
             return None;
-        var pseudonyms = await PrintPseudonyms.LoadAsync(db, protecting.Cast<Guid?>(), cancellationToken);
+        var pseudonyms = await PrintPseudonyms.LoadAsync(db, protecting.Cast<Guid?>(), cancellationToken, asking);
         if (pseudonyms.IsEmpty)
             return None;
         // The permission at the scope a role holds it (own, assigned, unit, division or agency), incident by incident: a
@@ -536,8 +540,30 @@ internal sealed partial class ScreenPseudonyms
     public static async Task<bool> HidesPersonAsync(
         IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid?> incidentIds, Guid nameId, CancellationToken cancellationToken)
     {
-        var screen = (await LoadAsync(db, user, incidentIds, cancellationToken)).For(incidentIds);
+        var screen = (await LoadAsync(db, user, incidentIds, cancellationToken, asking: [nameId])).For(incidentIds);
         return !screen.SeesTrueName && screen.Matches(nameId);
+    }
+
+    /// <summary>
+    /// The owner or driver a report's entry names after a save, where the screen may have hidden the one it names now (roadmap 1.27): with no id sent
+    /// back they are kept, and any other is refused alike, the right one included, so a guess is never confirmed.
+    /// </summary>
+    /// <param name="linked">The one the entry names now.</param>
+    /// <param name="cameWithheld">
+    /// The caller was shown the entry without them. They are kept then even if nothing hides them any more: a correction of a duplicate's own name
+    /// record can end that, and moves no version of the report that would refuse the save.
+    /// </param>
+    /// <param name="field">The property a refusal names.</param>
+    public static async Task<Guid?> PersonToSaveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid?> incidentIds, Guid? linked, Guid? submitted, bool cameWithheld,
+        string field, CancellationToken cancellationToken)
+    {
+        if (linked is not { } person)
+            return submitted;
+        var hidden = await HidesPersonAsync(db, user, incidentIds, person, cancellationToken);
+        if (submitted is null)
+            return hidden || cameWithheld ? person : null;
+        return hidden ? throw new ValidationException([new ValidationFailure(field, PseudonymScreens.LinkWithheldMessage)]) : submitted;
     }
 
 }
@@ -566,7 +592,9 @@ internal sealed class ScreenSubstitution
 
     /// <summary>
     /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a printed full name
-    /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row shown
+    /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row that keeps no
+    /// copy of the person gives the record alone, which the screen must have been loaded to be asked about
+    /// (<see cref="PseudonymSubstitution.VictimOf"/>). A row shown
     /// to a user who sees the true name is recorded on the request's audit row. Null when they are not one.
     /// </summary>
     public Shown? Person(Guid? nameId, string? printedName = null, DateTime? dateOfBirth = null)
@@ -723,7 +751,7 @@ internal sealed class ScreenSubstitution
                 Record(victim);
     }
 
-    /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
+    /// <summary>As <see cref="Person"/> of the record alone; nothing is recorded on the audit row.</summary>
     public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
 
     /// <summary>The text holds a victim's details here, whoever asks: <see cref="Text"/> would replace some of it for one who may not see them. Nothing is recorded.</summary>

@@ -47464,6 +47464,9 @@
               "string"
             ]
           },
+          "ownerWithheld": {
+            "type": "boolean"
+          },
           "quantity": {
             "format": "int32",
             "type": [
@@ -48171,6 +48174,9 @@
               "string"
             ]
           },
+          "driverWithheld": {
+            "type": "boolean"
+          },
           "isCommercial": {
             "type": "boolean"
           },
@@ -48183,6 +48189,9 @@
               "null",
               "string"
             ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
           },
           "plateId": {
             "format": "uuid",

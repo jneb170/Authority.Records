@@ -570,14 +570,22 @@ export function factsSnapshot(entry: ReportVehicle): string {
   ]);
 }
 
-/** @param plateWithheld The entry came without its plate, which the save keeps. */
-function toFacts(v: FactsValues, plateWithheld = false): ReportVehicleFacts {
+/** What the entry came without, because it shows a victim's pseudonym in its place: the save keeps it. */
+interface CameWithheld {
+  vehicleWithheld: boolean;
+  driverWithheld: boolean;
+  ownerWithheld: boolean;
+}
+
+function toFacts(v: FactsValues, came?: CameWithheld): ReportVehicleFacts {
   return {
     plateId: v.plate && v.plate !== noPlate ? v.plate : null,
     noPlateSeen: v.plate === noPlate,
-    plateWithheld,
+    plateWithheld: came?.vehicleWithheld ?? false,
     driverNameId: v.driver,
+    driverWithheld: came?.driverWithheld ?? false,
     ownerNameId: v.owner,
+    ownerWithheld: came?.ownerWithheld ?? false,
     damage: v.damage.trim() || null,
     isCommercial: v.isCommercial,
     carriesHazardousMaterial: v.carriesHazardousMaterial,
@@ -927,12 +935,14 @@ function FactsDialog({
   // once it is withdrawn, rather than saving the screened facts over the recorded ones, and the report's own save
   // meanwhile does not refuse it.
   const queryClient = useQueryClient();
-  // Whether the plate came withheld is the opened entry's too: `facts` holds none then, and a later read that shows the plate would
-  // have the save take it off the report.
+  // Whether the plate, the driver or the owner came withheld is the opened entry's too: `facts` holds none then, and a later read that
+  // shows it would have the save take it off the report.
   const [opened] = useState(() => ({
     facts: factsSnapshot(entry),
     version: entry.incidentVersion ?? null,
     vehicleWithheld: entry.vehicleWithheld ?? false,
+    driverWithheld: entry.driverWithheld ?? false,
+    ownerWithheld: entry.ownerWithheld ?? false,
   }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -947,7 +957,7 @@ function FactsDialog({
       await saveVehicleFacts(
         incidentId,
         entry.involvementId,
-        toFacts(facts, opened.vehicleWithheld),
+        toFacts(facts, opened),
         now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
       );
       await onSaved();
