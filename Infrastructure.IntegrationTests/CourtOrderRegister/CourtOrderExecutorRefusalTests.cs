@@ -449,6 +449,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
     [InlineData(OfArrest.WordOfFile, "Another filing that stays keeps the packet as it was sent")]
     [InlineData(OfArrest.Photo, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.Listed, "Another filing that stays keeps the packet as it was sent")]
     public async Task What_a_filing_that_stays_was_sent_of_the_arrest_stops_the_line_when_the_arrest_is_off_its_report(OfArrest sent, string refusal)
     {
         var r = await WithoutTextArrestAsync();
@@ -463,6 +464,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     [Theory]
     [InlineData(OfArrest.Narrative, "Something of it was disclosed under a filing that stays.")]
     [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.Listed, "Another filing that stays keeps the packet as it was sent")]
     public async Task What_a_filing_that_stays_was_sent_of_a_citation_stops_the_line_when_the_citation_is_off_its_report(OfArrest sent, string refusal)
     {
         var r = await WithoutTextArrestAsync();

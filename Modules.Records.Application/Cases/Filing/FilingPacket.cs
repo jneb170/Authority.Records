@@ -235,13 +235,15 @@ public sealed record FilingPacketNarrative(
 /// <param name="Number">The arrest's or the citation's number, or the item's on the report.</param>
 public sealed record FilingPacketRecordRef(Guid Id, string Kind, string Number);
 
-/// <summary>An arrest or a citation of the report that the packet has something of, besides the arrest that the filing names.</summary>
+/// <summary>An arrest or a citation of the report that goes with the filing, besides the arrest that the filing names.</summary>
 /// <param name="Person">Who was arrested or cited; <c>[Withheld]</c> for somebody protected on another report of the record.</param>
 /// <param name="NameRecordNumber">Their name record's number, for the export's audit row; null for one the packet does not name.</param>
 /// <param name="Officer">The arresting officer of record; null for a citation.</param>
 /// <param name="Charges">Each offense, with its statute and counts.</param>
+/// <param name="Note">In a later disclosure, that no earlier one had it; null for one that was sent before, and in the first.</param>
 public sealed record FilingPacketRecord(
-    Guid Id, string Kind, string Number, string Person, long? NameRecordNumber, string Date, string? Place, string? Officer, IReadOnlyList<string> Charges);
+    Guid Id, string Kind, string Number, string Person, long? NameRecordNumber, string Date, string? Place, string? Officer, IReadOnlyList<string> Charges,
+    string? Note = null);
 
 public sealed record FilingPacketActivity(
     string PerformedAt,
@@ -296,12 +298,15 @@ public sealed record FilingPacketAttachment(
 }
 
 /// <summary>A record of the report with files, narratives or booking photos of its own, so many of which the packet does not send.</summary>
-/// <param name="Reason"><see cref="AgeUnknown"/> or <see cref="NoImage"/>; null where the packet says only that they are not in it.</param>
+/// <param name="Reason"><see cref="AgeUnknown"/>, <see cref="Nobody"/> or <see cref="NoImage"/>; null where the packet says only that they are not in it.</param>
 public sealed record FilingPacketRecordLeftOut(
     Guid Id, string Kind, string Number, int Files = 0, int Narratives = 0, int Photos = 0, string? Reason = null)
 {
     /// <summary>Of a person whose age is not known, who may be a juvenile.</summary>
     public const string AgeUnknown = "AgeUnknown";
+
+    /// <summary>With no person on it, whose age could be known.</summary>
+    public const string Nobody = "Nobody";
 
     /// <summary>Photos whose stored image is missing.</summary>
     public const string NoImage = "NoImage";

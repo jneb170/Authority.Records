@@ -155,7 +155,16 @@ public static class CaseFilings
     /// <summary>A booking photo of an arrest of the incident (the owner's ruling of 26 December 2026).</summary>
     public const string PhotoItem = "Photo";
 
-    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem, AttachmentItem, PhotoItem];
+    /// <summary>
+    /// An arrest of the incident that the filing does not name, as its packet lists it: whose it is, when, where and for what. What is on it is disclosed
+    /// under the types above; one with nothing on it is disclosed by this alone.
+    /// </summary>
+    public const string ArrestItem = "Arrest";
+
+    /// <summary>A citation of the incident, the same.</summary>
+    public const string CitationItem = "Citation";
+
+    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem, AttachmentItem, PhotoItem, ArrestItem, CitationItem];
 
     private static string Label(IReadOnlyList<(string Code, string Label)> list, string? code)
         => list.FirstOrDefault(x => x.Code == code).Label ?? code ?? string.Empty;

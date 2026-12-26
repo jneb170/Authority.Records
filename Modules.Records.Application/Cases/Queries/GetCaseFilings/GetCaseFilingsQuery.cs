@@ -333,8 +333,8 @@ public sealed class GetCaseFilingsHandler(
     }
 
     /// <summary>
-    /// What the filings' disclosures sent of arrests, citations and items that this reader may not open, now restricted, sealed or out of their scope: narratives
-    /// that are not on the report, files and photos. A citation or an item is hidden with the report. Read to decide what a disclosure's count may say; only ids are read, and none is shown.
+    /// What the filings' disclosures sent of arrests, citations and items that this reader may not open, now restricted, sealed or out of their scope: that the packet lists
+    /// them, narratives that are not on the report, files and photos. A citation or an item is hidden with the report. Read to decide what a disclosure's count may say; only ids are read, and none is shown.
     /// </summary>
     private async Task<IReadOnlySet<Guid>> OnHiddenRecordsAsync(
         Guid incidentId, bool incidentHidden, IReadOnlyList<CaseFiling> filings, CancellationToken cancellationToken)
@@ -352,6 +352,8 @@ public sealed class GetCaseFilingsHandler(
             .Concat((photos.Count == 0 ? [] : await db.MugshotLinks.AsNoTracking()
                 .Where(l => l.OwnerType == MugshotOwnerTypes.Arrest && photos.Contains(l.MugshotId)).Select(l => new { l.MugshotId, l.OwnerId }).ToListAsync(cancellationToken))
                 .Select(l => (Item: l.MugshotId, Record: (OwnerType: FilingRecordKinds.Arrest, l.OwnerId))))
+            .Concat(Sent(CaseFilings.ArrestItem).Select(id => (Item: id, Record: (OwnerType: FilingRecordKinds.Arrest, OwnerId: id))))
+            .Concat(Sent(CaseFilings.CitationItem).Select(id => (Item: id, Record: (OwnerType: FilingRecordKinds.Citation, OwnerId: id))))
             .ToList();
         // As the packet's own copy asks: a deleted one is open to whoever may see deleted ones (D30).
         var seen = new HashSet<(string, Guid)>();
@@ -392,6 +394,8 @@ public sealed class GetCaseFilingsHandler(
             .Concat(items.Photos.Select(p => new UndisclosedItemDto(
                 CaseFilings.PhotoItem, p.Id, $"{FilingRecordKinds.Title(p.Record.Kind, p.Record.Number)}, booking photo {p.Reference}", p.AddedAtUtc,
                 Earlier(CaseFilings.PhotoItem, p.Id))))
+            .Concat(items.Records.Select(r => new UndisclosedItemDto(
+                r.Ref.ItemType, r.Id, FilingRecordKinds.Title(r.Kind, r.Number), r.AddedAtUtc, Earlier(r.Ref.ItemType, r.Id))))
             .OrderBy(i => i.AtUtc)
             .ToList();
     }

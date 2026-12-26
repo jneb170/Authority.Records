@@ -148,7 +148,7 @@ public sealed record CaseFilingChecklistDto(string ItemCode, string Label, strin
 /// </param>
 public sealed record CaseFilingDisclosureDto(int Number, DateTime DisclosedAtUtc, string? CertifiedByName, int ItemCount, bool IsSupplemental, int FileCount);
 
-/// <param name="ItemType">"Narrative", "Activity", "Attachment" or "Photo", a booking photo.</param>
+/// <param name="ItemType">"Narrative", "Activity", "Attachment", "Photo", a booking photo, or "Arrest" or "Citation", one of the report that the packet would list.</param>
 /// <param name="LastDisclosureNumber">When it changed since it was sent: the disclosure it went in.</param>
 public sealed record UndisclosedItemDto(string ItemType, Guid ItemId, string Label, DateTime AtUtc, int? LastDisclosureNumber)
 {

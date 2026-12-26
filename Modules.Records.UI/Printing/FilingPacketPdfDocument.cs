@@ -179,7 +179,7 @@ public sealed class FilingPacketPdfDocument : IDocument
             }
         });
 
-        // The owner's ruling of 26 December 2026: whose each arrest and citation is that the packet has something of. None in a packet stored before.
+        // The owner's ruling of 26 December 2026: whose each arrest and citation of the report is that goes with the filing. None in a packet stored before.
         if (_p.OtherRecords is { Count: > 0 } records)
             col.Item().Element(x => OtherRecords(x, records));
 
@@ -215,7 +215,7 @@ public sealed class FilingPacketPdfDocument : IDocument
             HeaderRow(t, "Record", "Person", "Date", "Place", "Officer", "Charges");
             foreach (var record in records)
                 Cells(t,
-                    FilingRecordKinds.Title(record.Kind, record.Number), record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
+                    FilingRecordKinds.Title(record.Kind, record.Number) + (record.Note is { } note ? $"\n{note}" : ""), record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
                     record.Charges.Count == 0 ? "—" : string.Join("\n", record.Charges));
         });
     });

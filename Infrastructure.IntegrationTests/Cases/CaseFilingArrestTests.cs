@@ -437,7 +437,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
         var naming = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, second, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
         var notNaming = await DraftWithoutArrestAsync(s);
-        Assert.Equal(3, (await FilingAsync(s, notNaming)).DisclosableCount);
+        Assert.Equal(5, (await FilingAsync(s, notNaming)).DisclosableCount); // the two arrests themselves among them
 
         if (isSealed)
             await SealAsync(RestrictableRecordTypes.Arrest, second);
@@ -475,7 +475,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         async Task SaysNothingAsync()
         {
             var told = await FilingAsync(s, notNaming);
-            Assert.Equal((1, 0), (told.DisclosableCount, told.NotSent.Count));
+            Assert.Equal((2, 0), (told.DisclosableCount, told.NotSent.Count)); // the report's narrative and the first arrest
         }
     }
 
@@ -506,7 +506,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         ActAs(UserA, AgencyA);
         ActWith(Holder);
         Assert.Equal(2, (await DownloadAsync(filingId)).Files.Count);
-        Assert.Equal((4, 2), Assert.Single((await FilingAsync(s, filingId)).Disclosures.Select(d => (d.ItemCount, d.FileCount))));
+        Assert.Equal((5, 2), Assert.Single((await FilingAsync(s, filingId)).Disclosures.Select(d => (d.ItemCount, d.FileCount)))); // the arrest itself is one
     }
 
     [Fact]
@@ -580,7 +580,7 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         }
 
         // The count beside the disclosure and the copy it leads to agree.
-        Assert.Equal((3, 1), await SentAsync());
+        Assert.Equal((4, 1), await SentAsync()); // the arrest itself is one
         Assert.Single((await DownloadAsync(filingId)).Files);
         ActWith(Without(Permissions.ArrestDelete));
         Assert.Equal((1, 0), await SentAsync());

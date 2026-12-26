@@ -104,7 +104,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, s.SuspectId, "older.png", "image/png", Png(9)));
 
         var filingId = await DraftAsync(s);
-        Assert.Equal((5, 0), ((await FilingAsync(s, filingId)).DisclosableCount, (await FilingAsync(s, filingId)).NotSent.Count));
+        Assert.Equal((6, 0), ((await FilingAsync(s, filingId)).DisclosableCount, (await FilingAsync(s, filingId)).NotSent.Count));
         await FileAsync(filingId);
         _audit.Clear();
         var zip = await DownloadAsync(filingId);
@@ -137,7 +137,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         // The prosecutor has them all: only what is added since is waiting.
         var sent = await FilingAsync(s, filingId);
         Assert.Empty(sent.Undisclosed);
-        Assert.Equal((5, 3), Assert.Single(sent.Disclosures.Select(d => (d.ItemCount, d.FileCount))));
+        Assert.Equal((6, 3), Assert.Single(sent.Disclosures.Select(d => (d.ItemCount, d.FileCount))));
         var second = await PhotoAsync(s.ArrestId, 2);
         await AddAsync(AttachmentOwnerTypes.Property, item, "The van", 8_000);
         Assert.Equal([$"Arrest {Arrest}, booking photo {Named(second)}", "Item 1, file PROP-A2: The van"],
@@ -196,9 +196,77 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         await using (var db = CreateDb())
             await db.Names.Where(n => n.Id == ageless).ExecuteUpdateAsync(n => n.SetProperty(x => x.DateOfBirth, Adult));
         var waiting = await FilingAsync(s, filingId);
-        Assert.Equal((5, 0), (waiting.Undisclosed.Count, waiting.NotSent.Count));
+        Assert.Equal((8, 0), (waiting.Undisclosed.Count, waiting.NotSent.Count));
+        Assert.Equal(["Arrest AR-26-LEE", "Arrest AR-26-LEE2", "Citation C-26-LEE"],
+            waiting.Undisclosed.Where(u => u.ItemType is CaseFilings.ArrestItem or CaseFilings.CitationItem).Select(u => u.Label).Order(StringComparer.Ordinal));
         await DiscloseAsync(filingId);
         Assert.Equal(["AR-26-LEE", "AR-26-LEE2", "C-26-LEE"], (await PacketAsync(filingId, 2)).OtherRecords!.Select(r => r.Number));
+    }
+
+    /// <summary>
+    /// An arrest is arrest information with nothing on it too: one that comes on the report, or whose person's date of birth is recorded, after the case was filed is still owed
+    /// to the prosecutor, and nothing else would bring it to them.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_and_a_citation_with_nothing_on_them_that_come_on_the_report_after_the_filing_are_offered_and_listed_as_new()
+    {
+        var s = await CaseAsync();
+        await ArrestAsync(s.SuspectId, "AR-26-CFA2", s.IncidentId);
+        var ageless = await CreateNameAsync("Bystander", "Lee", null);
+        await ArrestAsync(ageless, "AR-26-LEE", s.IncidentId);
+        var filingId = await FileAsync(s);
+        var first = await PacketAsync(filingId);
+        Assert.Equal([("AR-26-CFA2", null)], first.OtherRecords!.Select(r => (r.Number, r.Note)));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+
+        var other = await CreateNameAsync("Passerby", "Robin", Adult);
+        await ArrestAsync(other, "AR-26-NEW", s.IncidentId);
+        await CitationAsync(other, "C-26-NEW", s.IncidentId);
+        Assert.Equal([("Arrest AR-26-NEW", false), ("Citation C-26-NEW", false)],
+            (await FilingAsync(s, filingId)).Undisclosed.Select(u => (u.Label, u.IsChanged)).Order());
+        await DiscloseAsync(filingId);
+        var second = await PacketAsync(filingId, 2);
+        const string isNew = "Not in an earlier disclosure";
+        Assert.Equal([("AR-26-CFA2", null), ("AR-26-NEW", isNew), ("C-26-NEW", isNew)], second.OtherRecords!.Select(r => (r.Number, r.Note)));
+        // Made two days before the case was filed, so nobody certifies that they are from after it.
+        Assert.Contains("discovered, acquired or changed by Agency A after", second.Statement!.Text.Replace(second.AgencyName, "Agency A", StringComparison.Ordinal));
+        Assert.Equal((2, 0), (await FilingAsync(s, filingId)).Disclosures.Where(d => d.Number == 2).Select(d => (d.ItemCount, d.FileCount)).Single());
+
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == ageless).ExecuteUpdateAsync(n => n.SetProperty(x => x.DateOfBirth, Adult));
+        Assert.Equal(["Arrest AR-26-LEE"], (await FilingAsync(s, filingId)).Undisclosed.Select(u => u.Label));
+        await DiscloseAsync(filingId);
+        Assert.Equal([("AR-26-LEE", isNew)], (await PacketAsync(filingId, 3)).OtherRecords!.Where(r => r.Note is not null).Select(r => (r.Number, r.Note)));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+    }
+
+    /// <summary>One entered and made since the case was filed is certified as that. The clock of the filing is moved back: no arrest can be in the future.</summary>
+    [Fact]
+    public async Task An_arrest_made_and_entered_after_the_filing_is_certified_as_acquired_since()
+    {
+        var s = await CaseAsync();
+        var filingId = await FileAsync(s);
+        var filed = DateTime.UtcNow.AddDays(-20);
+        await using (var db = CreateDb())
+            await db.CaseFilings.Where(f => f.Id == filingId).ExecuteUpdateAsync(f => f.SetProperty(x => x.FiledAtUtc, filed));
+        await ArrestAsync(await CreateNameAsync("Passerby", "Robin", Adult), "AR-26-NEW", s.IncidentId);
+
+        await DiscloseAsync(filingId);
+
+        Assert.Contains("were discovered or acquired by ", (await PacketAsync(filingId, 2)).Statement!.Text);
+    }
+
+    [Fact]
+    public async Task A_citation_with_nobody_on_it_is_left_out_and_not_for_want_of_a_date_of_birth()
+    {
+        var s = await CaseAsync();
+        await CitationAsync(null, Cited, s.IncidentId);
+
+        var packet = await PacketAsync(await FileAsync(s));
+
+        Assert.Contains($"Citation {Cited} is not in this packet, because no person is recorded on it. Ask the records office.", packet.Notices);
+        Assert.EndsWith($"{Excepted}; citation {Cited}, because no person is recorded on it.", packet.Statement!.Text);
     }
 
     private sealed class CountAndPhrases : IEqualityComparer<(int, string[])>

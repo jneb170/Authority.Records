@@ -20499,6 +20499,12 @@
               "integer"
             ]
           },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "number": {
             "type": "string"
           },

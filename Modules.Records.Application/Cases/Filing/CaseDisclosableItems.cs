@@ -16,6 +16,18 @@ public sealed record DisclosableRecord(Guid Id, string Kind, string Number, long
 {
     /// <summary>Where the arrest or the citation was; null for an item.</summary>
     internal Guid? LocationId { get; init; }
+
+    /// <summary>When the arrest or the citation was entered.</summary>
+    internal DateTime AddedAtUtc { get; init; }
+
+    /// <summary>When it happened; null where only the time on the clock is known.</summary>
+    internal DateTime? HappenedAtUtc { get; init; }
+
+    /// <summary>An arrest or a citation as a disclosure records it (<see cref="CaseFilings.ArrestItem"/>, <see cref="CaseFilings.CitationItem"/>): that the packet lists it.</summary>
+    internal CaseDisclosedItemRef Ref => new(Kind == FilingRecordKinds.Citation ? CaseFilings.CitationItem : CaseFilings.ArrestItem, Id, CaseDisclosableItems.RecordFingerprint(Id));
+
+    /// <summary>Whether a packet that the prosecutor on <paramref name="filing"/> has lists it.</summary>
+    internal bool IsSentOn(CaseFiling filing) => filing.LastDisclosureOf(Ref.ItemType, Id, Ref.Fingerprint) is { Unchanged: true };
 }
 
 /// <summary>A narrative on the case's incident (the report or a supplement) or on a record a filing sends, as it is now.</summary>
@@ -93,7 +105,7 @@ public sealed record DisclosablePhoto(
 /// <summary>
 /// What on a case falls under the duty to disclose and the RMS holds: the narratives on the incident,
 /// every activity-log entry, struck ones included (there is no private stash), and the files on the case
-/// and on its incident (roadmap 1.8, D26). A filing sends the narratives, files and booking photos of the report's arrests, citations and property besides
+/// and on its incident (roadmap 1.8, D26). A filing sends the report's arrests and citations, and the narratives, files and booking photos of those and of its property, besides
 /// (<see cref="With"/>). Each carries a fingerprint of its content so a later edit or
 /// strike, or a file's new title or type, shows the item as changed since it was sent.
 /// </summary>
@@ -104,7 +116,13 @@ public sealed record DisclosablePhoto(
 public sealed record CaseDisclosableSet(
     IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableActivity> Activities, IReadOnlyList<DisclosableAttachment> Files)
 {
-    public int Count => Narratives.Count + Activities.Count + Files.Count + Photos.Count;
+    public int Count => Narratives.Count + Activities.Count + Files.Count + Photos.Count + Records.Count;
+
+    /// <summary>
+    /// The arrests and citations that the filing this was read for sends besides the arrest it names, with something on them or not: the packet lists each. One
+    /// that is entered or linked after the case was filed is new to the prosecutor though it has nothing on it. None for a case's own items.
+    /// </summary>
+    public IReadOnlyList<DisclosableRecord> Records { get; init; } = [];
 
     /// <summary>The booking photos of the arrests the filing this was read for sends; none for a case's own items.</summary>
     public IReadOnlyList<DisclosablePhoto> Photos { get; init; } = [];
@@ -144,6 +162,7 @@ public sealed record CaseDisclosableSet(
         {
             Narratives = [.. Narratives, .. sends.Narratives], Files = [.. Files, .. sends.Files], Photos = sends.Photos,
             LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, PhotosSentBefore = sends.PhotosSentBefore,
+            Records = sends.Going.Where(r => r.Id != filing.ArrestId).ToList(),
             Unnamed = sends.Unnamed, Unplaced = sends.Unplaced, Told = sends.Told, Named = sends.Named,
             Listed = sends.Going.Append(sends.Named).OfType<DisclosableRecord>().DistinctBy(r => r.Id).OrderBy(r => r.Kind != FilingRecordKinds.Arrest)
                 .ThenBy(r => r.PersonNameId != filing.DefendantNameId).ThenBy(r => r.Number, StringComparer.Ordinal).ThenBy(r => r.RecordNumber).ToList(),
@@ -204,6 +223,7 @@ public sealed record CaseDisclosableSet(
             .Concat(Activities.Select(a => new CaseDisclosedItemRef(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
             .Concat(Files.Select(f => new CaseDisclosedItemRef(CaseFilings.AttachmentItem, f.File.Id, f.Fingerprint)))
             .Concat(Photos.Select(p => new CaseDisclosedItemRef(CaseFilings.PhotoItem, p.Id, p.Fingerprint)))
+            .Concat(Records.Select(r => r.Ref))
             .ToList();
 
     /// <summary>The items the prosecutor on <paramref name="filing"/> has not received in their present form: new, or changed since sent.</summary>
@@ -213,14 +233,15 @@ public sealed record CaseDisclosableSet(
         Activities = Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList(),
         Files = Files.Where(f => !f.IsSentOn(filing)).ToList(),
         Photos = Photos.Where(p => !p.IsSentOn(filing)).ToList(),
+        Records = Records.Where(r => !r.IsSentOn(filing)).ToList(),
     };
 
     /// <summary>
     /// What an officer can truthfully certify of a supplemental disclosure of this set. "Discovered or acquired after" the filing
     /// (the law's words, CCP art. 2A.209) holds only when the agency came by every item since; one it held already goes because it
     /// was changed, or because no disclosure had it: a file from before files were disclosed (roadmap 1.8, D26), or one that was
-    /// removed when the case was filed and restored, or added again, since. So does what was put on the case late: a photo taken, or
-    /// work done, before the filing.
+    /// removed when the case was filed and restored, or added again, since. So does what was put on the case late: a photo taken,
+    /// work done, or an arrest made, before the filing.
     /// </summary>
     /// <param name="heldThen">The hashes of the files the agency held when it filed (<c>CaseDisclosableItems.HeldAtFilingAsync</c>).</param>
     /// <param name="filing">The filing as the statement names it: "filing 1 of case 26-000123".</param>
@@ -229,7 +250,8 @@ public sealed record CaseDisclosableSet(
         var allSince = Narratives.All(n => n.WrittenAtUtc > filedAtUtc)
             && Activities.All(a => a.Entry.LoggedOnUtc > filedAtUtc && a.Entry.PerformedOnUtc > filedAtUtc)
             && Files.All(f => f.File.CreatedAt > filedAtUtc && !(f.File.TakenAtUtc <= filedAtUtc) && !heldThen.Contains(f.File.Sha256))
-            && Photos.All(p => p.AddedAtUtc > filedAtUtc && p.TakenAtUtc > filedAtUtc && !(p.Sha256 is { } hash && heldThen.Contains(hash)));
+            && Photos.All(p => p.AddedAtUtc > filedAtUtc && p.TakenAtUtc > filedAtUtc && !(p.Sha256 is { } hash && heldThen.Contains(hash)))
+            && Records.All(r => r.AddedAtUtc > filedAtUtc && r.HappenedAtUtc > filedAtUtc);
         return allSince
             ? $"discovered or acquired by {agencyName} after {filing}"
             : $"discovered, acquired or changed by {agencyName} after {filing}, or were not in an earlier disclosure";
@@ -239,7 +261,7 @@ public sealed record CaseDisclosableSet(
 public static class CaseDisclosableItems
 {
     /// <summary>
-    /// What <paramref name="filing"/> sends: everything on the case and its incident, and the narratives, files and booking photos of the report's records
+    /// What <paramref name="filing"/> sends: everything on the case and its incident, and the report's arrests and citations with the narratives, files and booking photos of its records
     /// (<see cref="FilingRecords"/>), the photos with their images read.
     /// </summary>
     public static async Task<CaseDisclosableSet> ReadForAsync(
@@ -338,6 +360,12 @@ public static class CaseDisclosableItems
 
     /// <summary>A photo is one image for good, so its id says it all.</summary>
     public static string PhotoFingerprint(Guid id) => Hash("P", id.ToString());
+
+    /// <summary>
+    /// That a packet lists an arrest or a citation. What the list says of it is, like the rest of the report's facts, as it stands on the day of each disclosure: a correction
+    /// goes with the next one and does not ask for one.
+    /// </summary>
+    public static string RecordFingerprint(Guid id) => Hash("R", id.ToString());
 
     public static string ActivityFingerprint(CaseActivity a) => Hash(
         "A",

@@ -596,7 +596,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await using (var db = CreateDb())
             Assert.True(await db.Citations.AnyAsync(c => c.Id == citationId)); // they may open the citation itself
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("C-26-SEEN"));
-        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 3, asUnit.Filings.Single().DisclosableCount);
+        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 4, asUnit.Filings.Single().DisclosableCount);
         Assert.Empty(asUnit.Defendants!);
         // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
         // refusal tells nothing of who is on the report.

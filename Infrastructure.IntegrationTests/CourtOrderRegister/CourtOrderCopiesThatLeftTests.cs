@@ -190,6 +190,7 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     [InlineData(OfArrest.File)]
     [InlineData(OfArrest.WordOfFile)]
     [InlineData(OfArrest.Photo)]
+    [InlineData(OfArrest.Listed)]
     public async Task A_filing_that_was_sent_something_of_the_arrest_is_a_copy_of_it_whatever_it_names(OfArrest sent)
     {
         var r = await ArrestAsync();
@@ -205,6 +206,7 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
     [Theory]
     [InlineData(OfArrest.Narrative)]
     [InlineData(OfArrest.File)]
+    [InlineData(OfArrest.Listed)]
     public async Task A_filing_that_was_sent_something_of_a_citation_is_a_copy_of_it(OfArrest sent)
     {
         var r = await ArrestAsync();

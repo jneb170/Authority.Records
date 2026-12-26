@@ -99,6 +99,9 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         WordOfFile,
 
         Photo,
+
+        /// <summary>Nothing is on it: the packet lists it, as it lists every one of the report.</summary>
+        Listed,
     }
 
     /// <summary>Files the report's case on the arrest's person, naming no arrest, and takes the arrest off its reports: what was sent alone leads to it.</summary>
@@ -108,7 +111,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
             await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
         else if (sent == OfArrest.Photo)
             await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, r.ArrestId, "booking.jpg", "image/jpeg", TestUploads.Jpeg(), MakePrimary: true));
-        else
+        else if (sent != OfArrest.Listed)
             await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
         if (sent == OfArrest.WordOfFile)
         {
@@ -135,7 +138,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         var citationId = await CitationAsync(driver, "CT-26-SENT", r.IncidentNumber);
         if (sent == OfArrest.Narrative)
             await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Stop", "Drove off from the shed."));
-        else
+        else if (sent != OfArrest.Listed)
             await AddFileAsync(AttachmentOwnerTypes.Citation, citationId);
         await Send(new ExportFilingPacketCommand(await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null), 1));
         await using var db = CreateDb();

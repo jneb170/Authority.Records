@@ -193,7 +193,7 @@ public class FilingPacketPdfDocumentTests
             OtherRecords =
             [
                 new(arrest.Id, arrest.Kind, arrest.Number, "LEE, Morgan", 10007, "11/17/2026 12:40", "400 Birchwood Ln", "Riley Ashgrove", ["Theft, PC 31.03, 2 counts", "Trespass, PC 30.05"]),
-                new(citation.Id, citation.Kind, citation.Number, "[Withheld]", null, "11/17/2026 12:05", null, null, []),
+                new(citation.Id, citation.Kind, citation.Number, "[Withheld]", null, "11/17/2026 12:05", null, null, [], "Unlisted before"),
             ],
         };
 
@@ -202,7 +202,7 @@ public class FilingPacketPdfDocumentTests
         var text = Text(stored);
         Assert.Contains($"{(packet.Arrest is null ? "Arrests" : "Other arrests")} and citations on the report", text);
         // Word by word: a cell wraps, and the text of a page is read across its columns.
-        foreach (var word in "LEE, Morgan 12:40 Birchwood Ashgrove Theft, 31.03, Trespass, 30.05 Citation [Withheld] 12:05 Booking pry".Split(' '))
+        foreach (var word in "LEE, Morgan 12:40 Birchwood Ashgrove Theft, 31.03, Trespass, 30.05 Citation [Withheld] 12:05 Unlisted Booking pry".Split(' '))
             Assert.Contains(word, text);
         Assert.Contains("2. Report, supplements and citation narratives (2)", text);
         Assert.Contains("a booking photo's when this packet was made", text);

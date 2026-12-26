@@ -95,6 +95,7 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
     private static string Why(FilingPacketRecordLeftOut r) => r.Reason switch
     {
         FilingPacketRecordLeftOut.AgeUnknown => ", because the person's date of birth is not recorded",
+        FilingPacketRecordLeftOut.Nobody => ", because no person is recorded on it",
         FilingPacketRecordLeftOut.NoImage => ", because the image is missing",
         _ => string.Empty,
     };
@@ -232,7 +233,7 @@ internal sealed class FilingRecords
             }
             if (r.IsClosed || (!isNamed && !r.IsOf(filing) && r.Age == Age.Unknown))
             {
-                whole.Add((r, r.IsClosed ? null : FilingPacketRecordLeftOut.AgeUnknown));
+                whole.Add((r, r.IsClosed ? null : r.Record.PersonNameId is null ? FilingPacketRecordLeftOut.Nobody : FilingPacketRecordLeftOut.AgeUnknown));
                 continue;
             }
 
@@ -411,14 +412,16 @@ internal sealed class FilingRecords
         var arrestIds = named.Union(onReport).ToList();
         var arrested = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
             .Where(a => arrestIds.Contains(a.Id) && !a.IsDeleted)
-            .Select(a => new { a.Id, a.ArrestNum, a.RecordNumber, a.NameId, a.LocationId }).ToListAsync(cancellationToken);
+            .Select(a => new { a.Id, a.ArrestNum, a.RecordNumber, a.NameId, a.LocationId, a.CreatedAt, a.ArrestedAtUtc }).ToListAsync(cancellationToken);
         var citationIds = await db.IncidentCitationLinks.AsNoTracking().Where(l => l.IncidentId == incidentId)
             .Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken);
         var cited = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().ReadToDecide(db.Access)
             .Where(c => citationIds.Contains(c.Id) && !c.IsDeleted)
-            .Select(c => new { c.Id, c.CitationNum, c.RecordNumber, c.DefendantNameId, c.LocationId }).ToListAsync(cancellationToken);
-        var records = arrested.Select(a => new DisclosableRecord(a.Id, FilingRecordKinds.Arrest, a.ArrestNum, a.RecordNumber, a.NameId) { LocationId = a.LocationId })
-            .Concat(cited.Select(c => new DisclosableRecord(c.Id, FilingRecordKinds.Citation, c.CitationNum, c.RecordNumber, c.DefendantNameId) { LocationId = c.LocationId })).ToList();
+            .Select(c => new { c.Id, c.CitationNum, c.RecordNumber, c.DefendantNameId, c.LocationId, c.CreatedAt, c.IssuedAtUtc }).ToListAsync(cancellationToken);
+        var records = arrested.Select(a => new DisclosableRecord(a.Id, FilingRecordKinds.Arrest, a.ArrestNum, a.RecordNumber, a.NameId)
+                { LocationId = a.LocationId, AddedAtUtc = a.CreatedAt, HappenedAtUtc = a.ArrestedAtUtc })
+            .Concat(cited.Select(c => new DisclosableRecord(c.Id, FilingRecordKinds.Citation, c.CitationNum, c.RecordNumber, c.DefendantNameId)
+                { LocationId = c.LocationId, AddedAtUtc = c.CreatedAt, HappenedAtUtc = c.IssuedAtUtc })).ToList();
         var closed = await ClosedByCourtOrderAsync(db, records.Select(r => r.Id).ToList(), cancellationToken);
         var ages = await AgesAsync(db, records, cancellationToken);
         // An item can be on the report twice, as stolen and as recovered, under one number.
