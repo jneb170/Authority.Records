@@ -139,14 +139,16 @@ test('an account with a second factor unlocks with its password and code, and a 
   const code = lock.getByLabel(/Authenticator or recovery code/);
   await expect(password).toBeFocused();
 
+  // A code works once (roadmap 1.5 PR 5a), but the wrong password is refused first, which leaves the code to be used.
+  const twoStepCode = await adminTwoStepCode();
   await password.fill('not-the-password');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock.getByRole('alert')).toContainText('That password or code was not accepted.');
   await expect(lock).toBeVisible();
 
   await password.fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock).toBeHidden();
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
