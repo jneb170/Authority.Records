@@ -98,11 +98,26 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         Assert.Equal(LogLevel.Critical, line.Level);
         Assert.StartsWith("11 attachment files have no attachment", line.Message, StringComparison.Ordinal);
 
-        // One that is not a day old does not count.
-        _new.Add(files[0]);
+        await _store.DeleteAsync(files[0], CancellationToken.None);
         Assert.Equal(new AttachmentOrphanSweep(10, 10, 0, StoodDown: false), await SweepAsync());
-        Assert.Contains(files[0], _store.Files.Keys);
         Assert.All(files.Skip(1), key => Assert.Contains(SetAside(key), _store.Files.Keys));
+    }
+
+    /// <summary>What a restored database lacks turns a day old one file after another, and the first ones would pass for leftovers.</summary>
+    [Fact]
+    public async Task Newer_files_without_a_row_count_and_none_of_them_is_moved()
+    {
+        await AttachmentAsync(AgencyA);
+        var old = await FileAsync();
+        for (var i = 0; i < 10; i++)
+            _new.Add(await FileAsync());
+
+        Assert.Equal(new AttachmentOrphanSweep(11, 0, 0, StoodDown: true), await SweepAsync());
+        Assert.Contains(old, _store.Files.Keys);
+
+        await _store.DeleteAsync(_new.First(), CancellationToken.None);
+        Assert.Equal(new AttachmentOrphanSweep(1, 1, 0, StoodDown: false), await SweepAsync());
+        Assert.Equal([SetAside(old)], _store.Files.Keys.Where(k => k.StartsWith(RecordFileQuarantine.Leftovers, StringComparison.Ordinal)));
     }
 
     [Fact]

@@ -635,6 +635,8 @@ older version leaves alone. (Tried on the demo's data on 25 December 2026, the v
 | `Set aside … attachment files that no attachment in the database names …` (warning) | An upload stored its file and the app stopped before it saved the record, or the file could not be deleted after a save that failed; or the databases were put back to an earlier time, by a restore **or a roll back**, and the files are the agency's own. See "Leftover attachment files" before you delete any |
 | `… attachment files that no attachment names are set aside, waiting for a person.` (warning, once a day) | Files set aside on an earlier day are still there. It stops when a person has dealt with each: "Leftover attachment files" |
 | `The attachment file … could not be moved to …` (error) | A file is there under both names, or the folder cannot be written to. See "Leftover attachment files" |
+| `The sweep for leftover attachment files did not finish …` (error) | The database did not answer, or a folder under `/data/uploads/attachments` cannot be read: the error below the line says which. The next sweep starts afresh; the same line each day means that none finishes until it is put right |
+| `The stored file of attachment … is missing from the file store …` (critical) | Somebody opened an attachment whose file is not in its place. Look for its name under `/data/uploads/attachments/quarantine/leftover/` first: after a restore a file can be set aside there, and the next sweep puts it back by itself. Restore it from a backup only when it is not there |
 | `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
 | `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
@@ -804,8 +806,8 @@ attachment's id, which no record has. A name that starts with `.put-` is part of
 
 **Deal with each file:**
 
-1. **Were the databases put back to an earlier time since it was uploaded?** A restore does that, and so does every roll back, one that a failed deploy did by itself included (`deploy-deploy.log` and
-   `deploy-rollback.log` on the host, and the Actions run). Then stop here and read "After a restore": whoever uploaded the file saw that succeed.
+1. **Were the databases put back to an earlier time since it was uploaded?** A restore does that, and so does every roll back, one that a failed deploy did by itself included. The runs of `Build & Deploy (AWS Lightsail)` and `Nightly`
+   on the Actions tab since that day show those (`deploy-deploy.log` and `deploy-rollback.log` on the host hold the last run only); ask whoever keeps the host about one done by hand. Then stop here and read "After a restore": whoever uploaded the file saw that succeed.
 2. Ask the agency who uploaded a file at that time. An upload that failed with an error is in its audit trail (`AddAttachmentCommand`, not
    successful) at about that time; one the app went down during is not, and the app's log shows the start after it. Whoever it was saw
    the upload fail, and has normally added the file again: the record then has it, with a size of the same number of bytes.
@@ -822,10 +824,10 @@ attachment's id, which no record has. A name that starts with `.put-` is part of
 **After a restore**, or a roll back, the database may lack attachments that were added since the backup. Their files look just the same, but they are the agency's own,
 perhaps the only copies of its photographs. Delete none until the agency has gone through what was lost.
 
-- **10 or fewer** are set aside, over a few days, as each turns a day old. When a database that has their records is put in place (a newer
+- **10 or fewer** in all are set aside, each as it turns a day old. When a database that has their records is put in place (a newer
   backup, or the one that was replaced), the next sweep puts them back by itself. Until then such a record says that its file is missing; restart the app to
   have it done in an hour.
-- **More than 10 at once, or a database without any attachment:** the sweep moves nothing and logs a critical line each day until it is settled. First make sure
+- **More than 10, those not yet a day old among them, or a database without any attachment:** the sweep moves nothing and logs a critical line each day until it is settled. First make sure
   that the app is on the right database. This lists the files a day old that no record names, in the folder you are in, and changes nothing:
 
   ```bash

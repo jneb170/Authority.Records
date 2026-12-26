@@ -28,6 +28,8 @@ public sealed class AudioFileCheckTests
         // Padding the tag does not count, and a tag past the first kilobyte (a cover picture).
         await TakenAsync("audio/mpeg", "mp3", [.. Id3(300), .. new byte[2_000], .. sound]);
         await TakenAsync("audio/mpeg", "mp3", [.. Id3(150_000), .. sound]);
+        // A second tag, which a program put before the first.
+        await TakenAsync("audio/mpeg", "mp3", [.. Id3(0), .. Id3(150_000), .. new byte[10], .. sound]);
     }
 
     [Fact]
@@ -39,6 +41,10 @@ public sealed class AudioFileCheckTests
         await RefusedAsync([.. Id3(300), .. new byte[4_096]]);
         await RefusedAsync(Id3(300));
         await RefusedAsync([.. Id3(300), .. new byte[100_000], .. Mp3(0xFFFB9064, 417)]);
+        // Something else after the tag, with frames somewhere in it: a player skips the tag and plays the video.
+        await RefusedAsync([.. Id3(0), .. FileType("isom"), .. Box("free", Mp3()), .. Box("moov", Track("vide"))]);
+        await RefusedAsync([.. Id3(0), .. new byte[8], .. "RIFF"u8, .. Mp3()]);
+        await RefusedAsync([.. Enumerable.Repeat(Id3(0), 9).SelectMany(t => t), .. Mp3()]);
         // Layers I and II (an MP2), and the AAC stream whose marker is nearly the same.
         await RefusedAsync(Mp3(0xFFFD9064, 417));
         await RefusedAsync(Mp3(0xFFF15080, 417));
@@ -131,6 +137,27 @@ public sealed class AudioFileCheckTests
         var formats = movie.AsSpan().IndexOf("stsd"u8);
         for (var before = 64 * 1024 - 8; before <= 64 * 1024 + 8; before++)
             await RefusedAsync([.. file, .. Box("moov", sound), .. Box("udta", [.. new byte[before - formats], .. movie])]);
+    }
+
+    [Fact]
+    public async Task A_track_that_calls_itself_video_a_second_time_is_not_sound()
+    {
+        static byte[] Handler(string kind) => Box("hdlr", [.. new byte[8], .. Encoding.Latin1.GetBytes(kind), .. new byte[13]]);
+        static byte[] Sound(byte[] inInformation, byte[] inFormat) => Box("trak", Box("mdia",
+        [
+            .. Handler("soun"),
+            .. Box("minf", [.. inInformation, .. Box("stbl", Box("stsd", [0, 0, 0, 0, 0, 0, 0, 1, .. Box("mp4a", [.. new byte[28], .. inFormat])]))]),
+        ]));
+
+        var file = FileType("M4A ");
+        await RefusedAsync([.. file, .. Box("moov", Sound(Handler("vide"), []))]);
+        await RefusedAsync([.. file, .. Box("moov", Sound([], Handler("vide")))]);
+        await RefusedAsync([.. file, .. Box("moov", [.. Track("soun"), .. Box("udta", Handler("vide"))])]);
+        // Where the file is cut in pieces as it is read.
+        for (var before = 64 * 1024 - 40; before <= 64 * 1024; before++)
+            await RefusedAsync([.. file, .. Box("moov", Track("soun")), .. Box("udta", [.. new byte[before], .. Handler("vide")])]);
+        // The ones that are there in ordinary files: where the sound's data is, and what the tags are.
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("moov", [.. Sound(Handler("alis"), []), .. Box("udta", Handler("mdir"))])]);
     }
 
     [Theory]

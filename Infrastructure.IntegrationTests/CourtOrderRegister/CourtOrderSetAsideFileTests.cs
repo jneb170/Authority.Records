@@ -80,6 +80,24 @@ public sealed class CourtOrderSetAsideFileTests : CourtOrderRestoreHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
     }
 
+    /// <summary>The sweep can put a file back after an order looked for it in its place and before the order looks where it was set aside.</summary>
+    [Fact]
+    public async Task A_file_put_back_while_it_is_looked_for_is_found()
+    {
+        const string file = "att/a";
+        var setAside = RecordFileQuarantine.LeftoverKeyOf(file);
+        await RecordFiles.PutAsync(setAside, new MemoryStream([1]), CancellationToken.None);
+        RecordFiles.FailOpen = key =>
+        {
+            if (key == setAside)
+                Assert.True(RecordFiles.MoveAsync(setAside, file, CancellationToken.None).IsCompletedSuccessfully);
+            return null;
+        };
+
+        Assert.True(await RecordFiles.HoldsAnywhereAsync(file, CancellationToken.None));
+        Assert.Equal([file], RecordFiles.Files.Keys);
+    }
+
     /// <summary>
     /// A copy of the uploads laid back brings back a file an order removed. Its row does not come back with it, so the sweep takes it for
     /// a leftover; the check after a restore still finds it, by the key the journal has, and deletes it.

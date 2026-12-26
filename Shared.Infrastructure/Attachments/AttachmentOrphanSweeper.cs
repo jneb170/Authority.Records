@@ -46,7 +46,7 @@ public static class AttachmentOrphanSweeperRegistration
 }
 
 /// <summary>What one sweep did.</summary>
-/// <param name="Leftover">Files a day old or more that nothing in the database names.</param>
+/// <param name="Leftover">Files a day old or more that nothing in the database names; where they were too many, newer ones too.</param>
 /// <param name="SetAside">How many of them were set aside.</param>
 /// <param name="PutBack">Files set aside before that the database names again, put back in their place.</param>
 /// <param name="StoodDown">No leftover was set aside, since what the sweep found is not what a crash leaves.</param>
@@ -65,7 +65,7 @@ public sealed record AttachmentOrphanSweep(int Leftover, int SetAside, int PutBa
 /// <list type="bullet">
 /// <item>An upload under way has none yet, so only files at least <see cref="MinimumAge"/> old count.</item>
 /// <item>A database restored, reset or connected by mistake lacks the rows of many files, or all: then nothing is set aside, and a
-/// critical line says so. Fewer files than that after a restore are set aside, and put back once a database that names them is there.</item>
+/// critical line says so. A few files without a row after a restore are set aside, and put back once a database that names them is there.</item>
 /// <item>A file a court order removes loses its row first (roadmap 1.20, D31) and is <see cref="CourtOrderPendingFile"/>'s until it is
 /// deleted. Set aside, it would be out of the order's sight, and the order carried out with the file still there.</item>
 /// </list>
@@ -80,7 +80,7 @@ public sealed class AttachmentOrphanSweeper(
     /// <summary>How old a file must be to count.</summary>
     internal static readonly TimeSpan MinimumAge = TimeSpan.FromHours(24);
 
-    /// <summary>The most files without a row that crashes are taken to have left. With more, the database is what is wrong.</summary>
+    /// <summary>The most files without a row, of any age, that crashes are taken to have left. With more, the database is what is wrong.</summary>
     internal const int MostAtOnce = 10;
 
     /// <summary>How many files the database is asked about at a time.</summary>
@@ -134,20 +134,8 @@ public sealed class AttachmentOrphanSweeper(
         if (putBack > 0)
             logger.LogWarning("Put back {Count} attachment files that had been set aside: the database names them again.", putBack);
 
-        var leftover = 0;
-        var toSetAside = new List<string>();
-        await foreach (var keys in BatchesAsync(Attachments, MinimumAge, cancellationToken))
-        {
-            var used = await InUseAsync(db, keys, cancellationToken);
-            foreach (var key in keys.Where(key => !used.Contains(key)))
-            {
-                leftover++;
-                if (toSetAside.Count < MostAtOnce)
-                    toSetAside.Add(key);
-            }
-        }
-
-        // Every file was looked at before the first is moved: how many there are says whether any may be.
+        // Every file is looked at before the first is moved: how many there are says whether any may be.
+        var (leftover, toSetAside) = await NotInUseAsync(db, MinimumAge, cancellationToken);
         if (leftover > 0 && !await db.Attachments.IgnoreQueryFilters().AnyAsync(cancellationToken))
         {
             logger.LogCritical(
@@ -155,6 +143,9 @@ public sealed class AttachmentOrphanSweeper(
                 + "wrong one. None was set aside. See the runbook, \"Leftover attachment files\".", leftover);
             return new AttachmentOrphanSweep(leftover, 0, putBack, StoodDown: true);
         }
+        // After a restore the newest files are what lacks a row, and the first of them turn a day old before the others do. So those count too.
+        if (leftover is > 0 and <= MostAtOnce)
+            (leftover, _) = await NotInUseAsync(db, TimeSpan.Zero, cancellationToken);
         if (leftover > MostAtOnce)
         {
             logger.LogCritical(
@@ -178,7 +169,25 @@ public sealed class AttachmentOrphanSweeper(
         else if (waiting > 0)
             // A warning each day too: production logs nothing less, and only the log says that a person has something to do.
             logger.LogWarning("{Waiting} attachment files that no attachment names are set aside, waiting for a person.", waiting);
-        return new AttachmentOrphanSweep(leftover, setAside, putBack, StoodDown: false);
+        return new AttachmentOrphanSweep(toSetAside.Count, setAside, putBack, StoodDown: false);
+    }
+
+    /// <summary>How many files of this age or more nothing in the database names, and the first <see cref="MostAtOnce"/> of them.</summary>
+    private async Task<(int Count, List<string> First)> NotInUseAsync(AppDbContext db, TimeSpan age, CancellationToken cancellationToken)
+    {
+        var count = 0;
+        var first = new List<string>();
+        await foreach (var keys in BatchesAsync(Attachments, age, cancellationToken))
+        {
+            var used = await InUseAsync(db, keys, cancellationToken);
+            foreach (var key in keys.Where(key => !used.Contains(key)))
+            {
+                count++;
+                if (first.Count < MostAtOnce)
+                    first.Add(key);
+            }
+        }
+        return (count, first);
     }
 
     /// <summary>
