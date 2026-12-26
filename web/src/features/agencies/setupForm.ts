@@ -166,9 +166,16 @@ export function regionValueNote(value: SetupRegionValue): string {
   return value.lock === 'Limit' ? 'a limit: the agency may be stricter, never looser' : 'the agency may choose its own';
 }
 
-/** What the agency still adds itself: not its first administrator, when setup makes (or made) their account. */
-export function stillToAdd(defaults: SetupDefaults, administratorMade: boolean): string[] {
-  return defaults.stillToAdd.filter((line) => !administratorMade || line !== defaults.administratorStillToAdd);
+/**
+ * What the agency still adds itself: not its first administrator, when setup makes (or made) their account. When it could not,
+ * the server has said what to do about them, which may not be to add them (an account can be left that has no role).
+ */
+export function stillToAdd(defaults: SetupDefaults, administrator: 'none' | 'made' | 'notCreated'): string[] {
+  if (administrator === 'none') return defaults.stillToAdd;
+  return defaults.stillToAdd.flatMap((line) => {
+    if (line !== defaults.administratorStillToAdd) return [line];
+    return administrator === 'made' ? [] : ['The agency’s first administrator: see the message above.'];
+  });
 }
 
 /** The roles the first administrator gets, by the names people read, Admin first. */

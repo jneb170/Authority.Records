@@ -487,7 +487,7 @@ describe('the agency setup wizard', () => {
     });
 
     it('says when the agency is set up and the account was not made', async () => {
-      const notCreated = 'The account could not be made. Add them on the Users page.';
+      const notCreated = 'The account was left with no role. Give it the Admin role on the Users page.';
       setUpAgency.mockResolvedValue(agencySetUp({ administrator: null, administratorNotCreated: notCreated }));
       const u = userEvent.setup();
       show();
@@ -496,8 +496,11 @@ describe('the agency setup wizard', () => {
       expect(await screen.findByRole('heading', { name: 'North Plano PD (NPD) is set up', level: 1 })).toHaveFocus();
       expect(screen.getByText(notCreated)).toBeInTheDocument();
       expect(screen.queryByText(/Temporary password/)).not.toBeInTheDocument();
-      expect(screen.getByText(defaults.administratorStillToAdd)).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Add the first administrator on the Users page' })).toBeInTheDocument();
+      // The message says what to do, and nothing beside it says to add somebody who may have an account.
+      expect(screen.getByText('It is active, but its first administrator cannot sign in yet.')).toBeInTheDocument();
+      expect(screen.getByText('The agency’s first administrator: see the message above.')).toBeInTheDocument();
+      expect(screen.queryByText(defaults.administratorStillToAdd)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to the Users page' })).toBeInTheDocument();
     });
 
     it("puts the server's refusal of the account on its field", async () => {

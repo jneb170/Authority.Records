@@ -558,7 +558,7 @@ function ReviewStep({
       <section aria-labelledby={`${formId}-still`} className={styles.group}>
         <h3 id={`${formId}-still`}>What the agency adds itself</h3>
         <ul>
-          {stillToAdd(defaults, values.addAdministrator).map((line) => (
+          {stillToAdd(defaults, values.addAdministrator ? 'made' : 'none').map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -606,6 +606,7 @@ function SetupDone({
   const others = defaults.fromRegion.length
     ? 'the region’s value or its recommended default'
     : 'its recommended default';
+  const administratorState = result.administrator ? 'made' : result.administratorNotCreated ? 'notCreated' : 'none';
   return (
     <>
       <PageHeader
@@ -614,7 +615,9 @@ function SetupDone({
         meta={
           result.administrator
             ? 'It is active, and its first administrator can sign in.'
-            : 'It is active and ready for its first administrator. You are a member of it, so you can add them.'
+            : result.administratorNotCreated
+              ? 'It is active, but its first administrator cannot sign in yet.'
+              : 'It is active and ready for its first administrator. You are a member of it, so you can add them.'
         }
       />
       <div className={styles.done}>
@@ -625,7 +628,7 @@ function SetupDone({
           <TemporaryPassword password={result.administrator.temporaryPassword} forName={administrator} />
         )}
         {result.administratorNotCreated && (
-          <StatusMessage kind="warning" title="No account for the first administrator">
+          <StatusMessage kind="warning" title="The first administrator cannot sign in yet">
             {result.administratorNotCreated}
           </StatusMessage>
         )}
@@ -648,14 +651,14 @@ function SetupDone({
         <section aria-labelledby="setup-next" className={styles.group}>
           <h2 id="setup-next">What to add next</h2>
           <ul>
-            {stillToAdd(defaults, Boolean(result.administrator)).map((line) => (
+            {stillToAdd(defaults, administratorState).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
         </section>
         <div className={styles.actions}>
           <Link to="/admin/users" className={styles.primaryLink}>
-            {result.administrator ? 'Go to the Users page' : 'Add the first administrator on the Users page'}
+            {administratorState === 'none' ? 'Add the first administrator on the Users page' : 'Go to the Users page'}
           </Link>
           <a href="/admin/agencies">Go to Agencies</a>
           <Button variant="secondary" onPress={onAnother}>

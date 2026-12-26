@@ -127,8 +127,13 @@ describe('the setup form', () => {
   });
 
   it('drops the first administrator from what is left to add only when their account is made', () => {
-    expect(stillToAdd(defaults, false)).toEqual(['The first administrator.', 'Its rosters.']);
-    expect(stillToAdd(defaults, true)).toEqual(['Its rosters.']);
+    expect(stillToAdd(defaults, 'none')).toEqual(['The first administrator.', 'Its rosters.']);
+    expect(stillToAdd(defaults, 'made')).toEqual(['Its rosters.']);
+    // Where it could not, the server's message says what to do, which may not be to add them.
+    expect(stillToAdd(defaults, 'notCreated')).toEqual([
+      'The agency’s first administrator: see the message above.',
+      'Its rosters.',
+    ]);
     expect(administratorRoleNames(defaults, [])).toBe('Administrator');
     expect(administratorRoleNames(defaults, ['RecordsClerk'])).toBe('Administrator, Records Clerk');
   });

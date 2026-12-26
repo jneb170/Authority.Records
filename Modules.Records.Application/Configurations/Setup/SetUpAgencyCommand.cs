@@ -48,7 +48,7 @@ public sealed record SetUpAgencyCommand(
 /// The first administrator's account and its temporary password, answered here only (roadmap 1.5, D14); null when the request
 /// named none, or when the account could not be made.
 /// </param>
-/// <param name="AdministratorNotCreated">What to tell the user when the request named an administrator and there is no account; else null.</param>
+/// <param name="AdministratorNotCreated">What to tell the user when the request named an administrator and there is no account they can sign in to; else null.</param>
 public sealed record AgencySetUpResult(
     Guid AgencyId, string Name, string Code, AgencyDefaultsResult Defaults,
     CreatedUserAccount? Administrator = null, string? AdministratorNotCreated = null) : IAuditSubjects

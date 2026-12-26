@@ -446,8 +446,8 @@ public sealed class UserRolesRequestTests
         f.Users.Calls.Clear();
         f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToArray());
         f.Users.DeleteRefusals = [new UserAccountRefusal("ConcurrencyFailure", "Changed meanwhile.")];
-        var left = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(command, default));
-        Assert.Equal(UserAccountOpening.AccountLeftWithoutRoles, left.Message);
+        var left = await Assert.ThrowsAsync<AccountLeftWithoutRolesException>(() => handler.Handle(command, default));
+        Assert.Equal((AccountLeftWithoutRolesException.Answer, f.Users.CreatedId), (left.Message, left.UserId));
         Assert.IsType<AuditUnavailableException>(left.InnerException);
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
         f.Users.DeleteRefusals = [];

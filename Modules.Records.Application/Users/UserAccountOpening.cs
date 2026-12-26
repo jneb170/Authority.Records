@@ -20,14 +20,9 @@ public sealed class UserAccountOpening(
     IUserRoleStore store,
     UserRoleAssignment assignment)
 {
-    /// <summary>The answer when the roles could not be given and the account made for them could not be removed.</summary>
-    public const string AccountLeftWithoutRoles =
-        "The account was made but its roles could not be given, and it could not be removed again. Find it in the list, "
-        + "and give it its roles or delete it.";
-
     /// <summary>
     /// The account made and its temporary password, given here only. Throws the refusal (<see cref="UserAccountRefusals"/>), and then no
-    /// account is left, but for an <see cref="InvalidOperationException"/> that says <see cref="AccountLeftWithoutRoles"/>.
+    /// account is left, but for an <see cref="AccountLeftWithoutRolesException"/>, which names it.
     /// </summary>
     public async Task<CreatedUserAccount> OpenAsync(NewUserAccount account, IReadOnlyList<string> roles, CancellationToken cancellationToken)
     {
@@ -57,10 +52,21 @@ public sealed class UserAccountOpening(
                 notRemoved = [new UserAccountRefusal("", "")];
             }
             if (notRemoved.Count > 0)
-                throw new InvalidOperationException(AccountLeftWithoutRoles, refused);
+                throw new AccountLeftWithoutRolesException(id, refused);
             throw;
         }
 
         return new CreatedUserAccount(id, password);
     }
+}
+
+/// <summary>An account was made, its roles could not be given (the inner exception says why), and it could not be removed again.</summary>
+public sealed class AccountLeftWithoutRolesException(Guid userId, Exception refused) : InvalidOperationException(Answer, refused)
+{
+    public const string Answer =
+        "The account was made but its roles could not be given, and it could not be removed again. Find it in the list, "
+        + "and give it its roles or delete it.";
+
+    /// <summary>The account left.</summary>
+    public Guid UserId { get; } = userId;
 }

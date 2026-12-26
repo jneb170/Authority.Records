@@ -102,7 +102,8 @@ public sealed class FirstAdministratorAccountTests
             Subject(f).CheckAsync(NewAgency, Dana with { Roles = [RoleNames.Admin, RoleNames.InvestigationsSupervisor] }, default));
         Assert.Contains(Permissions.CaseSupervise, refusal.Message);
 
-        // And so is restricted access where the agency will enforce D27's separation, as its region may have it do.
+        // And so is restricted access where the agency enforces D27's separation. A new one starts at Warn today: the setting is the
+        // agency's own, never its region's.
         f = Fakes();
         f.RestrictedModes[NewAgency] = SeparationModes.Enforce;
         await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() =>
@@ -159,6 +160,7 @@ public sealed class FirstAdministratorAccountTests
             (row.Category, row.ActionType, row.Outcome, row.Severity, row.AgencyId!.Value, row.UserId!.Value));
         Assert.Contains("DuplicateUserName", row.Payload);
         Assert.DoesNotContain("rivera", row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(row.Subjects);
         Assert.Empty(new AgencySetUpResult(NewAgency, "Main Police", "MPD", new AgencyDefaultsResult(NewAgency, [], []), null, notCreated).GetAuditSubjects());
     }
 
@@ -191,6 +193,7 @@ public sealed class FirstAdministratorAccountTests
         Assert.Equal(AuditOutcomes.Failed, row.Outcome);
         Assert.Contains("could not be given its roles or removed", row.Message);
         Assert.Contains(nameof(UnauthorizedAccessException), row.Payload);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.User, f.Users.CreatedId)], row.Subjects);
     }
 
     [Fact]

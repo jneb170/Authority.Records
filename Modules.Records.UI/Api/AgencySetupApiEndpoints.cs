@@ -36,7 +36,7 @@ public static class AgencySetupApiEndpoints
                 + "the application generates, in this answer only (administrator.temporaryPassword), which they must replace at their first "
                 + "sign-in, within 7 days. What refuses them is a 400 under administrator.email or another field of theirs, or a 403, and then no agency "
                 + "is made either. If the account fails after that, the agency stands, administrator is null and "
-                + "administratorNotCreated says so: add them with POST /users.");
+                + "administratorNotCreated says so and what to do: add them with POST /users or, where an account was left with no role, give it one or delete it first.");
 
         agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)
             .Produces<AgencyDefaultsResult>()
