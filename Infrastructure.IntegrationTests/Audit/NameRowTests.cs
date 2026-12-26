@@ -41,8 +41,7 @@ public sealed class NameRowTests
         "NameLinkMovedDomainEvent.FromNameId", "NameLinkMovedDomainEvent.ToNameId",
         "InvolvementLinkedDomainEvent.IndexEntryId", "InvolvementUnlinkedDomainEvent.IndexEntryId",
         "ReportPersonDetailsUpdatedDomainEvent.NameId", "ReportPersonSnapshotRefreshedDomainEvent.NameId",
-        // The subject of a warrant and the people of a vehicle, each shown by its own page.
-        "WarrantSubjectMovedDomainEvent.FromNameId", "WarrantSubjectMovedDomainEvent.ToNameId",
+        // The people of a vehicle, shown by its own page.
         "VehiclePersonLinkedDomainEvent.NameId", "VehiclePersonLinkMovedDomainEvent.FromNameId", "VehiclePersonLinkMovedDomainEvent.ToNameId",
     ];
 
@@ -83,6 +82,24 @@ public sealed class NameRowTests
             "AttachmentMovedDomainEvent.PreviousOwnerId", "NameMergedDomainEvent.RetiredNameId", "MugshotUnlinkedFromOwnerDomainEvent.OwnerId",
             "RecordOutputRecordedDomainEvent.SubjectId", "NameDuplicateDismissedDomainEvent.SecondNameId",
         }, carrying.ToHashSet());
+    }
+
+    [Fact]
+    public void A_row_that_says_which_record_a_warrant_or_an_order_goes_with_is_withheld_of_every_one()
+    {
+        // The log would mark one whose record is on a report that protects somebody, and the warrant or the order names a person. An event of either that says it by
+        // another property fails here until the rule covers it.
+        var isAbout = AuditLogNameRows.AboutAName(Array.Empty<Guid>().AsQueryable()).Compile();
+        bool SaysARecord(PropertyInfo property) => (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) == typeof(Guid)
+            && new[] { "IncidentId", "ArrestId", "CitationId", "CaseId" }.Any(record => property.Name.EndsWith(record, StringComparison.Ordinal));
+        var events = typeof(DomainEvent).Assembly.GetTypes()
+            .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && !t.IsAbstract
+                && (t.Name.StartsWith("Warrant", StringComparison.Ordinal) || t.Name.StartsWith("ProtectionOrder", StringComparison.Ordinal)))
+            .SelectMany(t => t.GetProperties().Where(SaysARecord).Select(p => (Event: t, Property: p))).ToList();
+        Assert.All(events, e => Assert.True(
+            isAbout(AuditLogEntryFactory.CreateFromDomainEvent(With(e.Event, e.Property), Guid.NewGuid(), Guid.NewGuid())), $"{e.Event.Name}.{e.Property.Name}"));
+        Assert.Superset(new HashSet<string> { "WarrantHistoryRecordedDomainEvent.ArrestId", "ProtectionOrderHistoryRecordedDomainEvent.IncidentId" },
+            events.Select(e => $"{e.Event.Name}.{e.Property.Name}").ToHashSet());
     }
 
     /// <summary>The events that carry a location's id and stay readable: a report says where by the id alone, and a property room's shelf is no place of the index.</summary>

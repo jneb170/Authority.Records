@@ -22,8 +22,12 @@ using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -187,7 +191,8 @@ public sealed partial class ProtectedNameAuditLogTests
 
     /// <summary>
     /// What holds an arrest or a citation on a protected victim's report (a narrative, a review, a contact, a file: <c>ArrestPseudonymTests</c>,
-    /// <c>FieldContactLinkedRecordPseudonymTests</c>) refuses to take it off with a code that no other refusal has.
+    /// <c>FieldContactLinkedRecordPseudonymTests</c>) refuses to take it off with a code that no other refusal has. So is a change refused of a warrant or a
+    /// protection order that goes with such a report (<c>WarrantAndOrderPseudonymTests</c>).
     /// </summary>
     [Fact]
     public async Task No_row_says_that_an_arrest_or_a_citation_is_held_on_a_report_for_a_protected_name()
@@ -206,6 +211,8 @@ public sealed partial class ProtectedNameAuditLogTests
             Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, ArrestPseudonyms.HeldCode),
             Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, JuvenileCustody.LinkHeldCode),
             Refused(nameof(SaveCitationPageCommand), AuditSubjects.Citation, CitationPseudonyms.HeldCode),
+            Refused(nameof(LinkWarrantRecordsCommand), AuditSubjects.Warrant, WarrantPseudonyms.HeldCode),
+            Refused(nameof(LinkProtectionOrderRecordsCommand), AuditSubjects.ProtectionOrder, ProtectionOrderPseudonyms.HeldCode),
         ];
         var ordinary = Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, "arrest.custody.released-at");
         await using (var db = CreateDb())

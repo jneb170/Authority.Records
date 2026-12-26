@@ -24,6 +24,7 @@ internal sealed class WarrantPresenter
     private readonly IReadOnlySet<Guid> _serviceNeedsReview;
     private readonly bool _canReadLocations;
     private readonly bool _canReadNames;
+    private readonly WarrantPseudonyms? _pseudonyms;
 
     private WarrantPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -35,8 +36,10 @@ internal sealed class WarrantPresenter
         WarrantAgency agency,
         IReadOnlySet<Guid> serviceNeedsReview,
         bool canReadLocations,
-        bool canReadNames)
+        bool canReadNames,
+        WarrantPseudonyms? pseudonyms)
     {
+        _pseudonyms = pseudonyms;
         _canReadLocations = canReadLocations;
         _canReadNames = canReadNames;
         _agency = agency;
@@ -49,9 +52,13 @@ internal sealed class WarrantPresenter
         _today = today;
     }
 
+    /// <param name="reader">
+    /// Who reads them, for what a victim's pseudonym hides from them (<see cref="WarrantPseudonyms"/>); null for rows of a list
+    /// (<see cref="ToListItem"/>), which say nothing of where a warrant came from and nothing that was typed on it.
+    /// </param>
     public static async Task<WarrantPresenter> LoadAsync(
         IApplicationDbContext db, WarrantAgency agency, IReadOnlyCollection<Warrant> warrants, DateTime nowUtc,
-        CancellationToken cancellationToken, bool withLinks = true)
+        ICurrentUserContext? reader, CancellationToken cancellationToken, bool withLinks = true)
     {
         var picklistIds = warrants.Select(w => w.TypeId)
             .Concat(warrants.SelectMany(w => w.ServiceAttempts.Select(a => a.ResultId)))
@@ -109,8 +116,12 @@ internal sealed class WarrantPresenter
         var links = withLinks ? await WarrantLinks.LoadAsync(db, warrants, cancellationToken) : WarrantLinks.Empty;
         var needsReview = await ServiceNeedsReviewAsync(db, warrants, cancellationToken);
         return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc), agency, needsReview,
-            db.Access.CanReadLocations, db.Access.CanReadNames);
+            db.Access.CanReadLocations, db.Access.CanReadNames,
+            reader is null ? null : await WarrantPseudonyms.LoadAsync(db, reader, warrants, cancellationToken));
     }
+
+    private WarrantPseudonyms Pseudonyms =>
+        _pseudonyms ?? throw new InvalidOperationException("Only a list row can be shown of a warrant that was loaded without who reads it.");
 
     /// <summary>
     /// D15: the warrants served by an arrest whose arrestee is no longer the subject (an unmerge moved one of them). Read to
@@ -265,7 +276,9 @@ internal sealed class WarrantPresenter
         return string.Join(' ', parts);
     }
 
-    public WarrantDto ToDto(Warrant warrant, IReadOnlyList<WarrantAdvisoryDto> advisories) => new(
+    public WarrantDto ToDto(Warrant warrant, IReadOnlyList<WarrantAdvisoryDto> advisories) => ToDto(warrant, Pseudonyms.For(warrant), advisories);
+
+    private WarrantDto ToDto(Warrant warrant, WarrantPseudonyms.Shown shown, IReadOnlyList<WarrantAdvisoryDto> advisories) => new(
         warrant.Id,
         warrant.RecordNumber,
         warrant.WarrantStatus,
@@ -284,28 +297,28 @@ internal sealed class WarrantPresenter
         PastStatedExpiry(warrant),
         SubjectOf(warrant),
         warrant.Level,
-        warrant.Charges.OrderBy(c => c.Sequence).Select(ChargeOf).ToList(),
-        BondOf(warrant),
+        warrant.Charges.OrderBy(c => c.Sequence).Select(c => ChargeOf(c, shown)).ToList(),
+        BondOf(warrant, shown),
         CautionsOf(warrant),
-        warrant.CautionNote,
+        shown.Caution(warrant.CautionNote),
         warrant.Extradition,
         warrant.ExtraditionCode(),
         ExtraditionCodes.Describe(warrant.Extradition),
-        warrant.ExtraditionLimits,
+        shown.Text(warrant.ExtraditionLimits),
         warrant.StateFileOwner,
         warrant.OwnerAgencyName,
         warrant.OwnerAgencyOri,
-        warrant.NotEnteredReason,
-        warrant.PaperLocation,
-        warrant.Notes,
-        warrant.IncidentId is { } incidentId && _links.Incidents.TryGetValue(incidentId, out var incidentNumber)
+        shown.Text(warrant.NotEnteredReason),
+        shown.Text(warrant.PaperLocation),
+        shown.Text(warrant.Notes),
+        warrant.IncidentId is { } incidentId && _links.Incidents.TryGetValue(incidentId, out var incidentNumber) && !shown.Hides(InvolvementOwnerTypes.Incident, incidentId)
             ? new WarrantLinkedRecordDto(incidentId, incidentNumber) : null,
         warrant.CitationId is { } citationId && _links.Citations.TryGetValue(citationId, out var citationNumber)
             ? new WarrantLinkedRecordDto(citationId, citationNumber) : null,
-        warrant.CaseId is { } caseId && _links.Cases.TryGetValue(caseId, out var caseIncidentNumber)
+        warrant.CaseId is { } caseId && _links.Cases.TryGetValue(caseId, out var caseIncidentNumber) && !shown.Hides(AttachmentOwnerTypes.Case, caseId)
             ? new WarrantLinkedRecordDto(caseId, caseIncidentNumber) : null,
         warrant.IsSealed,
-        warrant.SealedReason,
+        shown.Text(warrant.SealedReason),
         warrant.StateFileOwner == WarrantStateFileOwner.ThisAgency && _facts.TryGetValue(warrant.SubjectNameId, out var facts)
             ? facts.PackCheckMissing : [],
         advisories,
@@ -315,37 +328,37 @@ internal sealed class WarrantPresenter
         warrant.ContentVersion,
         AttentionOf(warrant),
         ValidationDueOn(warrant),
-        HistoryOf(warrant));
+        HistoryOf(warrant, shown));
 
-    private WarrantHistoryDto HistoryOf(Warrant w) => new(
+    private WarrantHistoryDto HistoryOf(Warrant w, WarrantPseudonyms.Shown shown) => new(
         w.Confirmations.OrderBy(c => c.ConfirmedAtUtc).Select(c => new WarrantConfirmationDto(
-            c.Id, c.ConfirmedAtUtc, c.With, c.WithWhom, c.Outcome, c.Note, c.RecordedByUserId, c.RecordedAtUtc, WithdrawalOf(c))).ToList(),
+            c.Id, c.ConfirmedAtUtc, c.With, shown.Text(c.WithWhom), c.Outcome, shown.Text(c.Note), c.RecordedByUserId, c.RecordedAtUtc, WithdrawalOf(c, shown))).ToList(),
         w.ServiceAttempts.OrderBy(a => a.AttemptedAtUtc).Select(a => new WarrantAttemptDto(
-            a.Id, a.AttemptedAtUtc, a.ResultId, Label(a.ResultId), a.ByUserId, a.ByText, a.AddressTried,
+            a.Id, a.AttemptedAtUtc, a.ResultId, Label(a.ResultId), a.ByUserId, a.ByText, shown.Place(a.AddressTried),
             // A link to a location only for a caller who may read locations (D14), as every warrant link.
-            _canReadLocations ? a.LocationId : null, a.Note,
-            a.RecordedByUserId, a.RecordedAtUtc, WithdrawalOf(a))).ToList(),
+            _canReadLocations ? a.LocationId : null, shown.Caution(a.Note),
+            a.RecordedByUserId, a.RecordedAtUtc, WithdrawalOf(a, shown))).ToList(),
         w.Locates.OrderBy(l => l.RecordedAtUtc).Select(l => new WarrantLocateDto(
-            l.Id, l.HoldingAgency, l.HeldSince, l.HoldingReference, l.Pickup, l.RecordedByUserId, l.RecordedAtUtc, WithdrawalOf(l))).ToList(),
+            l.Id, l.HoldingAgency, l.HeldSince, shown.Text(l.HoldingReference), shown.Text(l.Pickup), l.RecordedByUserId, l.RecordedAtUtc, WithdrawalOf(l, shown))).ToList(),
         w.Services.OrderBy(s => s.RecordedAtUtc).Select(s => new WarrantServiceDto(
             s.Id, s.Method, s.ServedAtUtc,
             s.ArrestId is { } arrestId && _links.Arrests.TryGetValue(arrestId, out var arrestNumber) ? new WarrantLinkedRecordDto(arrestId, arrestNumber) : null,
-            s.ByUserId, s.ByText, s.Place, s.ConfirmationId, s.Note, s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s))).ToList(),
+            s.ByUserId, s.ByText, shown.Place(s.Place), s.ConfirmationId, shown.Text(s.Note), s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s, shown))).ToList(),
         w.StatusEntries.OrderBy(s => s.RecordedAtUtc).Select(s => new WarrantStatusEntryDto(
             s.Id, s.Kind, s.EffectiveOn, s.LearnedOn, s.LearnedFrom, s.CancelReason,
             s.SupersededByWarrantId is { } laterId && _links.Warrants.TryGetValue(laterId, out var laterNumber) ? new WarrantLinkedRecordDto(laterId, laterNumber) : null,
-            s.Note, s.IsLateRecall, s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s))).ToList(),
+            shown.Text(s.Note), s.IsLateRecall, s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s, shown))).ToList(),
         w.SecondPartyChecks.OrderBy(c => c.RecordedAtUtc).Select(c => new WarrantCheckDto(
-            c.Id, c.RecordedByUserId, c.RecordedAtUtc, c.Note, c.SupersededAtUtc)).ToList(),
+            c.Id, c.RecordedByUserId, c.RecordedAtUtc, shown.Text(c.Note), c.SupersededAtUtc)).ToList(),
         w.Validations.OrderBy(v => v.ValidatedOn).ThenBy(v => v.RecordedAtUtc).Select(v => new WarrantValidationDto(
-            v.Id, v.ValidatedOn, v.ContactKind, v.Contact, v.Outcome, v.Note, v.RecordedByUserId, v.RecordedAtUtc, WithdrawalOf(v))).ToList(),
+            v.Id, v.ValidatedOn, v.ContactKind, shown.Text(v.Contact), v.Outcome, shown.Text(v.Note), v.RecordedByUserId, v.RecordedAtUtc, WithdrawalOf(v, shown))).ToList(),
         w.StateFileEntries.OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc).Select(e => new WarrantStateFileEntryDto(
-            e.Id, e.Kind, e.On, e.ByUserId, e.ByText, e.Number, e.Note, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
+            e.Id, e.Kind, e.On, e.ByUserId, e.ByText, e.Number, shown.Text(e.Note), e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e, shown))).ToList(),
         w.SubjectRelinks.OrderBy(r => r.RecordedAtUtc).Select(r => new WarrantRelinkDto(
-            r.Id, _canReadNames ? r.FromNameId : null, _canReadNames ? r.ToNameId : null, r.Reason, r.RecordedByUserId, r.RecordedAtUtc)).ToList());
+            r.Id, _canReadNames ? r.FromNameId : null, _canReadNames ? r.ToNameId : null, shown.Text(r.Reason) ?? string.Empty, r.RecordedByUserId, r.RecordedAtUtc)).ToList());
 
-    private static WarrantWithdrawalDto? WithdrawalOf(WarrantHistoryEntry entry) =>
-        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, entry.WithdrawReason ?? string.Empty) : null;
+    private static WarrantWithdrawalDto? WithdrawalOf(WarrantHistoryEntry entry, WarrantPseudonyms.Shown shown) =>
+        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, shown.Text(entry.WithdrawReason) ?? string.Empty) : null;
 
     public WarrantListItemDto ToListItem(Warrant warrant) => new(
         warrant.Id,
@@ -366,7 +379,9 @@ internal sealed class WarrantPresenter
         AttentionOf(warrant),
         ValidationDueOn(warrant));
 
-    public WarrantOnNameDto ToOnName(Warrant warrant) => new(
+    public WarrantOnNameDto ToOnName(Warrant warrant) => ToOnName(warrant, Pseudonyms.For(warrant, isTold: false));
+
+    private WarrantOnNameDto ToOnName(Warrant warrant, WarrantPseudonyms.Shown shown) => new(
         warrant.Id,
         warrant.RecordNumber,
         Restricted: false,
@@ -380,8 +395,8 @@ internal sealed class WarrantPresenter
         warrant.IssuingCourtName,
         warrant.IssuedOn,
         CautionsOf(warrant),
-        warrant.Charges.OrderBy(c => c.Sequence).Select(OffenseOf).ToList(),
-        BondOf(warrant),
+        warrant.Charges.OrderBy(c => c.Sequence).Select(c => OffenseOf(c, shown)).ToList(),
+        BondOf(warrant, shown),
         ExtraditionCodes.Describe(warrant.Extradition),
         warrant.Level);
 
@@ -411,23 +426,23 @@ internal sealed class WarrantPresenter
             SubjectDeceased(warrant));
     }
 
-    private WarrantChargeDto ChargeOf(WarrantCharge charge)
+    private WarrantChargeDto ChargeOf(WarrantCharge charge, WarrantPseudonyms.Shown shown)
     {
         ChargeSummary? summary = charge.ChargeId is { } id && _charges.TryGetValue(id, out var found) ? found : null;
         return new WarrantChargeDto(charge.Id, charge.Sequence, charge.ChargeId, summary?.Name, summary?.Statute, summary?.Level,
-            charge.OffenseText, charge.Counts, charge.NcicOffenseCode, charge.OriginalCaseNumber);
+            shown.Text(charge.OffenseText), charge.Counts, charge.NcicOffenseCode, shown.Number(charge.OriginalCaseNumber));
     }
 
-    private string OffenseOf(WarrantCharge charge)
+    private string OffenseOf(WarrantCharge charge, WarrantPseudonyms.Shown shown)
     {
-        var text = charge.OffenseText
+        var text = shown.Text(charge.OffenseText)
             ?? (charge.ChargeId is { } id && _charges.TryGetValue(id, out var summary) ? summary.Name : "Charge");
         return charge.Counts > 1 ? $"{text} ({charge.Counts} counts)" : text;
     }
 
-    private WarrantBondDto BondOf(Warrant warrant) => new(
+    private WarrantBondDto BondOf(Warrant warrant, WarrantPseudonyms.Shown shown) => new(
         warrant.BondKind, warrant.BondAmount, warrant.BondTypeId,
-        warrant.BondTypeId is { } bondType ? Label(bondType) : null, warrant.BondNote);
+        warrant.BondTypeId is { } bondType ? Label(bondType) : null, shown.Caution(warrant.BondNote));
 
     /// <summary>The cautions, NCIC's armed-and-dangerous first, then the other NCIC codes in code order, then the agency's own.</summary>
     private IReadOnlyList<WarrantCautionDto> CautionsOf(Warrant warrant) => warrant.Cautions

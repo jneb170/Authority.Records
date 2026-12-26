@@ -45,7 +45,7 @@ public static class PseudonymScreens
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
     /// <summary>
-    /// The code of that refusal of a location's text, of an address copied from one onto an arrest or a citation, or of who a juvenile was released to,
+    /// The code of that refusal of a location's text, of an address copied from one onto an arrest or a citation, of who a juvenile was released to, or of what was typed on a warrant,
     /// which the audit row keeps: only what hides something is refused so, and the log leaves the row out for a reader who may not know which do (<c>AuditLogNameRows.WithoutThoseOnlyAProtectedNameGets</c>).
     /// </summary>
     public const string TextWithheldCode = "pseudonym-text-withheld";
@@ -452,16 +452,17 @@ internal sealed partial class ScreenPseudonyms
             return stored;
         throw Refused(refusal);
 
-        static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
         FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message) { ErrorCode = code }]);
     }
 
+    /// <summary>How many times the text has <see cref="PseudonymText.Withheld"/> in it.</summary>
+    internal static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
+
     /// <summary>Whether the text sent is the one shown, line endings and surrounding spaces aside, which a form can change.</summary>
-    internal static bool IsSentBack(string? shown, string? submitted)
-    {
-        static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
-        return Plain(shown) == Plain(submitted);
-    }
+    internal static bool IsSentBack(string? shown, string? submitted) => Plain(shown) == Plain(submitted);
+
+    /// <summary>The text without what a form can change of it by itself.</summary>
+    internal static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
 
     /// <summary>
     /// Gives a new content version to the incident and to every narrative shown under its pseudonyms (on the incident, or on
@@ -475,7 +476,7 @@ internal sealed partial class ScreenPseudonyms
     /// 7 December 2026 on #579, question 1): without it such a form could send back the screened text, which would then be
     /// saved, or no name id for the hidden person, which would then unlink them (<see cref="HidesPersonAsync"/> no longer
     /// hides anyone). The field contacts linked to the incident, or to an arrest or a citation on it, are shown under its pseudonyms too and are
-    /// moved for the same reason (roadmap 1.17 PR 4b), and so are the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
+    /// moved for the same reason (roadmap 1.17 PR 4b), and so are the warrants that go with it, and the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
     /// carries none.
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
@@ -501,6 +502,15 @@ internal sealed partial class ScreenPseudonyms
                          || (l.RecordType == InvolvementOwnerTypes.Citation && citations.Contains(l.RecordId))))
                      .ToListAsync(cancellationToken))
             contact.MarkContentChanged();
+        // So are the warrants that came from it, from its case or from a citation on it, or that an arrest on it served. No form sends back what was typed on a
+        // protection order.
+        var cases = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => c.IncidentId == incidentId).Select(c => c.Id).ToListAsync(cancellationToken);
+        foreach (var warrant in await db.Warrants.ReadToDecide(access)
+                     .Where(w => w.IncidentId == incidentId || (w.CaseId != null && cases.Contains(w.CaseId.Value))
+                         || (w.CitationId != null && citations.Contains(w.CitationId.Value))
+                         || w.Services.Any(s => s.ArrestId != null && arrests.Contains(s.ArrestId.Value)))
+                     .ToListAsync(cancellationToken))
+            warrant.MarkContentChanged();
         // A juvenile's custody record names their parent, who can be the victim (post-MVP item 6).
         await MoveCustodyVersionsAsync(db, arrests, cancellationToken);
         var narrativeIds = await db.NarrativeLinks.AsNoTracking()
@@ -635,6 +645,12 @@ internal sealed class ScreenSubstitution
             RecordShownIn(text);
         return text;
     }
+
+    /// <summary>
+    /// The same, with the victims' addresses left as they are (<see cref="PseudonymSubstitution.KeepingStreets"/>): for what tells an officer where
+    /// somebody wanted may be.
+    /// </summary>
+    public ScreenSubstitution KeepingStreets => IsNothing ? this : new(_substitution.KeepingStreets(), SeesTrueName);
 
     /// <summary>
     /// As <see cref="Text"/>, for text cut short at <paramref name="maxLength"/> when it was stored (a case's incident

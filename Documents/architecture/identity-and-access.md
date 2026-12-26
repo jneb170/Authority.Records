@@ -32,7 +32,7 @@ A session lives on the server, not in its cookie (D1, D2; CJIS IA-5 o (1) h and 
 
 Razor Pages (not Blazor components) because they require full HTTP request/response lifecycle:
 
-- `Login.cshtml` — Email/password form, calls `SignInManager.PasswordSignInAsync`, sets the cookie, and redirects
+- `Login.cshtml` — The logon notice (CJIS AC-8, roadmap 1.5 PR 4), then the email/password form, calls `SignInManager.PasswordSignInAsync`, sets the cookie, and redirects
 - `Logout.cshtml` — Shows a "Sign out" button; its antiforgery-checked POST calls `SignOutAsync`, which ends the session on the server, and redirects to the sign-in page. A GET never signs out (roadmap 1.5, D23)
 
 ## Authorization (`Authorization/`)
