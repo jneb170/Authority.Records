@@ -162,7 +162,7 @@ jobs:
           if [ -n "$(grep -vE "$DOCS_RE" "$changed_file" || true)" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Docs/assistant-config only: skipping Accessibility crawl."
+            echo "Docs/assistant-config only: skipping Accessibility crawl and the smoke."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
