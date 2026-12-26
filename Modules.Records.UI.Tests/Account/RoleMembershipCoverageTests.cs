@@ -132,6 +132,9 @@ public sealed partial class RoleMembershipCoverageTests
             .Where(path => BulkWriteOfAccounts().IsMatch(path == CodeStepWriter ? WithoutCodeStepWrites(Code(root, path)) : Code(root, path)))
             .ToList();
         Assert.True(offenders.Count == 0, "These files write accounts, roles or memberships in bulk (R15): " + string.Join(", ", offenders));
+
+        // The file let through writes that one column and nothing else in bulk, in SQL or through a query kept in a variable.
+        Assert.DoesNotMatch(BulkWrite(), WithoutCodeStepWrites(Code(root, CodeStepWriter)));
     }
 
     [Theory]
@@ -160,8 +163,10 @@ public sealed partial class RoleMembershipCoverageTests
     [InlineData("db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)step));", false)]
     [InlineData("db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)step).SetProperty(u => u.IsActive, true));", true)]
     [InlineData("db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.IsActive, true).SetProperty(u => u.LastAuthenticatorStep, (long?)step));", true)]
+    [InlineData("var rows = db.Users.Where(u => u.Id == id); await rows.ExecuteUpdateAsync(set => set.SetProperty(u => u.IsActive, true));", true)]
+    [InlineData("await db.Database.ExecuteSqlAsync($\"UPDATE auth.\\\"AspNetUsers\\\" SET \\\"IsActive\\\" = true\");", true)]
     public void The_scan_lets_through_a_write_of_the_code_step_alone(string code, bool caught) =>
-        Assert.Equal(caught, BulkWriteOfAccounts().IsMatch(WithoutCodeStepWrites(code)));
+        Assert.Equal(caught, BulkWrite().IsMatch(WithoutCodeStepWrites(code)));
 
     /// <summary><paramref name="code"/> without the bulk writes that set <c>LastAuthenticatorStep</c> and nothing else.</summary>
     private static string WithoutCodeStepWrites(string code) => CodeStepWrite().Replace(code, ";");

@@ -75,6 +75,9 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        // A code may be used up whatever follows, so the box is empty for the next one: a field shows what was posted while
+        // ModelState holds it.
+        ModelState.Remove(CodeField);
         ReauthenticationOutcome outcome;
         try
         {
@@ -82,7 +85,9 @@ public class UnlockModel(
         }
         catch (AuditUnavailableException)
         {
-            ModelState.AddModelError(string.Empty, "Your unlock could not be recorded, so it did not take effect. Try again in a moment.");
+            ModelState.AddModelError(string.Empty, "Your unlock could not be recorded, so it did not take effect. Try again in a moment"
+                + (SecondFactorCodes.IsAuthenticatorCode(Input.Code ?? string.Empty) ? ", with the next code your app shows." : "."));
+            Input = new InputModel();
             return await ShowAsync() ? Page() : SignIn();
         }
 
@@ -101,8 +106,6 @@ public class UnlockModel(
                 ModelState.AddModelError(CodeField, "Enter the code from your authenticator app, or a recovery code.");
                 break;
             case ReauthenticationOutcome.Refused:
-                // The box is empty for the next code: a field shows what was posted while ModelState holds it.
-                ModelState.Remove(CodeField);
                 ModelState.AddModelError(string.Empty, SecondFactorCodes.ReauthenticationRefused(Input.Code));
                 break;
             case ReauthenticationOutcome.CannotUnlock:

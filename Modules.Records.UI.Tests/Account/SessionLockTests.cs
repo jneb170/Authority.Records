@@ -197,10 +197,11 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         form = await noCode.Content.ReadAsStringAsync();
         Assert.Contains("Enter the code from your authenticator app, or a recovery code.", form);
 
-        var wrong = await PostFormAsync(client, "/account/unlock", form,
-            ("Input.Password", "not-the-password"), ("Input.Code", await host.NextCodeAsync(officer)));
+        var code = await host.NextCodeAsync(officer);
+        var wrong = await PostFormAsync(client, "/account/unlock", form, ("Input.Password", "not-the-password"), ("Input.Code", code));
         form = await wrong.Content.ReadAsStringAsync();
         Assert.Contains("That password or code was not accepted.", form);
+        Assert.DoesNotContain($"value=\"{code}\"", form);
         Assert.NotNull((await RowAsync(client, sessionId)).LockedUtc);
 
         // "Sign in as someone else": the session ends as a sign-out, and the sign-in page follows.
