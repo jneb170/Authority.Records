@@ -112,7 +112,8 @@ public sealed class SignInThrottle(TimeProvider time, ILogger<SignInThrottle> lo
             logger.LogWarning(
                 "Tries to {Kind} from {Address} are refused for {Seconds} seconds: too many wrong passwords or codes from there within a minute.{Proxy}",
                 kind == SignInTryKind.SignIn ? "sign in" : "unlock or confirm a password", address, Seconds(attempt.RetryAfter),
-                http.Request.Headers.ContainsKey("X-Forwarded-For")
+                // The middleware that reads the address from the header leaves X-Original-For, and any earlier entries where they were.
+                http.Request.Headers.ContainsKey("X-Forwarded-For") && !http.Request.Headers.ContainsKey("X-Original-For")
                     ? " The request came through a proxy whose X-Forwarded-For this server did not read, so everybody behind that proxy may be counted as this one address."
                     : "");
         return attempt;

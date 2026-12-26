@@ -4,6 +4,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Shared.Infrastructure.Identity;
@@ -147,6 +148,34 @@ public sealed class SignInThrottleTests
 
         Wrong(SignInThrottle.TriesPerAccount, i => "officer@example.test");
         Assert.True(Try("officer@example.test", "::ffff:" + Station).IsRefused);
+    }
+
+    /// <summary>
+    /// The one line at a minute's first refusal blames the proxy only for a header nobody read. A proxy that adds to the header leaves
+    /// what the client claimed in it, after the middleware has taken the address and written <c>X-Original-For</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void A_refusal_is_logged_once_and_blames_a_proxy_only_when_its_header_was_not_read(bool forwarded, bool read, bool blamed)
+    {
+        var lines = new List<(LogLevel Level, string Message)>();
+        var throttle = new SignInThrottle(_clock, new CourtOrderRegister.CourtOrderExecutorServices.RecordingLogger<SignInThrottle>(lines));
+        var http = new DefaultHttpContext();
+        http.Connection.RemoteIpAddress = IPAddress.Parse(Station);
+        if (forwarded)
+            http.Request.Headers["X-Forwarded-For"] = "192.0.2.1";
+        if (read)
+            http.Request.Headers["X-Original-For"] = "[::ffff:172.18.0.2]:40000";
+
+        for (var i = 0; i < SignInThrottle.TriesPerAccount + 2; i++)
+            throttle.Begin(http, SignInTryKind.SignIn, "officer@example.test");
+
+        var line = Assert.Single(lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains($"Tries to sign in from {Station} are refused for 60 seconds", line.Message);
+        Assert.Equal(blamed, line.Message.Contains("X-Forwarded-For this server did not read"));
     }
 
     [Fact]

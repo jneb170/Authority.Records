@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
 using Modules.Records.UI.Tests.Api.Systems;
@@ -61,6 +62,32 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         {
             using var client = host.ClientAt(address);
             Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync(client, officer.Email, ApiTestHost.Password)).StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("/account/login-mfa")]
+    [InlineData("/api/v1/auth/sign-in/mfa")]
+    public async Task A_station_that_signs_in_with_codes_does_not_use_up_its_tries_either(string step)
+    {
+        var (_, address) = host.ClientSomewhere();
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var officer = await host.CreateUserAsync(RoleNames.Officer);
+            using var client = host.ClientAt(address);
+            if (step.StartsWith("/api", StringComparison.Ordinal))
+            {
+                Assert.Equal(HttpStatusCode.OK, (await client.SignInAsync(officer)).StatusCode);
+            }
+            else
+            {
+                await SignInAsync(client, officer.Email, ApiTestHost.Password);
+                Assert.Equal(HttpStatusCode.Redirect,
+                    (await SignInPageAuditTests.PostFormAsync(client, step, ("Input.Code", Totp.Code(officer.AuthenticatorKey!)))).StatusCode);
+            }
+            Assert.Single(await host.SessionsOfAsync(officer.UserId));
         }
     }
 
@@ -434,6 +461,7 @@ public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : 
     [Theory]
     [InlineData(null)]
     [InlineData(DemoUserDefaults.AdminEmail)] // Told of every looser setting but the demo itself.
+    [InlineData(LooseHost.LoginEmail)] // The demo is off, so the account it would share is an ordinary one.
     public async Task Its_administrators_are_told(string? email)
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, email: email));
@@ -441,12 +469,24 @@ public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : 
         Assert.Contains("\"signInSettingsBelowPolicy\":true", await client.Http.GetStringAsync("/api/v1/auth/me"));
     }
 
+    /// <summary>A Super user, often the first account on a new server, works on pages the host still serves.</summary>
+    [Fact]
+    public async Task A_Super_user_is_told_on_the_pages_the_host_serves()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Super));
+
+        Assert.Contains("sign-in settings do not meet the CJIS Security Policy", await client.Http.GetStringAsync("/super/jurisdictions"));
+    }
+
     public sealed class LooseHost : WebSignInThrottleTests.AddressHost
     {
+        public const string LoginEmail = "chief@loose-host.example";
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
             builder.UseSetting("Authentication:RequireMfa", "false");
+            builder.UseSetting(DemoUserMatching.LoginEmailConfigKey, LoginEmail);
         }
     }
 }

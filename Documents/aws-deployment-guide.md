@@ -423,8 +423,8 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **The notice before sign-in:** every sign-in page shows the four statements CJIS AC-8 requires; no setting changes or
   removes them. If your CJIS Systems Agency asks for wording of its own, put it in
   `Authentication__LogonNotice__Text` in `app.env`: one line of plain text in single quotes, up to 2,000 characters, with
-  `\'` for an apostrophe (a bare one ends the text, and Docker Compose then refuses the whole file); it follows the
-  four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
+  `\'` for an apostrophe (a bare one ends the text there: Docker Compose then refuses the whole file, or cuts the notice
+  short and says nothing); it follows the four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
   selecting the sign-in button acknowledges the notice, and the page says so. Nobody is signed out by a change of either.
   The log at start names a value that needs correcting. A misspelled setting name is not read and nothing says so, so open
   the sign-in page after a change.
