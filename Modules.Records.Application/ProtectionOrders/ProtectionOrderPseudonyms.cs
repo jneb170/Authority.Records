@@ -76,8 +76,11 @@ internal sealed class ProtectionOrderPseudonyms
         /// <summary>What somebody at the agency typed.</summary>
         public string? Text(string? text) => screen.Typed.Text(text);
 
-        /// <summary>What somebody typed of a change the court made to the order: as <see cref="Text"/>, but a street stays, which may be where he must not go.</summary>
-        public string? Change(string? summary) => screen.Typed.KeepingStreets.Text(summary);
+        /// <summary>
+        /// What somebody typed of a change the court made to the order, of its service, or of his custody: as <see cref="Text"/>, but a street stays, which may be where he
+        /// must not go or where he is.
+        /// </summary>
+        public string? Whereabouts(string? text) => screen.Typed.KeepingStreets.Text(text);
 
         /// <summary>Where the order was served: the address stays, for whoever serves it again.</summary>
         public string? Place(string? address) => screen.Typed.KeepingStreets.Address(address);
@@ -93,11 +96,11 @@ internal sealed class ProtectionOrderPseudonyms
             var entries = o.ServiceEntries.Concat<ProtectionOrderHistoryEntry>(o.Modifications).Concat(o.CustodyNotices).Concat(o.Terminations);
             string?[] texts =
             [
-                o.DeleteReason, .. entries.Select(e => e.WithdrawReason), .. o.ServiceEntries.Select(e => e.Notes),
-                .. o.ExpiryChanges.Select(c => c.Note), .. o.CustodyNotices.Select(n => n.Note), .. o.Terminations.Select(t => t.Note),
+                o.DeleteReason, .. entries.Select(e => e.WithdrawReason), .. o.ExpiryChanges.Select(c => c.Note), .. o.Terminations.Select(t => t.Note),
                 .. o.RelatedOrders.Select(r => r.Note), .. takeovers,
             ];
-            return texts.Any(t => t != Text(t)) || o.Modifications.Any(m => m.Summary != Change(m.Summary)) || o.ServiceEntries.Any(e => e.Place != Place(e.Place));
+            string?[] whereabouts = [.. o.Modifications.Select(m => m.Summary), .. o.ServiceEntries.Select(e => e.Notes), .. o.CustodyNotices.Select(n => n.Note)];
+            return texts.Any(t => t != Text(t)) || whereabouts.Any(t => t != Whereabouts(t)) || o.ServiceEntries.Any(e => e.Place != Place(e.Place));
         }
     }
 

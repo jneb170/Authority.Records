@@ -119,7 +119,7 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
             Level = WarrantLevel.Misdemeanor,
             Charges = [new(null, "Violation of an order protecting Alma Pseudovictim"), new(null, "Failure to appear")],
             BondKind = WarrantBondKind.NoBond,
-            BondNote = "No contact with Alma Pseudovictim",
+            BondNote = $"No contact with Alma Pseudovictim, nor to go to {Street}",
             CautionNote = $"Alma Pseudovictim says he is armed. Often at {Street}",
             Notes = $"Alma Pseudovictim, {Street}, will call if he returns",
             Extradition = ExtraditionLimit.InStatePickupOnly,
@@ -213,19 +213,19 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         await Send(new RecordProtectionOrderModificationCommand(order, new(
             DaysAgo(3), DaysAgo(3), ProtectionOrderSource.CourtOrClerk, Summary: $"He must stay away from {Street}, Alma Pseudovictim asked")));
         await Send(new RecordProtectionOrderCustodyNoticeCommand(order, new(
-            ProtectionOrderCustodyKind.Confined, DaysAgo(2), DaysAgo(2), ProtectionOrderSource.OtherAgency, "Alma Pseudovictim was told")));
+            ProtectionOrderCustodyKind.Released, DaysAgo(2), DaysAgo(2), ProtectionOrderSource.OtherAgency, $"Alma Pseudovictim was told. He says he stays at {Street}")));
         await Send(new LinkProtectionOrderRecordsCommand(order, report.Incident, null));
 
         ActWith(NonHolder);
         var history = (await OrderShownAsync(order)).History;
-        Assert.Equal((Street, "[A.B.] of [Withheld] answered"), (history.Service.Single().Place, history.Service.Single().Notes));
+        Assert.Equal((Street, $"[A.B.] of {Street} answered"), (history.Service.Single().Place, history.Service.Single().Notes));
         Assert.Equal($"He must stay away from {Street}, [A.B.] asked", history.Modifications.Single().Summary);
-        Assert.Equal("[A.B.] was told", history.CustodyNotices.Single().Note);
+        Assert.Equal($"[A.B.] was told. He says he stays at {Street}", history.CustodyNotices.Single().Note);
         // On the name's own page as on the order.
-        Assert.Equal("[A.B.] was told", Assert.Single((await Send(new GetProtectionOrdersForNameQuery(neighbor)))!).Custody!.Note);
+        Assert.Equal($"[A.B.] was told. He says he stays at {Street}", Assert.Single((await Send(new GetProtectionOrdersForNameQuery(neighbor)))!).Custody!.Note);
 
         ActWith(Holder);
-        Assert.Equal("Alma Pseudovictim was told", (await OrderShownAsync(order)).History.CustodyNotices.Single().Note);
+        Assert.Equal($"Alma Pseudovictim was told. He says he stays at {Street}", (await OrderShownAsync(order)).History.CustodyNotices.Single().Note);
     }
 
     [Fact]
@@ -255,15 +255,42 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         await Send(new SaveNameAddressCommand(report.Victim, null, await CreateLocationAsync("Birchgrove Rd"), null, null, null));
         var neighbor = await CreateNameAsync("Neighborly", "Nora", Adult);
         var order = await OrderAsync(report.Suspect, neighbor, terms);
-        await Send(new RecordProtectionOrderCustodyNoticeCommand(order, new(ProtectionOrderCustodyKind.Released, DaysAgo(2), DaysAgo(2),
-            ProtectionOrderSource.OtherAgency, $"Alma Pseudovictim was told at {Street}, and Alma's sister at 100 Birchgrove Rd")));
+        await Send(new LinkRelatedProtectionOrderCommand(order, new(await OrderAsync(report.Suspect, neighbor), ProtectionOrderRelationKind.Related,
+            $"Alma Pseudovictim was told at {Street}, and Alma's sister at 100 Birchgrove Rd")));
         await Send(new LinkProtectionOrderRecordsCommand(order, report.Incident, null));
 
         ActWith(NonHolder);
         var shown = await OrderShownAsync(order);
         // The court's words are never changed, and would say who "A.B." is beside the link. What they tell of her stays, and her name does not.
         Assert.Equal((terms, null), (shown.OtherTerms, shown.LinkedIncident));
-        Assert.Equal(note, shown.History.CustodyNotices.Single().Note);
+        Assert.Equal(note, shown.History.RelatedOrders.Single().Note);
+    }
+
+    [Fact]
+    public async Task A_pseudonym_that_only_a_hidden_report_gives_is_not_said()
+    {
+        // Vera is protected on both reports, under another pseudonym and another first name on each, and Alma, whom the warrant is for, on the first.
+        var hidden = await ReportAsync();
+        var vera = await CreateNameAsync("Secondhurt", "Vera", new DateTime(1991, 2, 3));
+        await ProtectAsync(hidden.Incident, vera, "C.D.");
+        var other = await CreateIncidentAsync(number: NextIncidentNumber("26-PWO"));
+        await ProtectAsync(other, vera, "E.F.");
+        await using (var db = CreateDb())
+        {
+            var number = await db.Incidents.Where(i => i.Id == other).Select(i => i.RecordNumber).SingleAsync();
+            var warrant = (await Send(new CreateWarrantCommand(await WarrantDetailsAsync(hidden.Victim) with
+            {
+                SubjectNameAsOnWarrant = "PSEUDOVICTIM, ALMA", Notes = "Vera Secondhurt will call",
+            }))).Id;
+            var citation = await CitationOfAsync(hidden.Victim, hidden with { Number = number });
+            await Send(new LinkWarrantRecordsCommand(warrant, hidden.Incident, citation, null));
+
+            ActWith(NonHolder);
+            var shown = await WarrantShownAsync(warrant);
+            Assert.Null(shown.LinkedIncident);
+            // Not "C.D.", which would say which report the warrant came from.
+            Assert.Equal("[E.F.] will call", shown.Notes);
+        }
     }
 
     [Fact]
@@ -295,18 +322,18 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         var shown = await WarrantShownAsync(warrant);
         Assert.Equal(("Suspectson, Dale", "SUSPECTSON, DALE"), (shown.Subject.DisplayName, shown.Subject.NameAsOnWarrant));
         Assert.Equal(report.Incident, shown.LinkedIncident!.Id);
-        Assert.Equal("No contact with [A.B.]", shown.Bond.Note);
+        Assert.Equal($"No contact with [A.B.], nor to go to {Street}", shown.Bond.Note);
         Assert.Equal(["Violation of an order protecting [A.B.]", "Failure to appear"], shown.Charges.Select(c => c.OffenseText));
         Assert.Equal("[A.B.], [Withheld], will call if he returns", shown.Notes);
-        // Where the person may be is the officer's to know: only the name is replaced in a caution.
+        // Where the person may be, or must not go on bond, is the officer's to know: only the name is replaced in a caution and in the bond's note.
         Assert.Equal($"[A.B.] says he is armed. Often at {Street}", shown.CautionNote);
-        Assert.Equal("No contact with [A.B.]", (await Send(new GetWarrantByRecordNumberQuery(shown.RecordNumber)))!.Bond.Note);
+        Assert.Equal($"No contact with [A.B.], nor to go to {Street}", (await Send(new GetWarrantByRecordNumberQuery(shown.RecordNumber)))!.Bond.Note);
         var onName = Assert.Single((await Send(new GetWarrantsForNameQuery(report.Suspect)))!);
         Assert.Equal("Violation of an order protecting [A.B.]", onName.Offenses[0]);
-        Assert.Equal("No contact with [A.B.]", onName.Bond!.Note);
+        Assert.Equal($"No contact with [A.B.], nor to go to {Street}", onName.Bond!.Note);
 
         ActWith(Holder);
-        Assert.Equal("No contact with Alma Pseudovictim", (await WarrantShownAsync(warrant)).Bond.Note);
+        Assert.Equal($"No contact with Alma Pseudovictim, nor to go to {Street}", (await WarrantShownAsync(warrant)).Bond.Note);
         Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, report.Pseudonym),
             _audit.Entries.Last(e => e.RequestName == nameof(GetWarrantByIdQuery)).Subjects);
     }
@@ -343,7 +370,7 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
 
         ActWith(NonHolder);
         var shown = await WarrantShownAsync(warrant);
-        Assert.Equal("No contact with [A.B.]", shown.Bond.Note);
+        Assert.Equal($"No contact with [A.B.], nor to go to {Street}", shown.Bond.Note);
         Assert.True(shown.LinkedCase is not null || shown.LinkedCitation is not null || shown.History.Services.SingleOrDefault()?.Arrest is not null);
     }
 
@@ -382,7 +409,7 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         // The citation's own screen names whom it was written to (the owner's ruling of 6 December 2026).
         Assert.NotNull(shown.LinkedCitation);
         // It is the warrant's own person that these are about.
-        Assert.Equal("No contact with Alma Pseudovictim", shown.Bond.Note);
+        Assert.Equal($"No contact with Alma Pseudovictim, nor to go to {Street}", shown.Bond.Note);
 
         ActWith(Holder);
         Assert.Equal(report.Incident, (await WarrantShownAsync(warrant)).LinkedIncident!.Id);
@@ -416,11 +443,14 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         string number;
         await using (var db = CreateDb())
             number = await db.Incidents.Where(i => i.Id == report.Incident).Select(i => i.IncidentNum).SingleAsync();
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == report.Incident)
+                .ExecuteUpdateAsync(set => set.SetProperty(i => i.CFSNum, "CFS-2026-004417").SetProperty(i => i.LocalNum, "2207"));
         async Task<Guid> LinkedAsync(Guid subject, string asOnWarrant)
         {
             var id = (await Send(new CreateWarrantCommand(await WarrantDetailsAsync(subject) with
             {
-                SubjectNameAsOnWarrant = asOnWarrant, Notes = $"See {number}, and call first", Charges = [new(null, "Failure to appear", OriginalCaseNumber: number)],
+                SubjectNameAsOnWarrant = asOnWarrant, Notes = $"See {number}, and call first", PaperLocation = "Filed by CFS 2026 004417, at 2207 Main", Charges = [new(null, "Failure to appear", OriginalCaseNumber: number)],
             }))).Id;
             await Send(new LinkWarrantRecordsCommand(id, report.Incident, null, null));
             return id;
@@ -436,6 +466,8 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         var shown = await WarrantShownAsync(ofVictim);
         Assert.Equal(("See [Withheld], and call first", "[Withheld]"), (shown.Notes, shown.Charges.Single().OriginalCaseNumber));
         Assert.Equal("Booked on [Withheld]", (await OrderShownAsync(order)).History.CustodyNotices.Single().Note);
+        // Its call's number too, but not one so short that it can be a house's.
+        Assert.Equal("Filed by [Withheld], at 2207 Main", shown.PaperLocation);
         // Shown where the report is.
         shown = await WarrantShownAsync(ofSuspect);
         Assert.Equal(($"See {number}, and call first", number), (shown.Notes, shown.Charges.Single().OriginalCaseNumber));
@@ -457,13 +489,13 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
 
         ActWith(NonHolder);
-        Assert.Equal("No contact with Alma Pseudovictim", (await WarrantShownAsync(warrant)).Bond.Note);
+        Assert.Equal($"No contact with Alma Pseudovictim, nor to go to {Street}", (await WarrantShownAsync(warrant)).Bond.Note);
         Assert.Equal(report.Incident, (await OrderShownAsync(order)).LinkedIncident!.Id);
 
         ActWith(Holder);
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, "On"));
         ActWith(NonHolder);
-        Assert.Equal("No contact with [A.B.]", (await WarrantShownAsync(warrant)).Bond.Note);
+        Assert.Equal($"No contact with [A.B.], nor to go to {Street}", (await WarrantShownAsync(warrant)).Bond.Note);
         Assert.Null((await OrderShownAsync(order)).LinkedIncident);
     }
 }

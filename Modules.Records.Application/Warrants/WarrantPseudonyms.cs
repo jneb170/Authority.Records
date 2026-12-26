@@ -10,6 +10,7 @@ using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Warrants;
 
 namespace Modules.Records.Application.Warrants;
 
@@ -18,7 +19,7 @@ namespace Modules.Records.Application.Warrants;
 /// with, so what somebody typed on it about a victim with a pseudonym in force there is shown under that pseudonym, by the rule every screen goes by
 /// (<see cref="ScreenPseudonyms"/>). Two things stand whoever reads it, because an officer serves it: the person wanted is always named, and where they are a
 /// victim there themselves the warrant does not say which incident or case it came from (<see cref="ScreenPseudonyms.ForNaming"/>); and a street stays in a
-/// caution and in where service was tried. The numbers the court gave stay too: whoever confirms the warrant with the court asks by them.
+/// caution, in the bond's note and in where service was tried. The numbers the court gave stay too: whoever confirms the warrant with the court asks by them.
 /// </summary>
 /// <remarks>
 /// The arrest that served it and the citation it came from stay named even then: their own screens name that person already (the owner's rulings of 6 and
@@ -96,7 +97,7 @@ internal sealed class WarrantPseudonyms
         /// <summary>What somebody typed.</summary>
         public string? Text(string? text) => screen.Typed.Text(text);
 
-        /// <summary>What tells the officer who serves it what to expect, and where: as <see cref="Text"/>, but a street stays.</summary>
+        /// <summary>What tells the officer who serves it what to expect, and where, or where the person must not go on bond: as <see cref="Text"/>, but a street stays.</summary>
         public string? Caution(string? text) => screen.Typed.KeepingStreets.Text(text);
 
         /// <summary>Where service was tried or made: the address stays, and what else is typed there is as in <see cref="Caution"/>.</summary>
@@ -119,7 +120,7 @@ internal sealed class WarrantPseudonyms
                 .Concat(w.SecondPartyChecks).Concat(w.Validations).Concat(w.StateFileEntries);
             string?[] texts =
             [
-                w.BondNote, w.ExtraditionLimits, w.NotEnteredReason, w.PaperLocation, w.Notes, w.SealedReason, w.DeleteReason,
+                w.ExtraditionLimits, w.NotEnteredReason, w.PaperLocation, w.Notes, w.SealedReason, w.DeleteReason,
                 .. w.Charges.Select(c => c.OffenseText), .. entries.Select(e => e.WithdrawReason),
                 .. w.Confirmations.SelectMany(c => new[] { c.WithWhom, c.Note }), .. w.Locates.SelectMany(l => new[] { l.HoldingReference, l.Pickup }),
                 .. w.Services.Select(s => s.Note), .. w.StatusEntries.Select(s => s.Note), .. w.SecondPartyChecks.Select(c => c.Note),
@@ -127,7 +128,7 @@ internal sealed class WarrantPseudonyms
                 .. w.SubjectRelinks.Select(r => r.Reason), .. takeovers,
             ];
             return texts.Any(t => t != Text(t)) || w.Charges.Any(c => c.OriginalCaseNumber != Number(c.OriginalCaseNumber))
-                || w.ServiceAttempts.Select(a => a.Note).Append(w.CautionNote).Any(t => t != Caution(t))
+                || w.ServiceAttempts.Select(a => a.Note).Append(w.CautionNote).Append(w.BondNote).Any(t => t != Caution(t))
                 || w.ServiceAttempts.Select(a => a.AddressTried).Concat(w.Services.Select(s => s.Place)).Any(t => t != Place(t));
         }
     }
@@ -150,10 +151,13 @@ internal sealed class WarrantPseudonyms
         return sent with
         {
             Charges = Charges(shown, warrant, sent.Charges),
-            BondNote = shown.ToSave(warrant.BondNote, sent.BondNote, nameof(sent.BondNote), shown.Text),
+            BondNote = shown.ToSave(warrant.BondNote, sent.BondNote, nameof(sent.BondNote), shown.Caution),
             CautionNote = shown.ToSave(warrant.CautionNote, sent.CautionNote, nameof(sent.CautionNote), shown.Caution),
             ExtraditionLimits = shown.ToSave(warrant.ExtraditionLimits, sent.ExtraditionLimits, nameof(sent.ExtraditionLimits), shown.Text),
-            NotEnteredReason = shown.ToSave(warrant.NotEnteredReason, sent.NotEnteredReason, nameof(sent.NotEnteredReason), shown.Text),
+            // Kept only while the warrant is not entered in the state file: whoever says that it is sends none.
+            NotEnteredReason = sent.StateFileOwner == WarrantStateFileOwner.NotEntered
+                ? shown.ToSave(warrant.NotEnteredReason, sent.NotEnteredReason, nameof(sent.NotEnteredReason), shown.Text)
+                : sent.NotEnteredReason,
             PaperLocation = shown.ToSave(warrant.PaperLocation, sent.PaperLocation, nameof(sent.PaperLocation), shown.Text),
             Notes = shown.ToSave(warrant.Notes, sent.Notes, nameof(sent.Notes), shown.Text),
         };

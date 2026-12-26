@@ -80,7 +80,7 @@ public sealed partial class WarrantAndOrderPseudonymTests
         var stored = await StoredWarrantAsync(warrant);
         Assert.Equal(["Contempt of court", "Failure to appear", "Violation of an order protecting Alma Pseudovictim"],
             stored.Charges.OrderBy(c => c.Sequence).Select(c => c.OffenseText));
-        Assert.Equal("No contact with Alma Pseudovictim", stored.BondNote);
+        Assert.Equal($"No contact with Alma Pseudovictim, nor to go to {Street}", stored.BondNote);
         Assert.Equal($"Alma Pseudovictim says he is armed. Often at {Street}", stored.CautionNote);
         Assert.Equal($"Alma Pseudovictim, {Street}, will call if he returns", stored.Notes);
         Assert.Equal("Records, drawer 4", stored.PaperLocation);
@@ -104,6 +104,19 @@ public sealed partial class WarrantAndOrderPseudonymTests
         await RefusedAsync(sent with { Notes = null }, nameof(WarrantDetails.Notes), WarrantPseudonyms.TextMessage);
         await RefusedAsync(sent with { CautionNote = "Armed" }, nameof(WarrantDetails.CautionNote), WarrantPseudonyms.TextMessage);
         await RefusedAsync(sent with { Charges = [sent.Charges[1]] }, nameof(WarrantDetails.Charges), WarrantPseudonyms.ChargeMessage);
+
+        // Why it was not entered is kept with "not entered" alone: whoever enters it sends no reason, and is not told of one.
+        ActWith(Holder);
+        await Send(new UpdateWarrantCommand(warrant, SentBack(await WarrantShownAsync(warrant)) with
+        {
+            StateFileOwner = WarrantStateFileOwner.NotEntered, NotEnteredReason = "Alma Pseudovictim asked to wait",
+        }));
+        ActWith(NonHolder);
+        sent = SentBack(await WarrantShownAsync(warrant));
+        Assert.Equal("[A.B.] asked to wait", sent.NotEnteredReason);
+        await RefusedAsync(sent with { NotEnteredReason = "Not extraditable" }, nameof(WarrantDetails.NotEnteredReason), WarrantPseudonyms.TextMessage);
+        await Send(new UpdateWarrantCommand(warrant, sent with { StateFileOwner = WarrantStateFileOwner.ThisAgency, NotEnteredReason = null }));
+        Assert.Equal((WarrantStateFileOwner.ThisAgency, null), ((await StoredWarrantAsync(warrant)).StateFileOwner, (await StoredWarrantAsync(warrant)).NotEnteredReason));
 
         // Whoever may see the name changes any of them.
         ActWith(Holder);
@@ -342,7 +355,7 @@ public sealed partial class WarrantAndOrderPseudonymTests
 
         ActWith(NonHolder);
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new UpdateWarrantCommand(warrant, SentBack(opened), opened.Version)));
-        Assert.Equal("No contact with Alma Pseudovictim", (await StoredWarrantAsync(warrant)).BondNote);
+        Assert.Equal($"No contact with Alma Pseudovictim, nor to go to {Street}", (await StoredWarrantAsync(warrant)).BondNote);
     }
 
     [Fact]

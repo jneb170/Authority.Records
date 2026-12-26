@@ -55,11 +55,11 @@ internal sealed partial class ScreenPseudonyms
     /// What the record says in the court's words, which are never changed. A victim whose whole name they give is named by it too. One of whom they tell something else, a
     /// street or a first name, hides the incident as well, but is replaced in what was typed like any other, save for what the words tell.
     /// </param>
-    /// <param name="numbers">The incidents' numbers, by their ids: what gives one away while the incident is hidden.</param>
+    /// <param name="numbers">The incidents' numbers, their calls' among them, by their ids: what gives one away while the incident is hidden.</param>
     /// <param name="isTold">False where nothing is told yet, so that nothing is recorded.</param>
     public NamingScreen ForNaming(
         IEnumerable<Guid> incidentIds, IReadOnlyCollection<(Guid NameId, string? AsWritten, DateTime? Born)> people,
-        IReadOnlyCollection<string?> courtWords, IReadOnlyDictionary<Guid, string> numbers, bool isTold = true)
+        IReadOnlyCollection<string?> courtWords, ILookup<Guid, string> numbers, bool isTold = true)
     {
         var ids = incidentIds.Where(_protecting.Contains).Distinct().ToList();
         if (ids.Count == 0)
@@ -89,13 +89,13 @@ internal sealed partial class ScreenPseudonyms
             hidden.Add(id);
             named.UnionWith(here);
         }
-        var said = ids.Where(id => !hidden.Contains(id)).SelectMany(id => _pseudonyms.For(id).Victims).Select(v => v.Person).ToHashSet();
+        // As the incidents that the record says it goes with know them: a pseudonym that only a hidden one gives would say which that is.
+        var said = _pseudonyms.For(ids.Where(id => !hidden.Contains(id)).Cast<Guid?>()).Victims.ToDictionary(v => v.Person);
         var all = _pseudonyms.For(ids.Cast<Guid?>());
         var names = people.SelectMany(p => _pseudonyms.NamesOf(p.NameId).Append(p.AsWritten)).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!).ToList();
-        var unsaid = all.Victims.Select(v => v.Person).Where(p => !said.Contains(p)).ToHashSet();
-        var hiddenNumbers = hidden.Where(numbers.ContainsKey).Select(id => numbers[id]).ToList();
+        var hiddenNumbers = hidden.SelectMany(id => numbers[id]).ToList();
         return new NamingScreen(
-            new ScreenSubstitution(all.Naming(named, names, unsaid, hiddenNumbers, courtWords), ids.All(_seenOn.Contains)),
+            new ScreenSubstitution(all.Naming(named, names, said, hiddenNumbers, courtWords), ids.All(_seenOn.Contains)),
             new ScreenSubstitution(PseudonymSubstitution.Withholding(hiddenNumbers), seesTrueName: false), hidden);
     }
 }
@@ -105,8 +105,14 @@ internal sealed partial class ScreenPseudonyms
 /// one, or to the case of one (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>).
 /// </summary>
 internal sealed class TiedPseudonyms(
-    ScreenPseudonyms screens, Func<string, Guid, IReadOnlyList<Guid>> incidentsOf, IReadOnlyDictionary<Guid, string> numbers)
+    ScreenPseudonyms screens, Func<string, Guid, IReadOnlyList<Guid>> incidentsOf, ILookup<Guid, string> numbers)
 {
+    /// <summary>
+    /// The fewest letters and digits of a call's or a local number that is looked for in what was typed: a shorter one can be the number of a house, which an
+    /// officer needs.
+    /// </summary>
+    private const int MinimumOtherNumberLength = 6;
+
     /// <param name="links">Every link that will be asked about.</param>
     /// <param name="asking"><inheritdoc cref="PrintPseudonyms.LoadAsync" path="/param[@name='asking']"/></param>
     public static async Task<TiedPseudonyms> LoadAsync(
@@ -116,10 +122,14 @@ internal sealed class TiedPseudonyms(
         var incidentsOf = await PrintPseudonyms.IncidentsOfLinksAsync(db, links, cancellationToken);
         var incidents = links.SelectMany(l => incidentsOf(l.RecordType, l.RecordId)).Cast<Guid?>().ToList();
         var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken, asking.Cast<Guid?>());
-        var numbers = screens.IsEmpty
-            ? new Dictionary<Guid, string>()
-            : await db.Incidents.AsNoTracking().ReadToDecide(db.Access).Where(i => incidents.Contains(i.Id) && i.IncidentNum != string.Empty)
-                .ToDictionaryAsync(i => i.Id, i => i.IncidentNum, cancellationToken);
+        var numbered = screens.IsEmpty
+            ? []
+            : await db.Incidents.AsNoTracking().ReadToDecide(db.Access).Where(i => incidents.Contains(i.Id))
+                .Select(i => new { i.Id, i.IncidentNum, i.CFSNum, i.LocalNum }).ToListAsync(cancellationToken);
+        var numbers = numbered
+            .SelectMany(i => new[] { i.CFSNum, i.LocalNum }.Where(n => n.Count(char.IsAsciiLetterOrDigit) >= MinimumOtherNumberLength).Append(i.IncidentNum)
+                .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => (i.Id, Number: n)))
+            .ToLookup(n => n.Id, n => n.Number);
         return new TiedPseudonyms(screens, incidentsOf, numbers);
     }
 

@@ -128,15 +128,19 @@ internal static class AuditLogNameRows
     /// <summary>
     /// The records that name a person to whoever reads them, a protected victim too, and then do not say which report they came from (<see cref="WarrantPseudonyms"/>,
     /// <see cref="ProtectionOrderPseudonyms"/>). What the log would mark of one alone (that a victim on its report has a pseudonym) is withheld of all: why its lock was
-    /// taken over, as somebody typed it, and which incident or arrest an order arose from. The rest of their rows hold neither.
+    /// taken over, as somebody typed it, and which incident or arrest it goes with (<see cref="WithAnIncident"/>): what an order arose from, and the arrest that served a warrant.
+    /// The rest of their rows hold neither: a change to a warrant's links says only which kind of link it was, and a refused change of either says only why.
     /// </summary>
     private static readonly string[] Papers = [AuditSubjects.Warrant, AuditSubjects.ProtectionOrder];
 
-    private static readonly string OrderHistory = AuditEventTypeFormatter.FromType(typeof(ProtectionOrderHistoryRecordedDomainEvent));
+    /// <summary>
+    /// How the payload of a warrant's or an order's row says that it goes with an incident, or with an arrest, which can be on one (<c>NameRowTests</c> holds the events of
+    /// both to these).
+    /// </summary>
+    private const string WithAnIncident = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.IncidentId) + "\":\"";
 
-    /// <summary>How the payload of one says that the order arose from an incident, or from an arrest.</summary>
-    private const string FromAnIncident = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.IncidentId) + "\":\"";
-    private const string FromAnArrest = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.ArrestId) + "\":\"";
+    /// <inheritdoc cref="WithAnIncident"/>
+    private const string WithAnArrest = "\"" + nameof(ProtectionOrderHistoryRecordedDomainEvent.ArrestId) + "\":\"";
 
     /// <summary>
     /// The records whose number finds the rows about them and their like, and none of another kind of record that lists them, for a reader from whom a
@@ -295,7 +299,7 @@ internal static class AuditLogNameRows
     /// index, or its list exported; a change to a location, its lock's included, or one that was refused (for the locations it matches, too, so
     /// the ids of those confirmed as other places are withheld with the names); a change to an agency's hazard note on one; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>);
     /// a list of orders, property, vehicles or warrants asked for by a person's record (<see cref="ListsByAPerson"/>); a party of an order, or a warrant's person, moved to another, why the lock of either
-    /// was taken over, and what an order arose from (<see cref="Papers"/>); about a file on one; saying that a name owns or is
+    /// was taken over, and which incident or arrest either goes with (<see cref="Papers"/>); about a file on one; saying that a name owns or is
     /// the subject of what it is about; or, for a refused change or a comparison, listing a name among its records. A list of other records asked for by a
     /// person's typed name is theirs.
     /// </summary>
@@ -307,7 +311,6 @@ internal static class AuditLogNameRows
         var byAPerson = ListsByAPerson;
         var moved = MovedOnAPaper;
         var papers = Papers;
-        var orderHistory = OrderHistory;
         var others = OtherRecordTypes;
         var output = OutputRecorded;
         return x => nameTypes.Contains(x.RecordType)
@@ -315,8 +318,8 @@ internal static class AuditLogNameRows
             || vehicleLists.Contains(x.EventType)
             || (byAPerson.Contains(x.EventType) && (x.Payload.Contains(AskedForByAPerson) || x.Payload.Contains(AskedForByPeople)))
             || moved.Contains(x.EventType)
-            || (papers.Contains(x.RecordType) && x.ActionType == LockTakeoverRows.ActionType)
-            || (x.EventType == orderHistory && (x.Payload.Contains(FromAnIncident) || x.Payload.Contains(FromAnArrest)))
+            || (papers.Contains(x.RecordType)
+                && (x.ActionType == LockTakeoverRows.ActionType || x.Payload.Contains(WithAnIncident) || x.Payload.Contains(WithAnArrest)))
             || x.RecordType == AuditSubjects.PremiseNote
             || (x.RecordType == AuditSubjects.Location && x.EventType != output
                 && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))

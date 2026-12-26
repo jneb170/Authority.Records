@@ -442,7 +442,7 @@ internal sealed class WarrantPresenter
 
     private WarrantBondDto BondOf(Warrant warrant, WarrantPseudonyms.Shown shown) => new(
         warrant.BondKind, warrant.BondAmount, warrant.BondTypeId,
-        warrant.BondTypeId is { } bondType ? Label(bondType) : null, shown.Text(warrant.BondNote));
+        warrant.BondTypeId is { } bondType ? Label(bondType) : null, shown.Caution(warrant.BondNote));
 
     /// <summary>The cautions, NCIC's armed-and-dangerous first, then the other NCIC codes in code order, then the agency's own.</summary>
     private IReadOnlyList<WarrantCautionDto> CautionsOf(Warrant warrant) => warrant.Cautions

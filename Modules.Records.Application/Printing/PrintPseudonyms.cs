@@ -907,22 +907,27 @@ internal sealed class PseudonymSubstitution
     /// <see cref="TextWithCodes"/>: "Harlowe is armed" on a warrant for Dale Harlowe is about him, and in place of his name the pseudonym, or a mark, would
     /// put it on the victim, or say that she shares it. A victim's whole name never stays.
     /// </param>
-    /// <param name="unsaid">The victims who are replaced without a pseudonym.</param>
+    /// <param name="said">
+    /// The victims as the reports that the record says it goes with know them. Each is replaced by a pseudonym of theirs there, and anybody else without one.
+    /// </param>
     /// <param name="numbers">The numbers of reports that the record does not say it goes with, each withheld: in a text it would say so.</param>
     /// <param name="courtWords">What the record says in words that are never changed. What they say of a victim whom they do not name stays in the text too.</param>
     internal PseudonymSubstitution Naming(
-        IReadOnlySet<Guid> named, IReadOnlyCollection<string> names, IReadOnlySet<Guid> unsaid, IReadOnlyCollection<string> numbers,
+        IReadOnlySet<Guid> named, IReadOnlyCollection<string> names, IReadOnlyDictionary<Guid, PrintPseudonyms.Victim> said, IReadOnlyCollection<string> numbers,
         IReadOnlyCollection<string?> courtWords)
     {
         var stays = names.Concat(_victims.Values.Where(v => named.Contains(v.Person)).SelectMany(v => v.FullNames)).ToHashSet(StringComparer.Ordinal);
         return With(_victims.Values.Where(v => !named.Contains(v.Person)).Select(v => v with
         {
-            NameCell = unsaid.Contains(v.Person) ? PrintPseudonyms.NameWithheld : v.NameCell,
-            ShowsPseudonym = v.ShowsPseudonym && !unsaid.Contains(v.Person),
+            NameCell = said.GetValueOrDefault(v.Person)?.NameCell ?? PrintPseudonyms.NameWithheld,
+            ShowsPseudonym = said.GetValueOrDefault(v.Person)?.ShowsPseudonym ?? false,
             Terms = stays.Aggregate((IReadOnlyCollection<ProtectedTerm>)v.Terms, (terms, name) => TermsBeside(terms, v.FullNames, name))
                 .Where(t => t.IsShared || !courtWords.Any(words => Says(words, [t], v.Kept)))
-                .Select(t => t.Replacement is not null && unsaid.Contains(v.Person) ? t with { Replacement = PrintPseudonyms.NameWithheld } : t).ToList(),
+                .Select(t => t.Replacement is null || IsSaid(v.Person, t.Replacement) ? t : t with { Replacement = Said(v.Person) }).ToList(),
         }).Concat(numbers.Count == 0 ? [] : [OfNumbers(numbers)]));
+
+        bool IsSaid(Guid person, string replacement) => said.TryGetValue(person, out var there) && there.Terms.Any(t => t.Replacement == replacement);
+        string Said(Guid person) => said.GetValueOrDefault(person) is { ShowsPseudonym: true, Pseudonym: var pseudonym } ? pseudonym : PrintPseudonyms.NameWithheld;
     }
 
     /// <summary>Only the numbers replaced.</summary>

@@ -251,9 +251,9 @@ internal sealed class ProtectionOrderPresenter
             e.Id, e.ModificationId, e.Outcome, e.ServedOn, e.ServedAtTime, e.MethodId, e.MethodId is { } m ? Label(m) : null,
             e.ServedByUserId, e.ServedByText,
             PlaceWithheld(order, e) ? null : shown.Place(e.Place), PlaceWithheld(order, e),
-            shown.Text(e.Notes), e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e, shown))).ToList(),
+            shown.Whereabouts(e.Notes), e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e, shown))).ToList(),
         order.Modifications.OrderBy(m => m.ModifiedOn).ThenBy(m => m.RecordedAtUtc).Select(m => new ProtectionOrderModificationDto(
-            m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, shown.Change(m.Summary), m.RecordedByUserId, m.RecordedAtUtc,
+            m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, shown.Whereabouts(m.Summary), m.RecordedByUserId, m.RecordedAtUtc,
             WithdrawalOf(m, shown))).ToList(),
         order.ExpiryChanges.OrderBy(c => c.RecordedAtUtc).Select(c => new ProtectionOrderExpiryChangeDto(
             c.Id, c.PreviousKind, c.PreviousExpiresOn, c.PreviousExpiresAtTime, c.NewKind, c.NewExpiresOn, c.NewExpiresAtTime,
@@ -272,7 +272,7 @@ internal sealed class ProtectionOrderPresenter
         ]);
 
     private static ProtectionOrderCustodyNoticeDto CustodyOf(ProtectionOrderCustodyNotice n, ProtectionOrderPseudonyms.Shown shown) => new(
-        n.Id, n.Kind, n.OccurredOn, n.ReceivedOn, n.ReceivedFrom, shown.Text(n.Note), n.RecordedByUserId, n.RecordedAtUtc, WithdrawalOf(n, shown));
+        n.Id, n.Kind, n.OccurredOn, n.ReceivedOn, n.ReceivedFrom, shown.Whereabouts(n.Note), n.RecordedByUserId, n.RecordedAtUtc, WithdrawalOf(n, shown));
 
     private static ProtectionOrderWithdrawalDto? WithdrawalOf(ProtectionOrderHistoryEntry entry, ProtectionOrderPseudonyms.Shown shown) =>
         entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, shown.Text(entry.WithdrawReason) ?? string.Empty) : null;

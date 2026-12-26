@@ -8,6 +8,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
+using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
@@ -65,9 +67,11 @@ using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Application.Warrants.Queries;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Warrants;
@@ -100,6 +104,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
         services.AddSingleton<IAuditIdentifierTokenLookup, OneToken>();
+        services.AddScoped<ILifecyclePolicy<Arrest>>(_ => new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
     }
 
     /// <summary>Every identifier looked up has this token: a test writes it into the rows a lookup should or should not find.</summary>
@@ -1011,6 +1016,9 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             }))).Id;
             await Send(new LinkProtectionOrderRecordsCommand(order, report, null));
             await Send(new LinkWarrantRecordsCommand(warrant, report, null, null));
+            // Refused for another reason, neither row says which report was sent.
+            await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkProtectionOrderRecordsCommand(order, report, Guid.NewGuid())));
+            await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkWarrantRecordsCommand(warrant, report, null, Guid.NewGuid())));
             Assert.NotNull((await Send(new GetProtectionOrderByIdQuery(order)))!.LinkedIncident);
             Assert.NotNull((await Send(new GetWarrantByIdQuery(warrant)))!.LinkedIncident);
             await Send(new AcquireProtectionOrderLockCommand(order));
@@ -1019,6 +1027,17 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             ActInRole(RoleNames.Supervisor, Holder);
             await Send(new TakeOverProtectionOrderLockCommand(order, "They are on the phone about it"));
             await Send(new TakeOverWarrantLockCommand(warrant, "They are on the phone about it"));
+            // The arrest that serves it is on the report too.
+            long number;
+            await using (var db = CreateDb())
+                number = await db.Incidents.Where(i => i.Id == report).Select(i => i.RecordNumber).SingleAsync();
+            await Send(new CreateArrestCommand(person, DateTime.UtcNow.Date.AddDays(-2).AddHours(9), [number], NextIncidentNumber("AR-PNA")));
+            Guid arrest;
+            await using (var db = CreateDb())
+                arrest = await db.Arrests.Where(a => a.NameId == person).Select(a => a.Id).SingleAsync();
+            await Send(new OpenArrestCommand(arrest));
+            await Send(new FinalizeArrestCommand(arrest));
+            await Send(new RecordWarrantServiceCommand(warrant, new(WarrantServiceMethod.Arrested, DateTime.UtcNow.AddHours(-2), ArrestId: arrest, ByText: "Ofc. Sample")));
             return (order, warrant);
         }
         var theirs = await PapersAsync(victim, protectedReport);
@@ -1033,10 +1052,14 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             Assert.NotEmpty(Of(hiding));
             Assert.Equal(Of(other), Of(hiding));
         }
-        // What was typed, and what an order arose from, is withheld of every one alike.
+        // What was typed, and which record either goes with, is withheld of every one alike, and nothing else of theirs is.
         foreach (var id in new[] { theirs.Order, theirs.Warrant, others.Order, others.Warrant })
-            Assert.All(rows.Where(r => r.AggregateId == id), r => Assert.Equal(
-                r.ActionType == "LockOverridden" || (r.EventType == "ProtectionOrderHistoryRecorded" && (id == theirs.Order || id == others.Order)), r.NameDetailsWithheld));
+        {
+            var own = rows.Where(r => r.AggregateId == id).ToList();
+            Assert.All(own, r => Assert.Equal(r.ActionType == "LockOverridden" || r.EventType is "ProtectionOrderHistoryRecorded" or "WarrantHistoryRecorded",
+                r.NameDetailsWithheld));
+            Assert.Equal(2, own.Count(r => r.NameDetailsWithheld));
+        }
         Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("on the phone", StringComparison.Ordinal));
         Assert.DoesNotContain(rows.Where(r => r.AggregateId == theirs.Order || r.AggregateId == theirs.Warrant),
             r => r.Payload.Contains(protectedReport.ToString(), StringComparison.OrdinalIgnoreCase));
