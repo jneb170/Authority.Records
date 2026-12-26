@@ -106,7 +106,7 @@ async function asJurisdictionAdmin(page: Page): Promise<unknown[]> {
           settingsWritten: ['AgencyState', 'TimeZoneId', 'TimeDisplayFormat'],
           picklistsSeeded: ['Race', 'Sex', 'EyeColor'],
         },
-        administrator: { userId: '22222222-2222-4222-8222-222222222222', temporaryPassword: 'Kestrel-49-Harbor' },
+        administrator: { id: '22222222-2222-4222-8222-222222222222', temporaryPassword: 'Kestrel-49-Harbor' },
         administratorNotCreated: null,
       },
     });

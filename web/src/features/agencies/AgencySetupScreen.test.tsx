@@ -1,18 +1,22 @@
 // The setup wizard mounted with the setup defaults as a fixture: the router and the API are replaced, so this checks
 // what the screen asks, previews and sends, and what it shows from what the server answers.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { expectSecretKeptNowhere, watchConsole } from '../../test/secretKeptNowhere';
 import type { SetupDefaults, SetupRegionValue } from './api';
 
 const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 const setUpAgency = vi.fn();
 /** What the region gives the agency being set up; none unless a test sets it. */
 let regionValues: SetupRegionValue[] = [];
+/** Why the defaults cannot be read; they can unless a test sets it. */
+let defaultsFail: ApiProblem | undefined;
+const PASSWORD = 'Kestrel-49-Harbor';
 
 const defaults: SetupDefaults = {
   fields: [
@@ -94,7 +98,8 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   setupDefaultsQuery: {
     queryKey: ['agencies', 'setup-defaults'],
-    queryFn: () => Promise.resolve({ ...defaults, fromRegion: regionValues }),
+    queryFn: () =>
+      defaultsFail ? Promise.reject(defaultsFail) : Promise.resolve({ ...defaults, fromRegion: regionValues }),
   },
   setUpAgency: (...args: unknown[]) => setUpAgency(...args) as unknown,
 }));
@@ -103,11 +108,12 @@ const { AgencySetupScreen } = await import('./AgencySetupScreen');
 
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AgencySetupScreen />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 const textbox = (name: RegExp) => screen.getByRole('textbox', { name });
@@ -158,6 +164,7 @@ const agencySetUp = (administrator: object = { administrator: null, administrato
 beforeEach(() => {
   setUpAgency.mockReset();
   regionValues = [];
+  defaultsFail = undefined;
 });
 
 describe('the agency setup wizard', () => {
@@ -401,12 +408,13 @@ describe('the agency setup wizard', () => {
     it('reviews them, makes their account with the agency, and shows the temporary password once', async () => {
       setUpAgency.mockResolvedValue(
         agencySetUp({
-          administrator: { userId: 'u1', temporaryPassword: 'Kestrel-49-Harbor' },
+          administrator: { id: 'u1', temporaryPassword: PASSWORD },
           administratorNotCreated: null,
         }),
       );
+      const consoleCalls = watchConsole();
       const u = userEvent.setup();
-      const { container } = show();
+      const { container, client } = show();
       await toAdministrator(u);
       await u.type(textbox(/First name/), 'Dana');
       await u.type(textbox(/Last name/), 'Reyes ');
@@ -439,21 +447,43 @@ describe('the agency setup wizard', () => {
         }),
       );
       const password = screen.getByRole('region', { name: 'Temporary password for Dana Reyes' });
-      expect(password).toHaveTextContent('Kestrel-49-Harbor');
+      expect(password).toHaveTextContent(PASSWORD);
       expect(password).toHaveTextContent('The user must change it at first sign-in, within 7 days.');
       expect(within(password).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
       expect(screen.queryByText(defaults.administratorStillToAdd)).not.toBeInTheDocument();
       expect(screen.getByText('Its rosters and beats.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Go to the Users page' })).toHaveAttribute('href', '/app/admin/users');
       expect((await axe(container)).violations).toEqual([]);
+      expectSecretKeptNowhere(PASSWORD, client, consoleCalls);
 
       // Another agency starts with nobody in it, and the password is gone.
       await u.click(screen.getByRole('button', { name: 'Set up another agency' }));
-      expect(screen.queryByText('Kestrel-49-Harbor')).not.toBeInTheDocument();
+      expect(screen.queryByText(PASSWORD)).not.toBeInTheDocument();
       await toAdministrator(u);
       expect(textbox(/First name/)).toHaveValue('');
       expect(textbox(/E-mail address/)).toHaveValue('');
       expect(screen.getByRole('checkbox', { name: 'Records Clerk', hidden: true })).not.toBeChecked();
+    });
+
+    it('keeps the temporary password on screen when the defaults cannot be read again', async () => {
+      setUpAgency.mockResolvedValue(
+        agencySetUp({ administrator: { id: 'u1', temporaryPassword: PASSWORD }, administratorNotCreated: null }),
+      );
+      const u = userEvent.setup();
+      const { client } = show();
+      await toReviewWith(u);
+      await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+      expect(await screen.findByText(PASSWORD)).toBeInTheDocument();
+
+      // Coming back to the window reads them again, and the server does not answer.
+      defaultsFail = new ApiProblem(503, { title: 'Unavailable', status: 503 });
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ['agencies', 'setup-defaults'] });
+        // The screen is told on a later tick, in the order things were scheduled: past this, it knows.
+        await new Promise<void>((told) => notifyManager.schedule(told));
+      });
+      expect(client.getQueryState(['agencies', 'setup-defaults'])?.status).toBe('error');
+      expect(screen.getByText(PASSWORD)).toBeInTheDocument();
     });
 
     it('says when the agency is set up and the account was not made', async () => {

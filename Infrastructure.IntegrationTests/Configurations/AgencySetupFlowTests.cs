@@ -255,7 +255,9 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.Equal((Accounts.NewId, Accounts.TemporaryPassword), (result.Administrator!.Id, result.Administrator.TemporaryPassword));
         Assert.Null(result.AdministratorNotCreated);
         Assert.Equal([RoleNames.Admin], _accounts.RolesGiven);
+        // The turn is held from before the check until the roles are given (Accounts asserts it at each), and given back.
         Assert.Equal([result.AgencyId], Assert.Single(_accounts.TurnsTaken));
+        Assert.Equal(0, _accounts.TurnsHeld);
         // The setup's own rows, in the agency's trail, never hold the password.
         await using var read = CreateContext();
         Assert.DoesNotContain(await read.AuditLogReadModels.ToListAsync(),
@@ -396,6 +398,7 @@ public sealed class AgencySetupFlowTests : IDisposable
 
         public List<string> Calls { get; } = [];
         public List<IReadOnlyCollection<Guid>> TurnsTaken { get; } = [];
+        public int TurnsHeld { get; private set; }
         public List<AuditAccessEntry> Rows { get; } = [];
         public IReadOnlyList<UserAccountRefusal> Refuses { get; set; } = [];
         public bool CreateFails { get; set; }
@@ -405,12 +408,14 @@ public sealed class AgencySetupFlowTests : IDisposable
         public Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email)
         {
             Calls.Add("Check");
+            Assert.Equal(1, TurnsHeld);
             return Task.FromResult(Refuses);
         }
 
         public Task<UserAccountCreation> CreateAsync(NewUserAccount account)
         {
             Calls.Add("Create");
+            Assert.Equal(1, TurnsHeld);
             Assert.Contains(agencies.Created, a => a.Item1 == account.PrimaryAgencyId && a.Item5 == UserId.ToString());
             if (CreateFails)
                 throw new TimeoutException("The accounts database did not answer.");
@@ -427,6 +432,7 @@ public sealed class AgencySetupFlowTests : IDisposable
             Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)
         {
             Assert.Equal(NewId, userId);
+            Assert.Equal(1, TurnsHeld);
             RolesGiven = add;
             return Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);
         }
@@ -434,7 +440,17 @@ public sealed class AgencySetupFlowTests : IDisposable
         public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
         {
             TurnsTaken.Add(agencies);
-            return Task.FromResult<IAsyncDisposable?>(null);
+            TurnsHeld++;
+            return Task.FromResult<IAsyncDisposable?>(new Turn(this));
+        }
+
+        private sealed class Turn(Accounts accounts) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                accounts.TurnsHeld--;
+                return ValueTask.CompletedTask;
+            }
         }
 
         public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)

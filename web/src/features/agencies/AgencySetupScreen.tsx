@@ -55,7 +55,9 @@ export function AgencySetupScreen() {
     document.title = 'Set up an agency — Authority Records';
   }, []);
 
-  if (defaults.error)
+  // Read again in the background once loaded (the window's focus): a failure then must not take away what was typed, nor the
+  // temporary password the last page holds the only copy of.
+  if (defaults.error && !defaults.data)
     return (
       <>
         <PageHeader eyebrow="Administration" title="Set up an agency" />
