@@ -22,6 +22,9 @@ public sealed class SignInThrottleRecorder(
     /// <summary>How often the minutes that are over are looked for.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(15);
 
+    /// <summary>Set as the host stops, for every row not written yet: those of a pass under way too.</summary>
+    private readonly CancellationTokenSource _giveUp = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -43,24 +46,30 @@ public sealed class SignInThrottleRecorder(
     /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
+        _giveUp.CancelAfter(AuditWriteLimits.WriteTimeout);
+        using var sooner = cancellationToken.Register(_giveUp.Cancel);
         await base.StopAsync(cancellationToken);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        stop.CancelAfter(AuditWriteLimits.WriteTimeout);
-        await WriteAsync(all: true, stop.Token);
+        await WriteAsync(all: true);
+    }
+
+    public override void Dispose()
+    {
+        _giveUp.Dispose();
+        base.Dispose();
     }
 
     /// <summary>
-    /// Writes the rows of the minutes that are over, or of every one when <paramref name="all"/>. Those not written by the time
-    /// <paramref name="stop"/> is cancelled are logged, like any that fails.
+    /// Writes the rows of the minutes that are over, or of every one when <paramref name="all"/>. One that cannot be written, or
+    /// not in time as the host stops, is logged.
     /// </summary>
-    public async Task WriteAsync(bool all = false, CancellationToken stop = default)
+    public async Task WriteAsync(bool all = false)
     {
         foreach (var refusals in throttle.TakeRefusals(all))
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_giveUp.Token);
                 timeout.CancelAfter(AuditWriteLimits.WriteTimeout);
                 await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(Row(refusals), timeout.Token);
             }

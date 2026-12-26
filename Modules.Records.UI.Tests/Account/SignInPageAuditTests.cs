@@ -74,7 +74,11 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
     /// Gets the page's form for its antiforgery token and, on the sign-in page, the notice it shows, then posts the fields with
     /// them, as a browser would.
     /// </summary>
-    internal static async Task<HttpResponseMessage> PostFormAsync(ApiClient client, string path, params (string Name, string Value)[] fields)
+    internal static async Task<HttpResponseMessage> PostFormAsync(ApiClient client, string path, params (string Name, string Value)[] fields) =>
+        await client.Http.PostAsync(path, await FormAsync(client, path, fields));
+
+    /// <summary>What <see cref="PostFormAsync"/> posts, for a test that posts it later.</summary>
+    internal static async Task<FormUrlEncodedContent> FormAsync(ApiClient client, string path, params (string Name, string Value)[] fields)
     {
         var page = await client.Http.GetStringAsync(path.Split('?')[0]);
         var token = AntiforgeryField().Match(page);
@@ -83,7 +87,7 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
             .Append(new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value)));
         if (NoticeVersionField().Match(page) is { Success: true } notice && fields.All(f => f.Name != "NoticeVersion"))
             posted = posted.Append(new KeyValuePair<string, string>("NoticeVersion", notice.Groups[1].Value));
-        return await client.Http.PostAsync(path, new FormUrlEncodedContent(posted));
+        return new FormUrlEncodedContent(posted);
     }
 
     /// <summary>The sign-in page's hidden field naming the notice it shows (roadmap 1.5 PR 4).</summary>

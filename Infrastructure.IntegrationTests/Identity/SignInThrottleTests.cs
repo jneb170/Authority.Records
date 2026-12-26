@@ -349,9 +349,14 @@ public sealed class SignInThrottleTests
         Assert.Equal(Elsewhere, Assert.Single(audit.Entries).ClientAddress);
     }
 
-    /// <summary>A trail that does not answer: the stop waits once, not once for each address, and says which rows it lost.</summary>
-    [Fact]
-    public async Task A_host_that_stops_waits_for_its_rows_no_longer_than_it_is_given()
+    /// <summary>
+    /// A trail that does not answer: the stop waits once, not once for each address, and says which rows it lost, those of the pass
+    /// it came in the middle of too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_that_stops_waits_for_its_rows_no_longer_than_it_is_given(bool midPass)
     {
         for (var i = 1; i <= 20; i++)
         {
@@ -364,9 +369,12 @@ public sealed class SignInThrottleTests
         var recorder = new SignInThrottleRecorder(services.GetRequiredService<IServiceScopeFactory>(), _throttle, _clock,
             new CourtOrderRegister.CourtOrderExecutorServices.RecordingLogger<SignInThrottleRecorder>(lines));
         using var shutdown = new CancellationTokenSource();
+        var pass = midPass ? recorder.WriteAsync(all: true) : Task.CompletedTask;
         silent.Asked = shutdown.Cancel;
+        if (midPass)
+            shutdown.Cancel();
 
-        await recorder.StopAsync(shutdown.Token).WaitAsync(TimeSpan.FromMinutes(1));
+        await Task.WhenAll(recorder.StopAsync(shutdown.Token), pass).WaitAsync(TimeSpan.FromMinutes(1));
 
         Assert.Equal(20, lines.Count(l => l.Level == LogLevel.Error));
     }

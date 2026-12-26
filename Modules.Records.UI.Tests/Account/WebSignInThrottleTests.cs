@@ -139,6 +139,45 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         strangers.ForEach(s => s.Client.Dispose());
     }
 
+    /// <summary>The same for a code, and for a password given in an open session: every check takes its turn (review round 3).</summary>
+    [Theory]
+    [InlineData("/account/login-mfa", "Sign-in refused: the authenticator code was wrong")]
+    [InlineData("/api/v1/auth/reauthenticate", "Re-authentication refused: wrong password")]
+    [InlineData("/account/set-password", "Password change refused: wrong current password")]
+    public async Task Wrong_codes_and_confirmations_sent_at_the_same_moment_do_too(string step, string refusal)
+    {
+        var code = step == "/account/login-mfa";
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: code);
+        if (step == "/account/set-password") // Otherwise setting up a code comes first.
+        {
+            using var scope = host.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.Where(u => u.Id == officer.UserId.ToString()).ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.PasswordChangeRequired, PasswordChangeReasons.Temporary)
+                .SetProperty(x => x.TemporaryPasswordExpiresUtc, DateTime.UtcNow.AddDays(7)));
+        }
+        var clients = Enumerable.Range(0, 16).Select(_ => host.ClientSomewhere().Client).ToList();
+        var tries = new List<Func<Task>>();
+        foreach (var client in clients)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync(client, officer.Email, ApiTestHost.Password)).StatusCode);
+            await client.RefreshAntiforgeryTokenAsync();
+            // The page is read first: once the account locks, its sessions end and it shows no form.
+            var form = step.StartsWith("/api", StringComparison.Ordinal)
+                ? null
+                : await SignInPageAuditTests.FormAsync(client, step, code
+                    ? [("Input.Code", "000000")]
+                    : [("Input.CurrentPassword", Wrong), ("Input.NewPassword", "Copper-Lantern-Quarry-6"), ("Input.ConfirmPassword", "Copper-Lantern-Quarry-6")]);
+            tries.Add(() => form is null ? client.PostAsync(step, new { password = Wrong }) : client.Http.PostAsync(step, form));
+        }
+
+        await Task.WhenAll(tries.Select(Task.Run));
+
+        var rows = (await host.AuthenticationRowsAsync()).Where(r => r.UserId == officer.UserId).ToList();
+        Assert.Equal(4, rows.Count(r => r.Message == refusal + "."));
+        Assert.Single(rows, r => r.Message == refusal + ", and the account is now locked out.");
+        clients.ForEach(c => c.Dispose());
+    }
+
     /// <summary>A name with a character no name can hold (review round 2) is refused, counted and recorded like any other.</summary>
     [Theory]
     [InlineData(true)]
@@ -317,6 +356,18 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         Assert.Single(await host.AuthenticationRowsAsync(), r => r.ClientAddress == address);
     }
 
+    /// <summary>D16: with no exemption left, a demo account must be able to set up the second factor it is asked for.</summary>
+    [Fact]
+    public async Task With_the_demo_off_a_demo_account_can_set_up_a_second_factor()
+    {
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        var (client, _) = host.ClientSomewhere();
+        using var _client = client;
+        await SignInAsync(client, visitor.Email, ApiTestHost.Password);
+
+        Assert.Contains("aria-label=\"Setup key\"", await client.Http.GetStringAsync("/account/mfa"));
+    }
+
     /// <summary>D16: a demo account an earlier run of the demo left behind, at the start of a host that does not run it.</summary>
     [Fact]
     public async Task With_the_demo_off_its_accounts_lose_their_published_passwords_and_the_shared_one_can_lock()
@@ -326,7 +377,12 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
             using var scope = host.Services.CreateScope();
             return await read(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
         }
-        Task RetireAsync() => DemoSeeder.RetireAsync(host.Services, NullLogger.Instance);
+        // A start of the whole host on the same databases.
+        async Task RetireAsync()
+        {
+            await using var started = host.WithWebHostBuilder(_ => { });
+            _ = started.Services;
+        }
 
         await RetireAsync(); // No such account: nothing to do, and none is made.
         Assert.Null(await WithAsync(users => users.FindByEmailAsync(DemoUserDefaults.Email)));
