@@ -40,7 +40,7 @@ public sealed class ConfirmDialogTests : IDisposable
     {
         var dialog = Open();
 
-        _context.JSInterop.VerifyFocusAsyncInvoke();
+        _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(dialog.Find("button.btn-danger"));
         dialog.Find("button.btn-danger").Click();
         Assert.Equal((1, 0), (_confirmed, _cancelled));
         dialog.Find("button.btn-secondary").Click();
