@@ -192,6 +192,32 @@ test('an administrator is asked for the password again before a change, and the 
   noErrors();
 });
 
+test('the two-step sign-in page asks for the password first, and then gives new recovery codes', async ({
+  page,
+  request,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openShell(page, '/app/settings');
+  await letTimePass(request, page, 16);
+
+  await page.getByRole('main').getByRole('link', { name: 'Two-step sign-in' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Two-step sign-in' })).toBeVisible();
+  const newCodes = page.getByRole('button', { name: 'Generate new recovery codes' });
+  await expect(newCodes).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Set up a different authenticator app' })).toBeHidden();
+
+  await page.getByRole('link', { name: 'Enter your password' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: "Confirm it's you" })).toBeVisible();
+  await page.getByLabel('Password').fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+
+  // Back on the page, with the change to be made.
+  await newCodes.click();
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
+  noErrors();
+});
+
 test('tabs of one session lock and unlock together', async ({ page, context, request }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
