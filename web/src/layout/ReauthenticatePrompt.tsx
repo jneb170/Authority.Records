@@ -72,10 +72,10 @@ function Question({ question, mayBeDemo, onCancel }: { question: number; mayBeDe
       demo={demo}
       explain={(withCode) =>
         demo
-          ? 'This is an administrator’s change, and a few minutes have passed since you started. Choose Continue to make it.'
+          ? 'This is an administrator’s change. Choose Continue to make it.'
           : withCode
             ? 'Enter your password and the code from your authenticator app, or a recovery code, to make this change.'
-            : 'Enter your password again to make this change. Administrator changes ask for it when you have not given it in the last few minutes.'
+            : 'Enter your password again to make this change. Administrator changes ask for it after a few minutes, or each time where your agency has chosen that.'
       }
       refusedTitle="Not confirmed"
       failedAction="Could not confirm your password"
