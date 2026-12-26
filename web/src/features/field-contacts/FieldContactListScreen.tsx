@@ -1,6 +1,6 @@
 // The field contact list (Documents/specs/1.17-field-interviews.md, "PR 8a: the stop screens"): newest first, the
-// server's only order. A row names one person, the first on the contact, and never says there are others (D9). "Waiting for a
-// review" is how a reviewer finds what to review until the queue has its own screen (PR 8b).
+// server's only order. A row names one person, the first on the contact, and never says there are others (D9). Finding a
+// contact by a person, a plate or a place is another screen (FieldContactSearchScreen).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -9,88 +9,30 @@ import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { DataTable, type DataColumn } from '../../components/DataTable';
+import { DataTable } from '../../components/DataTable';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { StatusBadge } from '../../components/StatusBadge';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { useRecordList, type Everything } from '../../lists/listSettings';
 import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
+  exportContactList,
   fieldContactListQuery,
   fieldContactOptionsQuery,
   type FieldContactKind,
-  type FieldContactListItem,
   type FieldContactListParams,
   type FieldContactOptions,
   type FieldContactStatus,
 } from './api';
-import { kindLabel, kinds, roleLabel, standing } from './labels';
+import { contactColumns } from './contactColumns';
+import { ContactPages } from './ContactPages';
+import { kinds } from './labels';
 import { toSearch } from './listSearch';
 import styles from './field-contacts.module.css';
-
-/** The one person a row names, by what they were to the contact. */
-function RowPerson({
-  person,
-  options,
-}: {
-  person: FieldContactListItem['person'];
-  options: FieldContactOptions | undefined;
-}) {
-  if (!person) return <span className={styles.muted}>Vehicle only</span>;
-  return (
-    <>
-      {person.name ?? 'Unidentified'} <span className={styles.muted}>{roleLabel(options, person.role)}</span>
-    </>
-  );
-}
-
-export function contactColumns(
-  options: FieldContactOptions | undefined,
-  when: (at: string) => string,
-): DataColumn<FieldContactListItem>[] {
-  return [
-    {
-      id: 'recordNumber',
-      header: 'Record #',
-      width: 6,
-      isRowHeader: true,
-      phone: 'title',
-      cell: (c) => <span className={styles.mono}>{c.recordNumber}</span>,
-    },
-    { id: 'when', header: 'When', width: 11.5, cell: (c) => when(c.contactedAt) },
-    { id: 'kind', header: 'Kind', width: 9, cell: (c) => kindLabel(c.kind) },
-    {
-      id: 'reason',
-      header: 'Reason',
-      width: 9,
-      cell: (c) => c.reason ?? <span className={styles.muted}>Not given</span>,
-    },
-    { id: 'person', header: 'Person', width: 11, cell: (c) => <RowPerson person={c.person} options={options} /> },
-    {
-      id: 'place',
-      header: 'Place',
-      width: 10,
-      cell: (c) => c.place ?? <span className={styles.muted}>Not shown</span>,
-    },
-    {
-      id: 'officer',
-      header: 'Officer',
-      width: 8,
-      cell: (c) => c.officer ?? <span className={styles.muted}>Not named</span>,
-    },
-    {
-      id: 'status',
-      header: 'Status',
-      width: 8,
-      phone: 'badge',
-      cell: (c) => <StatusBadge status={standing(c)} />,
-    },
-  ];
-}
 
 export function FieldContactListScreen({ params }: { params: FieldContactListParams }) {
   const navigate = useNavigate({ from: '/field-contacts' });
@@ -133,15 +75,24 @@ export function FieldContactListScreen({ params }: { params: FieldContactListPar
         title="Field contacts"
         meta={total !== undefined ? `${total.toLocaleString()} contacts` : 'Stops, detentions and other contacts'}
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/field-contacts/new">
-              <Plus aria-hidden="true" />
-              New contact
-              {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.fieldContactRead}
+              exportList={exportContactList(params, user.userId)}
+              fallbackName="field-contacts.csv"
+            />
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/field-contacts/new">
+                <Plus aria-hidden="true" />
+                New contact
+                {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
+      <ContactPages />
       {optionsError && <ProblemMessage error={optionsError} action="Could not load the filters' lists" />}
       <Filters
         key={formKey}

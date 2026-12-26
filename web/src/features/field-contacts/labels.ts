@@ -53,3 +53,13 @@ export function personText(p: Person): string {
   if (p.snapshot) return p.snapshot.displayName;
   return p.nameHidden ? 'A person whose name record you may not see' : 'Unidentified';
 }
+
+export const contactsText = (count: number) =>
+  `${count.toLocaleString()} field ${count === 1 ? 'contact' : 'contacts'}`;
+
+/** Their numbers in a sentence: the first ten, and how many more. */
+export function numbersText(contacts: readonly { recordNumber: number }[]): string {
+  const shown = contacts.slice(0, 10).map((c) => `#${c.recordNumber}`);
+  const left = contacts.length - shown.length;
+  return `${shown.join(', ')}${left > 0 ? ` and ${left} more` : ''}`;
+}
