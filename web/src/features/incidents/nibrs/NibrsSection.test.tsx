@@ -192,6 +192,8 @@ async function saveSaid(message: string) {
 async function editAssault() {
   await userEvent.click(await screen.findByRole('button', { name: /Edit 13A Aggravated Assault/ }));
   const editor = screen.getByRole('region', { name: /13A Aggravated Assault/ });
+  // The editor takes the focus a frame after it opens; a list opened before that would close as it moves.
+  await waitFor(() => expect(editor).toContainElement(document.activeElement as HTMLElement));
   await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
   await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
   return editor;
@@ -484,11 +486,12 @@ describe('editing', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Not answered', 'None', 'Unknown']);
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
     expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null);
-    expect(await screen.findByText('Property involved in 220 Burglary/Breaking & Entering: None.')).toBeInTheDocument();
+    await saveSaid('Property involved in 220 Burglary/Breaking & Entering: None.');
 
     // The offense's own save never sends the answer (D16).
     await userEvent.click(screen.getByRole('button', { name: /Edit 220 Burglary/ }));
     const editor = screen.getByRole('region', { name: /220 Burglary/ });
+    await waitFor(() => expect(editor).toContainElement(document.activeElement as HTMLElement));
     await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
