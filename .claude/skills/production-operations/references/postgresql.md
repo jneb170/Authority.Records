@@ -60,7 +60,7 @@ each database with `EnsureCreated` while the PostgreSQL migration set is empty, 
 the model (types and indexes are not compared). `Modules.Records.UI.Tests/Postgres` starts the real host there in
 Production with the demo seeded and sweeps every list and search query; `scripts/run-local-demo.sh --postgres` runs
 it locally, and the `PostgreSQL smoke` job (in `a11y.yml`) crawls every page on it and fails on a flagged page
-(`SMOKE_STRICT=1`) or on any `fail:` or `crit:` line in the app's log. The charge search lower-cases both sides. A service that
+(`SMOKE_STRICT=1`), on a failing deploy visitor check (`check-deploy.js`), or on any `fail:` or `crit:` line in the app's log. The charge search lower-cases both sides. A service that
 lives as long as a Blazor circuit takes a context per call from `IApplicationDbContextFactory`: on PostgreSQL two calls
 sharing one context throw (`Documents/architecture/infrastructure.md`).
 
@@ -75,8 +75,8 @@ take an accounts context per call (`AccountsContextLease`), since the home page'
 validators that read the database a context per validation. `Modules.Records.UI.Tests/Architecture/ScopedContextHolderTests`
 reads the host's registrations and fails when a service keeps a context its scope's concurrent requests would share,
 without needing PostgreSQL. The `PostgreSQL smoke` job (in `a11y.yml`) runs in the nightly run, on a push to master
-that master-skip.py does not skip, and on a ready pull request only when it changes something outside `web/`,
-`Documents/`, `.claude/` and Markdown files.
+that master-skip.py does not skip, and on a ready pull request that changes anything but docs and assistant
+configuration.
 
 **PR 6, the cutover.** The PostgreSQL migration sets exist (`Persistence/Migrations/Postgres`,
 `…/Auth/Postgres`, from `InitialPostgres` and `InitialPostgresAuth`), and the SQLite and SQL Server sets are deleted.

@@ -55,10 +55,6 @@ DOCS_RE = re.compile(
 OTHER_WORKFLOWS_RE = re.compile(
     r"^\.github/workflows/(a11y|demo-check|demo-reset|deploy-script|nightly)\.yml$"
 )
-SMOKE_SKIP_RE = re.compile(
-    r"^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
-    r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
-)
 # With the host's files that the front end's tests read (web/src/layout/hostFrame.test.tsx, theme/classicTheme.test.ts).
 FRONT_END_RE = re.compile(
     r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$"
@@ -87,8 +83,7 @@ def needed_checks(changed: list[str]) -> set[str]:
     if any(FRONT_END_RE.match(f) for f in non_docs):
         needed.add("Front end")
     needed.add("Accessibility crawl")
-    if any(not SMOKE_SKIP_RE.search(f) for f in changed):
-        needed.add("PostgreSQL smoke")
+    needed.add("PostgreSQL smoke")
     return needed
 
 
