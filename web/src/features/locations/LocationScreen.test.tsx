@@ -97,6 +97,11 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve({}),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  premiseNotesQuery: (id: string) => ({
+    queryKey: ['locations', 'notes', id],
+    queryFn: () => Promise.resolve({ locationId: id, recordNumber: 5000, notes: [], shared: [] }),
+  }),
+  locationAreasQuery: (id: string) => ({ queryKey: ['locations', 'areas', id], queryFn: () => Promise.resolve([]) }),
   premiseTypesQuery: { queryKey: ['nibrs-code-lists'], queryFn: () => Promise.reject(new Error('refused')) },
   locationMatchesQuery: (request: unknown) => ({
     queryKey: ['locations', 'matches', request],

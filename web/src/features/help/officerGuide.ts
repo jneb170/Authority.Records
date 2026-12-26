@@ -61,7 +61,7 @@ export const officerGuide: Guide = {
       notes: [
         'The top of the report shows who, what, when and where. Below it, the report lists what it still needs. Choose an item to go to it.',
         'Parts with nothing in them yet are gathered under **Not on this report**. Choose the button there to add to one.',
-        'If the address is not in the **Location** list, choose **New location from** (followed by what you typed) and choose **Create location**. If the form then lists places that may be the same, choose **Use this one** only if it is this address. Otherwise choose **Create anyway**.',
+        'If the address is not in the **Location** list, choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is this address. If you are asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
         'Your agency may have drafts started for you from dispatch calls that need a report. Look under **My drafts** on **Home** before you start one yourself.',
       ],
     },

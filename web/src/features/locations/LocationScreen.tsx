@@ -48,9 +48,11 @@ import {
 } from './api';
 import { cityLine, streetLine, unitText } from './address';
 import { setDeletedNotice, takeCreatedNotice } from './notices';
+import { HazardNotes } from './HazardNotes';
 import { LocationFields } from './LocationFields';
 import { LocationDuplicateReview, LocationMatches, locationDuplicates } from './LocationMatches';
 import { OrganizationsHere } from './OrganizationsHere';
+import { PlaceFacts, VerifiedMark, isVerified } from './PlaceFacts';
 import {
   locationFormSchemaFor,
   locationLabels,
@@ -68,7 +70,7 @@ import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 const formId = 'location';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function LocationScreen({ id }: { id: string }) {
+export function LocationScreen({ id, showPastNotes = false }: { id: string; showPastNotes?: boolean }) {
   const { data: location, error } = useQuery({
     ...locationQuery(id),
     refetchOnWindowFocus: true,
@@ -80,7 +82,10 @@ export function LocationScreen({ id }: { id: string }) {
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
   // Once the location is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and
   // lose unsaved edits on a weak connection: it is shown above the form instead (LocationEditor).
-  if (location && settings) return <LocationEditor location={location} settings={settings} refreshError={error} />;
+  if (location && settings)
+    return (
+      <LocationEditor location={location} settings={settings} refreshError={error} showPastNotes={showPastNotes} />
+    );
   // A location in another jurisdiction, deleted, or never there is a 404 (GetLocationByIdQuery answers null).
   if (!uuid.test(id) || notFound) return <LocationNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the location" />;
@@ -92,10 +97,12 @@ function LocationEditor({
   location,
   settings,
   refreshError,
+  showPastNotes,
 }: {
   location: Location;
   settings: AgencySettings;
   refreshError: unknown;
+  showPastNotes: boolean;
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -374,6 +381,7 @@ function LocationEditor({
             {location.kind !== 'Address' && <span>{kindLabel(location.kind)}</span>}
             <span>{[unitText(location), cityLine(location, stateCode)].filter(Boolean).join(' · ')}</span>
             {location.commonPlaceName && location.commonPlaceName !== title && <span>{location.commonPlaceName}</span>}
+            {isVerified(location) && <VerifiedMark />}
             {location.isLocked && <LockBadge isYou={location.lockedByUserId === user.userId} holder={holderName} />}
           </>
         }
@@ -440,6 +448,23 @@ function LocationEditor({
           only, for you to copy; the newest version replaces them.
         </StatusMessage>
       )}
+
+      {/* Keyed: this editor is not remounted for another location, and neither an open note nor what Verify said may follow to it. */}
+      <HazardNotes
+        key={location.id}
+        locationId={location.id}
+        settings={settings}
+        canWrite={canEdit}
+        startsWithPast={showPastNotes}
+      />
+      <PlaceFacts
+        key={`facts-${location.id}`}
+        location={location}
+        settings={settings}
+        userId={user.userId}
+        // Not beside an edit: what is confirmed is the record as it was read, and a save that moves the place takes it back.
+        canVerify={canModify && !editing && !heldByOther && !unsaved}
+      />
 
       <LockBanner
         form={formId}

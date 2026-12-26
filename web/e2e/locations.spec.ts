@@ -180,6 +180,7 @@ test('releasing with unsaved changes asks first, and Cancel keeps them', async (
   await openLocations(page);
   await openFreeLocation(page, 2);
   await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
   await openAbout(page);
   const place = page.getByRole('textbox', { name: 'Place name' });
   await place.fill('A change I have not saved');
@@ -367,5 +368,131 @@ test('deleting a location returns to the list, where Undo restores it', async ({
   await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
   await expect(page.getByText('Locked by you')).toHaveCount(0);
+  noErrors();
+});
+
+/** A location of this test's own, made over the API. */
+async function newLocation(page: Page, over: Record<string, unknown> = {}) {
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const street = `Heron ${Date.now() % 1000000}`;
+  const created = await page.request.post('/api/v1/locations', {
+    headers: { [token.headerName]: token.requestToken },
+    data: { streetNumber: '1420', streetAddress: street, city: 'Plano', ...over },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  return { street: String(over.streetAddress ?? street), id: ((await created.json()) as { id: string }).id };
+}
+
+test('a hazard note is written, changed and removed, and stays among the past notes', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { id } = await newLocation(page);
+  await page.goto(`/app/locations/${id}`);
+  const notes = page.getByRole('region', { name: 'Hazard notes' });
+  await expect(notes).toContainText('None on this place.');
+
+  await notes.getByRole('button', { name: 'Add a hazard note' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a hazard note' });
+  await dialog.getByRole('button', { name: /Kind of hazard/ }).click();
+  await page.getByRole('option', { name: /dog/i }).click();
+  await dialog.getByRole('textbox', { name: /What to know/ }).fill('Large dog loose in the back yard.');
+  await dialog.getByRole('button', { name: 'Add note' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(notes).toContainText('Large dog loose in the back yard.');
+  // Not due: nothing asks whether it still holds.
+  await expect(notes.getByRole('button', { name: /^Still true/ })).toHaveCount(0);
+
+  await notes.getByRole('button', { name: /^Change the/ }).click();
+  const change = page.getByRole('dialog', { name: /^Change the/ });
+  await change.getByRole('textbox', { name: /What to know/ }).fill('Large dog, now chained.');
+  await change.getByRole('button', { name: /^Save/ }).click();
+  await expect(notes).toContainText('Large dog, now chained.');
+
+  await notes.getByRole('button', { name: /^Remove the/ }).click();
+  const remove = page.getByRole('dialog', { name: /^Remove the/ });
+  await remove.getByRole('textbox').fill('Dog moved out.');
+  await remove.getByRole('button', { name: 'Remove note' }).click();
+  await expect(notes).not.toContainText('Large dog, now chained.');
+  await notes.getByRole('button', { name: 'Show past notes' }).click();
+  await expect(notes).toContainText('Dog moved out.');
+  noErrors();
+});
+
+test('a location is verified without opening it for editing, and changing where it is takes that back', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { id } = await newLocation(page);
+  await page.goto(`/app/locations/${id}`);
+  await expect(page.getByText('Not verified')).toBeVisible();
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Verify again' })).toBeVisible();
+  // The lock it took is let go.
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await expect(page.getByText('Locked by you')).toHaveCount(0);
+  await expect(page.getByText('Not verified')).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Verify/ })).toHaveCount(0);
+  await page.getByRole('textbox', { name: /Street #/ }).fill('1422');
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('Not verified')).toBeVisible();
+  noErrors();
+});
+
+test('the review queue says why a location is there, and a verified one leaves it', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // Two streets typed as one: listed whether or not a report uses it.
+  const { street } = await newLocation(page, {
+    streetNumber: null,
+    streetAddress: `Heron ${Date.now() % 1000000} & K Ave`,
+  });
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Location review' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Location review' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Address or point' }).click();
+  await expect(page).toHaveURL(/show=address/);
+  const row = page.getByRole('row').filter({ hasText: street });
+  await expect(row).toContainText('May be two streets typed as one');
+  await row.getByRole('button', { name: /^Verify/ }).click();
+  await expect(page.getByText(`${street} verified.`)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  noErrors();
+});
+
+test('the list narrows to an area by its address and to a point by what is typed, nearest first', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // A spot of this run's own, far from every seeded one.
+  const latitude = 31 + (Date.now() % 100000) / 100000;
+  const { street } = await newLocation(page, { latitude, longitude: -99.61, coordinateSource: 'Typed' });
+  await openLocations(page);
+  await page.getByRole('button', { name: 'More filters' }).click();
+  await page.getByRole('textbox', { name: 'Near a point' }).fill(`${latitude}, -99.61`);
+  await page.getByRole('button', { name: 'Search' }).click();
+  const rows = page.locator('[role="row"][data-href]');
+  await expect(rows.first()).toContainText(street);
+  // A point is somebody's place: typed, so never in the address bar (#342).
+  await expect(page).not.toHaveURL(/99\.61/);
+
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await page
+    .getByRole('button', { name: /^Area/ })
+    .or(page.getByRole('button', { name: /Area$/ }))
+    .first()
+    .click();
+  await page.getByRole('option', { name: /^Beat/ }).first().click();
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page).toHaveURL(/layer=.*area=/);
+  await expect(rows.first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Beat .*Area|Area.*Beat/ })).toBeVisible();
   noErrors();
 });

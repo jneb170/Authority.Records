@@ -1,8 +1,9 @@
 // The Master Location Index over /api/v1/locations (Modules.Records.UI/Api/LocationApiEndpoints.cs) and the
 // picklists its form reads. One query-key factory, so every mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { pastedPair } from './sections/point';
 
 export type Location = components['schemas']['LocationDto'];
 export type LocationsPage = components['schemas']['PagedResultOfLocationDto'];
@@ -11,6 +12,14 @@ export type UpdateLocationRequest = components['schemas']['UpdateLocationRequest
 export type FindLocationMatchesRequest = components['schemas']['FindLocationMatchesQuery'];
 export type LocationMatch = components['schemas']['LocationMatchDto'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
+export type LocationArea = components['schemas']['LocationAreaDto'];
+export type AreaLayer = components['schemas']['AreaLayerDto'];
+export type PremiseNotes = components['schemas']['PremiseNotesDto'];
+export type PremiseNote = components['schemas']['PremiseNoteDto'];
+export type SharedPremiseNote = components['schemas']['SharedPremiseNoteDto'];
+export type WritePremiseNoteRequest = components['schemas']['WritePremiseNoteRequest'];
+export type ReviewQueuePage = components['schemas']['PagedResultOfLocationReviewQueueItemDto'];
+export type ReviewQueueItem = components['schemas']['LocationReviewQueueItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
 export interface LocationListParams {
@@ -18,7 +27,19 @@ export interface LocationListParams {
   city?: string | undefined;
   state?: string | undefined;
   zip?: string | undefined;
+  /** Any of a place's names. */
   place?: string | undefined;
+  kind?: string | undefined;
+  /** One of the agency's area layers, and the code of an area of it: "11" of its beats. */
+  layer?: string | undefined;
+  area?: string | undefined;
+  /** The block: the lowest and highest street number. */
+  from?: number | undefined;
+  to?: number | undefined;
+  cross?: string | undefined;
+  /** "33.0198, -96.6989", and how far from it, in meters. */
+  near?: string | undefined;
+  within?: number | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -32,6 +53,8 @@ export const LocationSort = {
   city: 'city',
   zip: 'zip',
   place: 'place',
+  /** From the point of the distance filter, nearest first: no column of its own. */
+  distance: 'distance',
 } as const;
 
 /** The picklists the location form uses (PicklistTypes.cs). */
@@ -40,6 +63,7 @@ export const LocationPicklists = {
   streetType: 'StreetType',
   state: 'State',
   country: 'Country',
+  premiseHazard: 'PremiseHazard',
 } as const;
 
 export const locationKeys = {
@@ -50,6 +74,10 @@ export const locationKeys = {
   matches: (request: FindLocationMatchesRequest | undefined) => ['locations', 'matches', request ?? null] as const,
   // Shared with the incident editor's location line (features/incidents/api.ts), so a save here refreshes it there.
   detail: (id: string) => ['locations', 'detail', id] as const,
+  areas: (id: string) => ['locations', 'areas', id] as const,
+  notes: (id: string) => ['locations', 'notes', id] as const,
+  reviewQueues: ['locations', 'review-queue'] as const,
+  reviewQueue: (params: ReviewQueueParams) => ['locations', 'review-queue', params] as const,
 };
 
 /**
@@ -65,20 +93,38 @@ export const refreshLocations = async (queryClient: QueryClient) => {
   });
 };
 
+/** The filters as the search and the export take them, in the body only: an address never travels in a URL (#342). */
+const filterBody = (params: LocationListParams) => {
+  const point = params.within ? pastedPair(params.near) : null;
+  return {
+    addressContains: params.q || undefined,
+    city: params.city || undefined,
+    stateId: params.state || undefined,
+    zip: params.zip || undefined,
+    placeName: params.place || undefined,
+    kind: params.kind || undefined,
+    // The one says nothing without the other: beat 11 and district 11 are two places.
+    ...(params.layer && params.area ? { areaLayerId: params.layer, areaCode: params.area } : {}),
+    streetNumberFrom: params.from,
+    streetNumberTo: params.to,
+    crossStreetContains: params.cross || undefined,
+    ...(point && {
+      nearLatitude: Number(point.latitude),
+      nearLongitude: Number(point.longitude),
+      radiusMeters: params.within,
+    }),
+  };
+};
+
 export const locationListQuery = (params: LocationListParams) =>
   queryOptions({
     queryKey: locationKeys.list(params),
     queryFn: ({ signal }) =>
       unwrap(() =>
-        // POST /locations/search: the GET's filters in a body, so an address never travels in a URL (#342).
         api.POST('/api/v1/locations/search', {
           signal,
           body: {
-            addressContains: params.q || undefined,
-            city: params.city || undefined,
-            stateId: params.state || undefined,
-            zip: params.zip || undefined,
-            commonPlaceName: params.place || undefined,
+            ...filterBody(params),
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -185,6 +231,126 @@ export const deleteLocation = (id: string) =>
 export const restoreLocation = (id: string) =>
   unwrap(() => api.POST('/api/v1/locations/{id}/restore', { params: { path: { id } } }));
 
+/**
+ * Says that the location was checked and is right as recorded (D8), at the version that was read. It takes the record's lock for it and
+ * lets it go, unless this user holds it already, in another tab. The server is asked for that: a list read minutes ago does not know.
+ */
+export const verifyLocation = async (location: Location, userId: string) => {
+  const lock = locationLockRoutes(location.id);
+  const now = await unwrap(() => api.GET('/api/v1/locations/{id}/lock', { params: { path: { id: location.id } } }));
+  const isHeld = now.isLocked && now.lockedBy?.userId === userId;
+  await lock.acquire();
+  try {
+    const verified: unknown = await unwrap(() =>
+      api.POST('/api/v1/locations/{id}/verify', {
+        params: { path: { id: location.id } },
+        body: { expectedVersion: location.version ?? null },
+      }),
+    );
+    return isLocation(verified) ? verified : undefined;
+  } finally {
+    // A lock that could not be let go lapses by itself: the verification stands.
+    if (!isHeld) await lock.release().catch(() => undefined);
+  }
+};
+
+/** The agency's own areas the location is in today, one for each layer in force (location.read). */
+export const locationAreasQuery = (id: string) =>
+  queryOptions({
+    queryKey: locationKeys.areas(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/locations/{id}/areas', { signal, params: { path: { id } } })),
+  });
+
+/** The agency's area layers, for the list's filter: those with boundaries in force. */
+export const areaLayersQuery = queryOptions({
+  queryKey: ['area-layers'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/area-layers', { signal })),
+  staleTime: 10 * 60_000,
+  select: (layers) => layers.filter((l) => l.inForceVersionId),
+});
+
+/** The areas of a layer as they are in force, by code. */
+export const layerAreasQuery = (layer: AreaLayer | undefined) => {
+  const versionId = layer?.inForceVersionId;
+  return queryOptions({
+    queryKey: ['area-layers', layer?.id, 'areas', versionId] as const,
+    queryFn:
+      layer && versionId
+        ? ({ signal }) =>
+            unwrap(() =>
+              api.GET('/api/v1/area-layers/{id}/versions/{versionId}/areas', {
+                signal,
+                params: { path: { id: layer.id, versionId } },
+              }),
+            )
+        : skipToken,
+    staleTime: 10 * 60_000,
+  });
+};
+
+/**
+ * The hazard notes on the place: the agency's own, and what other agencies share. `includePast` adds the agency's own that are out of
+ * view, lapsed or removed, and needs location.write.
+ */
+export const premiseNotesQuery = (id: string, includePast: boolean) =>
+  queryOptions({
+    queryKey: [...locationKeys.notes(id), includePast] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/locations/{id}/premise-notes', {
+          signal,
+          params: { path: { id }, query: includePast ? { includePast } : {} },
+        }),
+      ),
+  });
+
+export const writePremiseNote = (id: string, body: WritePremiseNoteRequest) =>
+  unwrap(() => api.POST('/api/v1/locations/{id}/premise-notes', { params: { path: { id } }, body }));
+
+/** A change, or a review when the note goes back as it was shown: one route for both. */
+export const reviewPremiseNote = (
+  id: string,
+  note: PremiseNote,
+  change: { categoryCode: string; remarks?: string | null } = note,
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/locations/{id}/premise-notes/{noteId}', {
+      params: { path: { id, noteId: note.id } },
+      body: { categoryCode: change.categoryCode, remarks: change.remarks ?? null, expectedVersion: note.version },
+    }),
+  );
+
+export const removePremiseNote = (id: string, note: PremiseNote, reason: string) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/locations/{id}/premise-notes/{noteId}', {
+      params: { path: { id, noteId: note.id } },
+      body: { reason, expectedVersion: note.version },
+    }),
+  );
+
+export interface ReviewQueueParams {
+  /** The reasons asked for; every one when there is none. */
+  reasons?: readonly string[] | undefined;
+  page: number;
+  size: number;
+}
+
+/** The locations to look at (location.write). Each read goes over the whole index and is a row of the audit log: not on every focus. */
+export const reviewQueueQuery = (params: ReviewQueueParams) =>
+  queryOptions({
+    queryKey: locationKeys.reviewQueue(params),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.POST('/api/v1/locations/review-queue', {
+          signal,
+          body: { reasons: params.reasons ? [...params.reasons] : null, page: params.page, pageSize: params.size },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+  });
+
 const sortedIds = (ids: readonly (string | null | undefined)[]) =>
   [...new Set(ids.filter((id): id is string => Boolean(id)))].sort();
 
@@ -225,11 +391,7 @@ export { mapSettingsQuery } from '../../maps/mapSettings';
 export const exportLocationList = (params: LocationListParams) => () =>
   api.POST('/api/v1/locations/export', {
     body: {
-      addressContains: params.q || undefined,
-      city: params.city || undefined,
-      stateId: params.state || undefined,
-      zip: params.zip || undefined,
-      commonPlaceName: params.place || undefined,
+      ...filterBody(params),
       sort: params.sort,
       descending: params.desc,
     },
