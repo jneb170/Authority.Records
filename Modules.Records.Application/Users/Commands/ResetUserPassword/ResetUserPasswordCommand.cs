@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Users.Commands.ResetUserPassword;
 /// of their current password, so they change it on their password page (<see cref="OwnPasswordResetRefusedException"/>).
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record ResetUserPasswordCommand(Guid UserId) : IRequest<TemporaryPasswordIssued>;
 

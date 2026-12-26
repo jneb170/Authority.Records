@@ -40,7 +40,16 @@ const strengths = ['Conflict', 'Supporting', 'Moderate', 'Strong', 'Very strong'
 /** How many are shown before "Show all": the likeliest come first. */
 const shownFirst = 3;
 
-export function LocationMatches({ request }: { request: FindLocationMatchesRequest | undefined }) {
+/** Takes a location found here in place of a new one, where the form is a window over a report ("Use this one"). */
+type OnUse = ((locationId: string) => void) | undefined;
+
+export function LocationMatches({
+  request,
+  onUse,
+}: {
+  request: FindLocationMatchesRequest | undefined;
+  onUse?: OnUse;
+}) {
   const titleId = useId();
   const { data: matches, error, isPending } = useQuery(locationMatchesQuery(request));
   // Nothing to look for yet, or the check is refused (a role that may create but not read): no panel at all.
@@ -62,19 +71,29 @@ export function LocationMatches({ request }: { request: FindLocationMatchesReque
             : `${found === 1 ? '1 location looks' : `${found} locations look`} like this one. If it is the same place, use that one.`}
       </p>
       {/* Keyed: another place's matches start with the likeliest again. */}
-      {matches && found > 0 && <MatchList key={matches.map((m) => m.locationId).join()} matches={matches} />}
+      {matches && found > 0 && (
+        <MatchList key={matches.map((m) => m.locationId).join()} matches={matches} onUse={onUse} />
+      )}
     </section>
   );
 }
 
-function MatchList({ matches, showAll = false }: { matches: readonly LocationMatch[]; showAll?: boolean }) {
+function MatchList({
+  matches,
+  showAll = false,
+  onUse,
+}: {
+  matches: readonly LocationMatch[];
+  showAll?: boolean;
+  onUse?: OnUse;
+}) {
   const [all, setAll] = useState(showAll);
   const list = useRef<HTMLUListElement>(null);
   return (
     <>
       <ul ref={list} className={styles.matchList}>
         {(all ? matches : matches.slice(0, shownFirst)).map((m) => (
-          <MatchItem key={m.locationId} match={m} />
+          <MatchItem key={m.locationId} match={m} onUse={onUse} />
         ))}
       </ul>
       {!all && matches.length > shownFirst && (
@@ -94,7 +113,7 @@ function MatchList({ matches, showAll = false }: { matches: readonly LocationMat
 }
 
 /** One location: where it is, what it is called, what speaks for and against, and Restore for one that was deleted. */
-function MatchItem({ match }: { match: LocationMatch }) {
+function MatchItem({ match, onUse }: { match: LocationMatch; onUse?: OnUse }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const [restore, setRestore] = useState<'no' | 'sending' | 'done'>('no');
@@ -159,6 +178,12 @@ function MatchItem({ match }: { match: LocationMatch }) {
           </li>
         ))}
       </ul>
+      {onUse && !isDeleted && (
+        <Button variant="secondary" onPress={() => onUse(match.locationId)} aria-label={`Use this one: ${text}`}>
+          <Check aria-hidden="true" />
+          Use this one
+        </Button>
+      )}
       {isDeleted && (
         <div className={styles.matchDeleted}>
           <span>
@@ -177,7 +202,7 @@ function MatchItem({ match }: { match: LocationMatch }) {
       )}
       {restore === 'done' && (
         <p role="status" className={styles.matchMeta}>
-          Restored. Open it to use it in place of a new one.
+          {onUse ? 'Restored.' : 'Restored. Open it to use it in place of a new one.'}
         </p>
       )}
       {error !== undefined && <ProblemMessage error={error} action="Could not restore the location" />}
@@ -191,10 +216,11 @@ export interface LocationDuplicateReviewProps {
   mode: 'save' | 'create';
   isSending: boolean;
   onConfirm: (confirmedDifferentFrom: string[]) => void;
+  onUse?: OnUse;
 }
 
 /** What stopped the save. It takes focus when it appears, so a screen reader hears why nothing was saved. */
-export function LocationDuplicateReview({ matches, mode, isSending, onConfirm }: LocationDuplicateReviewProps) {
+export function LocationDuplicateReview({ matches, mode, isSending, onConfirm, onUse }: LocationDuplicateReviewProps) {
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const section = useRef<HTMLElement>(null);
@@ -223,7 +249,7 @@ export function LocationDuplicateReview({ matches, mode, isSending, onConfirm }:
         {matches.length === 1 ? 'a location' : `${matches.length} locations`} that may be this place.
       </p>
       {/* All of them: the tick says that each was looked at. */}
-      <MatchList key={listed} matches={matches} showAll />
+      <MatchList key={listed} matches={matches} showAll onUse={onUse} />
       <div className={styles.reviewConfirm}>
         <CheckboxField
           label={

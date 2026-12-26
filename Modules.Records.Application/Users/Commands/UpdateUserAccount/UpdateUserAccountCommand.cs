@@ -33,6 +33,7 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// the rule (the ruling of about 16:09, Q3), as a role given is.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record UpdateUserAccountCommand(
     Guid UserId,

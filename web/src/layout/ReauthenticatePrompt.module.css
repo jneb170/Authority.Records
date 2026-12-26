@@ -1,0 +1,6 @@
+/* "Confirm it's you" (ReauthenticatePrompt.tsx); its box is every dialog's (components/dialog.module.css). */
+.who {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}

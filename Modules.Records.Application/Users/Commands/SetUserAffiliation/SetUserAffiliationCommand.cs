@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Users.Commands.SetUserAffiliation;
 /// demo account marked while the demo runs. A person the caller does not manage, or who is not of the agency, is "User not found.".
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record SetUserAffiliationCommand(Guid UserId, UserAffiliation? Affiliation) : IRequest;
 

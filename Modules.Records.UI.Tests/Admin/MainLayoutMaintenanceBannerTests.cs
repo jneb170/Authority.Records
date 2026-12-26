@@ -18,6 +18,7 @@ using Modules.Records.UI.Services;
 using Modules.Records.UI.Shared;
 using Modules.Records.UI.Tests.Authorization;
 using Modules.Records.UI.Tests.Printing;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Admin;
 
@@ -103,6 +104,21 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         _context.AddAuthorization().SetNotAuthorized();
 
         Assert.Empty(RenderLayout().FindAll(".maintenance-banner"));
+    }
+
+    /// <summary>Roadmap 1.5 PR 7a (D18): on these pages as in the React app, for whoever could have it put right, and nobody else.</summary>
+    [Theory]
+    [InlineData(Permissions.AdminUsers, true)]
+    [InlineData(Permissions.ConfigRead, false)]
+    public void An_administrator_sees_that_the_sign_in_settings_are_below_the_policy(string policy, bool told)
+    {
+        _context.Services.Configure<SignInSecurityOptions>(o => o.RequireMfa = false);
+        _context.AddAuthorization().SetAuthorized("somebody").SetPolicies(policy);
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("page body", layout.Markup));
+        Assert.Equal(told, layout.FindAll(".sign-in-settings-banner").Count == 1);
     }
 
     [Fact]

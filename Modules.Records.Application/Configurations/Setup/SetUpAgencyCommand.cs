@@ -19,6 +19,7 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// never created are read by nothing.
 /// </remarks>
 [RequiresPermission(Permissions.AgencySetUp)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetUpAgencyCommand(
     string Name,

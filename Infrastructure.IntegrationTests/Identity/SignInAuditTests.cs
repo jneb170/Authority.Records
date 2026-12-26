@@ -246,7 +246,7 @@ public sealed class SignInAuditTests : IDisposable
         Assert.True((await PasswordSignInAsync("officer@example.com", Password)).RequiresTwoFactor);
         var wrong = Totp.Code(key) == "000000" ? "111111" : "000000";
         Assert.False((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(wrong, false, false))).Succeeded);
-        Assert.True((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
 
         var rows = _audit.Entries;
         Assert.Equal(
@@ -547,7 +547,7 @@ public sealed class SignInAuditTests : IDisposable
         var user = (await users.FindByEmailAsync(email))!;
         await users.ResetAuthenticatorKeyAsync(user);
         var key = (await users.GetAuthenticatorKeyAsync(user))!;
-        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Code(key)));
+        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Next(key)));
         await users.SetTwoFactorEnabledAsync(user, true);
         return key;
     }

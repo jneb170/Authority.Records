@@ -17,6 +17,7 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 /// <param name="ConfirmRestrictedAccess">Confirms the restricted access switching on gives back (roadmap 1.3R, R10); without it
 /// such a change is refused (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyModuleCommand(
     string ModuleKey, bool Enabled, long ExpectedVersion, bool ConfirmRestrictedAccess = false) : IRequest<long>;

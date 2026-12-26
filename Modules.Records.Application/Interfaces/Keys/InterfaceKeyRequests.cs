@@ -67,6 +67,7 @@ public sealed record GetInterfaceKeysQuery(Guid ConnectionId) : IRequest<Interfa
 
 /// <summary>Makes a connection's key for one mode, where it has none that works.</summary>
 [RequiresPermission(Permissions.InterfaceKeys)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record MakeInterfaceKeyCommand(Guid ConnectionId, InterfaceKeyMode Mode, IReadOnlyList<string>? Networks = null)
     : IRequest<InterfaceKeyMadeDto>;
@@ -76,12 +77,14 @@ public sealed record MakeInterfaceKeyCommand(Guid ConnectionId, InterfaceKeyMode
 /// <paramref name="Networks"/> left out keeps the old key's ranges; an empty list drops them.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceKeys)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReplaceInterfaceKeyCommand(Guid ConnectionId, Guid KeyId, IReadOnlyList<string>? Networks = null)
     : IRequest<InterfaceKeyMadeDto>;
 
 /// <summary>Stops a key at once. Answers it as it now stands.</summary>
 [RequiresPermission(Permissions.InterfaceKeys)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record RevokeInterfaceKeyCommand(Guid ConnectionId, Guid KeyId) : IRequest<InterfaceKeyDto>;
 

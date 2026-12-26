@@ -1,6 +1,7 @@
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -14,4 +15,10 @@ namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfigura
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyConfigurationCommand(
-    string Key, string Value, bool? Locked = null, bool ConfirmRestrictedAccess = false) : IRequest<Guid>;
+    string Key, string Value, bool? Locked = null, bool ConfirmRestrictedAccess = false) : IRequest<Guid>, ISometimesPrivileged
+{
+    // Roadmap 1.5 PR 7b, D19. A key that is no setting, or one this command never writes, is refused whatever the password.
+    bool ISometimesPrivileged.IsPrivileged => PrivilegedSettings.IsForAgency(Key);
+
+    string? ISometimesPrivileged.HandlerAlsoRequires => SettingsCatalog.Find(Key)?.Permission;
+}

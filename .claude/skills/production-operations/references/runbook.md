@@ -624,6 +624,10 @@ older version leaves alone. (Tried on the demo's data on 25 December 2026, the v
 | Antiforgery or cookie decryption errors for all users after a redeploy | Data Protection keys volume missing or unreadable |
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
+| `Tries to sign in from … are refused for … seconds: too many wrong passwords or codes …`, or `Tries to unlock or confirm a password from …` (warning) | Sixty wrong tries in a minute from one address, or ten for one account from it: somebody guessing, or a program with an old password. It ends by itself within a minute of the last wrong try, so if the line comes back every minute find the machine that sends them and stop it, or block an outside address at the firewall; the audit log has one `SignInThrottled` row for each such address and minute, with how many tries were refused. Right passwords are never counted, but until the minute is over they are refused too: for that one account after ten, for everybody at that address after sixty. If the line goes on to say that an `X-Forwarded-For` was not read, the proxy in front is counted as one client: see "A proxy of your own" in `Documents/aws-deployment-guide.md` |
+| `Below the CJIS Security Policy: …` (warning) at startup | A sign-in setting in `app.env` is looser than the policy, or the demo is on: the line names the setting and says whether it is ignored. Administrators see a banner on every page of the app while any is set (the demo's own administrator, only for a setting other than the demo). Expected on the demo |
+| `Tries to … from … are refused for 2 seconds: … were being checked at the same moment` (warning) | More than sixty people behind one address, or ten for one account, pressed the button within the same moment. They are told to try again in 2 seconds, and nothing is wrong unless it keeps coming back: then the database or the audit trail answers slowly, or a program sends sign-ins without waiting for the answers |
+| `Sign-in tries come from more than … addresses within a minute …` (warning) | A distributed flood: addresses past that many are not counted. The account lockout still holds. Block the traffic at the host's firewall or in front of it |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
 | `Audit alert opened: …` (critical) | An audit alert opened (1.4 PR 5e): an audit row could not be written (`WriteFailed`), rows waited more than 15 minutes for the sealer (`SealerBehind`), a break (`Break`), an audit key that cannot be read (`KeyUnavailable`), or no completed verification in 48 hours (`VerifierOverdue`). It is in `auth.AuditAlerts` and stays open until acknowledged; see "Audit alerts" below |
@@ -984,6 +988,23 @@ password again and hands the new one over in person. Five wrong current password
 sign-in. The bootstrapped Super's configured password is temporary as well: if its 7 days pass before anyone signs in,
 start the app again with the same `Bootstrap__*` lines in `app.env`, which gives it 7 more days (the log says so), then
 sign in and set the Super's own.
+
+### The only administrator is locked out
+
+Five wrong passwords or codes in a row (recovery codes too since roadmap 1.5 PR 5a) lock an account until an administrator
+unlocks it on the Users page. Nobody can do that for an agency's only administrator, nor for the Super user: no Super page
+unlocks accounts. So give each agency a second administrator. Until then, once you are sure who is asking (call them back on a
+number you already had), unlock the account in the database:
+
+```sql
+-- docker compose exec -T db psql -U postgres authority_auth
+UPDATE auth."AspNetUsers" SET "LockoutEnd" = NULL, "AccessFailedCount" = 0
+WHERE "NormalizedEmail" = upper('admin@agency.example') RETURNING "Email";
+```
+
+It must return one row. The password and the second factor stay as they were. The statement writes no audit row, so record who
+asked, who ran it and when. A phone whose clock is wrong locks the account again: have its clock set automatically first, or
+use a recovery code.
 
 ## Suspected security incident
 

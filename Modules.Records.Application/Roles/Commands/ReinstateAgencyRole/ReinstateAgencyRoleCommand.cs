@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
 /// loaded; returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReinstateAgencyRoleCommand(
     [property: AuditKeep] string RoleName,

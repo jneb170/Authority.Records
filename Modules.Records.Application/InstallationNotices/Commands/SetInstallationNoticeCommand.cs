@@ -15,6 +15,7 @@ namespace Modules.Records.Application.InstallationNotices.Commands;
 /// says who asked and how it ended, and the account row of the save says what changed: a refused change leaves only the first.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetInstallationNoticeCommand(
     string Message,

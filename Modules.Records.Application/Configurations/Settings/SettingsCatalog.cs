@@ -2793,6 +2793,28 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.PrivilegedReauthenticationMinutes,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Password again for administrator changes (minutes)",
+            Description = "How long after giving their password an administrator may keep making changes to users, roles, units, agencies, " +
+                          "outside systems' keys, and sign-in and audit settings before they are asked for it again. 0 asks before every change. " +
+                          "Reading is never asked for. Someone who belongs to several agencies gets the shortest among them. " +
+                          "A change reaches sessions already open within a minute or two.",
+            Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinPrivilegedReauthenticationMinutes,
+            Maximum = ConfigurationKeys.MaxPrivilegedReauthenticationMinutes,
+            DefaultFor = _ => ConfigurationKeys.DefaultPrivilegedReauthenticationMinutes.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPrivilegedReauthenticationMinutes, ConfigurationKeys.MaxPrivilegedReauthenticationMinutes,
+                $"PrivilegedReauthenticationMinutes must be a whole number of minutes from {ConfigurationKeys.MinPrivilegedReauthenticationMinutes} " +
+                $"to {ConfigurationKeys.MaxPrivilegedReauthenticationMinutes}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-11: a user is authenticated again before a privileged function.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
+        new()
+        {
             Key = ConfigurationKeys.PasswordMinimumLength,
             Area = SettingAreas.SignInAndSessions,
             Title = "Minimum password length",
