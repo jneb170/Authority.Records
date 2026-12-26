@@ -3,7 +3,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
@@ -66,7 +65,8 @@ internal static class LastReports
     /// as the report copied them, which finds a duplicate of the victim's record too. An arrest or a citation
     /// hides whom the incidents it is linked to protect, but not its own arrestee or defendant: its screens keep their true name (the
     /// owner's rulings of 6 and 7 December 2026), and passing over one that Related records lists would tell that it is tied to a
-    /// protected victim. For a caller who may see the name, naming the report is recorded.
+    /// protected victim. Nor does a citation hide whom an incident sealed to the caller protects, for the same reason
+    /// (<see cref="ScreenPseudonyms.IncidentsLedToAsync"/>). For a caller who may see the name, naming the report is recorded.
     /// </para>
     /// </summary>
     /// <param name="printedName">The name as the record has it now (<see cref="ScreenSubstitution.PrintedName"/>).</param>
@@ -119,14 +119,14 @@ internal static class LastReports
             for (var skip = 0; ; skip += PageSize)
             {
                 var page = await readAsync(skip, PageSize);
-                var incidentsOf = await PrintPseudonyms.IncidentsOfLinksAsync(db, page.Select(r => (r.Type, r.Id)).ToList(), cancellationToken);
-                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)).Cast<Guid?>(), cancellationToken);
+                var incidentsOf = await ScreenPseudonyms.IncidentsLedToAsync(db, page.Select(r => (r.Type, r.Id)).ToList(), cancellationToken);
+                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)), cancellationToken);
                 if (screens.IsEmpty)
                     return page.Take(1).Select(Plain).ToList();
                 var copies = await CopiesAsync(page.Select(r => r.Id).ToList());
                 foreach (var report in page)
                 {
-                    var screen = screens.For(incidentsOf(report.Type, report.Id).Cast<Guid?>());
+                    var screen = screens.For(incidentsOf(report.Type, report.Id));
                     IReadOnlyList<(string? Name, DateTime? Born)> person = [(printedName, dateOfBirth), .. copies[report.Id]];
                     if (!person.Any(p => screen.PersonWithoutReveal(nameId, p.Name, p.Born) is { Hide: true }))
                         return [new Shown(report, screen, person)];

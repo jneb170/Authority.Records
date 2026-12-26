@@ -513,6 +513,11 @@ public sealed class LastReportTests : FieldContactHarness
         Assert.True(Recorded(pseudonym));
         AsReader();
         Assert.Equal(await SaidOfNobodyAsync(), JsonSerializer.Serialize(await OfNameAsync(victim)));
+
+        // Once the incident is sealed to them, nothing on the citation tells of it, and the citation left out here would.
+        await SealAsync(RestrictableRecordTypes.Incident, incident);
+        Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(22)), await NewestAsync(victim));
+        Assert.False(Recorded(pseudonym));
     }
 
     [Fact]
