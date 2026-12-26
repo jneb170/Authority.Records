@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// Builds a <see cref="FilingPacket"/> from the record as it is now: the case, the filing, the
-/// incident, the people on it, and the narratives and log entries being disclosed. Called when a
+/// incident, the people on it, the narratives and log entries being disclosed, and the files. Called when a
 /// case is filed or more is disclosed (the result is then stored), and for a draft's preview.
 /// </summary>
 public static class FilingPacketBuilder
@@ -46,6 +46,7 @@ public static class FilingPacketBuilder
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
+    /// <param name="onCase">Everything on the case now: its files are all listed, those an earlier disclosure sent too.</param>
     public static async Task<FilingPacket> BuildAsync(
         IApplicationDbContext db,
         ICaseAssigneeDirectory directory,
@@ -55,6 +56,7 @@ public static class FilingPacketBuilder
         CaseFiling filing,
         CaseFilingDisclosure? disclosure,
         CaseDisclosableSet items,
+        CaseDisclosableSet onCase,
         Guid actingUserId,
         DateTime nowUtc,
         CancellationToken cancellationToken)
@@ -167,6 +169,7 @@ public static class FilingPacketBuilder
             .Concat(filing.FiledByUserId is { } fb ? [fb] : [])
             .Concat(items.Narratives.Select(n => n.AuthorUserId))
             .Concat(items.Activities.SelectMany(a => new[] { a.Entry.PerformedByUserId, a.Entry.StruckByUserId ?? Guid.Empty }))
+            .Concat(onCase.Files.Select(f => f.File.CreatedBy))
             .Where(id => id != Guid.Empty)
             .Distinct();
         var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
@@ -235,6 +238,10 @@ public static class FilingPacketBuilder
         if (unanswered.Count > 0)
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
 
+        // An arrest's own files are not sent (roadmap 1.8, D26: the case's and its incident's), and the prosecutor is told there are some.
+        var arrestFiles = (await IncidentArrestFiles.ReadAsync(db, incident.Id, [filing.ArrestId], cancellationToken)).For(filing);
+        notices.AddRange(arrestFiles.Notices());
+
         var charges = filing.FiledCharges
             .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts,
                 FilingArrestLines.Describe(arrestLines.Where(l => l.ChargeId == c.ChargeId), arrestNumbers, state.State.ArrestTracking)))
@@ -282,14 +289,20 @@ public static class FilingPacketBuilder
                 ChangeNote(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
             .ToList();
 
+        var files = await FilingPacketFiles.IndexAsync(
+            db, caseRecord.AgencyId, filing, disclosure, items.Files, onCase.Files, UserName, Local, cancellationToken);
+
         var office = LabelOf(filing.ProsecutorOfficeId) ?? "Prosecutor";
         FilingPacketStatement? statement = null;
         if (disclosure is not null)
         {
             var officer = UserName(disclosure.CertifiedByUserId);
+            var heldThen = disclosure.IsSupplemental
+                ? await CaseDisclosableItems.HeldAtFilingAsync(db, caseRecord, items.Files, filing.FiledAtUtc, cancellationToken)
+                : [];
             var text = disclosure.IsSupplemental
-                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were discovered or acquired by {agencyName} after filing {filing.Number} of case {incident.IncidentNum}, and are being disclosed to the {office}."
-                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing.";
+                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, heldThen, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{arrestFiles.Except()}.";
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 
@@ -355,7 +368,11 @@ public static class FilingPacketBuilder
                 .Select(c => new FilingPacketChecklistItem(c.Label, CaseFilings.ChecklistAnswerLabel(c.Answer), c.Note))
                 .ToList(),
             statement,
-            notices);
+            notices)
+        {
+            Attachments = files,
+            ArrestFiles = arrestFiles.Arrests.Count == 0 ? null : arrestFiles.Arrests,
+        };
     }
 
     public static string FormatName(Name n)

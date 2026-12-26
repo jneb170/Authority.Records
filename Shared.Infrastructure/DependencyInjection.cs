@@ -348,6 +348,7 @@ public static class DependencyInjection
         services.AddSingleton<RecordFileStorePaths>();
         services.AddSingleton<IRecordFileStore, LocalRecordFileStore>();
         services.AddSingleton<IAttachmentUploadBuffer, LocalAttachmentUploadBuffer>();
+        services.AddSingleton<IOutputBuffer>(sp => new LocalOutputBuffer(sp.GetRequiredService<RecordFileStorePaths>()));
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
         services.AddHostedService<AttachmentIncomingCleanup>();
 

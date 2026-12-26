@@ -260,8 +260,9 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
 
         Holds(rest, "Filing 1", "CR-26-0413", "AR-26-CO1", "BURGLARY OF BUILDING", "30.02(c)(1)", "(counts: 1)", "Disclosures", "1 items", SolvabilityFactors.Label(SolvabilityFactors.WitnessExists));
         Assert.Contains("(1 of them the incident's)", Text([report.Sections[0]]));
-        // Of a filing, all but the two that say how a screen names a protected defendant (roadmap 1.27): the package is as recorded.
-        Assert.Equal((41, 14, 21, 15), (typeof(CaseFilingDto).GetProperties().Length, typeof(CaseDetailDto).GetProperties().Length,
+        // Of a filing, all but the two that say how a screen names a protected defendant (roadmap 1.27): the package is as recorded; and the two
+        // that tell its officer of files on the defendant's arrests (1.8, D26), which are those records' and not the filing's.
+        Assert.Equal((43, 14, 21, 15), (typeof(CaseFilingDto).GetProperties().Length, typeof(CaseDetailDto).GetProperties().Length,
             typeof(CaseTaskDto).GetProperties().Length, typeof(CaseActivityDto).GetProperties().Length));
     }
 

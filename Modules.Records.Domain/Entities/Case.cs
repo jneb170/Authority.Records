@@ -770,8 +770,8 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// Sends a draft filing to the prosecutor with its first disclosure: the narratives and activity
-    /// entries in <paramref name="items"/>, as they are now. <paramref name="certified"/> is the
+    /// Sends a draft filing to the prosecutor with its first disclosure: the narratives, activity
+    /// entries and files in <paramref name="items"/>, as they are now. <paramref name="certified"/> is the
     /// filing officer's statement that everything required to be disclosed has been (Texas CCP art.
     /// 2A.209). The case moves to "Pending: prosecution" unless it is already there.
     /// </summary>
