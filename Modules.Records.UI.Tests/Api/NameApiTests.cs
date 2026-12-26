@@ -503,6 +503,47 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/names")).StatusCode);
     }
 
+    /// <summary>
+    /// The newest report naming the person (roadmap 4.13): needs records.read as well as name.read, and a type the role does not read is
+    /// named as withheld. Which reports count is <c>LastReportTests</c>' (Infrastructure.IntegrationTests).
+    /// </summary>
+    [Fact]
+    public async Task TheLastReport_IsTheNewestTheReaderMayOpen_AndNeedsTheReportsPermission()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateNameAsync(officer, new { nameType = "Person", lastOrBusinessName = Unique("Last"), firstName = "Rhea" });
+        var path = $"/api/v1/names/{id}/last-report";
+
+        var none = await ApiRecords.JsonAsync(await officer.GetAsync(path));
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("lastReport").ValueKind);
+        Assert.Empty(none.GetProperty("withheldReportTypes").EnumerateArray());
+
+        var arrest = await ApiRecords.CreateArrestAsync(officer, id);
+        var response = await officer.GetAsync(path);
+        Assert.True(response.Headers.CacheControl?.NoStore, "Record responses must not be cached.");
+        var last = (await ApiRecords.JsonAsync(response)).GetProperty("lastReport");
+        Assert.Equal(("Arrest", arrest, "2026-11-20", false),
+            (last.GetProperty("reportType").GetString(), last.GetProperty("reportId").GetGuid(), last.GetProperty("date").GetString(), last.GetProperty("isVoided").GetBoolean()));
+
+        // Another agency reads the same name, and is told nothing of this agency's report, only which type its own role leaves out.
+        var other = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(other, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.CitationRead).ToArray());
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, other));
+        var seen = await ApiRecords.JsonAsync(await elsewhere.GetAsync(path));
+        Assert.Equal(JsonValueKind.Null, seen.GetProperty("lastReport").ValueKind);
+        Assert.Equal(["Citation"], seen.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+
+        var noReports = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noReports, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.RecordsRead).ToArray());
+        using var refused = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noReports));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await refused.GetAsync(path), HttpStatusCode.Forbidden)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.GetAsync($"/api/v1/names/{Guid.NewGuid()}/last-report"), HttpStatusCode.NotFound)));
+    }
+
     [Theory]
     [InlineData("pageSize=201", "PageSize")]
     [InlineData("page=0", "PageNumber")]

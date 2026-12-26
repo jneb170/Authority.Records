@@ -25,6 +25,7 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { reportLabel, withheldReportsText } from '../../components/reportWords';
 import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -43,7 +44,7 @@ import {
   type Vehicle,
   type VehicleMatchCandidate,
 } from './api';
-import { calendarDate, noticesText, reportLabel, todayIn, vehicleTitle, withheldReportsText } from './display';
+import { calendarDate, noticesText, todayIn, vehicleTitle } from './display';
 import './notice';
 import { VehicleFields } from './VehicleFields';
 import {
@@ -371,6 +372,8 @@ function VehicleEditor({
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   // The Status part's own read, by the same key: asked for once.
   const status = useQuery(vehicleStatusQuery(vehicle.id));
+  // The reports part's own read, in the same way. Its card needs no more than the vehicle's own permission.
+  const reports = useQuery(vehicleReportsQuery(vehicle.id));
   const notices = noticesText(vehicle.statusNotices ?? []);
   const vinNow = normalizeVin(watch('vin'));
   const checked = JSON.stringify(matchRequest(watch(), vehicle.id) ?? null);
@@ -395,7 +398,13 @@ function VehicleEditor({
         eyebrow="Vehicle"
         pin={{ recordType: 'Vehicle', recordId: vehicle.id }}
         title={`No. ${vehicle.recordNumber}`}
-        summary={vehicleSummary(vehicle, { status: sourceOf(status), when })}
+        summary={vehicleSummary(vehicle, {
+          status: sourceOf(status),
+          reports: sourceOf(reports),
+          canReadProperty: hasPermission(user, Permissions.propertyRead),
+          switchedOffModules: user.switchedOffModules?.map((m) => m.key),
+          when,
+        })}
         meta={
           <span className={styles.headerMeta}>
             <span className={styles.badge}>{vehicle.isIdentified ? 'Shared index' : 'Your agency only'}</span>

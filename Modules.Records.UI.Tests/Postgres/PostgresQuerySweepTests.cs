@@ -68,6 +68,7 @@ using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -1839,6 +1840,51 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Contains(await SendAsync(OfficerEmail, new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidents[1].Id)), i => i.Id == dated2020);
         await SendAsync(OfficerEmail, new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidents[1].Id));
         Assert.NotNull(await SendAsync(OfficerEmail, new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, incidents[1].RecordNumber)));
+    }
+
+    /// <summary>
+    /// When a person, a vehicle or an item was last on a report (roadmap 4.13): an incident sorts by when it occurred, else was reported, else
+    /// was entered, all instants, and an arrest and a citation by their wall clock, so no query puts the two kinds together. The person is then
+    /// a victim with a pseudonym, whose name on each report is read as the report copied it.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheLastReport_OfANameAVehicleAndAnItem_Runs_AlsoForAVictimWithAPseudonym()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var nameId = await CreateNameAsync(client, "Lastreportsweep");
+        var path = $"/api/v1/names/{nameId}/last-report";
+        Assert.Equal(JsonValueKind.Null, (await GetOkAsync(client, path)).GetProperty("lastReport").ValueKind);
+
+        var victim = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).Single(r => r.Value == "Victim").Id;
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Last report", reportedOn = "2025-03-02T03:30:00Z" }),
+            "incident for the last report", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var onReport = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, nameId, victim));
+        async Task<(string?, Guid, string?)> LastAsync()
+        {
+            var last = (await GetOkAsync(client, path)).GetProperty("lastReport");
+            return (last.GetProperty("reportType").GetString(), last.GetProperty("reportId").GetGuid(), last.GetProperty("date").GetString());
+        }
+        Assert.Equal(("Incident", incident, "2025-03-01"), await LastAsync());
+        await SendAsync(OfficerEmail, new RecordVictimPseudonymCommand(onReport, "S.W.", VictimPseudonyms.SexOffense, null, new DateOnly(2025, 4, 1)));
+        Assert.Equal(("Incident", incident, "2025-03-01"), await LastAsync());
+
+        var arrest = (await ReadOkAsync(await client.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2025-03-05T23:30:00" }),
+            "arrest for the last report", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(("Arrest", arrest, "2025-03-05"), await LastAsync());
+
+        // Every seeded vehicle and item: the newest report is told exactly when their page lists one.
+        foreach (var (route, lists) in new[] { ("vehicles", new[] { "involvements", "propertyInvolvements", "citationLinks" }), ("property", ["involvements"]) })
+        {
+            var told = 0;
+            foreach (var item in PageItems(await GetOkAsync(client, $"/api/v1/{route}?pageSize={ListPaging.MaxPageSize}")))
+            {
+                var reports = await GetOkAsync(client, $"/api/v1/{route}/{item.GetProperty("id").GetGuid()}/reports");
+                var listed = lists.Any(l => reports.GetProperty(l) is { ValueKind: JsonValueKind.Array } rows && rows.GetArrayLength() > 0);
+                Assert.Equal(listed, reports.GetProperty("lastReport").ValueKind == JsonValueKind.Object);
+                told += listed ? 1 : 0;
+            }
+            Assert.True(told > 0, $"No seeded record under {route} is on a report.");
+        }
     }
 
     /// <summary>

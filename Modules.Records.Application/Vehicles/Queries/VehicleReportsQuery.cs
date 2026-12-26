@@ -44,11 +44,15 @@ public sealed record GetVehicleReportsQuery(Guid VehicleId) : IRequest<VehicleRe
 /// The caller's agency's citations whose vehicle is linked to this vehicle (D16), newest link first; null, withheld, without
 /// the citation read.
 /// </param>
+/// <param name="LastReport">
+/// The newest report in these lists, by the report's own date (roadmap 4.13); null when they hold none.
+/// </param>
 public sealed record VehicleReportsDto(
     IReadOnlyList<InvolvementDto>? Involvements,
     IReadOnlyList<InvolvementDto>? PropertyInvolvements,
     IReadOnlyList<string> WithheldReportTypes,
-    IReadOnlyList<VehicleCitationLinkDto>? CitationLinks = null);
+    IReadOnlyList<VehicleCitationLinkDto>? CitationLinks = null,
+    LastReportDto? LastReport = null);
 
 /// <summary>An issued citation whose vehicle is linked to the vehicle (roadmap 1.9, D16). Never the plate the link read.</summary>
 /// <param name="LinkedBy"><c>Indexer</c> or <c>User</c>.</param>
@@ -64,12 +68,15 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IAgencyWallClock _clock;
 
-    public GetVehicleReportsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    public GetVehicleReportsHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyWallClock clock)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _currentUser = currentUser;
+        _clock = clock;
     }
 
     public async Task<VehicleReportsDto?> Handle(GetVehicleReportsQuery request, CancellationToken cancellationToken)
@@ -121,12 +128,15 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
                 .ToListAsync(cancellationToken);
         }
 
+        // Among what the lists hold, so nothing left out of them above is told of here.
+        var last = await LastReports.AmongAsync(_db, _clock,
+            (involvements ?? []).Concat(property ?? []).Select(i => (i.OwnerType, i.OwnerId))
+                .Concat((citations ?? []).Select(c => (InvolvementOwnerTypes.Citation, c.CitationId))),
+            cancellationToken);
+
         // Every report type the lists could hold (a citation through its links, and as a property entry), less those the
         // caller reads.
-        var withheld = ReportTypes.Where(t => !readable.Contains(t)).ToList();
-        return new VehicleReportsDto(involvements, property, withheld, citations);
+        var withheld = LastReports.Types.Where(t => !readable.Contains(t)).ToList();
+        return new VehicleReportsDto(involvements, property, withheld, citations, last);
     }
-
-    private static readonly IReadOnlyList<string> ReportTypes =
-        [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
 }
