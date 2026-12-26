@@ -597,7 +597,7 @@ public sealed class CommandScopeTests : OrganizationHarness
     {
         ActAs(author, AgencyA, RoleNames.Officer);
         var nameId = (await Send(new GetNameByRecordNumberQuery((await Send(new CreateNameCommand(
-            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, null, null, null, null, null, null, null,
+            "Person", NextSurname(), "John", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber)))!.Id;
         var record = await Send(new CreateArrestCommand(nameId, TestAgencyTime.Now.AddHours(-1), []));
         AsAdminA();
