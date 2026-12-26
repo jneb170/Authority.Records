@@ -4,8 +4,13 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -155,28 +160,99 @@ public sealed class ListedRecordAuditLogTests : AuditLogOfRecordsHarness
         await AssertFindsAsync(records, rows, SuperReadsAsync, inFull, byItsOwnAlone: [AuditSubjects.Name, AuditSubjects.PropertyItem]);
     }
 
-    /// <summary>What the page writes by itself: somebody was refused a change of a restricted report, and the row names the person they tried to put on it.</summary>
-    [Fact]
-    public async Task The_number_of_a_person_does_not_find_a_refused_attempt_to_put_them_on_a_restricted_report()
+    /// <summary>
+    /// What the page writes by itself: somebody was refused a change of a report, and the row names the person they tried to put on it. The report is restricted, or
+    /// is deleted afterwards.
+    /// </summary>
+    [Theory]
+    [InlineData(Permissions.RestrictedSensitive)]
+    [InlineData(Permissions.IncidentDelete)]
+    public async Task The_number_of_a_person_does_not_find_a_refused_attempt_to_put_them_on_a_report_closed_to_the_reader(string opens)
     {
         ActAs(UserA, AgencyA);
         ActWith(Permissions.All.ToHashSet());
-        var (report, person) = (await CreateIncidentAsync(), await CreateNameAsync("MARLOW", "JUNE"));
-        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
+        var deleted = opens == Permissions.IncidentDelete;
+        var (report, person) = (await CreateIncidentAsync(open: !deleted), await CreateNameAsync("MARLOW", "JUNE"));
+        if (!deleted)
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
         AsCustodian();
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, person, Guid.NewGuid()))); // no such role
+        if (deleted)
+            await Send(new SoftDeleteIncidentCommand(report));
         var number = await NumberOfAsync(person);
         async Task<List<AuditLogEntryDto>> AttemptsAsync(AuditLogSearchRequest asked) =>
             [.. (await RowsAsync(asked)).Where(r => r.EventType == nameof(LinkNameInvolvementCommand))];
 
         var full = Assert.Single(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name)));
-        Assert.Equal((AuditSubjects.Incident, report, false), (full.RecordType, full.AggregateId, full.RecordRestricted));
+        Assert.Equal((AuditSubjects.Incident, report, false, false), (full.RecordType, full.AggregateId, full.RecordRestricted, full.RecordDeleted));
 
-        AsReaderWithout(Permissions.RestrictedSensitive);
+        AsReaderWithout(opens);
         var masked = Assert.Single(await AttemptsAsync(new()));
-        Assert.Equal((full.Id, true, string.Empty), (masked.Id, masked.RecordRestricted, masked.Payload));
+        Assert.Equal((full.Id, !deleted, deleted, string.Empty), (masked.Id, masked.RecordRestricted, masked.RecordDeleted, masked.Payload));
         Assert.Empty(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name)));
         Assert.Empty(await AttemptsAsync(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Name, Outcome: full.Outcome)));
+    }
+
+    /// <summary>
+    /// An edit refused for possible duplicates says which it showed, by the number of the first. One of them is a hidden name, so the entry is found by the edited
+    /// person's own number, its text withheld, and not by the other duplicate's or by its text.
+    /// </summary>
+    [Fact]
+    public async Task An_edit_refused_for_a_hidden_duplicate_says_no_number_and_is_not_found_by_the_other_duplicates()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        var born = new DateTime(1990, 5, 6);
+        var (report, hidden) = (await CreateIncidentAsync(), await CreateNameAsync("MARLOW", "IRIS", born, ssn: "123456789"));
+        var (other, edited) = (await CreateNameAsync("MARLOW", "IRIS", born), await CreateNameAsync("MARLOW", "JUNE"));
+        await LinkAsync(report, hidden, "Suspect");
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
+        AsCustodian();
+        await Send(new AcquireNameLockCommand(edited));
+        await Assert.ThrowsAsync<PossibleDuplicateNameException>(() => Send(Versioned(new UpdateNameDetailsCommand(edited, NameTypes.Person, "MARLOW", "IRIS", null,
+            null, null, born, null, null, null, null, null, null, null, null, null, null, "123456789", false, null))));
+        var shown = $"Showed name {await NumberOfAsync(hidden)} and 1 more.";
+        async Task<List<AuditLogEntryDto>> EditsAsync(AuditLogSearchRequest asked) => [.. (await RowsAsync(asked)).Where(r => r.EventType == nameof(UpdateNameDetailsCommand))];
+        var (byEdited, byOther) = (new AuditLogSearchRequest(RecordNumber: await NumberOfAsync(edited), SubjectRecordType: AuditSubjects.Name),
+            new AuditLogSearchRequest(RecordNumber: await NumberOfAsync(other), SubjectRecordType: AuditSubjects.Name));
+        var full = Assert.Single(await EditsAsync(byEdited));
+        Assert.EndsWith(shown, full.Message, StringComparison.Ordinal);
+        Assert.Equal([full], await EditsAsync(byOther));
+        Assert.Equal([full], await EditsAsync(new(SearchText: shown)));
+
+        AsReaderWithout(Permissions.RestrictedSensitive);
+        Assert.Equal(full with { Message = AuditLogQueryExecutor.ShowedWithheldMessage, Payload = string.Empty, RecordRestricted = true }, Assert.Single(await EditsAsync(byEdited)));
+        Assert.Empty(await EditsAsync(byOther));
+        Assert.Empty(await EditsAsync(new(SearchText: shown)));
+    }
+
+    /// <summary>A change that answered with a report, as the accepting of a suggestion does, says its number too, and is filed under something else.</summary>
+    [Fact]
+    public async Task A_change_that_says_the_number_of_the_report_it_showed_reads_as_a_row_about_that_report()
+    {
+        var (report, number) = (await OfOneNumberAsync())[AuditSubjects.Incident];
+        AuditSubject[] named = [AuditSubject.ById(AuditSubjects.InterfaceSuggestion, Guid.NewGuid()), new(AuditSubjects.Incident, report, number)];
+        var message = $"Change to suggestion. {AuditMessages.Shown(nameof(AcceptSuggestionCommand), named[1..])}";
+        var row = AuditLogReadModel.CreateAccess(Entry(AuditKind.Change, nameof(AuditKind.Change), nameof(AcceptSuggestionCommand), named) with { Message = message, Payload = "{}" }, "Custodian");
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.Add(row);
+            await db.SaveChangesAsync();
+        }
+        async Task<AuditLogEntryDto?> ShownAsync(AuditLogSearchRequest asked) => (await RowsAsync(asked)).SingleOrDefault(r => r.Id == row.Id);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
+        AsCustodian();
+        var full = await ShownAsync(new());
+        Assert.Contains($"incident {number}", full!.Message, StringComparison.Ordinal);
+
+        AsReaderWithout(Permissions.RestrictedSensitive);
+        Assert.Equal(full with { Message = AuditLogQueryExecutor.ShowedWithheldMessage, Payload = string.Empty, RecordRestricted = true }, await ShownAsync(new()));
+
+        await SealAsync(AuditSubjects.Incident, report);
+        AsReaderWithout(Permissions.RestrictedSealed);
+        AssertSealed(full, (await ShownAsync(new()))!);
+        Assert.Null(await ShownAsync(new(RecordType: AuditSubjects.InterfaceSuggestion)));
+        Assert.Null(await ShownAsync(new(SearchText: message)));
     }
 
     /// <summary>
