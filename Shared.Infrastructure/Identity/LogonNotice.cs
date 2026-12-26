@@ -24,7 +24,7 @@ public sealed class LogonNoticeOptions
 
     /// <summary>
     /// <see cref="SignInAcknowledgement"/> or <see cref="CheckboxAcknowledgement"/>, in any case. Any other value asks for the
-    /// tick, so a mistyped setting never asks less of a user than the installation meant.
+    /// tick, so a mistyped value never asks less of a user than the installation meant.
     /// </summary>
     public string? Acknowledgement { get; set; }
 
