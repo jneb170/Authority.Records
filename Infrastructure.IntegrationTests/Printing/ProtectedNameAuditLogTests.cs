@@ -1016,7 +1016,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             await Send(new AcquireProtectionOrderLockCommand(order));
             await Send(new AcquireWarrantLockCommand(warrant));
             ActAs(UserB, AgencyA);
-            ActWith(Holder);
+            ActInRole(RoleNames.Supervisor, Holder);
             await Send(new TakeOverProtectionOrderLockCommand(order, "They are on the phone about it"));
             await Send(new TakeOverWarrantLockCommand(warrant, "They are on the phone about it"));
             return (order, warrant);
