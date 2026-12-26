@@ -300,17 +300,19 @@ export function FilingsSection({
                             {d.certifiedByName ?? 'Unknown user'})
                           </span>
                           {mayOpenPacket && (
-                            <PacketButton filingId={f.id} disclosure={d.number} label={`${name} (PDF)`} />
-                          )}
-                          {mayOpenPacket && d.fileCount > 0 && (
-                            <DownloadZipButton
-                              inline
-                              label={`${name} with ${filesText(d.fileCount)} (ZIP)`}
-                              busyLabel="Putting the files together…"
-                              failure="Could not download the packet with its files"
-                              send={downloadFilingBundle(f.id, d.number)}
-                              fallbackName={`filing-packet-disclosure-${d.number}.zip`}
-                            />
+                            <div className={styles.packetDownloads}>
+                              <PacketButton filingId={f.id} disclosure={d.number} label={`${name} (PDF)`} />
+                              {d.fileCount > 0 && (
+                                <DownloadZipButton
+                                  inline
+                                  label={`${name} with ${filesText(d.fileCount)} (ZIP)`}
+                                  busyLabel="Putting the files together…"
+                                  failure="Could not download the packet with its files"
+                                  send={downloadFilingBundle(f.id, d.number)}
+                                  fallbackName={`filing-packet-disclosure-${d.number}.zip`}
+                                />
+                              )}
+                            </div>
                           )}
                         </li>
                       );
