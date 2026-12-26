@@ -14,6 +14,7 @@ using Modules.Records.Application.Names.Organizations.GetOrganizationContactRole
 using Modules.Records.Application.Names.Organizations.GetOrganizationTypes;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameLastReport;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
@@ -57,6 +58,12 @@ public static class NameApiEndpoints
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
             .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
+        names.MapGet("/{id:guid}/last-report", GetLastReportAsync).Produces<NameLastReportDto>()
+            .WithSummary("The newest report of your agency, among those you may open, that names the person or organization")
+            .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued). lastReport is null when no "
+                + "report you may open names them, and never says whether another does. Needs records.read as well as name.read (403 "
+                + "without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your "
+                + "roles do not or the agency switched its module off.");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
             .WithDescription("A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.");
@@ -141,6 +148,11 @@ public static class NameApiEndpoints
     private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameByRecordNumberQuery(recordNumber), ct) is { } name
             ? TypedResults.Ok(MaskSsn(name))
+            : ApiProblems.NotFound("name", "jurisdiction");
+
+    private static async Task<IResult> GetLastReportAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameLastReportQuery(id), ct) is { } last
+            ? TypedResults.Ok(last)
             : ApiProblems.NotFound("name", "jurisdiction");
 
     private static Task<IReadOnlyList<NameMatchCandidateDto>> FindMatchesAsync(FindNameMatchesRequest request, ISender sender, CancellationToken ct) =>

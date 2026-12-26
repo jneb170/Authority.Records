@@ -27267,6 +27267,43 @@
         },
         "type": "object"
       },
+      "LastReportDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "isVoided": {
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reportId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reportNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reportType",
+          "reportId",
+          "recordNumber",
+          "reportNumber",
+          "date",
+          "isVoided"
+        ],
+        "type": "object"
+      },
       "LicenceAddressRequest": {
         "properties": {
           "asOf": {
@@ -31080,6 +31117,31 @@
         "required": [
           "identifierTypeId",
           "value"
+        ],
+        "type": "object"
+      },
+      "NameLastReportDto": {
+        "properties": {
+          "lastReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastReportDto"
+              }
+            ]
+          },
+          "withheldReportTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lastReport",
+          "withheldReportTypes"
         ],
         "type": "object"
       },
@@ -39897,6 +39959,16 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "lastReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastReportDto"
+              }
             ]
           },
           "withheldReportTypes": {
@@ -56403,6 +56475,16 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "lastReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastReportDto"
+              }
             ]
           },
           "propertyInvolvements": {
@@ -83713,6 +83795,38 @@
         ]
       }
     },
+    "/api/v1/names/{id}/last-report": {
+      "get": {
+        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued). lastReport is null when no report you may open names them, and never says whether another does. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameLastReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The newest report of your agency, among those you may open, that names the person or organization",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/licence-address": {
       "post": {
         "description": "A location already in the index with that street, unit, city and ZIP is used; otherwise one is created (locationCreated), so it needs location.read and location.write too. State and country are the agency's picklist items, as the scan answers them.",
@@ -86996,7 +87110,7 @@
     },
     "/api/v1/property/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason.",
+        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. lastReport is the newest report in the list, by its own date (occurred, arrested, issued), and null when it holds none.",
         "parameters": [
           {
             "in": "path",
@@ -93397,7 +93511,7 @@
     },
     "/api/v1/vehicles/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without citation.read.",
+        "description": "Another agency's reports are never listed. A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without citation.read. lastReport is the newest report in these lists, by its own date (occurred, arrested, issued), and null when they hold none.",
         "parameters": [
           {
             "in": "path",
