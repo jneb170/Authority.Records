@@ -2,6 +2,40 @@
 @model Modules.Records.UI.Pages.Account.LoginModel
 @{
     Layout = null;
+
+    // The notice before every field and button (roadmap 1.5 PR 4, CJIS AC-8): across the top where the project panel is shown,
+    // since that panel has a sign-in button of its own, otherwise in the card.
+    void LogonNotice(string? place = null)
+    {
+        <section class="ar-auth-logon-notice @place" id="logon-notice" aria-label="Notice before you sign in">
+            @foreach (var paragraph in Model.Notice.Paragraphs)
+            {
+                <p>@paragraph</p>
+            }
+        </section>
+    }
+
+    // What every sign-in form sends: which notice this page showed and, where the server asks for one, the tick.
+    void NoticeFields(string id)
+    {
+        <input type="hidden" name="NoticeVersion" value="@Model.Notice.Version" />
+        @if (Model.Notice.NeedsTick)
+        {
+            <div class="form-check ar-auth-notice-tick">
+                <input class="form-check-input" type="checkbox" name="NoticeAcknowledged" value="true" id="@id" required />
+                <label class="form-check-label" for="@id">I have read the notice above and acknowledge it</label>
+            </div>
+        }
+    }
+
+    // After the button it names, never before it: the deploy's visitor check selects "Explore the live demo" by its text.
+    void SelectingAcknowledges(string id, string button)
+    {
+        if (!Model.Notice.NeedsTick)
+        {
+            <p class="ar-auth-notice-acknowledged" id="@id">Selecting @button acknowledges the notice above.</p>
+        }
+    }
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -19,6 +53,7 @@
       <div class="ar-auth-layout @(Model.About.Enabled ? "ar-auth-layout-split" : "")">
         @if (Model.About.Enabled)
         {
+            LogonNotice("ar-auth-logon-notice-wide");
             <section class="ar-auth-about" aria-labelledby="about-title">
                 <span class="ar-auth-about-eyebrow">Portfolio project &middot; Live demo</span>
                 <h1 id="about-title" class="ar-auth-about-title">Authority Records</h1>
@@ -37,19 +72,22 @@
                     <li><i class="bi bi-geo-alt"></i>Texas first, built to work in any state</li>
                 </ul>
 
+                @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
+                   Above the technology list, so that the button is in view on a laptop with the notice over it. *@
+                <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
+                    @{ NoticeFields("notice-tick-about"); }
+                    <button type="submit" class="btn btn-warning btn-lg fw-semibold" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
+                        <i class="bi bi-play-circle me-1"></i> Explore the live demo
+                    </button>
+                    <span class="ar-auth-about-cta-note">No sign-up. You'll be a supervisor at a fictional agency. All people and records are made up.</span>
+                    @{ SelectingAcknowledges("notice-by-about", "Explore the live demo"); }
+                </form>
+
                 <div class="ar-auth-about-stack" aria-label="Technology">
                     <span>.NET 10</span><span>ASP.NET Core</span><span>Blazor Server</span><span>React</span><span>TypeScript</span>
                     <span>HTTP API + OpenAPI</span><span>PostgreSQL</span><span>EF Core</span><span>CQRS + MediatR</span><span>Domain-driven design</span>
                     <span>Docker &amp; Caddy on AWS Lightsail</span><span>xUnit</span><span>Vitest</span><span>Playwright</span><span>axe</span>
                 </div>
-
-                @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl). *@
-                <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
-                    <button type="submit" class="btn btn-warning btn-lg fw-semibold">
-                        <i class="bi bi-play-circle me-1"></i> Explore the live demo
-                    </button>
-                    <span class="ar-auth-about-cta-note">No sign-up. You'll be a supervisor at a fictional agency. All people and records are made up.</span>
-                </form>
 
                 @if (Model.About.GitHubUrl is not null || Model.About.LinkedInUrl is not null || Model.About.WebsiteUrl is not null || Model.About.AuthorName is not null)
                 {
@@ -93,7 +131,10 @@
                     <p class="ar-auth-card-text">Use your assigned credentials to enter the records workspace.</p>
                 </div>
 
-                <div class="ar-auth-card-notice">Authorized personnel only</div>
+                @if (!Model.About.Enabled)
+                {
+                    LogonNotice();
+                }
 
                 <form method="post" class="ar-auth-form">
                     <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
@@ -110,7 +151,9 @@
                         <span asp-validation-for="Input.Password" class="text-danger small"></span>
                     </div>
 
-                    <button type="submit" class="btn btn-primary btn-lg w-100">Sign In</button>
+                    @{ NoticeFields("notice-tick-sign-in"); }
+                    <button type="submit" class="btn btn-primary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-sign-in")">Sign in</button>
+                    @{ SelectingAcknowledges("notice-by-sign-in", "Sign in"); }
                 </form>
 
                 @* The project panel has its own, more prominent demo button. *@
@@ -121,9 +164,11 @@
                     </div>
 
                     <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100">
+                        @{ NoticeFields("notice-tick-demo"); }
+                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
                             <i class="bi bi-eye me-1"></i> Try the demo
                         </button>
+                        @{ SelectingAcknowledges("notice-by-demo", "Try the demo"); }
                         <p class="text-muted small mt-2 mb-0 text-center">
                             Browse a sample agency. No account required.
                         </p>

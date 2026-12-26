@@ -82,7 +82,7 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await client.RefreshAntiforgeryTokenAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized,
-            (await client.PostAsync("/api/v1/auth/sign-in", new { email = attempted, password = "whatever1A" })).StatusCode);
+            (await client.PostAsync("/api/v1/auth/sign-in", new { email = attempted, password = "whatever1A", noticeAcknowledged = true })).StatusCode);
 
         // Neither the name nor, since no account uses it, its domain is kept (it may be a password typed in the wrong box).
         var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before),
@@ -121,7 +121,7 @@ public sealed class ApiAuditTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         // A second step with no first step behind it.
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "123456" })).StatusCode);
         // The password step, then a blank code.
-        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
         await client.RefreshAntiforgeryTokenAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = " " })).StatusCode);
 

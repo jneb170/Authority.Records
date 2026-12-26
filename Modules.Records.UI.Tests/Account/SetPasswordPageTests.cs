@@ -31,7 +31,7 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
 
         Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
         Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal)
@@ -72,8 +72,8 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var wrong = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = "Wrong-Harbor-Lantern-7" });
-        var right = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var wrong = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = "Wrong-Harbor-Lantern-7", noticeAcknowledged = true });
+        var right = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
 
         var refusal = await Problem.ReadAsync(wrong, HttpStatusCode.Unauthorized);
         Assert.Equal(("sign-in-failed", "Sign-in failed"), (Problem.Code(refusal), refusal.GetProperty("title").GetString()));

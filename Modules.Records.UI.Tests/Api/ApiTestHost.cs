@@ -1194,7 +1194,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     public async Task<HttpResponseMessage> SignInAsync(TestAccount account, string? password = null)
     {
         await RefreshAntiforgeryTokenAsync();
-        var response = await PostAsync("/api/v1/auth/sign-in", new { email = account.Email, password = password ?? ApiTestHost.Password });
+        var response = await PostAsync("/api/v1/auth/sign-in", new { email = account.Email, password = password ?? ApiTestHost.Password, noticeAcknowledged = true });
         if (response.StatusCode == HttpStatusCode.OK && await StatusOfAsync(response) == "second-factor-required")
         {
             await RefreshAntiforgeryTokenAsync();

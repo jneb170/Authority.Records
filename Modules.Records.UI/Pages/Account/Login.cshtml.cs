@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
@@ -19,19 +20,22 @@ public class LoginModel : PageModel
     private readonly IConfiguration _configuration;
     private readonly DemoVisitorAccounts _visitorAccounts;
     private readonly SignInAuditRecorder _signInAudit;
+    private readonly SignInSecurityOptions _security;
 
     public LoginModel(
         SignInManager<ApplicationUser> signInManager,
         UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
         DemoVisitorAccounts visitorAccounts,
-        SignInAuditRecorder signInAudit)
+        SignInAuditRecorder signInAudit,
+        IOptions<SignInSecurityOptions> security)
     {
         _signInManager = signInManager;
         _userManager = userManager;
         _configuration = configuration;
         _visitorAccounts = visitorAccounts;
         _signInAudit = signInAudit;
+        _security = security.Value;
     }
 
     /// <summary>Shown for every failed sign-in: wrong credentials, a deactivated account or a locked one.</summary>
@@ -46,8 +50,29 @@ public class LoginModel : PageModel
     public const string TemporaryPasswordExpiredMessage =
         "This temporary password has expired. Ask your administrator to reset your password.";
 
+    /// <summary>
+    /// Shown when a form came without the notice's tick, or from a page that showed another notice or none (one left open since
+    /// before the notice changed). The page comes back with the present notice, and selecting the button again signs in.
+    /// </summary>
+    public const string NoticeNotTickedMessage = "Tick the box to acknowledge the notice, then sign in.";
+
+    /// <inheritdoc cref="NoticeNotTickedMessage"/>
+    public const string NoticeNotShownMessage =
+        "The notice about using this system has changed since this page was opened. Read it, then sign in.";
+
     [BindProperty]
     public InputModel Input { get; set; } = default!;
+
+    /// <summary>The notice the submitted form showed (<see cref="LogonNotice.Version"/>), from its hidden field.</summary>
+    [BindProperty]
+    public string? NoticeVersion { get; set; }
+
+    /// <summary>Whether the submitted form's box was ticked, where the notice asks for a tick.</summary>
+    [BindProperty]
+    public bool NoticeAcknowledged { get; set; }
+
+    /// <summary>The notice shown before every field and every sign-in button (roadmap 1.5 PR 4, D10; CJIS AC-8).</summary>
+    public LogonNotice Notice { get; private set; } = default!;
 
     /// <summary>
     /// The <c>returnUrl</c> the page was asked with, if any: the page a signed-out visitor followed a link to. The
@@ -61,6 +86,7 @@ public class LoginModel : PageModel
     public override void OnPageHandlerExecuting(Microsoft.AspNetCore.Mvc.Filters.PageHandlerExecutingContext context)
     {
         About = AboutPanel.FromConfiguration(_configuration);
+        Notice = Demo.DemoSignIn.Notice(_security, _configuration);
         base.OnPageHandlerExecuting(context);
     }
 
@@ -78,6 +104,10 @@ public class LoginModel : PageModel
         ReturnUrl = returnUrl;
         returnUrl ??= Url.Content("~/");
 
+        // The notice first: nothing typed is checked for a form that did not acknowledge it.
+        if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
+            return await NoticeNotAcknowledgedAsync("SignInPage", Input?.Email);
+
         if (!ModelState.IsValid)
         {
             // An attempt all the same (roadmap 1.4); what was typed is kept only as the recorder keeps it.
@@ -88,8 +118,12 @@ public class LoginModel : PageModel
 
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7, limit and duration in
         // SignInSecurityOptions). A locked account is refused even with the right password.
-        var result = await _signInManager.PasswordSignInAsync(
-            Input.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
+        Microsoft.AspNetCore.Identity.SignInResult result;
+        using (AuditingSignInManager.AcknowledgingNotice(Notice.Version))
+        {
+            result = await _signInManager.PasswordSignInAsync(
+                Input.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
+        }
 
         if (result.Succeeded)
             return LocalRedirect(returnUrl);
@@ -112,6 +146,18 @@ public class LoginModel : PageModel
         return Page();
     }
 
+    /// <summary>
+    /// Refuses a form that did not acknowledge the notice, recorded as a refused attempt, and shows the page again with the
+    /// notice (roadmap 1.5 PR 4). What was typed is kept only as the recorder keeps it.
+    /// </summary>
+    private async Task<IActionResult> NoticeNotAcknowledgedAsync(string step, string? attemptedName)
+    {
+        await _signInAudit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, step,
+            "Sign-in refused: the notice shown before signing in was not acknowledged.", attemptedName);
+        ModelState.AddModelError(string.Empty, Notice.IsVersion(NoticeVersion) ? NoticeNotTickedMessage : NoticeNotShownMessage);
+        return Page();
+    }
+
     public async Task<IActionResult> OnPostDemoAsync(string? returnUrl = null)
     {
         ReturnUrl = returnUrl;
@@ -123,6 +169,13 @@ public class LoginModel : PageModel
                 "Sign-in refused: the demo is switched off on this server.");
             ModelState.AddModelError(string.Empty, "Demo account is not available.");
             return Page();
+        }
+
+        if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
+        {
+            // The demo's form has no email or password: their "required" messages are not about it.
+            ModelState.Clear();
+            return await NoticeNotAcknowledgedAsync("DemoSignIn", attemptedName: null);
         }
 
         // The passwordless login target is configurable so an admin can point
@@ -166,7 +219,8 @@ public class LoginModel : PageModel
             signInAs = await _visitorAccounts.CreateVisitorAsync(demoUser, HttpContext.RequestAborted) ?? demoUser;
 
         // Named, so the audit records a new demo session even for a browser already signed in to the shared account.
-        await _signInManager.SignInAsync(signInAs, properties, AuditingSignInManager.DemoAuthenticationMethod);
+        using (AuditingSignInManager.AcknowledgingNotice(Notice.Version))
+            await _signInManager.SignInAsync(signInAs, properties, AuditingSignInManager.DemoAuthenticationMethod);
         return LocalRedirect(DemoLandingUrl(returnUrl, Url));
     }
 

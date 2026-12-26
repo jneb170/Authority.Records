@@ -253,6 +253,13 @@ var app = builder.Build();
 // stops the host at start (and a deploy rolls back) rather than failing the first interface request.
 app.Services.GetRequiredService<Modules.Records.Application.Interfaces.IInterfaceConnectorRegistry>();
 
+// Roadmap 1.5 PR 4: a logon notice setting to correct is said at start, not first at somebody's sign-in. It stops nothing.
+foreach (var problem in app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Identity.SignInSecurityOptions>>()
+             .Value.LogonNotice.Problems())
+{
+    app.Logger.LogWarning("{Problem}", problem);
+}
+
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
 app.UseMiddleware<SecurityHeadersMiddleware>();
 

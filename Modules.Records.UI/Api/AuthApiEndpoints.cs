@@ -58,13 +58,18 @@ public static class AuthApiEndpoints
 
         auth.MapGet("/options", GetOptions).AllowAnonymous().Produces<SignInOptionsResponse>()
             .WithSummary("How this server offers sign-in")
-            .WithDescription("Anonymous. Says only whether the public demo sign-in is offered, so a sign-in screen shows its button where the server would accept it.");
+            .WithDescription("Anonymous. The notice a client shows before it asks for any credential (its text, its version and whether the " +
+                "user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the " +
+                "server would accept it.");
 
         auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .WithSummary("Sign in with email and password")
-            .WithDescription("401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary " +
+            .WithDescription("Needs noticeAcknowledged true, once the user has been shown the notice from GET /auth/options: 400 " +
+                "notice-not-acknowledged without it, or when noticeVersion is not the server's present notice, before any credential " +
+                "is checked. 401 sign-in-failed for a wrong email or password (counted toward the lockout), and for a temporary " +
                 "password whose 7 days have passed. 403 password-change-required, with no session, for an account that must " +
                 "set a new password first (a temporary password from an administrator, or a reset second factor): it sets it " +
                 "on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up " +
@@ -131,8 +136,12 @@ public static class AuthApiEndpoints
         return TypedResults.Ok(new AntiforgeryTokenResponse(AntiforgeryHeader.Name, tokens.RequestToken!));
     }
 
-    private static IResult GetOptions(IConfiguration configuration) =>
-        TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration)));
+    private static IResult GetOptions(IConfiguration configuration, IOptions<SignInSecurityOptions> security)
+    {
+        var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
+        return TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration), notice.Text, notice.Version,
+            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn));
+    }
 
     private static async Task<IResult> SignInAsync(
         SignInRequest request,
@@ -143,6 +152,17 @@ public static class AuthApiEndpoints
         SignInAuditRecorder audit,
         ActiveAgencySwitcher agencies)
     {
+        // The logon notice first (roadmap 1.5 PR 4, D10; CJIS AC-8): nothing is looked up or checked for a client that does not
+        // say its user acknowledged it, or that showed another text.
+        var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
+        if (!request.NoticeAcknowledged || !notice.IsVersion(request.NoticeVersion ?? notice.Version))
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, "ApiSignIn",
+                "Sign-in refused: the notice shown before signing in was not acknowledged.", attemptedName: request.Email);
+            return ApiProblems.Problem(StatusCodes.Status400BadRequest, ApiProblems.NoticeNotAcknowledgedCode, "Read the notice first",
+                "The notice about using this system was not acknowledged, or it has changed. Reload the page, read the notice, then sign in.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
         {
             await audit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "ApiSignIn",
@@ -203,7 +223,9 @@ public static class AuthApiEndpoints
         }
 
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7), as on the sign-in page.
-        var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
+        Microsoft.AspNetCore.Identity.SignInResult result;
+        using (AuditingSignInManager.AcknowledgingNotice(notice.Version))
+            result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
 
         if (result.RequiresTwoFactor)
             return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));

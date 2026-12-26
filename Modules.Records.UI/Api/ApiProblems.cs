@@ -46,7 +46,9 @@ namespace Modules.Records.UI.Api;
 /// in more than one agency without its <c>X-Active-Agency</c> (<c>bad-request</c>, classic B0, D12), or a missing
 /// antiforgery token (<c>antiforgery</c>). An attachment upload whose multipart body cannot be read as the form it is
 /// (<c>invalid-upload</c>, roadmap 1.8, A6): no file part, a second one, an unknown or repeated part, a text part over its
-/// limit, a body that ends early; refused before any request runs, so with no audit row.</description></item>
+/// limit, a body that ends early; refused before any request runs, so with no audit row. A sign-in that does not acknowledge the
+/// logon notice, or acknowledges another version of it (<c>notice-not-acknowledged</c>, roadmap 1.5 PR 4), before any
+/// credential is checked.</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
 /// <item><term>401</term><description>A session locked for inactivity (<c>session-locked</c>, roadmap 1.5 PR 3a): every route
 /// but the session status, re-authentication, the antiforgery token and sign-out, answered before anything else
@@ -193,6 +195,12 @@ public static class ApiProblems
     public const string UnsupportedMediaTypeCode = "unsupported-media-type";
     public const string TooLargeCode = "too-large";
     public const string SignInFailedCode = "sign-in-failed";
+
+    /// <summary>
+    /// 400 for a sign-in that did not acknowledge the logon notice (roadmap 1.5 PR 4, D10; CJIS AC-8). No credential was
+    /// checked: the client shows the notice from <c>GET /api/v1/auth/options</c>, read again, and the user signs in again.
+    /// </summary>
+    public const string NoticeNotAcknowledgedCode = "notice-not-acknowledged";
     public const string ServerErrorCode = "server-error";
 
     /// <summary>The audit row for a read could not be written, so the read was refused (roadmap 1.4, D9). Retry later.</summary>

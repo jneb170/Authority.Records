@@ -18,7 +18,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
         Assert.Equal(HttpStatusCode.OK, password.StatusCode);
         Assert.Equal("second-factor-required", await ApiClient.StatusOfAsync(password));
         Assert.DoesNotContain(SetCookies(password), c => c.StartsWith(global::Shared.Infrastructure.Identity.SessionCookies.Application + "=", StringComparison.Ordinal));
@@ -117,7 +117,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
-        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
         await client.RefreshAntiforgeryTokenAsync();
 
         var response = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "000000" == Totp.Code(officer.AuthenticatorKey!) ? "111111" : "000000" });
@@ -146,7 +146,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = ApiTestHost.Password });
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
 
         Assert.Equal("mfa-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
         Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(global::Shared.Infrastructure.Identity.SessionCookies.Application + "=", StringComparison.Ordinal));
@@ -161,9 +161,9 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var wrong = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = "Wrong-Pass-1!" });
-        var wrongUnenrolled = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = "Wrong-Pass-1!" });
-        var nobody = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+        var wrong = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = "Wrong-Pass-1!", noticeAcknowledged = true });
+        var wrongUnenrolled = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = "Wrong-Pass-1!", noticeAcknowledged = true });
+        var nobody = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!", noticeAcknowledged = true });
 
         var details = new List<string?>();
         foreach (var response in new[] { wrong, wrongUnenrolled, nobody })
@@ -184,7 +184,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var client = host.NewClient();
         await client.RefreshAntiforgeryTokenAsync();
 
-        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = deactivated.Email, password = ApiTestHost.Password });
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = deactivated.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
 
         // Not "second-factor-required" or "mfa-required": either would confirm the account and its password.
         var problem = await Problem.ReadAsync(response, HttpStatusCode.Unauthorized);
@@ -197,7 +197,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = host.NewClient();
 
-        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password, noticeAcknowledged = true });
 
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
     }
@@ -248,11 +248,11 @@ public sealed class SignInRateLimitTests(RateLimitedApiTestHost host) : IClassFi
 
         for (var i = 0; i < RateLimitedApiTestHost.Limit; i++)
         {
-            var attempt = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+            var attempt = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!", noticeAcknowledged = true });
             Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
         }
 
-        var limited = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
+        var limited = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!", noticeAcknowledged = true });
 
         var problem = await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests);
         Assert.Equal("rate-limited", Problem.Code(problem));

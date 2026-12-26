@@ -202,7 +202,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
     private static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
         => await SubmitDemoFormAsync(client, await client.Http.GetStringAsync(page), page);
 
-    /// <summary>Submits the "Explore the live demo" form in <paramref name="html"/>, with its action and token as rendered.</summary>
+    /// <summary>Submits the "Explore the live demo" form in <paramref name="html"/>, with its action and fields as rendered.</summary>
     private static async Task<HttpResponseMessage> SubmitDemoFormAsync(ApiClient client, string html, string page)
     {
         var form = DemoForm().Match(html);
@@ -211,8 +211,14 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var token = Antiforgery().Match(form.Groups["body"].Value);
         Assert.True(token.Success, "The demo form has no antiforgery token.");
 
+        var notice = SignInPageAuditTests.NoticeVersionField().Match(form.Groups["body"].Value);
+        Assert.True(notice.Success, "The demo form does not name the notice it shows.");
+
         return await client.Http.PostAsync(WebUtility.HtmlDecode(form.Groups["action"].Value), new FormUrlEncodedContent(
-            [new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value))]));
+        [
+            new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value)),
+            new KeyValuePair<string, string>("NoticeVersion", notice.Groups[1].Value),
+        ]));
     }
 
     [GeneratedRegex("<form[^>]*action=\"(?<action>[^\"]*handler=Demo[^\"]*)\"[^>]*>(?<body>.*?)</form>", RegexOptions.Singleline)]
