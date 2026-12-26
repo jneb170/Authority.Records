@@ -375,7 +375,7 @@ export function incidentSummary(
       whoCell(sources, reader),
       whatCell(sources),
       whenCell(incident, zone, clock),
-      whereCell(sources.location),
+      whereCell(sources.location, incident.areas),
     ].filter((cell): cell is SummaryCell => cell !== undefined),
   };
 }

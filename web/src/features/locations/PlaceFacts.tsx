@@ -4,12 +4,12 @@ import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
+import { areaFacts } from '../../api/areaText';
 import { Button } from '../../components/Button';
 import { focusIfLost } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { locationAreasQuery, refreshLocations, unlessDeleted, verifyLocation, type Location } from './api';
-import { areaFacts } from './areas';
 import styles from './locations.module.css';
 
 export const isVerified = (location: Pick<Location, 'verificationStatus'>) =>
