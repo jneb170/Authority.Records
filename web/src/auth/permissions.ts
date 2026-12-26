@@ -75,6 +75,8 @@ export const Permissions = {
   fieldContactDelete: 'fieldcontact.delete',
   /** Holds, the retention queue and disposal. */
   fieldContactManage: 'fieldcontact.manage',
+  // The agency's area layers and their boundaries (roadmap 1.12, D27): load, put in force, work reports' areas out again.
+  adminGeofile: 'admin.geofile',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',

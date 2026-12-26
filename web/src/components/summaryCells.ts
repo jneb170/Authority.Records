@@ -1,4 +1,5 @@
 // What the headers of several records say alike (roadmap 4.13): words of their cells, over answers the server already gave.
+import { areaLine, type PlacedArea } from '../api/areaText';
 import type { Location } from '../api/lookups';
 import { locationLine, locationSub } from './LocationPicker';
 import type { SummaryCell } from './RecordSummary';
@@ -14,8 +15,14 @@ export function firstLine(text: string, longest = 100): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > longest / 2 ? cut.lastIndexOf(' ') : longest)}…`;
 }
 
-/** Where, from the record's location; undefined when it has none, and no cell when it is not asked for. */
-export function whereCell(location: Source<Location> | undefined): SummaryCell | undefined {
+/**
+ * Where, from the record's location; undefined when it has none, and no cell when it is not asked for. `areas` are the report's own (roadmap
+ * 1.12, D20): the beat it was in on its day, said only beside the address it follows from.
+ */
+export function whereCell(
+  location: Source<Location> | undefined,
+  areas?: readonly PlacedArea[],
+): SummaryCell | undefined {
   if (!location) return { label: 'Where', lines: ['No location yet'], muted: true };
   switch (location.status) {
     case 'notRead':
@@ -33,7 +40,9 @@ export function whereCell(location: Source<Location> | undefined): SummaryCell |
       return {
         label: 'Where',
         lines: [line || place || 'No address'],
-        notes: [locationSub(data), line ? place : undefined].filter((note): note is string => Boolean(note)),
+        notes: [locationSub(data), line ? place : undefined, areaLine(areas)].filter((note): note is string =>
+          Boolean(note),
+        ),
       };
     }
   }

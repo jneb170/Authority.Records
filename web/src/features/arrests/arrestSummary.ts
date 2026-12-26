@@ -29,7 +29,7 @@ export interface ArrestWords {
   timeDisplayFormat: string;
 }
 
-type Arrested = Pick<Arrest, 'atTimeOfName' | 'nameId' | 'arrestedAt' | 'primaryMugshotUrl' | 'recordNumber'>;
+type Arrested = Pick<Arrest, 'atTimeOfName' | 'nameId' | 'arrestedAt' | 'primaryMugshotUrl' | 'recordNumber' | 'areas'>;
 
 /** "Robbery + 2 more", in the order the arrest lists its charges. */
 export function firstCharge(charges: readonly Pick<RecordCharge, 'offenseName'>[]): string | undefined {
@@ -117,7 +117,7 @@ export function arrestSummary(arrest: Arrested, sources: ArrestSources, words: A
       whoCell(arrest, sources, words.name),
       whatCell(sources, words),
       { label: 'When', lines: [words.arrestedAt], notes: ['Arrested'] },
-      whereCell(sources.location),
+      whereCell(sources.location, arrest.areas),
     ].filter((cell): cell is SummaryCell => cell !== undefined),
   };
 }
