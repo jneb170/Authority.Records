@@ -577,7 +577,10 @@ internal static class AuditLogQueryExecutor
         return query.Where(x => allowed.Contains(x.Id));
     }
 
-    /// <summary>Whether the page may withhold the text of any row from <paramref name="reader"/>: there is nothing to check where it withholds none.</summary>
+    /// <summary>
+    /// Whether the page may withhold the text of any row from <paramref name="reader"/>: there is nothing to check where it withholds none. A new reason
+    /// for <see cref="ShownAsync"/> to withhold a text is one here too.
+    /// </summary>
     private static async Task<bool> MayWithholdTextAsync(
         IApplicationDbContext db, RecordAccess reader, AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
     {
@@ -595,6 +598,16 @@ internal static class AuditLogQueryExecutor
                                || ((r.Restrictions & closedToThem) != 0
                                    && (agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord)), cancellationToken)))
             return true;
+        // A name can be hidden by the records it is on, of any agency, where none of those is closed to the reader as one of their own.
+        if (!reader.SeesEveryName && reader.RestrictedRecords is { } marks)
+        {
+            var closing = reader.NameClosingRestrictions;
+            var onClosed = await db.JuvenileOnlyNameRecords.AsNoTracking()
+                .Where(j => marks.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
+                .Select(j => j.NameId).Distinct().ToListAsync(cancellationToken);
+            if ((await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, reader, onClosed, cancellationToken)).Count > 0)
+                return true;
+        }
         return !reader.CanSeeDeletedFieldContacts && await db.FieldContactReadModels.AsNoTracking()
             .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken);
     }
@@ -806,6 +819,20 @@ internal static class AuditLogQueryExecutor
             // number, stamped on its row, would stand out from.
             else if (row.AgencyId is not null && row.AgencyId != access.AgencyId && !IsAskedBy(access.UserId, row))
                 undecided.Add(row.Id);
+        }
+
+        // A name by its number only (the comparison of two names for a merge, a page opened by it), whoever may see the name: the index is the
+        // jurisdiction's. Not what the reader asked for themselves (AskedBy): a mark on it would tell them that the number they typed is a hidden name's.
+        var namesByNumber = rows.Where(r => r.RecordType == AuditSubjects.Name && r.AggregateId == Guid.Empty && r.RecordNumber is not null
+                                            && !IsAskedBy(access.UserId, r)).ToList();
+        if (namesByNumber.Count > 0)
+        {
+            var typed = namesByNumber.Select(r => r.RecordNumber!.Value).Distinct().ToList();
+            var names = (await db.Names.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(n => typed.Contains(n.RecordNumber))
+                .Select(n => new { Number = (long)n.RecordNumber, n.JurisdictionId, n.Id }).ToListAsync(cancellationToken)).ToLookup(n => n.Number);
+            foreach (var row in namesByNumber)
+                foreach (var name in names[row.RecordNumber!.Value].Where(n => row.JurisdictionId is null || n.JurisdictionId == row.JurisdictionId))
+                    Candidate(row.Id, name.Id);
         }
 
         // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
