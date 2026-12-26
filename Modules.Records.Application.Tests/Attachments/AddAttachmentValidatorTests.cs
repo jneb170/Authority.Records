@@ -174,6 +174,41 @@ public sealed class AddAttachmentValidatorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_document_is_refused_by_kind_until_the_agency_takes_it_and_then_for_what_it_holds()
+    {
+        var macro = OfficeSamples.Word().Data("word/vbaProject.bin", [1, 2, 3], "application/vnd.ms-office.vbaProject").Build();
+
+        // Not taken: the kind is what is wrong, whatever the file holds.
+        var kind = Assert.Single((await ValidateAsync(content: macro, fileName: "report.docx")).Errors);
+        Assert.Equal((AttachmentRefusalCodes.KindNotAllowed, "This agency does not take Word and Excel documents (DOCX, XLSX) as attachments."),
+            (kind.ErrorCode, kind.ErrorMessage));
+
+        await SetAsync(ConfigurationKeys.AttachmentFileKinds, "Image,OfficeDocument");
+        Assert.True((await ValidateAsync(content: OfficeSamples.Word().Build(), fileName: "report.docx")).IsValid);
+        var held = Assert.Single((await ValidateAsync(content: macro, fileName: "report.docx")).Errors);
+        Assert.NotEqual(AttachmentRefusalCodes.KindNotAllowed, held.ErrorCode);
+        Assert.Contains("macros", held.ErrorMessage);
+        // No kind at all: told what the agency takes, in its own words.
+        var none = Assert.Single((await ValidateAsync(content: [0, 1, 2, 3], fileName: "report.docx")).Errors);
+        Assert.Contains("This agency takes photos (JPEG, PNG, WebP, GIF, TIFF or HEIC) and Word and Excel documents (.docx or .xlsx).", none.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task An_answer_that_the_agency_does_not_take_the_kind_is_read_again_once_it_does()
+    {
+        var bytes = OfficeSamples.Word().Build();
+        var upload = await AttachmentUpload.TryBufferAsync(new MemoryStream(bytes), "report.docx", bytes.Length + 1L, _directory, CancellationToken.None);
+        _uploads.Add(upload!);
+
+        Assert.Equal(RecordFileRefusal.KindNotTaken, (await upload!.CheckAsync([RecordFileKinds.Image], CancellationToken.None)).Refusal);
+        var taken = await upload.CheckAsync(RecordFileKinds.All, CancellationToken.None);
+
+        Assert.True(taken.IsAccepted);
+        // An accepted answer stands: the caller checks the kind against the setting it reads.
+        Assert.Same(taken, await upload.CheckAsync([RecordFileKinds.Image], CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_type_comes_from_the_agencys_list_or_its_defaults_while_it_has_none()
     {
         Assert.True((await ValidateAsync(typeCode: "ScenePhotograph")).IsValid);

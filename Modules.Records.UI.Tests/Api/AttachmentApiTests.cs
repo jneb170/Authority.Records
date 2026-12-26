@@ -155,6 +155,50 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     }
 
     [Fact]
+    public async Task DocumentsTextAndRecordings_AreTakenOnceTheAgencySaysSo_AndOnlyEverDownloaded()
+    {
+        await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentFileKinds, "Image,Pdf");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var route = $"/api/v1/incidents/{await CreateIncidentAsync(officer)}/attachments";
+        (byte[] Bytes, string ContentType, string Extension)[] files =
+        [
+            (Docx("<w:p><w:r><w:t>Statement</w:t></w:r></w:p>"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"),
+            ("Statement of the witness."u8.ToArray(), "text/plain", ".txt"),
+            ([.. "RIFF\x24\0\0\0WAVEfmt "u8, .. new byte[64]], "audio/wav", ".wav"),
+        ];
+
+        foreach (var file in files)
+        {
+            var refused = await Problem.ReadAsync(await officer.PostAsync(route, Form(file.Bytes)), HttpStatusCode.UnsupportedMediaType);
+            Assert.Equal(ApiProblems.AttachmentKindNotAllowedCode, Problem.Code(refused));
+        }
+
+        await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentFileKinds, "Image,Pdf,OfficeDocument,Text,Audio");
+        foreach (var file in files)
+        {
+            // Sent as a JPEG named photo.jpg: what it is comes from its bytes, and so does the name it is downloaded with.
+            var added = await JsonAsync(await officer.PostAsync(route, Form(file.Bytes)), HttpStatusCode.Created);
+            Assert.Equal(file.ContentType, added.GetProperty("contentType").GetString());
+            var id = added.GetProperty("id").GetGuid();
+
+            Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+            var download = await officer.PostAsync($"/api/v1/attachments/{id}/download");
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+            Assert.Equal("application/octet-stream", download.Content.Headers.ContentType?.MediaType);
+            Assert.EndsWith(file.Extension, download.Content.Headers.ContentDisposition?.FileNameStar);
+            Assert.Equal(file.Bytes, await download.Content.ReadAsByteArrayAsync());
+            AssertServedSafely(download);
+        }
+
+        // A document of a kind the agency takes, refused for what it holds: a validation problem on the file, not a 415.
+        var active = Docx("<w:p><w:fldSimple w:instr=\"DDEAUTO c:\\\\windows\\\\system32\\\\cmd.exe\"/></w:p>");
+        var problem = await Problem.ReadAsync(await officer.PostAsync(route, Form(active, fileName: "report.docx")), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(problem));
+        Assert.True(HasError(problem, "upload"));
+        AssertBufferEmpty();
+    }
+
+    [Fact]
     public async Task ArrestsCitationsAndCases_TakeFilesAtTheirOwnAddresses()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -827,6 +871,29 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
 
     /// <summary>The smallest PDF the type check takes.</summary>
     private static byte[] Pdf() => "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"u8.ToArray();
+
+    /// <summary>The smallest Word document the type check takes, with <paramref name="body"/> in it.</summary>
+    private static byte[] Docx(string body)
+    {
+        using var bytes = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Write("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            Write("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
+                + " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Write("word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" + body + "</w:body></w:document>");
+
+            void Write(string name, string xml)
+            {
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(Encoding.UTF8.GetBytes(xml));
+            }
+        }
+
+        return bytes.ToArray();
+    }
 
     private static ByteArrayContent File(byte[] bytes, string fileName)
     {

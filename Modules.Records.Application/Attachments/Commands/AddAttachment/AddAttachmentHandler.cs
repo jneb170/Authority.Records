@@ -43,11 +43,11 @@ public sealed class AddAttachmentHandler(
         await AttachmentDemoSpace.EnsureRoomAsync(db, currentUser, tenant, demo.Value, upload.Length, cancellationToken);
 
         // The validator refused anything else; asked again from the same answer, so nothing unchecked is ever stored.
-        var check = await upload.CheckAsync(cancellationToken);
+        var check = await upload.CheckAsync(settings.FileKinds, cancellationToken);
         if (!check.IsAccepted || !settings.Allows(check.Kind))
             throw new DomainException("attachment.kind", check.IsAccepted
                 ? "This agency does not take this kind of file as an attachment."
-                : RecordFileTypes.RefusalMessage(check.Refusal));
+                : RecordFileTypes.RefusalMessage(check.Refusal, settings.FileKinds));
 
         var scanStatus = await scanner.ScanAsync(upload.OpenContent(), cancellationToken) switch
         {

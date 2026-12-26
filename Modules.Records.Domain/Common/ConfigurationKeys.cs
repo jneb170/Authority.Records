@@ -559,8 +559,8 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// Which kinds of file may be attached to a record (roadmap 1.8, D9): a comma-separated list of <see cref="RecordFileKinds"/>
-    /// codes, at least one. Default <c>Image,Pdf</c>, the two kinds of the first half (A1). Narrowing it refuses new uploads
-    /// only; a stored file is never touched.
+    /// codes, at least one. Default <c>Image,Pdf</c>; office documents, text and sound are the agency's to turn on. Narrowing it
+    /// refuses new uploads only; a stored file is never touched.
     /// </summary>
     public const string AttachmentFileKinds = "AttachmentFileKinds";
 
