@@ -252,6 +252,19 @@ it('runs with the URL as it is, and puts the filters in the URL only on Run', as
   });
 });
 
+it('codes with no comma between them do not run for every code', async () => {
+  const user = userEvent.setup();
+  mount({});
+  const box = await screen.findByRole('textbox', { name: /Codes/ });
+  await user.click(box);
+  await user.paste('13A 13B 13C 220 23A 23B 23C');
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(await screen.findByText(/Put a comma between codes/)).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+  await user.clear(box);
+  expect(screen.queryByText(/Put a comma between codes/)).toBeNull();
+});
+
 it("runs by a layer of the agency's own areas, which the catalog offers among the rows", async () => {
   const user = userEvent.setup();
   mount({});
@@ -263,6 +276,139 @@ it("runs by a layer of the agency's own areas, which the catalog offers among th
   expect(navigate).toHaveBeenCalledWith({ search: expect.objectContaining({ rows }) as ReportSearch });
   // The address keeps it: a key too long for it would fall back to the first choice without a word.
   expect(reportSearch.parse({ rows }).rows).toBe(rows);
+});
+
+describe('counting some areas only', () => {
+  const beats = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const area = (code: string, name = code) => ({
+    code,
+    name,
+    parentCode: null,
+    addressRanges: 0,
+    box: null,
+    geometry: null,
+  });
+  let areas: unknown;
+  beforeEach(() => {
+    const [clearance] = catalog.standard;
+    if (clearance) clearance.areaLayers = [{ id: beats, name: 'Patrol beats' }];
+    areas = [area('12'), area('2', 'Lakeside'), area('11')];
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const isAreas = input.url.endsWith('/areas');
+      const layer = { id: beats, kind: 'Beat', name: 'Patrol beats', inForceVersionId: 'v1' };
+      return new Response(JSON.stringify(isAreas ? areas : [layer]), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+  });
+  afterEach(() => {
+    const [clearance] = catalog.standard;
+    if (clearance) clearance.areaLayers = [];
+  });
+  const areasOf = async (user: ReturnType<typeof userEvent.setup>, choice: string) => {
+    await user.click(await screen.findByRole('button', { name: /Areas/ }));
+    await user.click(await screen.findByRole('option', { name: choice }));
+  };
+
+  it('a layer’s areas are ticked, as people count them, and one at least is asked for', async () => {
+    const user = userEvent.setup();
+    const { container } = mount({});
+    await areasOf(user, 'Patrol beats');
+    const group = await screen.findByRole('group', { name: 'Patrol beats' });
+    expect(
+      within(group)
+        .getAllByRole('checkbox')
+        .map((c) => c.closest('label')?.textContent),
+    ).toEqual(['2 (Lakeside)', '11', '12']);
+    expect((await axe(container)).violations).toEqual([]);
+    // Without one the report would run for the whole agency.
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(await screen.findByText('Choose at least one, or choose the whole agency.')).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    await user.click(within(group).getByRole('checkbox', { name: '11' }));
+    expect(screen.queryByText('Choose at least one, or choose the whole agency.')).toBeNull();
+    await user.click(within(group).getByRole('checkbox', { name: /Lakeside/ }));
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(navigate).toHaveBeenCalledWith({
+      search: expect.objectContaining({ layer: beats, areas: ['11', '2'] }) as ReportSearch,
+    });
+  });
+
+  it('an area whose code has a comma in it is one area', async () => {
+    areas = [area('N'), area('N,1')];
+    const user = userEvent.setup();
+    mount({});
+    await areasOf(user, 'Patrol beats');
+    const box = await screen.findByRole('checkbox', { name: 'N,1' });
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(navigate).toHaveBeenCalledWith({
+      search: expect.objectContaining({ layer: beats, areas: ['N,1'] }) as ReportSearch,
+    });
+  });
+
+  it('the address’s own are ticked when it opens, one that today’s boundaries no longer have among them', async () => {
+    mount({ layer: beats, areas: ['11', '30'] });
+    expect(await screen.findByRole('checkbox', { name: '11' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '30 (earlier boundaries)' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '12' })).not.toBeChecked();
+    expect(runs).toEqual([expect.objectContaining({ areaLayerId: beats, areas: ['11', '30'] })]);
+  });
+
+  it('ZIP codes and cities are typed as before, and go without a layer', async () => {
+    const user = userEvent.setup();
+    mount({ layer: beats, areas: ['11'] });
+    await areasOf(user, 'ZIP codes or cities');
+    const box = screen.getByRole('textbox', { name: /ZIP codes or cities/ });
+    // A beat's code is no ZIP code.
+    expect(box).toHaveValue('');
+    await user.type(box, '75074, Plano');
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(navigate).toHaveBeenCalledWith({
+      search: expect.objectContaining({ layer: undefined, areas: ['75074', 'Plano'] }) as ReportSearch,
+    });
+  });
+
+  it('more areas than the address can carry, or codes with no comma between them, do not run for the whole agency', async () => {
+    areas = Array.from({ length: 31 }, (_, i) => area(String(i + 1)));
+    const user = userEvent.setup();
+    mount({});
+    await areasOf(user, 'Patrol beats');
+    const box = await screen.findByRole('textbox', { name: /Codes of Patrol beats/ });
+    const codes = Array.from({ length: 31 }, (_, i) => String(i + 1));
+    await user.click(box);
+    await user.paste(codes.join(', '));
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(await screen.findByText('Give at most 30 areas. There are 31.')).toBeInTheDocument();
+    await user.clear(box);
+    await user.paste(codes.join(' '));
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(await screen.findByText(/Put a comma between areas/)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a layer of more areas than the server takes at once has its codes typed', async () => {
+    areas = Array.from({ length: 31 }, (_, i) => area(String(i + 1)));
+    const user = userEvent.setup();
+    mount({});
+    await areasOf(user, 'Patrol beats');
+    await user.type(await screen.findByRole('textbox', { name: /Codes of Patrol beats/ }), '4, 5');
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(navigate).toHaveBeenCalledWith({
+      search: expect.objectContaining({ layer: beats, areas: ['4', '5'] }) as ReportSearch,
+    });
+  });
+});
+
+it('a chart by a layer keeps the name the agency gave it', async () => {
+  const rows = 'layer:0f8fad5bd9cb469fa16570867728950e';
+  const { metadata } = result;
+  result.metadata = { ...metadata, rows };
+  mount({ rows });
+  expect(await screen.findByText('Offenses by Patrol beats')).toBeInTheDocument();
+  result.metadata = metadata;
 });
 
 it('runs again, without a new URL, when Run is pressed with the filters as they are', async () => {

@@ -376,3 +376,28 @@ describe('the sentence', () => {
     expect(summary(sources, options).sentence).toBeUndefined();
   });
 });
+
+it('the beat of the report’s own day stands under its address, and nowhere else (roadmap 1.12, D20)', () => {
+  const areas = [
+    {
+      layerId: 'b',
+      layerKind: 'Beat',
+      layerName: 'Patrol beats',
+      method: 'Coordinates',
+      areaCode: '11',
+      areaName: '11',
+    },
+    {
+      layerId: 'd',
+      layerKind: 'District',
+      layerName: 'Districts',
+      method: 'OutsideAreas',
+      areaCode: null,
+      areaName: null,
+    },
+  ];
+  const where = (location: Source<never>) => cell('Where', { location }, { over: { areas } });
+  expect(where(place() as Source<never>)).toContain('Beat 11');
+  for (const location of [failed, notAllowed, notRead, loading])
+    expect(JSON.stringify(where(location) ?? '')).not.toContain('Beat');
+});
