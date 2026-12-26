@@ -456,7 +456,7 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_merge_preview_does_not_count_a_protected_victims_name_files_for_a_reviewer_who_may_not_see_them()
+    public async Task The_merge_preview_counts_a_protected_victims_name_files_and_is_refused_to_a_reviewer_who_may_not_see_them()
     {
         var report = await ReportAsync();
         await AddAsync(AttachmentOwnerTypes.Name, report.VictimNameId, "Injury photo");
@@ -476,8 +476,9 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         }
 
         Assert.Equal(1, await CountedAsync());
+        // No count at all, which would tell the victim's name from another (PseudonymMergeTests).
         ActWith(NonHolder);
-        Assert.Equal(0, await CountedAsync());
+        Assert.Equal("name.merge.pseudonym", (await Assert.ThrowsAsync<DomainException>(CountedAsync)).Code);
     }
 
     [Fact]

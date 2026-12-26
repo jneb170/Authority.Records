@@ -196,6 +196,14 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary>
+    /// Whether any victim's name is hidden from this caller, on whichever of the agency's incidents, one they cannot open included
+    /// (<see cref="IncidentsHidingTextAsync"/>). For a request that must be answered alike whoever is named in it: it says nothing of which name, or
+    /// which incident.
+    /// </summary>
+    public static async Task<bool> HidesAnyoneAsync(IApplicationDbContext db, ICurrentUserContext user, CancellationToken cancellationToken) =>
+        await IncidentsHidingTextAsync(db, user, cancellationToken) is { } hiding && await hiding.AnyAsync(cancellationToken);
+
+    /// <summary>
     /// The incidents a grant of <see cref="Permissions.RecordsPseudonym"/> at <paramref name="scope"/> covers, as
     /// <see cref="RecordScopeCheck"/> decides one: a deleted one only for a reader of deleted incidents. It says so itself, because
     /// a query that reads to decide switches the soft-delete filter off for all of it.

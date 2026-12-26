@@ -34,7 +34,7 @@ public static class PermissionCatalog
         new(Permissions.NameRead, "Names", "View the master name index"),
         new(Permissions.NameWrite, "Names", "Add and edit names"),
         new(Permissions.NameDelete, "Names", "Delete and restore names"),
-        new(Permissions.NameMerge, "Names", "Review possible duplicates and merge, unmerge or relink names"),
+        new(Permissions.NameMerge, "Names", "Review possible duplicates and merge, unmerge or relink names (merging also takes seeing every victim's name that a pseudonym hides)"),
 
         new(Permissions.LocationRead, "Locations", "View the location index"),
         new(Permissions.LocationWrite, "Locations", "Add and edit locations"),

@@ -190,7 +190,6 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             ["related, of the place"] = Json(await Send(new GetRecordRelationshipsQuery("Location", number))),
             ["related, of the incident"] = Json(await Send(new GetRecordRelationshipsQuery("Incident", incidentNumber))),
             ["name profile"] = Json(await Send(new GetNameProfileQuery(lodger))),
-            ["merge preview"] = Json(await Send(new GetNameMergePreviewQuery(lodgerNumber, otherNumber))),
             ["report persons"] = Json(await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report))),
             ["contact"] = Json(await Send(new GetFieldContactByIdQuery(contact.Id))),
             ["contacts"] = Json(await Send(new GetFieldContactsPageQuery())),
@@ -199,9 +198,12 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             ["locks"] = Json(await Send(new GetMyLocksQuery())),
         };
 
-        // Each shows the place, and to a holder her name, so a clean answer below is the rule's.
+        // Each shows the place, and to a holder her name, so a clean answer below is the rule's. The comparison before a merge does too, and is refused to anybody else.
+        var compared = new GetNameMergePreviewQuery(lodgerNumber, otherNumber);
+        Assert.Contains(Surname, Json(await Send(compared)), StringComparison.OrdinalIgnoreCase);
         Assert.All(await AnswersAsync(), a => Assert.True(a.Value.Contains(Surname, StringComparison.OrdinalIgnoreCase), a.Key + ": " + a.Value));
         ActWith(NonHolder);
+        Assert.Equal("name.merge.pseudonym", (await Assert.ThrowsAsync<DomainException>(() => Send(compared))).Code);
         Assert.All(await AnswersAsync(), a =>
         {
             Assert.False(a.Value.Contains(Surname, StringComparison.OrdinalIgnoreCase), a.Key + ": " + a.Value);

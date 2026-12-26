@@ -191,6 +191,24 @@ public sealed class DefaultRoleSetTests
             Assert.Equal([permission[..permission.IndexOf('.')] + ".read"], PermissionCatalog.Requires(permission));
     }
 
+    /// <summary>
+    /// Merging is refused to whoever a pseudonym hides a victim's name from (<c>name.merge.pseudonym</c>, the owner's ruling of 25 December 2026):
+    /// no role that merges by default is held up by it. A default that changes this takes its merges away while a victim is protected.
+    /// </summary>
+    [Fact]
+    public void Every_role_that_merges_names_by_default_sees_every_protected_name()
+    {
+        var merging = RolePermissions.RolesWith(Permissions.NameMerge);
+        Assert.Equal(
+            new[] { RoleNames.Admin, RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.Supervisor }.Order(StringComparer.Ordinal),
+            merging.Order(StringComparer.Ordinal));
+        Assert.All(merging, role =>
+        {
+            Assert.True(RoleGrants.Defaults(role).TryGetValue(Permissions.RecordsPseudonym, out var scope), role);
+            Assert.Equal(PermissionScope.Agency, scope);
+        });
+    }
+
     [Fact]
     public void A_role_is_refused_with_a_permission_but_not_what_it_requires_naming_both()
     {

@@ -33,6 +33,8 @@ namespace Modules.Records.UI.Api;
 /// </remarks>
 internal static class NameIndexApiEndpoints
 {
+    private const string MergesHeld = "422 name.merge.pseudonym while a pseudonym hides any victim's name in your agency from you, whichever names are sent.";
+
     public static RouteGroupBuilder MapNameIndexApi(this RouteGroupBuilder api)
     {
         var names = api.MapGroup("/names").WithTags("Names");
@@ -49,17 +51,17 @@ internal static class NameIndexApiEndpoints
             .WithSummary("Two names, by record number, compared for a merge")
             .WithDescription("Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, "
                 + "and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name "
-                + "in your jurisdiction.");
+                + "in your jurisdiction. " + MergesHeld);
         names.MapPost("/merge", MergeAsync).Produces<MergeNamesResult>()
             .WithSummary("Merge the retired name into the survivor, with a reason")
             .WithDescription("Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; "
                 + "the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired "
-                + "name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves.");
+                + "name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves. " + MergesHeld);
         api.MapPost("/name-merges/{mergeId:guid}/unmerge", UnmergeAsync).Produces<UnmergeNameResult>()
             .WithTags("Names")
             .WithSummary("Undo a merge, with a reason")
             .WithDescription("The retired name returns with what the merge moved from it; what changed since stays where it is, and the "
-                + "result says how much.");
+                + "result says how much. " + MergesHeld);
         names.MapPost("/relink", RelinkAsync).Produces<RelinkNameRecordResult>()
             .WithSummary("Move one of your agency's records from one name to another, with a reason")
             .WithDescription("recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, "
