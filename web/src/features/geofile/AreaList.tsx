@@ -15,14 +15,14 @@ const manyAreas = 15;
 
 export function AreaList({
   areas,
-  kind,
+  label,
   parentLabel,
   chosen,
   onChoose,
 }: {
   areas: readonly Area[];
   /** What one of them is called: "Beat". */
-  kind: string;
+  label: string;
   /** What the areas above them are called: "District"; undefined where the layer is within none. */
   parentLabel: string | undefined;
   chosen: string | undefined;
@@ -36,7 +36,7 @@ export function AreaList({
   const listed = showsAll ? found : found.slice(0, first);
   const words = (a: Area) => (
     <>
-      <span className={styles.areaName}>{areaText(a.code, a.name, kind)}</span>
+      <span className={styles.areaName}>{areaText(a.code, a.name, label)}</span>
       {(a.parentCode || a.addressRanges > 0) && (
         <span className={styles.areaMore}>
           {[

@@ -38,6 +38,8 @@ export function LayerDialog({
   const [name, setName] = useState(layer?.name ?? '');
   const [parent, setParent] = useState(layer?.parentLayerId ?? none);
   const [isPublic, setIsPublic] = useState(layer?.usableInPublicOutputs ?? false);
+  // What the fields were filled from: the list may be read again meanwhile, and a save with the newer version would undo another's change.
+  const [opened] = useState(layer);
   const [errors, setErrors] = useState<FieldErrors<Field>>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
@@ -61,8 +63,8 @@ export function LayerDialog({
         parentLayerId: parent === none ? null : parent,
         usableInPublicOutputs: isPublic,
       };
-      const saved = layer
-        ? await updateAreaLayer(layer.id, { ...body, version: layer.version })
+      const saved = opened
+        ? await updateAreaLayer(opened.id, { ...body, version: opened.version })
         : await createAreaLayer(body);
       onSaved(saved, isOpen.current);
     } catch (e) {

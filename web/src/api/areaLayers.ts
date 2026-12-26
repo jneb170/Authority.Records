@@ -9,6 +9,9 @@ export type AreaLayer = components['schemas']['AreaLayerDto'];
 /** Everything read of the layers: a change to one refreshes it all. */
 export const areaLayersRoot = ['area-layers'] as const;
 
+/** The reports a reader may run (features/reports/api.ts): each offers the layers in force, so a change to a layer refreshes it too. */
+export const reportCatalogKey = ['reports', 'catalog'] as const;
+
 /** All the agency's layers by name, those with no boundaries in force too. */
 export const allAreaLayersQuery = queryOptions({
   queryKey: areaLayersRoot,

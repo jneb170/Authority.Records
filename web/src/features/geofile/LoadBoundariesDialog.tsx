@@ -43,6 +43,8 @@ const refusedOf = (error: unknown): AreaFileProblem[] =>
     ? (((error.problem as { problems?: unknown }).problems as AreaFileProblem[] | undefined) ?? [])
     : [];
 
+const areaWord = (layer: AreaLayer) => (layer.kind === 'Other' ? 'area' : kindLabel(layer.kind).toLowerCase());
+
 export function LoadBoundariesDialog({
   layer,
   parent,
@@ -71,7 +73,7 @@ export function LoadBoundariesDialog({
   const upload = useRef<AbortController>(undefined);
   const latest = useRef<File>(undefined);
   const format = file && formatOf(file);
-  const area = kindLabel(layer.kind) === 'Other' ? 'area' : kindLabel(layer.kind).toLowerCase();
+  const area = areaWord(layer);
 
   const choose = async (chosen: File) => {
     latest.current = chosen;
@@ -180,7 +182,7 @@ export function LoadBoundariesDialog({
           label="First day they apply"
           type="date"
           isRequired
-          help="Reports of that day and later get these areas. A day in the past is fine."
+          help="Reports of that day and later get these areas; a layer's first boundaries also give older ones theirs. A day in the past is fine."
           value={effectiveOn}
           onChange={setEffectiveOn}
           error={errors.effectiveOn}
@@ -196,7 +198,7 @@ export function LoadBoundariesDialog({
             {parent &&
               property(
                 'parent',
-                `The code of the ${kindLabel(parent.kind).toLowerCase()} it is in`,
+                `The code of the ${parent.kind === 'Other' ? 'larger area' : areaWord(parent)} it is in`,
                 parentCode,
                 setParentCode,
               )}

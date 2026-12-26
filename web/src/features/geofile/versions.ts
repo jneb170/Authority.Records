@@ -33,6 +33,10 @@ export const replacedBy = (draft: AreaVersion, versions: readonly AreaVersion[])
     (v) => v.id !== draft.id && !isDraft(v) && !v.replacedByVersionId && v.effectiveOn === draft.effectiveOn,
   );
 
+/** Whether no other boundaries of the layer apply from an earlier day: such ones also place the reports older than they are (D21). */
+export const isFirst = (v: AreaVersion, versions: readonly AreaVersion[]) =>
+  !versions.some((o) => o.id !== v.id && !isDraft(o) && !o.replacedByVersionId && o.effectiveOn < v.effectiveOn);
+
 const earliestDay = '1900-01-01';
 
 /**
@@ -44,8 +48,7 @@ export function reportDays(
   versions: readonly AreaVersion[],
   today: string,
 ): { from: string; to: string } {
-  const isFirst = !versions.some((o) => !isDraft(o) && !o.replacedByVersionId && o.effectiveOn < v.effectiveOn);
-  return { from: isFirst ? earliestDay : v.effectiveOn, to: v.inForceThrough ?? today };
+  return { from: isFirst(v, versions) ? earliestDay : v.effectiveOn, to: v.inForceThrough ?? today };
 }
 
 /** The codes a draft adds to the boundaries in force and those it no longer has, as people count them. */

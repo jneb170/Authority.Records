@@ -5,7 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
-import type { Area, AreaVersion } from './api';
+import type { Area, AreaLayer, AreaVersion } from './api';
 import { active, beats, districts, draft, square } from './testData';
 
 const navigate = vi.fn<(to: unknown) => Promise<void>>(() => Promise.resolve());
@@ -28,6 +28,7 @@ vi.mock('../../api/agency', () => ({
 const { AreaLayerScreen } = await import('./AreaLayerScreen');
 const { AreaLayersScreen } = await import('./AreaLayersScreen');
 
+let layers: AreaLayer[] = [];
 let versions: AreaVersion[] = [];
 let areas: Record<string, Area[]> = {};
 let answers: Record<string, () => Response> = {};
@@ -70,6 +71,7 @@ class FakeUpload {
 
 beforeEach(() => {
   permissions = ['location.read', 'admin.geofile'];
+  layers = [beats, districts];
   versions = [draft, active];
   areas = {
     v1: [square('11', 0, { name: 'Park Blvd west' }), square('12', 1)],
@@ -90,7 +92,7 @@ beforeEach(() => {
       sent.push({ what, body: text ? (JSON.parse(text) as unknown) : undefined });
       return answers[what.split(/[/ ]/).at(-1) ?? '']?.() ?? json({}, 200);
     }
-    if (path === 'area-layers') return json([beats, districts]);
+    if (path === 'area-layers') return json(layers);
     if (path.endsWith('/versions')) return json(versions);
     const version = /versions\/([^/]+)\/areas$/.exec(path)?.[1];
     if (version) return json(areas[version] ?? []);
@@ -99,8 +101,8 @@ beforeEach(() => {
   });
 });
 
-function show(screenOf: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function show(screenOf: ReactNode, client = newClient()) {
   return render(<QueryClientProvider client={client}>{screenOf}</QueryClientProvider>);
 }
 const mount = (asked?: string) => show(<AreaLayerScreen layerId={beats.id} asked={asked} />);
@@ -112,6 +114,36 @@ it('the list says of each layer what it is, what it lies within and whether its 
     expect(within(row).getByText(text)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'New layer' })).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
+});
+
+it('a new layer opens on its own page, which knows it before the list is read again', async () => {
+  const sectors = {
+    ...beats,
+    id: '33333333-3333-4333-8333-333333333333',
+    kind: 'Sector',
+    name: 'Sectors',
+    versions: 0,
+  };
+  answers['area-layers'] = () => json(sectors, 201);
+  const client = newClient();
+  client.setQueryData(['reports', 'catalog'], {});
+  show(<AreaLayersScreen />, client);
+  await userEvent.click(await screen.findByRole('button', { name: 'New layer' }));
+  const form = await screen.findByRole('dialog');
+  await userEvent.click(within(form).getByRole('button', { name: /What the areas are/ }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Sector' }));
+  await userEvent.type(within(form).getByRole('textbox', { name: /Name/ }), 'Sectors');
+  // What the page it goes to would read of the cache at that moment.
+  let known: unknown;
+  navigate.mockImplementationOnce(() => {
+    known = client.getQueryData(['area-layers']);
+    return Promise.resolve();
+  });
+  await userEvent.click(within(form).getByRole('button', { name: 'Add layer' }));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(known).toContainEqual(sectors);
+  // The reports offer the layers.
+  expect(client.getQueryState(['reports', 'catalog'])?.isInvalidated).toBe(true);
 });
 
 it('without admin.geofile everything is read and nothing can be changed', async () => {
@@ -156,6 +188,7 @@ it('putting a draft in force asks first, then offers to work out the reports tha
   await userEvent.click(await screen.findByRole('button', { name: 'Put in force' }));
   const question = await screen.findByRole('alertdialog');
   expect(question).toHaveTextContent('This cannot be undone');
+  expect(question).not.toHaveTextContent('older reports');
   expect(sent).toEqual([]);
   await userEvent.click(within(question).getByRole('button', { name: 'Put in force' }));
   expect(await screen.findByText(/3 reports of those days have their area by earlier boundaries/)).toBeInTheDocument();
@@ -171,6 +204,28 @@ it('putting a draft in force asks first, then offers to work out the reports tha
   await userEvent.click(within(form).getByRole('button', { name: 'Work out again' }));
   expect(await screen.findByText('The areas of 3 reports are being worked out again')).toBeInTheDocument();
   expect(sent[1]?.body).toMatchObject({ fromDate: '2026-06-01', reason: 'Beat 12 was drawn wrong' });
+});
+
+it('says that a layer’s first boundaries give the older reports their area too', async () => {
+  versions = [draft];
+  mount('v2');
+  await userEvent.click(await screen.findByRole('button', { name: 'Put in force' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('older reports get their area from them too');
+});
+
+it('says that areas are worked out again where the person can see none of the reports', async () => {
+  answers['rederive'] = () => json({ reports: 0 }, 202);
+  mount();
+  await userEvent.click(await screen.findByRole('button', { name: 'Work out reports again' }));
+  const form = await screen.findByRole('dialog');
+  await userEvent.type(within(form).getByLabelText(/First day of the reports/), '2026-01-01');
+  await userEvent.type(within(form).getByLabelText(/Last day/), '2026-02-01');
+  await userEvent.type(within(form).getByLabelText(/Why/), 'Beat 12 was drawn wrong');
+  await userEvent.click(within(form).getByRole('button', { name: 'Work out again' }));
+  expect(
+    await screen.findByText('The areas of the reports of those days are being worked out again'),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/You can see none of them, or there are none/)).toBeInTheDocument();
 });
 
 it('names the version whose place it takes, so that the server can refuse if another took it meanwhile', async () => {
@@ -296,6 +351,33 @@ it('a change to the layer sends the version it was read at, and shows a name tha
       version: 3,
     },
   });
+});
+
+it('a save after another administrator’s change is refused again, not sent with the newer version', async () => {
+  answers[beats.id] = () => json({ status: 409, code: 'concurrency', detail: 'Somebody else changed it.' }, 409);
+  mount();
+  await userEvent.click(await screen.findByRole('button', { name: 'Change layer' }));
+  const form = await screen.findByRole('dialog');
+  // The other administrator's change, which the refusal has the page read.
+  layers = [{ ...beats, name: 'Beats of 2027', version: 4 }, districts];
+  const save = within(form).getByRole('button', { name: 'Save' });
+  await userEvent.click(save);
+  expect(await screen.findByRole('heading', { level: 1, name: 'Beats of 2027', hidden: true })).toBeInTheDocument();
+  await userEvent.click(save);
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent.map((s) => (s.body as { version: number }).version)).toEqual([3, 3]);
+});
+
+it('areas of the kind Other are called what the layer is, and those of two words by both', async () => {
+  layers = [
+    { ...beats, kind: 'CensusTract' },
+    { ...districts, kind: 'Other', name: 'Library zones' },
+  ];
+  versions = [active];
+  areas = { v1: [square('5', 0, { name: 'Census tract 5', parentCode: '3' })] };
+  mount();
+  // Not "5 (Census tract 5)", nor "Other 3".
+  expect(await screen.findByRole('button', { name: /^5\s*Library zones 3$/ })).toBeInTheDocument();
 });
 
 it('a table of address ranges has a list and no drawing', async () => {

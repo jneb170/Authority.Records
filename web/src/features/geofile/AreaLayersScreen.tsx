@@ -86,6 +86,8 @@ export function AreaLayersScreen() {
           onCancel={() => setIsAdding(false)}
           onRefused={() => void refreshAreaLayers(queryClient)}
           onSaved={(saved, isOpen) => {
+            // Into the list first: its own page reads that, and would not find a layer the list lacks.
+            queryClient.setQueryData(allAreaLayersQuery.queryKey, (all) => all && [...all, saved]);
             void refreshAreaLayers(queryClient);
             if (!isOpen) return;
             // Its boundaries come next.

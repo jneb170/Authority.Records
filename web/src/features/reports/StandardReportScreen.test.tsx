@@ -342,6 +342,24 @@ describe('counting some areas only', () => {
     });
   });
 
+  it('more areas than the address can carry, or codes with no comma between them, do not run for the whole agency', async () => {
+    areas = Array.from({ length: 31 }, (_, i) => area(String(i + 1)));
+    const user = userEvent.setup();
+    mount({});
+    await areasOf(user, 'Patrol beats');
+    const box = await screen.findByRole('textbox', { name: /Codes of Patrol beats/ });
+    const codes = Array.from({ length: 31 }, (_, i) => String(i + 1));
+    await user.click(box);
+    await user.paste(codes.join(', '));
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(await screen.findByText('Give at most 30 areas. There are 31.')).toBeInTheDocument();
+    await user.clear(box);
+    await user.paste(codes.join(' '));
+    await user.click(screen.getByRole('button', { name: 'Run report' }));
+    expect(await screen.findByText(/Put a comma between areas/)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('a layer of more areas than the server takes at once has its codes typed', async () => {
     areas = Array.from({ length: 31 }, (_, i) => area(String(i + 1)));
     const user = userEvent.setup();

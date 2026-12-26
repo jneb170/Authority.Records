@@ -2,7 +2,7 @@
 // Modules.Records.UI/Api/AreaApiEndpoints.cs). Reading takes location.read, every change admin.geofile. Boundaries are never changed once
 // loaded, so what was read of a version stays right until the version goes.
 import { queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
-import { areaLayersRoot } from '../../api/areaLayers';
+import { areaLayersRoot, reportCatalogKey } from '../../api/areaLayers';
 import { api, postFormWithProgress, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -38,9 +38,11 @@ export const areaShapesQuery = (layerId: string, versionId: string | undefined) 
     staleTime: Infinity,
   });
 
-/** Reads the layers and versions again, not the shapes, which no change moves. */
-export const refreshAreaLayers = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({ queryKey: areaLayersRoot, predicate: (q) => q.queryKey[2] !== 'shapes' });
+/** Reads the layers and versions again, not the shapes, which no change moves. The reports offer the layers, so their catalog goes stale too. */
+export const refreshAreaLayers = (queryClient: QueryClient) => {
+  void queryClient.invalidateQueries({ queryKey: reportCatalogKey });
+  return queryClient.invalidateQueries({ queryKey: areaLayersRoot, predicate: (q) => q.queryKey[2] !== 'shapes' });
+};
 
 export const createAreaLayer = (body: SaveAreaLayerRequest) => unwrap(() => api.POST('/api/v1/area-layers', { body }));
 

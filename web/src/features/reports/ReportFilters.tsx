@@ -9,6 +9,8 @@ import { SelectField, TextField } from '../../components/fields';
 import type { StandardReport } from './api';
 import { ReportAreaFilter } from './ReportAreaFilter';
 import {
+  areasProblem,
+  codesProblem,
   comparisonLabels,
   comparisons,
   dateBasisLabels,
@@ -63,7 +65,8 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
 
   const columns = draft.columns ?? report.columns[0]?.key;
   const [missing, setMissing] = useState(false);
-  const [noArea, setNoArea] = useState(false);
+  const [areaError, setAreaError] = useState<string>();
+  const [codeError, setCodeError] = useState<string>();
   const run = (e: FormEvent) => {
     e.preventDefault();
     const isCustom = period === custom;
@@ -72,9 +75,14 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
     const chosenAreas = layers.length > 0 && areasOf === everyArea ? [] : splitList(areas);
     // A layer with nothing of it chosen would run for the whole agency, without a word.
     const lacksArea = layers.length > 0 && areasOf !== everyArea && chosenAreas.length === 0;
+    const wrongAreas = lacksArea
+      ? `${layer ? 'Choose at least one' : 'Give a ZIP code or a city'}, or choose the whole agency.`
+      : areasProblem(chosenAreas);
+    const wrongCodes = report.codesAre ? codesProblem(splitList(codes)) : undefined;
     setMissing(lacksDates);
-    setNoArea(lacksArea);
-    if (lacksDates || lacksArea) return;
+    setAreaError(wrongAreas);
+    setCodeError(wrongCodes);
+    if (lacksDates || wrongAreas || wrongCodes) return;
     onRun({
       ...draft,
       period: isCustom ? undefined : (period as ReportSearch['period']),
@@ -193,6 +201,7 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
           <TextField
             label="Codes"
             help={`${report.codesAre}, separated by commas (13A, 220). Empty for every code.`}
+            error={codeError}
             value={codes}
             onChange={setCodes}
             maxLength={500}
@@ -211,7 +220,7 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             onSelectionChange={(chosen) => {
               setAreasOf(chosen);
               setAreas('');
-              setNoArea(false);
+              setAreaError(undefined);
             }}
           />
         )}
@@ -219,20 +228,13 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
           <TextField
             label={layers.length === 0 ? 'Areas' : 'ZIP codes or cities'}
             help={`${layers.length === 0 ? 'ZIP codes or cities, separated' : 'Separated'} by commas.${layers.length === 0 ? ' Empty for the whole agency.' : ''}`}
-            error={noArea ? 'Give a ZIP code or a city, or choose the whole agency.' : undefined}
+            error={areaError}
             value={areas}
             onChange={setAreas}
             maxLength={500}
           />
         )}
-        {layer && (
-          <ReportAreaFilter
-            layer={layer}
-            value={areas}
-            onChange={setAreas}
-            error={noArea ? 'Choose at least one, or choose the whole agency.' : undefined}
-          />
-        )}
+        {layer && <ReportAreaFilter layer={layer} value={areas} onChange={setAreas} error={areaError} />}
       </div>
       <div className={styles.filterActions}>
         <Button type="submit" variant="primary">

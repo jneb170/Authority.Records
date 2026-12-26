@@ -7,6 +7,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { allAreaLayersQuery, type AreaLayer } from '../../api/areaLayers';
+import { layerLabel } from '../../api/areaText';
 import { useAgencySettings } from '../../api/agency';
 import { formatSize } from '../../components/attachmentForm';
 import { Button } from '../../components/Button';
@@ -37,7 +38,17 @@ import { LayerDialog } from './LayerDialog';
 import { LoadBoundariesDialog } from './LoadBoundariesDialog';
 import { RederiveDialog } from './RederiveDialog';
 import { StreetMap } from './StreetMap';
-import { codeChanges, count, isDraft, kindLabel, replacedBy, reportDays, shownVersion, versionDays } from './versions';
+import {
+  codeChanges,
+  count,
+  isDraft,
+  isFirst,
+  kindLabel,
+  replacedBy,
+  reportDays,
+  shownVersion,
+  versionDays,
+} from './versions';
 import styles from './geofile.module.css';
 
 type Open = 'change' | 'load' | 'activate' | 'delete' | 'rederive';
@@ -61,7 +72,7 @@ export function AreaLayerScreen({ layerId, asked }: { layerId: string; asked: st
   }, [title]);
 
   if (layers.data && !layer) return <NotFoundScreen />;
-  if (layers.data && layer) return <Layer layer={layer} layers={layers.data} asked={asked} />;
+  if (layers.data && layer) return <Layer key={layer.id} layer={layer} layers={layers.data} asked={asked} />;
   return (
     <>
       <PageHeader eyebrow="Administration" title={title} />
@@ -313,7 +324,10 @@ function Layer({
                     title: `The areas of ${count(reports, 'report')} are being worked out again`,
                     text: 'It takes a few minutes. Until it is done, nothing can be prepared for the public by these areas.',
                   }
-                : { title: 'No report of those days needs it' },
+                : {
+                    title: 'The areas of the reports of those days are being worked out again',
+                    text: 'You can see none of them, or there are none. Until it is done, nothing can be prepared for the public by these areas.',
+                  },
             );
           }}
         />
@@ -354,6 +368,8 @@ function ActivationText({ version, versions }: { version: AreaVersion; versions:
         {same
           ? `They take the place of ${same.fileName}, which was put in force from the same day.`
           : `Reports of ${formatDate(version.effectiveOn)} and later get their area from them, until other boundaries take over.`}{' '}
+        {isFirst(version, versions) &&
+          'No boundaries apply from an earlier day, so older reports get their area from them too. '}
         Reports that already have an area keep it until you have it worked out again.
       </p>
       <p>This cannot be undone. To put a mistake right, load another file for the same day.</p>
@@ -469,8 +485,8 @@ function Boundaries({
           )}
           <AreaList
             areas={areas}
-            kind={layer.kind}
-            parentLabel={parent && kindLabel(parent.kind)}
+            label={layerLabel(layer.kind, layer.name, [])}
+            parentLabel={parent && layerLabel(parent.kind, parent.name, [])}
             chosen={chosen}
             onChoose={hasShapes ? setChosen : undefined}
           />
