@@ -67,7 +67,7 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
 /// <param name="Undisclosed">For a filing the prosecutor has: what they have not received in its present form.</param>
 /// <param name="DisclosableCount">
-/// What goes with it, sent already or not: the narratives, activity-log entries and files on the case and its report, and the narratives, files
+/// What goes with it, sent already or not: the narratives, activity-log entries and files on the case and its report, the report's other arrests and its citations, and the narratives, files
 /// and booking photos of the arrest it names and of the report's arrests, citations and property. Those the reader may not see are not counted.
 /// </param>
 /// <param name="WithheldFileCount">

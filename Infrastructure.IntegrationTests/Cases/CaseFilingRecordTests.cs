@@ -227,7 +227,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
             (await FilingAsync(s, filingId)).Undisclosed.Select(u => (u.Label, u.IsChanged)).Order());
         await DiscloseAsync(filingId);
         var second = await PacketAsync(filingId, 2);
-        const string isNew = "Not in an earlier disclosure";
+        const string isNew = "Newly listed";
         Assert.Equal([("AR-26-CFA2", null), ("AR-26-NEW", isNew), ("C-26-NEW", isNew)], second.OtherRecords!.Select(r => (r.Number, r.Note)));
         // Made two days before the case was filed, so nobody certifies that they are from after it.
         Assert.Contains("discovered, acquired or changed by Agency A after", second.Statement!.Text.Replace(second.AgencyName, "Agency A", StringComparison.Ordinal));

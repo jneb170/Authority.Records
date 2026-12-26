@@ -198,6 +198,9 @@ public sealed class FilingPacketPdfDocument : IDocument
         col.Item().Element(x => Fields(x, _p.Officers.Select(o => (o.Role, o.Name)).ToArray()));
     });
 
+    /// <summary>Four lines, as most arrests have.</summary>
+    private const float RecordRowHeight = 48;
+
     private void OtherRecords(IContainer c, IReadOnlyList<FilingPacketRecord> records) => c.Column(col =>
     {
         col.Item().Element(x => Section(x, _p.Arrest is null ? "Arrests and citations on the report" : "Other arrests and citations on the report"));
@@ -214,9 +217,13 @@ public sealed class FilingPacketPdfDocument : IDocument
             });
             HeaderRow(t, "Record", "Person", "Date", "Place", "Officer", "Charges");
             foreach (var record in records)
+            {
+                // A row starts on the next page rather than leave its last lines there.
+                Cell(t).EnsureSpace(RecordRowHeight).Text(FilingRecordKinds.Title(record.Kind, record.Number) + (record.Note is { } note ? $"\n{note}" : "")).FontSize(SmallSize);
                 Cells(t,
-                    FilingRecordKinds.Title(record.Kind, record.Number) + (record.Note is { } note ? $"\n{note}" : ""), record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
+                    record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
                     record.Charges.Count == 0 ? "—" : string.Join("\n", record.Charges));
+            }
         });
     });
 

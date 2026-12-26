@@ -49,7 +49,7 @@ describe('the files of a filing', () => {
     mount('file');
     expect(
       screen.getByText(
-        /5 narratives, log entries and files \(struck entries, and the narratives, files and booking photos of the report's arrests, citations and property, included\)/,
+        /5 narratives, log entries, files, arrests and citations \(struck entries, and the narratives, files and booking photos of the report's arrests, citations and property, included\)/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();

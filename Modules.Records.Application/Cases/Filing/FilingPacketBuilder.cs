@@ -42,7 +42,7 @@ public static class FilingPacketBuilder
     private const string DateFormat = "MM/dd/yyyy";
 
     /// <summary>Beside an arrest or a citation in the list of a later disclosure, so that the prosecutor sees which one it brings.</summary>
-    private const string NotSentBefore = "Not in an earlier disclosure";
+    private const string NotSentBefore = "Newly listed";
 
     /// <summary>An officer the report does not name, as the prints say it.</summary>
     private const string NotNamed = "Not named";
