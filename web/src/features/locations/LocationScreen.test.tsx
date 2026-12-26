@@ -480,7 +480,6 @@ describe('LocationScreen', () => {
     const { rerender } = render(page(base.id));
     await events.click(await screen.findByRole('button', { name: 'Verify' }));
     const other = { ...base, id: '22222222-2222-4222-8222-222222222222', recordNumber: 5001 };
-    client.setQueryData(['locations', 'detail', other.id], other);
     record = other;
     rerender(page(other.id));
     expect(await screen.findByText('Location · #5001')).toBeInTheDocument();

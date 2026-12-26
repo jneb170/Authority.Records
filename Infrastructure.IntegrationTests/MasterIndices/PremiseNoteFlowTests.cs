@@ -457,8 +457,8 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
 
     /// <summary>
     /// The owner's rulings of 26 December 2026. Nothing on a citation tells its reader of an incident they cannot open, so neither may a source kept back
-    /// because of one, whatever closes it to them. An arrest's files do tell whoever may list them that a victim on it has a pseudonym, so there the source
-    /// stays "a report", or the arrest would lead from the place to the victim. Whoever can open the incident and may not see the name is told "a report" of
+    /// because of one, whatever closes it to them. An arrest's files do tell that a victim on it has a pseudonym, so there the source stays "a report", or
+    /// the arrest would lead from the place to the victim. Whoever can open the incident and may not see the name is told "a report" of
     /// both.
     /// </summary>
     [Theory]
@@ -499,10 +499,6 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         var told = (await Send(new GetAttachmentsByOwnerQuery(reportType, report))).NewFilesWithheld;
         Assert.Equal(reportType == InvolvementOwnerTypes.Arrest, told);
         Assert.Equal(told ? AReport : (PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
-
-        // Whoever may not list the files is not told by them either.
-        ActWithout(opens.Except([Permissions.RecordsRead]).ToHashSet(), closed);
-        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
     }
 
     [Fact]
@@ -523,14 +519,12 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// A part in a restricted incident opens it, as the permission does: what the reader holds is not the question, but whether they can open it. By a reader
-    /// who may not list files, whom an arrest's do not tell of the incident.
+    /// A part in a restricted incident opens it, as the permission does: what the reader holds is not the question, but whether they can open it.
     /// </summary>
-    [Theory]
-    [InlineData(InvolvementOwnerTypes.Arrest)]
-    [InlineData(InvolvementOwnerTypes.Citation)]
-    public async Task A_restricted_incident_that_the_readers_own_part_opens_still_turns_the_source_into_a_report(string reportType)
+    [Fact]
+    public async Task A_restricted_incident_that_the_readers_own_part_opens_still_turns_the_source_into_a_report()
     {
+        const string reportType = InvolvementOwnerTypes.Citation;
         var (place, incident) = await ProtectedHomeAsync();
         var report = await ArrestOrCitationAsync(reportType);
         await PutOnAsync(incident, reportType, report);
@@ -538,7 +532,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         await CloseAsync(incident, "restricted");
         var investigator = Guid.NewGuid();
         ActAs(investigator, AgencyA);
-        ActWithout(Permissions.All.Except([Permissions.RecordsPseudonym, Permissions.RecordsRead]).ToHashSet(), "restricted");
+        ActWithout(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet(), "restricted");
         Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
 
         await using (var db = CreateDb())
@@ -593,11 +587,10 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         return await AgencyRecordAccess.CanAccessOwnerAsync(db, ownerType, id, CancellationToken.None);
     }
 
-    [Theory]
-    [InlineData(InvolvementOwnerTypes.Arrest)]
-    [InlineData(InvolvementOwnerTypes.Citation)]
-    public async Task Of_two_incidents_the_one_the_reader_can_open_decides_what_is_told_of_the_source(string reportType)
+    [Fact]
+    public async Task Of_a_citations_two_incidents_the_one_the_reader_can_open_decides_what_is_told_of_the_source()
     {
+        const string reportType = InvolvementOwnerTypes.Citation;
         var (place, closed) = await ProtectedHomeAsync();
         var open = await CreateIncidentAsync();
         var report = await ArrestOrCitationAsync(reportType);
@@ -606,8 +599,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         await WriteAsync(place, "Dog", null, report, reportType);
         await CloseAsync(closed, "restricted");
         var reader = Guid.NewGuid();
-        // Without the arrest's files, which would tell them of the closed one.
-        var permissions = Permissions.All.Except([Permissions.RecordsPseudonym, Permissions.RecordsRead]).ToHashSet();
+        var permissions = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
 
         // One they can open that hides nobody, beside one closed to them that does.
         ActAs(reader, AgencyA);
