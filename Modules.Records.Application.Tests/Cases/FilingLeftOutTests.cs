@@ -47,14 +47,14 @@ public sealed class FilingLeftOutTests
                 "1 file of citation 55 is not in this packet. Ask the records office.",
                 "2 files of item 3 are not in this packet. Ask the records office.",
                 "Some details of arrests 26-1, 26-4 and citation 55 are withheld and marked [Withheld]. Ask the records office.",
-                "Narratives and files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.",
+                "A record that the officer who made this packet cannot read is not in it, with its narratives and files. Ask the agency for it.",
             ],
             leftOut.Notices([On("26-1"), On("26-4"), On("55", FilingRecordKinds.Citation)]));
         Assert.Equal(
             $", except the following, which is not in this packet: {Never}; what the checklist marks to follow: Lab report, Body-worn video; 1 file of arrest 26-1; "
             + "1 narrative, 2 files and 3 booking photos of arrest 26-2; 2 narratives of arrest 26-3, because the person's date of birth is not recorded; "
             + "1 booking photo of arrest 26-1, because the image is missing; 1 file of citation 55; 2 files of item 3; "
-            + "the details of citations 55, 56 marked [Withheld]; narratives and files on a record that I cannot read",
+            + "the details of citations 55, 56 marked [Withheld]; a record that I cannot read, with its narratives and files",
             leftOut.Except([On("55", FilingRecordKinds.Citation), On("56", FilingRecordKinds.Citation)], ["Lab report", "Body-worn video"]));
     }
 

@@ -13,6 +13,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Restrictions;
@@ -173,7 +174,8 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
             await AddAsync(AttachmentOwnerTypes.Citation, cited, $"{citation} photo", 6_000 + n);
         }
         const string why = ", because the person's date of birth is not recorded";
-        string[] left = [$"1 narrative, 1 file and 1 booking photo of arrest AR-26-LEE{why}", $"1 narrative and 1 file of citation C-26-LEE{why}"];
+        await ArrestAsync(ageless, "AR-26-LEE2", s.IncidentId); // with nothing on it: the list would have it
+        string[] left = [$"1 narrative, 1 file and 1 booking photo of arrest AR-26-LEE{why}", $"arrest AR-26-LEE2{why}", $"1 narrative and 1 file of citation C-26-LEE{why}"];
 
         var filingId = await DraftAsync(s);
         Assert.Equal((1, left), ((await FilingAsync(s, filingId)).DisclosableCount, (await FilingAsync(s, filingId)).NotSent.ToArray()), new CountAndPhrases());
@@ -182,6 +184,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         var packet = await PacketAsync(filingId);
         Assert.EndsWith($"{Excepted}; {string.Join("; ", left)}.", packet.Statement!.Text);
         Assert.Contains($"1 narrative, 1 file and 1 booking photo of arrest AR-26-LEE are not in this packet{why}. Ask the records office.", packet.Notices);
+        Assert.Contains($"Arrest AR-26-LEE2 is not in this packet{why}. Ask the records office.", packet.Notices);
         Assert.Equal((0, null), (packet.Attachments!.Count, packet.OtherRecords));
         Assert.All(new[] { "KID", "Littleton", "Bystander", "At the depot" }, theirs => Assert.DoesNotContain(theirs, packet.Serialize()));
 
@@ -195,7 +198,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         var waiting = await FilingAsync(s, filingId);
         Assert.Equal((5, 0), (waiting.Undisclosed.Count, waiting.NotSent.Count));
         await DiscloseAsync(filingId);
-        Assert.Equal(["AR-26-LEE", "C-26-LEE"], (await PacketAsync(filingId, 2)).OtherRecords!.Select(r => r.Number));
+        Assert.Equal(["AR-26-LEE", "AR-26-LEE2", "C-26-LEE"], (await PacketAsync(filingId, 2)).OtherRecords!.Select(r => r.Number));
     }
 
     private sealed class CountAndPhrases : IEqualityComparer<(int, string[])>
@@ -311,8 +314,10 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         await FileAsync(filingId);
 
         var packet = await PacketAsync(filingId);
-        Assert.EndsWith($"{Excepted}; narratives and files on a record that I cannot read.", packet.Statement!.Text);
-        Assert.All(new[] { Cited, "informant", "pry bar" }, theirs => Assert.DoesNotContain(theirs, packet.Serialize()));
+        Assert.EndsWith($"{Excepted}; a record that I cannot read, with its narratives and files.", packet.Statement!.Text);
+        Assert.All(new[] { "informant", "pry bar" }, theirs => Assert.DoesNotContain(theirs, packet.Serialize()));
+        // The citation has nothing on it where the item is the question, and is listed.
+        Assert.Equal(lacks == Permissions.PropertyRead, packet.Serialize().Contains(Cited, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -496,8 +501,10 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         await AddAsync(AttachmentOwnerTypes.Arrest, arrest, "Booking sheet");
         var filingId = await FileAsync(s);
         await PseudonymOnAsync(involvement);
-        // Their name was changed since: the prosecutor is not told the new one either.
-        await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.LastOrBusinessName, "Newlyname"));
+        // Their name was changed since, and the record merged into another: the prosecutor is not told the new one either.
+        var kept = await CreateNameAsync("Newlyname", "Vera", new DateTime(1995, 8, 9));
+        await Send(new MergeNamesCommand(kept, victim, [], "Same person"));
+        Assert.Equal(kept, await db.Arrests.Where(a => a.Id == arrest).Select(a => a.NameId).SingleAsync());
         await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
         Assert.Empty((await FilingAsync(s, filingId)).NotSent);
         await DiscloseAsync(filingId);
@@ -527,7 +534,7 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         var other = await ArrestAsync(await CreateNameAsync("Bystander", "Lee", Adult), "AR-26-LEE", s.IncidentId, elsewhere);
         await NarrativeAsync(other, "Arrest", "Found at the depot.");
         await DiscloseAsync(filingId);
-        await db.Arrests.Where(a => a.Id == other).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, victim));
+        await db.Arrests.Where(a => a.Id == other).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, kept));
         await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "More notes", 6_000);
         await DiscloseAsync(filingId);
         Assert.Equal(["Bystander, Lee", "[Withheld]"], new[] { await PacketAsync(filingId, 3), await PacketAsync(filingId, 4) }

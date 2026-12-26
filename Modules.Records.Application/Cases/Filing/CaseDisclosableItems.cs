@@ -122,18 +122,10 @@ public sealed record CaseDisclosableSet(
     internal DisclosableRecord? Named { get; init; }
 
     /// <summary>
-    /// The arrest that the filing this was read for names, and all the records it sends something of, sent before or not, as a packet lists them: arrests, citations and
-    /// items, of each its defendant's first.
+    /// The arrest that the filing this was read for names, and the arrests and citations that go with it, with something to send or not, as a packet lists them: arrests
+    /// first, and of each kind its defendant's first.
     /// </summary>
     internal IReadOnlyList<DisclosableRecord> Listed { get; private init; } = [];
-
-    /// <summary>With <see cref="Listed"/> as what is here makes it.</summary>
-    private CaseDisclosableSet WithRecordsListed(CaseFiling filing) => this with
-    {
-        Listed = Narratives.Select(n => n.Record).Append(Named).Concat(Files.Select(f => f.Record)).Concat(Photos.Select(p => p.Record)).OfType<DisclosableRecord>()
-            .DistinctBy(r => r.Id).OrderBy(r => r.Kind switch { FilingRecordKinds.Arrest => 0, FilingRecordKinds.Citation => 1, _ => 2 })
-            .ThenBy(r => r.PersonNameId != filing.DefendantNameId).ThenBy(r => r.Number, StringComparer.Ordinal).ThenBy(r => r.RecordNumber).ToList(),
-    };
 
     /// <summary>What the filing this was read for leaves out; nothing for a case's own items, which are no filing's.</summary>
     internal FilingLeftOut LeftOut { get; init; } = FilingLeftOut.Nothing;
@@ -148,12 +140,14 @@ public sealed record CaseDisclosableSet(
     internal CaseDisclosableSet With(FilingRecords records, CaseFiling filing)
     {
         var sends = records.For(filing);
-        return (this with
+        return this with
         {
             Narratives = [.. Narratives, .. sends.Narratives], Files = [.. Files, .. sends.Files], Photos = sends.Photos,
             LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, PhotosSentBefore = sends.PhotosSentBefore,
             Unnamed = sends.Unnamed, Unplaced = sends.Unplaced, Told = sends.Told, Named = sends.Named,
-        }).WithRecordsListed(filing);
+            Listed = sends.Going.Append(sends.Named).OfType<DisclosableRecord>().DistinctBy(r => r.Id).OrderBy(r => r.Kind != FilingRecordKinds.Arrest)
+                .ThenBy(r => r.PersonNameId != filing.DefendantNameId).ThenBy(r => r.Number, StringComparer.Ordinal).ThenBy(r => r.RecordNumber).ToList(),
+        };
     }
 
     /// <summary>
@@ -197,7 +191,7 @@ public sealed record CaseDisclosableSet(
     {
         var missing = Photos.ExceptBy(photos.Select(p => p.Id), p => p.Id).Where(p => !p.IsSentOn(filing)).GroupBy(p => p.Record)
             .Select(g => new FilingPacketRecordLeftOut(g.Key.Id, g.Key.Kind, g.Key.Number, Photos: g.Count(), Reason: FilingPacketRecordLeftOut.NoImage));
-        return (this with { Photos = photos, LeftOut = LeftOut with { Records = [.. LeftOut.Records, .. missing] } }).WithRecordsListed(filing);
+        return this with { Photos = photos, LeftOut = LeftOut with { Records = [.. LeftOut.Records, .. missing] } };
     }
 
     /// <summary>The records with details of somebody protected on another report replaced: in a narrative here, or where the packet says whose each record is, and where it was.</summary>

@@ -200,7 +200,7 @@ public class FilingPacketPdfDocumentTests
         var stored = FilingPacket.Deserialize(packet.Serialize());
         Assert.Equal(packet.OtherRecords.Select(r => (r.Id, string.Join('|', r.Charges))), stored.OtherRecords!.Select(r => (r.Id, string.Join('|', r.Charges))));
         var text = Text(stored);
-        Assert.Contains($"{(packet.Arrest is null ? "Arrests" : "Other arrests")} and citations in this packet", text);
+        Assert.Contains($"{(packet.Arrest is null ? "Arrests" : "Other arrests")} and citations on the report", text);
         // Word by word: a cell wraps, and the text of a page is read across its columns.
         foreach (var word in "LEE, Morgan 12:40 Birchwood Ashgrove Theft, 31.03, Trespass, 30.05 Citation [Withheld] 12:05 Booking pry".Split(' '))
             Assert.Contains(word, text);

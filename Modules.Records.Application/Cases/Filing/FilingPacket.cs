@@ -68,8 +68,8 @@ public sealed record FilingPacket(
     public IReadOnlyList<FilingPacketRecordLeftOut>? LeftOut { get; init; }
 
     /// <summary>
-    /// Every arrest and citation of the report that the packet has something of, but the arrest that the filing names (<see cref="Arrest"/>): whose it is, when, where, by whom
-    /// and for what. Null when there are none, and in a packet stored before it said so.
+    /// Every arrest and citation of the report that goes with the filing, with something of its own in the packet or not, but the arrest that the filing names
+    /// (<see cref="Arrest"/>): whose it is, when, where, by whom and for what. Null when there are none, and in a packet stored before it said so.
     /// </summary>
     public IReadOnlyList<FilingPacketRecord>? OtherRecords { get; init; }
 

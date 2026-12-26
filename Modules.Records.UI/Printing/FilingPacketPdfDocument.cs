@@ -200,7 +200,7 @@ public sealed class FilingPacketPdfDocument : IDocument
 
     private void OtherRecords(IContainer c, IReadOnlyList<FilingPacketRecord> records) => c.Column(col =>
     {
-        col.Item().Element(x => Section(x, _p.Arrest is null ? "Arrests and citations in this packet" : "Other arrests and citations in this packet"));
+        col.Item().Element(x => Section(x, _p.Arrest is null ? "Arrests and citations on the report" : "Other arrests and citations on the report"));
         col.Item().Table(t =>
         {
             t.ColumnsDefinition(cd =>

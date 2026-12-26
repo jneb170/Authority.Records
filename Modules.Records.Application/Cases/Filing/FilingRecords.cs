@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -18,7 +19,7 @@ namespace Modules.Records.Application.Cases.Filing;
 /// <param name="Records">What is kept back of the records the filing sends, by record: the files of one that is also on another case's report which
 /// protects somebody, everything on a named arrest that a court order closed or on the arrest of somebody whose age is not known, and photos whose image is gone.</param>
 /// <param name="HasUnread">
-/// A record of the report that the filing would send, and the reader may not see, has narratives or files. It is told of without its type or a count, as a
+/// The reader may not see an arrest or a citation of the report that the filing would list, or an item with files. It is told of without its type or a count, as a
 /// refused close tells of one (roadmap 1.3).
 /// </param>
 internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Records, bool HasUnread)
@@ -44,7 +45,7 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
         .. toFollow.Count > 0 ? [$"what the checklist marks to follow: {string.Join(", ", toFollow)}"] : Array.Empty<string>(),
         .. Records.Select(r => $"{Counted(r)}{Why(r)}"),
         .. replacedOn.Count > 0 ? [$"the details of {Listed(replacedOn)} marked {PseudonymText.Withheld}"] : Array.Empty<string>(),
-        .. HasUnread ? ["narratives and files on a record that I cannot read"] : Array.Empty<string>(),
+        .. HasUnread ? ["a record that I cannot read, with its narratives and files"] : Array.Empty<string>(),
     ];
 
     /// <summary>On the packet's cover, for the prosecutor.</summary>
@@ -53,11 +54,11 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
     {
         yield return $"Not in this packet: {NeverSent}. Ask the agency for it.";
         foreach (var r in Records)
-            yield return $"{Counted(r)} {(r.Files + r.Narratives + r.Photos == 1 ? "is" : "are")} not in this packet{Why(r)}. Ask the records office.";
+            yield return $"{Capitalized(Counted(r))} {(r.Files + r.Narratives + r.Photos < 2 ? "is" : "are")} not in this packet{Why(r)}. Ask the records office.";
         if (replacedOn.Count > 0)
             yield return $"Some details of {Listed(replacedOn)} are withheld and marked {PseudonymText.Withheld}. Ask the records office.";
         if (HasUnread)
-            yield return "Narratives and files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.";
+            yield return "A record that the officer who made this packet cannot read is not in it, with its narratives and files. Ask the agency for it.";
     }
 
     /// <summary>At the end of the first filing's statement: ", except the following, which is not in this packet: ...".</summary>
@@ -74,7 +75,12 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
     private static string Listed(IReadOnlyList<DisclosableRecord> records) => string.Join(" and ", records.GroupBy(r => r.Kind)
         .Select(g => $"{FilingRecordKinds.Word(g.Key)}{(g.Count() == 1 ? "" : "s")} {string.Join(", ", g.Select(r => r.Number))}"));
 
-    private static string Counted(FilingPacketRecordLeftOut r) => $"{Counted(r.Narratives, r.Files, r.Photos)} of {FilingRecordKinds.Word(r.Kind)} {r.Number}";
+    /// <summary>"1 file of arrest 26-000123"; "arrest 26-000123" where it has none of the three.</summary>
+    private static string Counted(FilingPacketRecordLeftOut r)
+    {
+        var counted = Counted(r.Narratives, r.Files, r.Photos);
+        return $"{(counted.Length == 0 ? "" : $"{counted} of ")}{FilingRecordKinds.Word(r.Kind)} {r.Number}";
+    }
 
     /// <summary>"1 narrative, 2 files and 1 booking photo".</summary>
     internal static string Counted(int narratives, int files, int photos)
@@ -83,6 +89,8 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
             .Where(c => c.N > 0).Select(c => $"{c.N} {c.Word}{(c.N == 1 ? "" : "s")}").ToList();
         return counted.Count < 2 ? string.Concat(counted) : $"{string.Join(", ", counted[..^1])} and {counted[^1]}";
     }
+
+    private static string Capitalized(string phrase) => char.ToUpperInvariant(phrase[0]) + phrase[1..];
 
     private static string Why(FilingPacketRecordLeftOut r) => r.Reason switch
     {
@@ -93,6 +101,7 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
 }
 
 /// <summary>What one filing sends of its records.</summary>
+/// <param name="Going">The arrests and citations that go with it, with something of theirs to send or not: the packet lists whose each is.</param>
 /// <param name="SentBefore">The files sent before that would stay behind now: a copy leaves them out for whoever may not see the name they can hold.</param>
 /// <param name="PhotosSentBefore">The booking photos, the same.</param>
 /// <param name="Unnamed">The records whose person is protected on another report of the record: the packet does not say whose they are.</param>
@@ -100,8 +109,8 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketRecordLeftOut> Re
 /// <param name="Told">What an earlier packet of the filing said of such a record: this one says the same, and it is in neither of the two above.</param>
 /// <param name="Named">The arrest that the filing names, if the reader may see it.</param>
 internal sealed record FilingSends(
-    IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableAttachment> Files, IReadOnlyList<DisclosablePhoto> Photos,
-    FilingLeftOut LeftOut, IReadOnlyList<DisclosableAttachment> SentBefore, IReadOnlyList<DisclosablePhoto> PhotosSentBefore, IReadOnlySet<Guid> Unnamed,
+    IReadOnlyList<DisclosableRecord> Going, IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableAttachment> Files,
+    IReadOnlyList<DisclosablePhoto> Photos, FilingLeftOut LeftOut, IReadOnlyList<DisclosableAttachment> SentBefore, IReadOnlyList<DisclosablePhoto> PhotosSentBefore, IReadOnlySet<Guid> Unnamed,
     IReadOnlySet<Guid> Unplaced, IReadOnlyDictionary<Guid, FilingRecordTold> Told, DisclosableRecord? Named);
 
 /// <summary>
@@ -176,19 +185,17 @@ internal sealed class FilingRecords
 
     /// <param name="IsOnReport">On the case's incident, so it goes with a filing that does not name it.</param>
     /// <param name="Age">Of the person on it, when it happened. Property has none, and is as an adult's.</param>
-    /// <param name="IsSeen">The reader may open it. Of one they may not, only whether it has anything is known here.</param>
+    /// <param name="IsSeen">The reader may open it. Of one they may not, nothing on it is known here, and of an item only whether it has files.</param>
     /// <param name="IsClosed">Sealed, or held for a court order; property, where another record it is on is.</param>
     /// <param name="Incidents">Every report it is on.</param>
     /// <param name="Streets">What its place is known by, for one that is on a report with somebody protected.</param>
     /// <param name="Narratives">None on one the reader may not open.</param>
     /// <param name="Files"><inheritdoc cref="Narratives" path="/node()"/></param>
     /// <param name="Photos"><inheritdoc cref="Narratives" path="/node()"/></param>
-    /// <param name="UnreadNarratives">Those on one the reader may not open. One of them can be on another record that they may.</param>
-    /// <param name="HasUnreadFiles">It has files or photos, and the reader may not open it.</param>
     private sealed record OnRecord(
         DisclosableRecord Record, Age Age, bool IsOnReport, bool IsSeen, bool IsClosed, IReadOnlyList<Guid?> Incidents, IReadOnlyList<string> Streets,
         IReadOnlyList<(DisclosableNarrative Narrative, IReadOnlyList<Guid?> Incidents)> Narratives, IReadOnlyList<Attachment> Files,
-        IReadOnlyList<DisclosablePhoto> Photos, IReadOnlyList<Guid> UnreadNarratives, bool HasUnreadFiles)
+        IReadOnlyList<DisclosablePhoto> Photos)
     {
         /// <summary>It goes with <paramref name="filing"/> though the filing does not name it, if the reader may open it.</summary>
         public bool GoesBeside(CaseFiling filing) => IsOnReport && !IsClosed && (IsOf(filing) || Age != Age.Juvenile);
@@ -202,6 +209,7 @@ internal sealed class FilingRecords
     /// </summary>
     public FilingSends For(CaseFiling filing)
     {
+        var going = new List<DisclosableRecord>();
         var narratives = new List<DisclosableNarrative>();
         var files = new List<DisclosableAttachment>();
         var photos = new List<DisclosablePhoto>();
@@ -209,7 +217,7 @@ internal sealed class FilingRecords
         var photosSentBefore = new List<DisclosablePhoto>();
         var leftOut = new List<FilingPacketRecordLeftOut>();
         var whole = new List<(OnRecord Record, string? Reason)>();
-        var unread = new List<OnRecord>();
+        var hasUnread = false;
         // The defendant's first, so that what is on two records stands with theirs.
         foreach (var r in _records.OrderBy(r => r.Record.Id != filing.ArrestId && !r.IsOf(filing)))
         {
@@ -219,8 +227,7 @@ internal sealed class FilingRecords
             if (!r.IsSeen)
             {
                 // One the filing names is no question here: such a filing is refused (CaseFilingSupport.HiddenArrest).
-                if (r.GoesBeside(filing))
-                    unread.Add(r);
+                hasUnread |= r.GoesBeside(filing);
                 continue;
             }
             if (r.IsClosed || (!isNamed && !r.IsOf(filing) && r.Age == Age.Unknown))
@@ -229,6 +236,8 @@ internal sealed class FilingRecords
                 continue;
             }
 
+            if (r.Record.Kind != FilingRecordKinds.Property)
+                going.Add(r.Record);
             foreach (var (narrative, incidents) in r.Narratives)
                 // One on two of the records goes once.
                 if (narratives.All(n => n.Id != narrative.Id))
@@ -261,16 +270,16 @@ internal sealed class FilingRecords
         {
             var kept = r.Narratives.Count(n => !Goes(n.Narrative.Id) && !Shown(n.Narrative, n.Incidents, filing).IsSentOn(filing));
             var (keptFiles, keptPhotos) = (NotSent(r), r.Photos.Count(p => photos.All(x => x.Id != p.Id) && !p.IsSentOn(filing)));
-            if (kept + keptFiles + keptPhotos > 0)
+            // One with nothing on it is told of too where a reason is: the list would have had it.
+            if (kept + keptFiles + keptPhotos > 0 || (reason is not null && r.Narratives.Count + r.Files.Count + r.Photos.Count == 0))
                 leftOut.Add(new FilingPacketRecordLeftOut(r.Record.Id, r.Record.Kind, r.Record.Number, keptFiles, kept, keptPhotos, reason));
         }
-        var hasUnread = unread.Exists(r => r.HasUnreadFiles || r.UnreadNarratives.Any(id => !Goes(id)));
         // Whoever is protected on another report of their own record is not named where the packet says whose it is either, nor is their address where it says where it was,
         // unless this prosecutor was told before they were protected.
         var told = _records.Select(r => (r.Record.Id, Told: _told.GetValueOrDefault((filing.Id, r.Record.Id)))).Where(r => r.Told is not null).ToDictionary(r => r.Id, r => r.Told!);
         var unnamed = _records.Where(r => IsWithheld(OthersOn(r.Incidents, filing), r) && told.GetValueOrDefault(r.Record.Id)?.Person is null).Select(r => r.Record.Id).ToHashSet();
         var unplaced = _records.Where(r => IsAtTheirs(OthersOn(r.Incidents, filing), r) && told.GetValueOrDefault(r.Record.Id)?.Place is null).Select(r => r.Record.Id).ToHashSet();
-        return new FilingSends(narratives, files, photos, new FilingLeftOut(leftOut, hasUnread), sentBefore, photosSentBefore, unnamed, unplaced, told,
+        return new FilingSends(going, narratives, files, photos, new FilingLeftOut(leftOut, hasUnread), sentBefore, photosSentBefore, unnamed, unplaced, told,
             _records.FirstOrDefault(r => r.IsSeen && r.Record.Id == filing.ArrestId)?.Record);
     }
 
@@ -364,8 +373,12 @@ internal sealed class FilingRecords
             .Where(n => differing.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Text);
 
         var people = _records.Where(r => withheld.Values.Any(x => x.Sends.Unnamed.Contains(r.Record.Id))).Select(r => r.Record.PersonNameId).OfType<Guid>().Distinct().ToList();
-        var numberOf = people.Count == 0 ? new Dictionary<Guid, long>() : await db.Names.AsNoTracking().ReadToDecide(db.Access)
-            .Where(n => people.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
+        // With the name records merged into theirs: a packet from before a merge has the number of then.
+        var standing = people.Count == 0 ? new Dictionary<Guid, Guid>() : await CourtOrderCandidateSearch.NamesStandingForAsync(db, db.Access, people, cancellationToken);
+        var nameIds = standing.Keys.ToList();
+        var numbersOf = (nameIds.Count == 0 ? [] : await db.Names.AsNoTracking().ReadToDecide(db.Access)
+                .Where(n => nameIds.Contains(n.Id)).Select(n => new { n.Id, n.RecordNumber }).ToListAsync(cancellationToken))
+            .ToLookup(n => standing[n.Id], n => (long?)n.RecordNumber);
         var told = new Dictionary<(Guid, Guid), FilingRecordTold>();
         foreach (var (filing, sends) in withheld.Values)
             foreach (var r in _records)
@@ -374,8 +387,8 @@ internal sealed class FilingRecords
                 var said = packets.Where(p => p.FilingId == filing.Id).OrderByDescending(p => p.DisclosureNumber)
                     .Select(p => (Row: p.Packet.OtherRecords?.FirstOrDefault(o => o.Id == r.Record.Id), Arrest: r.Record.Id == filing.ArrestId ? p.Packet.Arrest : null)).ToList();
                 // Whom the record names now, and an address of theirs: a record corrected since says something they were not told.
-                var person = sends.Unnamed.Contains(r.Record.Id) && r.Record.PersonNameId is { } id && numberOf.TryGetValue(id, out var number)
-                    ? said.Select(x => x.Row).FirstOrDefault(row => row is not null && row.NameRecordNumber == number) : null;
+                var person = sends.Unnamed.Contains(r.Record.Id) && r.Record.PersonNameId is { } id
+                    ? said.Select(x => x.Row).FirstOrDefault(row => row?.NameRecordNumber is { } number && numbersOf[id].Contains(number)) : null;
                 var place = sends.Unplaced.Contains(r.Record.Id) && OthersOn(r.Incidents, filing) is var others
                     ? said.Select(x => x.Row?.Place ?? x.Arrest?.Location).FirstOrDefault(p => others.IsVictimAddress(null, p)) : null;
                 if (person is not null || place is not null)
@@ -430,26 +443,25 @@ internal sealed class FilingRecords
 
         // A narrative on the report too is the report's, and goes with it.
         var ofReport = db.NarrativeLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId).Select(l => l.NarrativeId);
+        var seenRecords = seen.ToList();
         var links = await (
                 from link in db.NarrativeLinks.AsNoTracking()
-                where ((link.OwnerType == NarrativeOwnerTypes.Arrest && arrests.Contains(link.OwnerId))
-                       || (link.OwnerType == NarrativeOwnerTypes.Citation && citations.Contains(link.OwnerId)))
+                where (link.OwnerType == NarrativeOwnerTypes.Arrest || link.OwnerType == NarrativeOwnerTypes.Citation) && seenRecords.Contains(link.OwnerId)
                       && !ofReport.Contains(link.NarrativeId)
                 join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
                 select new { RecordId = link.OwnerId, link.NarrativeId })
             .Distinct().ToListAsync(cancellationToken);
-        var seenNarratives = links.Where(l => seen.Contains(l.RecordId)).Select(l => l.NarrativeId).Distinct().ToList();
+        var seenNarratives = links.Select(l => l.NarrativeId).Distinct().ToList();
         var narratives = await CaseDisclosableItems.NarrativesAsync(db.Narratives.Where(n => seenNarratives.Contains(n.Id)), cancellationToken);
         var filesOn = db.Attachments.AsNoTracking().Where(f =>
             (f.OwnerType == AttachmentOwnerTypes.Arrest && arrests.Contains(f.OwnerId))
             || (f.OwnerType == AttachmentOwnerTypes.Citation && citations.Contains(f.OwnerId))
             || (f.OwnerType == AttachmentOwnerTypes.Property && items.Contains(f.OwnerId)));
-        var files = (await filesOn.Where(f => seen.Contains(f.OwnerId)).ToListAsync(cancellationToken)).ToLookup(f => f.OwnerId);
-        var unseen = records.Select(r => r.Id).Where(id => !seen.Contains(id)).ToList();
-        var unseenWithFiles = unseen.Count == 0 ? []
-            : (await filesOn.Where(f => unseen.Contains(f.OwnerId)).Select(f => f.OwnerId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
-        var photos = await PhotosAsync(db, records.Where(r => r.Kind == FilingRecordKinds.Arrest).ToList(), closed, cancellationToken);
-        unseenWithFiles.UnionWith(photos.Where(p => !seen.Contains(p.Record.Id)).Select(p => p.Record.Id));
+        var files = (await filesOn.Where(f => seenRecords.Contains(f.OwnerId)).ToListAsync(cancellationToken)).ToLookup(f => f.OwnerId);
+        var unseenItems = items.Where(id => !seen.Contains(id)).ToList();
+        var unseenWithFiles = unseenItems.Count == 0 ? []
+            : (await filesOn.Where(f => unseenItems.Contains(f.OwnerId)).Select(f => f.OwnerId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+        var photos = await PhotosAsync(db, records.Where(r => r.Kind == FilingRecordKinds.Arrest && seen.Contains(r.Id)).ToList(), closed, cancellationToken);
 
         // What each item is on besides: the reports it leads to say whom its files can name, and a closed one closes them.
         var itemsOn = await RecordsWithItemsAsync(db, items, cancellationToken);
@@ -464,10 +476,9 @@ internal sealed class FilingRecords
         var others = incidentsOf.Values.SelectMany(x => x).Concat(incidentsOfNarrative.Values.SelectMany(x => x)).OfType<Guid>()
             .Distinct().Where(id => id != incidentId).ToList();
         // The packets name whose each arrest and citation is that goes with every filing. A filing adds its own defendant.
-        var holding = links.Select(l => l.RecordId).Concat(files.Select(f => f.Key)).Concat(photos.Select(p => p.Record.Id)).ToHashSet();
         var people = others.Count == 0 ? []
             : (await PeopleOnReportAsync(db, incidentId, cancellationToken)).Concat(records
-                .Where(r => r.PersonNameId is not null && holding.Contains(r.Id) && (r.Kind != FilingRecordKinds.Arrest || onReport.Contains(r.Id))
+                .Where(r => r.PersonNameId is not null && (r.Kind != FilingRecordKinds.Arrest || onReport.Contains(r.Id))
                             && seen.Contains(r.Id) && !closed.Contains(r.Id) && ages[r.Id] == Age.Adult)
                 .Select(r => r.PersonNameId!.Value)).Distinct().ToList();
         var pseudonyms = others.Count == 0 ? PrintPseudonyms.None
@@ -485,12 +496,11 @@ internal sealed class FilingRecords
                 r, ages.GetValueOrDefault(r.Id), r.Kind != FilingRecordKinds.Arrest || onReport.Contains(r.Id), seen.Contains(r.Id),
                 closed.Contains(r.Id) || closedItems.Contains(r.Id),
                 incidentsOf.GetValueOrDefault(r.Id, []), r.LocationId is { } place ? streetsOf[place].ToList() : [],
-                narratives.Where(n => seen.Contains(r.Id) && links.Any(l => l.RecordId == r.Id && l.NarrativeId == n.Id))
+                narratives.Where(n => links.Any(l => l.RecordId == r.Id && l.NarrativeId == n.Id))
                     .Select(n => (n, (IReadOnlyList<Guid?>)incidentsOfNarrative.GetValueOrDefault(n.Id, []).Union(incidentsOf[r.Id]).ToList())).ToList(),
                 files[r.Id].OrderBy(f => f.Sequence).ToList(),
-                photos.Where(p => seen.Contains(r.Id) && p.Record.Id == r.Id).ToList(),
-                seen.Contains(r.Id) ? [] : links.Where(l => l.RecordId == r.Id).Select(l => l.NarrativeId).ToList(), unseenWithFiles.Contains(r.Id)))
-            .Where(r => named.Contains(r.Record.Id) || r.Narratives.Count > 0 || r.Files.Count > 0 || r.Photos.Count > 0 || r.UnreadNarratives.Count > 0 || r.HasUnreadFiles)
+                photos.Where(p => p.Record.Id == r.Id).ToList()))
+            .Where(r => r.Record.Kind != FilingRecordKinds.Property || r.Files.Count > 0 || unseenWithFiles.Contains(r.Record.Id))
             .ToList(), pseudonyms, NothingSent, NothingTold);
         return pseudonyms.IsEmpty ? read : await read.WithSentAsync(db, filings, cancellationToken);
     }

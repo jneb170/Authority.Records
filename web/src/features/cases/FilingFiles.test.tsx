@@ -94,17 +94,17 @@ describe('the files of a filing', () => {
     mount('file', {
       notSent: [
         '2 files and 1 booking photo of arrest 26-000123',
-        'narratives and files on a record that I cannot read',
+        'a record that I cannot read, with its narratives and files',
       ],
     });
     const said = screen.getByText('Not everything goes with the packet').closest('[role=status]');
     expect(said).toHaveTextContent(
-      `2 files and 1 booking photo of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
+      `2 files and 1 booking photo of arrest 26-000123; a record that you cannot read, with its narratives and files; ${never}. The cover`,
     );
     expect(
       screen.getByRole('checkbox', {
         name: new RegExp(
-          `${never}; 2 files and 1 booking photo of arrest 26-000123; narratives and files on a record that I cannot read\\.`,
+          `${never}; 2 files and 1 booking photo of arrest 26-000123; a record that I cannot read, with its narratives and files\\.`,
         ),
       }),
     ).toBeInTheDocument();

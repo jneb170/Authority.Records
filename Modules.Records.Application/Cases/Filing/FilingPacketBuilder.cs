@@ -122,7 +122,7 @@ public static class FilingPacketBuilder
         static string? Named(IReadOnlyList<OfficerOfRecordDto> officers, string role) =>
             officers.FirstOrDefault(o => o.Role == role) is { } named ? OfficerOfRecord.Describe(named.Name, named.BadgeNumber, named.OtherAgency) : null;
 
-        // The report's other arrests and citations that the packet has something of: whose each is, when, where and for what.
+        // The report's other arrests and citations, whether or not they have something to send: whose each is, when, where and for what.
         var otherRecords = await OtherRecordsAsync(db, onCase.Listed.Where(r => r.Id != filing.ArrestId).ToList(), cancellationToken);
 
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Concat(otherRecords.Select(r => r.Record.PersonNameId).OfType<Guid>()).Distinct().ToList();
@@ -412,25 +412,30 @@ public static class FilingPacketBuilder
         IApplicationDbContext db, IReadOnlyList<DisclosableRecord> records, CancellationToken cancellationToken)
     {
         var result = new List<OtherRecord>();
-        foreach (var record in records.Where(r => r.Kind == FilingRecordKinds.Arrest))
+        var arrestIds = records.Where(r => r.Kind == FilingRecordKinds.Arrest).Select(r => r.Id).ToList();
+        var arrests = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).Where(a => arrestIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
+        var arrestCharges = (arrestIds.Count == 0 ? [] : await db.ArrestChargeLinks.AsNoTracking().Where(l => arrestIds.Contains(l.ArrestId))
+                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { l.ArrestId, l.Sequence, c.OffenseName, c.StatuteCode, c.StatuteCitation, l.Counts }).ToListAsync(cancellationToken))
+            .OrderBy(c => c.Sequence is null).ThenBy(c => c.Sequence).ToLookup(c => c.ArrestId);
+        var officers = await OfficersOfRecordReader.ForArrestsAsync(db, arrestIds, cancellationToken);
+        foreach (var record in records.Where(r => arrests.ContainsKey(r.Id)))
         {
-            var arrest = await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(a => a.Id == record.Id, cancellationToken);
-            if (arrest is null)
-                continue;
-            var charges = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == record.Id).OrderBy(l => l.Sequence == null).ThenBy(l => l.Sequence)
-                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { c.OffenseName, c.StatuteCode, c.StatuteCitation, l.Counts }).ToListAsync(cancellationToken);
-            var officer = (await OfficersOfRecordReader.ForArrestAsync(db, record.Id, cancellationToken)).FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting);
+            var arrest = arrests[record.Id];
+            var charges = arrestCharges[record.Id];
+            var officer = officers.GetValueOrDefault(record.Id, []).FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting);
             result.Add(new OtherRecord(record, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown,
                 arrest.LocationId, officer is null ? null : OfficerOfRecord.Describe(officer.Name, officer.BadgeNumber, officer.OtherAgency),
                 charges.Select(c => Offense(c.OffenseName, c.StatuteCode, c.StatuteCitation, c.Counts)).ToList()));
         }
-        foreach (var record in records.Where(r => r.Kind == FilingRecordKinds.Citation))
+        var citationIds = records.Where(r => r.Kind == FilingRecordKinds.Citation).Select(r => r.Id).ToList();
+        var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().WhereVisibleTo(db.Access).Where(c => citationIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, cancellationToken);
+        var citationCharges = (citationIds.Count == 0 ? [] : await db.CitationChargeLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId))
+                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { l.CitationId, c.OffenseName, c.StatuteCode, c.StatuteCitation }).ToListAsync(cancellationToken))
+            .ToLookup(c => c.CitationId);
+        foreach (var record in records.Where(r => citations.ContainsKey(r.Id)))
         {
-            var citation = await db.Citations.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(c => c.Id == record.Id, cancellationToken);
-            if (citation is null)
-                continue;
-            var charges = await db.CitationChargeLinks.AsNoTracking().Where(l => l.CitationId == record.Id)
-                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { c.OffenseName, c.StatuteCode, c.StatuteCitation }).ToListAsync(cancellationToken);
+            var citation = citations[record.Id];
+            var charges = citationCharges[record.Id];
             result.Add(new OtherRecord(record, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.IssuedAtTimeUnknown,
                 citation.LocationId, null, charges.OrderBy(c => c.OffenseName, StringComparer.Ordinal).Select(c => Offense(c.OffenseName, c.StatuteCode, c.StatuteCitation, 1)).ToList()));
         }
