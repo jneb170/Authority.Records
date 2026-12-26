@@ -93,6 +93,8 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
             await hook(toKey);
         lock (_gate)
         {
+            if (_files.ContainsKey(key) && _files.ContainsKey(toKey))
+                throw new IOException($"The key '{toKey}' already holds a file.");
             if (!_files.Remove(key, out var bytes))
                 return false;
             _files[toKey] = bytes;
@@ -100,11 +102,15 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         }
     }
 
+    /// <summary>How long ago a file was written, by its key; every file is new until a test says otherwise.</summary>
+    public Func<string, TimeSpan> AgeOf { get; set; } = _ => TimeSpan.Zero;
+
     public async IAsyncEnumerable<string> ListOlderThanAsync(
         string prefix, TimeSpan age, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.CompletedTask;
-        yield break;
+        foreach (var key in Files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && AgeOf(k) >= age))
+            yield return key;
     }
 }
 

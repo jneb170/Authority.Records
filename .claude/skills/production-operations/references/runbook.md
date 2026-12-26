@@ -29,7 +29,7 @@ against this deployment when written. Rehearse them on a local instance first.
 | Databases | PostgreSQL: `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` (records) and `authority_auth` (accounts) | Provider fixed in the image: `DefaultDatabaseProvider=Postgres` (since the 1.6D cutover). On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
 | SQLite files | `app.db` and `auth.db` (and the `predeploy` and `prereset` copies) on volume `app-db`, mounted nowhere since 1.6D PR 8 | The demo as it was before the 1.6D cutover; nothing reads them. `auth.db` holds every account, password hash and authenticator key of that day, so the owner deletes the volume (see "Back up") |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
-| Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `incoming/` is the upload buffer, emptied of day-old files at start-up | |
+| Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `attachments/quarantine/leftover/` holds files set aside because no record names them ([Leftover attachment files](#leftover-attachment-files)); `incoming/` is the upload buffer, emptied of day-old files at start-up | |
 | Court order journal | Volume `app-court-orders`: small files that say which records court orders removed (roadmap 1.20), by internal id; the same entries are in the accounts database | What the app removes again after a restore. `deploy.sh` never touches it. Backed up apart from everything else: see "Back up" |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
 | Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only from the nightly run (`nightly.yml`) or a manual run, never on a push or a pull request |
@@ -510,7 +510,9 @@ newest copy of the journal back and check, as "After a restore" says.
    journal (the `app-court-orders` volume) as it is**: it has to be newer than the backup. An older accounts
    dump brings back the accounts as they were: an account disabled, a password changed or
    a second factor reset since then is undone, so do those again before people sign in.
-5. Restore keys and uploads from the same set if they are affected.
+5. Restore keys and uploads from the same set if they are affected. With the databases alone restored, attachments
+   uploaded since the backup are files that no record names: read "After a restore" under
+   [Leftover attachment files](#leftover-attachment-files) before anybody clears any.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
    that lacks a table or column. A dump taken before the versions of 22 and 23 December 2026 had copied a
@@ -629,6 +631,9 @@ older version leaves alone. (Tried on the demo's data on 25 December 2026, the v
 | `The field key …` or `The digest key … of the field key ring cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or the accounts database restored without it: a new key was made. What the old field key protected (interface message content) cannot be opened; content digested with an old digest key no longer matches a repeat of it. See "Back up", the field key ring |
 | `… are back, as after a restored backup, and could not be removed again. They are hidden …` (error), or `… could be neither removed nor hidden …` (critical) | A restored database brought back records a court ordered removed. See "After a restore: records a court ordered removed" |
 | `… keeps from the public are without its mark, as after a restored backup …` (error, or critical when they could not be hidden either), or `Court order …, which keeps records from the public, could not be held against its journal …` (error) | An order of nondisclosure lost its marks with a restored database, and they could not be put on again. The order removed nothing: delete nothing. See the same section |
+| `The file store has … attachment files, and the database has no attachment at all …`, or `… attachment files have no attachment in the database, more than crashes leave …` (critical) | The app runs on a database that was restored or reset, or on the wrong one. None was set aside. See "Leftover attachment files" |
+| `Set aside … attachment files that no attachment in the database names …` (warning) | An upload stored its file and the app stopped before it saved the record, or the file could not be deleted after a save that failed; or the databases were put back to an earlier time, by a restore **or a roll back**, and the files are the agency's own. See "Leftover attachment files" before you delete any |
+| `The attachment file … could not be moved to …` (error) | A file is there under both names, or the folder cannot be written to. See "Leftover attachment files" |
 | `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
 | `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
@@ -751,7 +756,8 @@ see "After a restore"). The audit sealer chains audit rows, and the refusal drai
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows
 of refused attempts queued in `RestrictedRefusalChecks` within seconds of each attempt; a check
 that stays there, with a critical "could not be recorded yet" log line, is one the audit store
-refused, and it is retried every few minutes at most. The NIBRS re-check worker (`NibrsRecheckWorker`, roadmap
+refused, and it is retried every few minutes at most. The attachment sweep (`AttachmentOrphanSweeper`, roadmap 1.8
+PR 3b) sets aside files that no record names, an hour after each start and then once a day (see "Leftover attachment files"). The NIBRS re-check worker (`NibrsRecheckWorker`, roadmap
 1.15 PR 5a) re-evaluates an agency's accepted NIBRS reports after a change of a setting they follow, which the save
 queues in `NibrsRecheckQueue`; a row that stays with `Attempts` above zero, beside a warning line "could not be rebuilt"
 and an error line naming the report row, is an agency with a record its report can't be built from: once the record is
@@ -769,7 +775,7 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 |---|---|
 | Each deploy | Verify as above |
 | Weekly | Skim app logs for errors; check disk free (`df -h`, `docker system df`); confirm the latest snapshot exists |
-| Monthly | Reboot for kernel updates (unattended upgrades install them; containers restart by themselves); review Dependabot pull requests; restore drill if real data is held |
+| Monthly | Reboot for kernel updates (unattended upgrades install them; containers restart by themselves); review Dependabot pull requests; restore drill if real data is held; look at the [leftover attachment files](#leftover-attachment-files) |
 | On .NET or base-image security releases | Rebuild and redeploy; the image is only patched when rebuilt |
 | Quarterly (January, April, July, October) | [Refresh the banned password list](#refresh-the-banned-password-list) |
 | Certificate renewal | Automatic through Caddy; nothing to do unless logs show failures |
@@ -777,6 +783,80 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 Disk fills from database growth, mugshots and attachments, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
+
+### Leftover attachment files
+
+An upload stores its file first and saves the attachment's record after it. When the app stops between the two, or cannot delete the file
+after a save that failed, a file is left that no record names and nobody can see. It is still criminal justice information. Once a day
+`AttachmentOrphanSweeper` (roadmap 1.8 PR 3b) moves such files, at least 24 hours old, from `/data/uploads/attachments/att/` to
+`/data/uploads/attachments/quarantine/leftover/att/`, under the same folders and name. **It never deletes one: that is a person's decision.**
+
+**Look at what is set aside**, from `/opt/authority-records`. Nothing printed means there is nothing:
+
+```bash
+docker compose exec -T app find /data/uploads/attachments/quarantine/leftover -type f -printf '%TY-%Tm-%Td %TH:%TM  %s bytes  %P\n'
+docker compose logs app | grep -i "attachment file"
+```
+
+The time (UTC) is when the file was uploaded. The folders are the jurisdiction's id, the agency's id, the year and the month; the name is the
+attachment's id, which no record has. A name that starts with `.put-` is part of a file, from an upload that was cut off.
+
+**Deal with each file:**
+
+1. **Were the databases put back to an earlier time since it was uploaded?** A restore does that, and so does every roll back, one that a failed deploy did by itself included (`deploy-deploy.log` and
+   `deploy-rollback.log` on the host, and the Actions run). Then stop here and read "After a restore": whoever uploaded the file saw that succeed.
+2. Ask the agency who uploaded a file at that time. An upload that failed with an error is in its audit trail (`AddAttachmentCommand`, not
+   successful) at about that time; one the app went down during is not, and the app's log shows the start after it. Whoever it was saw
+   the upload fail, and has normally added the file again: the record then has it, with a size of the same number of bytes.
+3. Delete that one file when somebody at the agency has **opened the attachment on its record** and it has the same number of bytes, or when the agency says in writing that the file is not needed. Keep a note of its name,
+   the day and who decided. Whoever handles the files is cleared for criminal justice information, and does not copy them off the host to look at them:
+
+   ```bash
+   docker compose exec -T app rm /data/uploads/attachments/quarantine/leftover/att/<jurisdiction>/<agency>/<yyyy>/<MM>/<name>
+   ```
+
+   A file the agency wants on a record is added to it as any other, by the person who has it. Do not leave files here for longer than it takes to ask:
+   nothing says whose they are, so no search for a court order, a records request or a retention date finds them. Look here also before a court order of that agency is carried out.
+
+**After a restore**, or a roll back, the database may lack attachments that were added since the backup. Their files look just the same, but they are the agency's own,
+perhaps the only copies of its photographs. Delete none until the agency has gone through what was lost.
+
+- **10 or fewer** are set aside, over a few days, as each turns a day old. When a database that has their records is put in place (a newer
+  backup, or the one that was replaced), the next sweep puts them back by itself. Until then such a record says that its file is missing; restart the app to
+  have it done in an hour.
+- **More than 10 at once, or a database without any attachment:** the sweep moves nothing and logs a critical line each day until it is settled. First make sure
+  that the app is on the right database. This lists the files a day old that no record names, in the folder you are in, and changes nothing:
+
+  ```bash
+  umask 077
+  docker compose exec -T db psql -U postgres -d authority_app -At > named.txt <<'SQL'
+  SELECT "StorageKey" FROM "Attachments" UNION SELECT "Key" FROM "CourtOrderPendingFiles";
+  SQL
+  docker compose exec -T app find /data/uploads/attachments/att -type f -mmin +1440 -printf 'att/%P\n' > stored.txt
+  LC_ALL=C comm -13 <(LC_ALL=C sort named.txt) <(LC_ALL=C sort stored.txt) > leftover.txt; wc -l named.txt stored.txt leftover.txt
+  ```
+
+  `named.txt` empty beside a full `stored.txt` is an empty or a wrong database, or a query that failed: find out which before you go on. Once it is settled that the records are
+  gone for good, set the files of the list aside by hand, since the sweep goes on standing down while there are more than 10. Make the list again just before.
+  Nothing is written over, and a sweep would put back a file moved by mistake:
+
+  ```bash
+  docker compose exec -T app sh -c 'cd /data/uploads/attachments && umask 077 && while IFS= read -r key; do
+    mkdir -p "quarantine/leftover/${key%/*}" && mv -n "$key" "quarantine/leftover/$key"; done' < leftover.txt
+  ```
+
+  The agency adds the files it needs again, and the rest is dealt with as above.
+- **"could not be moved" in the log**, again each day: the file is most often in both places, as when an older copy of the uploads was laid over the volume after a sweep. It counts toward the 10,
+  and the commands above leave it alone. Compare the two (`docker compose exec -T app cmp <one> <the other>`, from `/data/uploads/attachments`). If they are the same, delete the one under `quarantine/leftover/`, and the
+  next sweep sets the other aside. If they are not, keep both and find out why.
+
+A file that a court order removes is never set aside: the order deletes it, and tries again until it is gone (`"CourtOrderPendingFiles"`). An order also deletes a file that
+had been set aside before, so do not rename or move files in this folder.
+
+`app.env` can change `AttachmentOrphanSweeper__Enabled` (`true`), `AttachmentOrphanSweeper__InitialDelay` (`01:00:00`, at most 7 days) and
+`AttachmentOrphanSweeper__Interval` (`1.00:00:00`, from a minute to 7 days). Write days before the point (`2.00:00:00`): `48:00:00` is read as 48 days, and the app does not start with a time out of
+its range. Turn it off while somebody works on a restored database or its files. The 24 hours and the
+10 files are fixed.
 
 ### Refresh the banned password list
 

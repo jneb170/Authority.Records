@@ -15,6 +15,7 @@ using Modules.Records.UI.Middleware;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Setup;
 using Shared.Infrastructure;
+using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Mugshots;
@@ -99,6 +100,10 @@ builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanS
 builder.Services.Configure<Shared.Infrastructure.Vehicles.CitationVehicleIndexerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.Vehicles.CitationVehicleIndexerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicleIndexerService>();
+
+// Once a day, sets aside the attachment files that no record names (roadmap 1.8, D15). Here, in the one deployed host, so two
+// processes never move one file.
+builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
 
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();
