@@ -31,10 +31,17 @@ internal sealed class CaseFilingPseudonyms
     /// <summary>What a screen of the filings on this incident's case shows this caller.</summary>
     public ScreenSubstitution Screen { get; }
 
+    /// <summary>
+    /// The pseudonyms, to be asked about anybody on the incident, its arrests or the filings on its case: a filing keeps no copy of its defendant, who may be a
+    /// duplicate of the victim's name record that nothing else on the incident names.
+    /// </summary>
+    /// <param name="alsoAsking">Anybody else a save names, who may be on none of them.</param>
     public static async Task<CaseFilingPseudonyms> LoadAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken, Guid? alsoAsking = null)
     {
-        var screen = await ScreenAsync(db, user, incidentId, cancellationToken);
+        var defendants = await db.CaseFilings.AsNoTracking().Where(f => f.IncidentId == incidentId)
+            .Select(f => (Guid?)f.DefendantNameId).Distinct().ToListAsync(cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(db, user, [incidentId], cancellationToken, asking: defendants.Append(alsoAsking))).For(incidentId);
         return screen.IsNothing ? Nothing : new CaseFilingPseudonyms(screen, await CopiesAsync(db, [incidentId], cancellationToken));
     }
 
@@ -93,7 +100,8 @@ internal sealed class CaseFilingPseudonyms
     /// <summary>
     /// The person as the filings show them: null when they have no pseudonym on the incident. Matched by the name record, or by
     /// its full name and date of birth, for a duplicate record of the victim's; and by those the report and its arrests copied
-    /// from that record, which the incident's own people are matched by: the duplicate may have been corrected since.
+    /// from that record, which the incident's own people are matched by: the duplicate may have been corrected since. The screen knows
+    /// what the report copied (<see cref="PseudonymSubstitution.VictimOf"/>); the arrests' copies are asked about here.
     /// </summary>
     /// <param name="showsTrueName">The caller is shown the name itself when nothing hides it, so the audit row names the pseudonym.</param>
     public ScreenSubstitution.Shown? Shown(Guid nameId, Name? name, bool showsTrueName) =>
@@ -114,20 +122,16 @@ internal sealed class CaseFilingPseudonyms
         db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).FirstOrDefaultAsync(n => n.Id == nameId, cancellationToken);
 
     /// <summary>
-    /// What these incidents' reports, the arrests linked to them and the arrests their filings name copied from each person's
-    /// name record. An arrest corrected to another person keeps the copy it was made with, so that copy is the record's it was
-    /// made from (or was merged into since). It is the other person's too only when they were born on the same day: they may be
-    /// another record of the same person. Read to decide whom to hide, whatever the caller may see: never shown.
+    /// What the arrests linked to these incidents and the arrests their filings name copied from each person's name record; not what
+    /// the incidents' reports did, which pseudonyms loaded to be asked about the person know. An arrest corrected to another person
+    /// keeps the copy it was made with, so that copy is the record's it was made from (or was merged into since). It is the other
+    /// person's too only when they were born on the same day: they may be another record of the same person. Read to decide whom to
+    /// hide, whatever the caller may see: never shown.
     /// </summary>
     public static async Task<IReadOnlyList<PersonCopy>> CopiesAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
     {
         var access = db.Access;
-        var onReports = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
-            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(i.OwnerId) && i.Snapshot != null)
-            .Select(i => new { IncidentId = i.OwnerId, i.NameId, i.Snapshot!.FirstName, i.Snapshot.MiddleName, i.Snapshot.LastOrBusinessName, i.Snapshot.DateOfBirth })
-            .ToListAsync(cancellationToken);
-
         var arrests = await db.IncidentArrestLinks.AsNoTracking()
             .Where(l => incidentIds.Contains(l.IncidentId))
             .Select(l => new { l.IncidentId, l.ArrestId })
@@ -151,10 +155,7 @@ internal sealed class CaseFilingPseudonyms
             ? new Dictionary<Guid, Guid>()
             : await CourtOrderInvolvements.SurvivorsAsync(db, access, moved, cancellationToken);
 
-        return onReports
-            .Select(p => new PersonCopy(p.IncidentId, p.NameId, ScreenSubstitution.PrintedName(p.FirstName, p.MiddleName, p.LastOrBusinessName), p.DateOfBirth))
-            .Concat(
-                from at in arrests
+        return (from at in arrests
                 join p in onArrests on at.ArrestId equals p.Id
                 from nameId in p.Born is { } born && born.Date == p.DateOfBirth?.Date
                     ? new[] { p.NameId, survivors.GetValueOrDefault(p.MadeFrom, p.MadeFrom) }
@@ -167,6 +168,6 @@ internal sealed class CaseFilingPseudonyms
     private static string? PrintedName(Name? name) =>
         name is null ? null : ScreenSubstitution.PrintedName(name.FirstName, name.MiddleName, name.LastOrBusinessName);
 
-    /// <summary>A person's name and date of birth as a report, or an arrest on it, copied them from their name record.</summary>
+    /// <summary>A person's name and date of birth as an arrest copied them from their name record.</summary>
     public sealed record PersonCopy(Guid IncidentId, Guid NameId, string? Name, DateTime? Born);
 }

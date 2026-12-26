@@ -55,10 +55,12 @@ internal sealed class ReportPrinter(
     /// The victims with a pseudonym in force on <paramref name="incidentIds"/> (roadmap 1.19 PR 6, D26), read to decide
     /// whatever the printer can read.
     /// </summary>
-    public async Task<PseudonymSubstitution> PseudonymsAsync(IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+    /// <param name="asking"><inheritdoc cref="PrintPseudonyms.LoadAsync" path="/param[@name='asking']"/></param>
+    public async Task<PseudonymSubstitution> PseudonymsAsync(
+        IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken, IEnumerable<Guid?>? asking = null)
     {
         var ids = incidentIds.ToList();
-        return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken)).For(ids);
+        return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken, asking)).For(ids);
     }
 
     /// <summary>

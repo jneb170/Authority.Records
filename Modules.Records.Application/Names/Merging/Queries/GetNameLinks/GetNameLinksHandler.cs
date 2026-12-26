@@ -40,7 +40,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var links = new List<NameLinkDto>();
         // The records a link ties the name to, where it is part of a report (roadmap 1.27): their types and ids, by link id.
         var onReport = new Dictionary<Guid, IReadOnlyList<(string OwnerType, Guid OwnerId)>>();
-        // The person as such a link has them, where a duplicate of the victim's record is hidden by its name and date of birth.
+        // The person as a filing or a contact shows them, which it matches with the victim by its own copy.
         var copies = new Dictionary<Guid, IReadOnlyList<(string? Name, DateTime? Born)>>();
 
         links.AddRange((await _db.ArrestReadModels
@@ -315,13 +315,17 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var incidentsOf = new Dictionary<(string, Guid), IReadOnlyList<Guid?>>();
         foreach (var owner in onReport.Values.SelectMany(o => o).Distinct())
             incidentsOf[owner] = await ScreenPseudonyms.IncidentsOfAsync(_db, owner.OwnerType, owner.OwnerId, cancellationToken);
-        var screen = await ScreenPseudonyms.LoadAsync(_db, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+        var screen = await ScreenPseudonyms.LoadAsync(_db, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken, asking: [nameId]);
         if (screen.IsEmpty)
             return links;
+        // An entry among a report's people shows whoever it copied, which is the victim too where it was moved from their record to this one.
         return links.Select(link =>
             onReport.TryGetValue(link.RecordId, out var owners)
-            && (copies.GetValueOrDefault(link.RecordId) ?? [(null, null)]) is var made
-            && owners.Any(owner => screen.For(incidentsOf[owner]) is var shows && made.Any(copy => shows.Person(nameId, copy.Name, copy.Born) is { Hide: true }))
+            && (copies.GetValueOrDefault(link.RecordId) ?? []).Append((null, null)) is var made
+            && owners.Any(owner => screen.For(incidentsOf[owner]) is var shows
+                && (link.RecordType == NameLinkRecordTypes.Involvement
+                    ? shows.Listed(nameId) is { Hide: true }
+                    : made.Any(copy => shows.Person(nameId, copy.Name, copy.Born) is { Hide: true })))
                 ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }

@@ -66,7 +66,7 @@ internal static class NibrsNameLinkKinds
             .OrderBy(i => i.IncidentNum)
             .Select(i => new { i.Id, i.IncidentNum })
             .ToListAsync(cancellationToken);
-        var screen = await ScreenPseudonyms.LoadAsync(db, user, visible.Select(i => (Guid?)i.Id), cancellationToken);
+        var screen = await ScreenPseudonyms.LoadAsync(db, user, visible.Select(i => (Guid?)i.Id), cancellationToken, asking: names.Cast<Guid?>());
         var shown = visible.FirstOrDefault(i => !names.Any(n => screen.For(i.Id).Person(n) is { Hide: true }))?.IncidentNum;
 
         throw new DomainException(TypeChangeRefusedCode, (toOrganization, shown) switch

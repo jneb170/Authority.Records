@@ -179,8 +179,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
-        // Which arrests the filings of an incident name, read to decide whether their arrestee is a victim with a pseudonym (roadmap 1.27).
-        ["Cases/Filing/CaseFilingPseudonyms.cs"] = 1,
+        // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
+        ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
         ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
         ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,
@@ -246,6 +246,9 @@ public sealed class RecordVisibilityCoverageTests
         // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
         // well. Yes or no, of no item in particular.
         ["Evidence/EvidenceStateChange.cs"] = 1,
+        // Which reports the items of a request came from, to decide whether one hides the person it gives them back to (1.27): the answer
+        // withholds more, and names no report.
+        ["Evidence/Dispositions/EvidenceRecipients.cs"] = 1,
         // The incident, arrest, citation and field contact read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.

@@ -190,7 +190,7 @@ internal static class CourtOrderSourcedRows
     {
         var words = await WordsAsync(db, access, rows, cancellationToken);
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, line.RecordType, line.RecordId, cancellationToken);
-        var screen = (await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken)).For(incidents);
+        var screen = (await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken, asking: rows.SelectMany(People).Cast<Guid?>())).For(incidents);
         return (rows.Where(r => words.Names.ContainsKey(r.NameId)
                 && (r.Value.PersonNameId is not { } person || words.Names.ContainsKey(person))
                 && (r.Value.LocationId is null || access.CanReadLocations)

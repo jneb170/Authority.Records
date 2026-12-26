@@ -146,13 +146,13 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         var incidentsOf = new Dictionary<Guid, IReadOnlyList<Guid?>>();
         foreach (var (type, id) in sourceOwners)
             incidentsOf[id] = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, type, id, cancellationToken);
-        var screen = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+        var screen = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken, asking: [request.NameId]);
         NameDetailProvenanceDto Provenance(DateTime recordedAt, Guid recordedBy, string? ownerType, Guid? ownerId)
         {
             if (ownerType is not null && !access.CanReadOwner(ownerType))
                 return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             if (ownerId is { } sourceId && incidentsOf.TryGetValue(sourceId, out var protecting)
-                && screen.For(protecting).Person(request.NameId) is { Hide: true })
+                && screen.For(protecting).Listed(request.NameId) is { Hide: true })
                 return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             var visible = ownerId is { } id && sources.TryGetValue(id, out var source) ? source : default((long, string?)?);
             return new NameDetailProvenanceDto(

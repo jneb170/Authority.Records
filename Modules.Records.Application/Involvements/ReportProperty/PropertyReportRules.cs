@@ -218,6 +218,12 @@ public sealed record ReportPropertyFactsInput
 
     /// <summary>The owner this report records (D11): a name in the jurisdiction, not merged away.</summary>
     public Guid? OwnerNameId { get; init; }
+
+    /// <summary>
+    /// The owner came withheld (<c>ReportPropertyDto.OwnerWithheld</c>): a save that sends none keeps the one recorded, even if nothing hides them
+    /// any more by then. A new link ignores it.
+    /// </summary>
+    public bool OwnerWithheld { get; init; }
     public string? Remarks { get; init; }
     public IReadOnlyList<ReportPropertyDrugLineInput>? DrugLines { get; init; }
 }
