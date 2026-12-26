@@ -5,7 +5,7 @@ namespace Modules.Records.Application.Attachments;
 
 /// <summary>
 /// Reads a file that has no other signature as plain text (roadmap 1.8, D9): UTF-8 from start to end, holding nothing but
-/// characters a person reads or a line, tab or page break, and not opening as markup, a script, RTF or PostScript, which
+/// characters a person reads or a line, tab or page break, and not opening as markup, a script, RTF, PostScript or a web archive, which
 /// another program would take for its own. It is stored and downloaded as text, never shown by the browser (D17).
 /// </summary>
 internal static class TextFileCheck
@@ -23,7 +23,9 @@ internal static class TextFileCheck
     private const int ReadBufferBytes = 64 * 1024;
 
     /// <summary>How the files that are text to look at but another kind to a program begin, after any white space.</summary>
-    private static readonly string[] OtherOpenings = ["<", "#!", "{\\rt", "%!"];
+    private static readonly string[] OtherOpenings = ["<", "#!", "{\\rt", "%!", "MIME-Version:"];
+
+    private static readonly int LongestOpening = OtherOpenings.Max(o => o.Length);
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -90,8 +92,7 @@ internal static class TextFileCheck
     /// </summary>
     private static bool OpensAsAnotherKind(ReadOnlySpan<char> text, StringBuilder opening)
     {
-        const int needed = 4;
-        for (var i = 0; i < text.Length && opening.Length < needed; i++)
+        for (var i = 0; i < text.Length && opening.Length < LongestOpening; i++)
         {
             if (opening.Length > 0 || !IsBlank(text[i]))
                 opening.Append(text[i]);

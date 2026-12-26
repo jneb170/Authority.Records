@@ -14,7 +14,10 @@ namespace Modules.Records.Application.Attachments;
 /// The ways to write a field so that Word sees its type and a check does not are refused rather than followed:
 /// <list type="bullet">
 /// <item>the type split over runs is joined, as Word joins it, but it must be spelled in plain runs of one sort: a type that
-/// another field computes, or that has anything else in the middle, makes the document unreadable;</item>
+/// another field computes, that has anything else in the middle, or whose end is a blank Word may drop, makes the document
+/// unreadable, and so does an instruction part of which was deleted with changes tracked;</item>
+/// <item>only the two namespaces of WordprocessingML hold fields, and a part keeps to one of them: elements of another are left
+/// out by Word where the document says it may ignore them, and a made-up "separate" mark would hide what follows it;</item>
 /// <item>an element of another namespace (a drawing, and above all the "choice" and "fallback" of
 /// <c>AlternateContent</c>, of which Word reads one) must leave the fields around it as it found them, so leaving it out, as
 /// Word may, changes nothing outside it.</item>
@@ -41,7 +44,12 @@ internal sealed class WordFieldCheck
     {
         private readonly StringBuilder _type = new();
         private readonly StringBuilder _arguments = new();
-        private string? _typeWrittenIn;
+        private string? _writtenIn;
+        private bool _dropsBlanks;
+        private bool _isAtStart;
+
+        /// <summary>Whether a blank that Word may drop follows the type's letters so far: another letter is then a doubt.</summary>
+        private bool _mayHaveEnded;
 
         /// <summary>Between the "begin" mark and the "separate" or "end" one, where text is the instruction.</summary>
         public bool InInstruction { get; set; } = true;
@@ -57,19 +65,36 @@ internal sealed class WordFieldCheck
         /// <summary>Whether <see cref="Arguments"/> is not all of them.</summary>
         public bool IsCut { get; private set; }
 
+        /// <summary>Starts a text element: whether Word drops the blanks at its two ends, as it does unless told to keep them.</summary>
+        public void StartText(bool dropsBlanks)
+        {
+            _dropsBlanks = dropsBlanks;
+            _isAtStart = true;
+        }
+
         /// <param name="text">The next piece of the instruction.</param>
-        /// <param name="writtenIn">The element it is in: Word joins an <c>instrText</c> with a <c>t</c> or a tracked
-        /// deletion, or does not, so a type made of two sorts is not read.</param>
+        /// <param name="writtenIn">The element it is in, or empty for a character that no text element holds. Word joins an
+        /// <c>instrText</c> with a <c>t</c> or a tracked deletion, or does not, so an instruction made of two sorts is not read.</param>
         public void Add(ReadOnlySpan<char> text, string writtenIn)
         {
+            if (writtenIn.Length > 0 && _writtenIn is { } sort && sort != writtenIn)
+            {
+                if (!text.IsWhiteSpace())
+                    throw Unreadable("a field that is written two ways");
+                _mayHaveEnded |= _type.Length > 0;
+                return;
+            }
+
+            if (_writtenIn is null && writtenIn.Length > 0 && !text.IsWhiteSpace())
+                _writtenIn = writtenIn;
             var i = 0;
             for (; i < text.Length && !HasType; i++)
             {
                 var c = text[i];
                 if (char.IsLetter(c))
                 {
-                    if ((_typeWrittenIn ??= writtenIn) != writtenIn)
-                        throw Unreadable("a field whose type is written two ways");
+                    if (_mayHaveEnded)
+                        throw Unreadable("a field whose type may end in two places");
                     if (_type.Length < MaxType)
                         _type.Append(char.ToUpperInvariant(c));
                 }
@@ -78,12 +103,27 @@ internal sealed class WordFieldCheck
                     // A mark no one sees, which may or may not end the type.
                     throw Unreadable("a field whose type is not plain text");
                 }
+                else if (_type.Length > 0 && _dropsBlanks && c is ' ' or '\t' or '\r' or '\n')
+                {
+                    // Between two letters of one text it ends the type. At either end of the text, it may be dropped.
+                    if (_mayHaveEnded)
+                        continue;
+                    if (!_isAtStart && text[i..].TrimStart(" \t\r\n") is [var next, ..] && char.IsLetter(next))
+                    {
+                        HasType = true;
+                        break;
+                    }
+
+                    _mayHaveEnded = true;
+                    continue;
+                }
                 else if (_type.Length > 0 || c == '=')
                 {
                     HasType = true;
                     break;
                 }
                 // Anything else before the first letter could not be a type's, so the letters after it are read as one.
+                _isAtStart = false;
             }
 
             text = text[i..];
@@ -92,7 +132,12 @@ internal sealed class WordFieldCheck
             IsCut |= kept < text.Length;
         }
 
-        public void Add(char c, string writtenIn) => Add([c], writtenIn);
+        /// <summary>Adds what no text element holds: a paragraph's end, a tab, another field.</summary>
+        public void Add(char c)
+        {
+            StartText(dropsBlanks: true);
+            Add([c], string.Empty);
+        }
     }
 
     /// <summary>An element of another namespace that is open, with the field and its state when it opened.</summary>
@@ -107,8 +152,11 @@ internal sealed class WordFieldCheck
     /// <summary>The element whose text is an instruction where a field is open: <c>instrText</c>, <c>t</c> and their deleted forms.</summary>
     private string? _text;
 
-    private string? _lastNamespace;
-    private bool _lastIsWord;
+    /// <summary>Whether Word drops the blanks at the two ends of that text.</summary>
+    private bool _dropsBlanks;
+
+    /// <summary>The one of WordprocessingML's two namespaces this part is written in.</summary>
+    private string? _wordNamespace;
 
     private Field? Current => _fields.TryPeek(out var innermost) ? innermost : null;
 
@@ -141,25 +189,23 @@ internal sealed class WordFieldCheck
     }
 
     /// <summary>
-    /// The WordprocessingML namespaces: the two editions of the standard, and any other that calls itself one, since taking a
-    /// field for one when Word would not costs nothing.
+    /// The WordprocessingML namespaces, of the two editions of the standard. Compared whole, so that a file which declares a
+    /// namespace of a million characters and uses it on every element costs nothing, and a made-up one is not taken for Word's.
     /// </summary>
-    private bool IsWord(string elementNamespace)
-    {
-        // The reader hands out the same string for the same namespace, and most elements share their neighbour's.
-        if (!ReferenceEquals(elementNamespace, _lastNamespace))
-        {
-            _lastNamespace = elementNamespace;
-            _lastIsWord = elementNamespace.Contains("wordprocessingml", StringComparison.Ordinal);
-        }
+    internal static bool IsWord(string elementNamespace) => elementNamespace is TransitionalNamespace or StrictNamespace;
 
-        return _lastIsWord;
-    }
+    private const string TransitionalNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    private const string StrictNamespace = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
     private void TakeElement(XmlReader xml)
     {
         var isWord = IsWord(xml.NamespaceURI);
         var name = xml.LocalName;
+        // A document may say that Word can ignore the other edition's elements, which other programs read all the same.
+        if (isWord && (_wordNamespace ??= xml.NamespaceURI) != xml.NamespaceURI)
+            throw Unreadable("elements of both editions of Word's format");
+        if (_text is not null && (Current is { InInstruction: true } || _text is "instrText" or "delInstrText"))
+            throw Unreadable("a field whose text holds something else");
         if (_skipping >= 0)
         {
             if (isWord && name is "fldChar" or "fldSimple" or "instrText" or "delInstrText")
@@ -188,10 +234,11 @@ internal sealed class WordFieldCheck
                 if (typeIsOpen)
                     throw Unreadable("a field whose type another field gives");
                 AddTo(current, Computed);
-                JudgeAlone(Attribute(xml, "instr"), name);
+                JudgeAlone(OwnAttribute(xml, "instr"));
                 break;
             case "instrText" or "delInstrText" or "t" or "delText":
                 _text = name;
+                _dropsBlanks = xml.GetAttribute("xml:space") != "preserve";
                 break;
             case "rPr" or "pPr" or "sdtPr" or "sdtEndPr" or "smartTagPr":
                 _skipping = xml.Depth;
@@ -199,7 +246,7 @@ internal sealed class WordFieldCheck
             case "p" or "tab" or "br" or "cr" or "ptab":
                 AddTo(current, ' ');
                 break;
-            case "connectString" or "query" or "dataSource" or "headerSource" when !typeIsOpen:
+            case "connectString" or "query" or "dataSource" or "headerSource" or "odso" or "udl" when !typeIsOpen:
                 // A mail merge's letters come from a database or a file, which Word opens with the letter.
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
             case "r" or "ins" or "moveTo" or "smartTag" or "sdt" or "sdtContent" or "hyperlink"
@@ -234,7 +281,7 @@ internal sealed class WordFieldCheck
     private void TakeMark(XmlReader xml)
     {
         var current = Current;
-        switch (Attribute(xml, "fldCharType"))
+        switch (OwnAttribute(xml, "fldCharType"))
         {
             case "begin":
                 if (current is { InInstruction: true })
@@ -282,23 +329,24 @@ internal sealed class WordFieldCheck
             return;
         }
 
+        field!.StartText(_dropsBlanks);
         for (var piece = reader.ReadText(); !piece.IsEmpty; piece = reader.ReadText())
-            field!.Add(piece, writtenIn);
+            field.Add(piece, writtenIn);
         if (isAlone)
-            Judge(field!);
+            Judge(field);
     }
 
     /// <summary>Adds a character that no text element holds, once the field has its type or before the type's first letter.</summary>
     private static void AddTo(Field? field, char c)
     {
         if (field is { InInstruction: true })
-            field.Add(c, string.Empty);
+            field.Add(c);
     }
 
-    private static void JudgeAlone(string instruction, string writtenIn)
+    private static void JudgeAlone(string instruction)
     {
         var field = new Field();
-        field.Add(instruction, writtenIn);
+        field.Add(instruction, "fldSimple");
         Judge(field);
     }
 
@@ -364,8 +412,27 @@ internal sealed class WordFieldCheck
         }
     }
 
-    private static string Attribute(XmlReader xml, string name) =>
-        xml.GetAttribute(name, xml.NamespaceURI) ?? xml.GetAttribute(name) ?? string.Empty;
+    /// <summary>
+    /// The attribute of a field's element, which must have one of that name and in its own namespace: without one, or with
+    /// another beside it, programs differ on what the field is.
+    /// </summary>
+    private static string OwnAttribute(XmlReader xml, string name)
+    {
+        var elementNamespace = xml.NamespaceURI;
+        string? value = null;
+        var count = 0;
+        while (xml.MoveToNextAttribute())
+        {
+            if (xml.LocalName != name)
+                continue;
+            count++;
+            if (xml.NamespaceURI == elementNamespace)
+                value = xml.Value;
+        }
+
+        xml.MoveToElement();
+        return count == 1 && value is not null ? value : throw Unreadable("a field without its kind or instruction");
+    }
 
     private static InvalidDataException Unreadable(string what) => new($"The document holds {what}.");
 }

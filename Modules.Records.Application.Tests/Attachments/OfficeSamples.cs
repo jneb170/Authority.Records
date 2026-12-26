@@ -77,7 +77,11 @@ internal sealed class OfficeSamples
     /// A relationship of the main part, or of the part named, or of the package itself ("").
     /// </summary>
     /// <param name="type">The last step of its type, or the whole address.</param>
-    public OfficeSamples Relationship(string type, string target, bool isExternal = false, string? from = null)
+    /// <param name="target">What it leads to.</param>
+    /// <param name="isExternal">Whether that is outside the file.</param>
+    /// <param name="from">The part it is of.</param>
+    /// <param name="identifier">What the part calls it by, for a test that uses it.</param>
+    public OfficeSamples Relationship(string type, string target, bool isExternal = false, string? from = null, string? identifier = null)
     {
         from ??= _main;
         var slash = from.LastIndexOf('/') + 1;
@@ -85,7 +89,7 @@ internal sealed class OfficeSamples
         if (!_relationships.TryGetValue(list, out var relationships))
             _relationships[list] = relationships = [];
         var address = type.Contains(':') ? type : OfficeRelationships + type;
-        relationships.Add($"<Relationship Id=\"rId{relationships.Count + 1}\" Type=\"{Xml(address)}\" Target=\"{Xml(target)}\"{(isExternal ? " TargetMode=\"External\"" : "")}/>");
+        relationships.Add($"<Relationship Id=\"{identifier ?? $"rId{relationships.Count + 1}"}\" Type=\"{Xml(address)}\" Target=\"{Xml(target)}\"{(isExternal ? " TargetMode=\"External\"" : "")}/>");
         return this;
     }
 

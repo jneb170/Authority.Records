@@ -71,6 +71,18 @@ public sealed class AudioFileCheckTests
     public async Task An_mp4_container_with_anything_else_is_not(string brand, params string[] tracks) => await RefusedAsync(Mp4(brand, tracks));
 
     [Fact]
+    public async Task A_video_track_that_calls_itself_something_else_is_known_by_its_format()
+    {
+        static byte[] Of(params byte[][] tracks) => [.. FileType("M4A "), .. Box("moov", [.. tracks.SelectMany(t => t)])];
+
+        await TakenAsync("audio/mp4", "m4a", Of(Track("soun", "alac"), Track("text", "text")));
+        foreach (var kind in new[] { "text", "meta", "sbtl", "soun" })
+            await RefusedAsync(Of(Track("soun"), Track(kind, "avc1")));
+        await RefusedAsync(Of(Track("soun", "mp4a", "hvc1")));
+        await RefusedAsync(Of(Track("soun", [])));
+    }
+
+    [Fact]
     public async Task An_mp4_container_whose_boxes_can_be_read_two_ways_is_not_taken()
     {
         var good = Mp4("M4A ", "soun");
@@ -124,8 +136,19 @@ public sealed class AudioFileCheckTests
 
     private static byte[] FileType(string brand) => Box("ftyp", [.. Encoding.Latin1.GetBytes(brand), 0, 0, 0, 0]);
 
-    private static byte[] Track(string kind) =>
-        Box("trak", [.. Box("tkhd", new byte[84]), .. Box("mdia", Box("hdlr", [.. new byte[8], .. Encoding.Latin1.GetBytes(kind), .. new byte[13]]))]);
+    /// <summary>A track that says it is of a kind, whose content is in the format such a track has unless given.</summary>
+    private static byte[] Track(string kind) => Track(kind, kind switch { "soun" => "mp4a", "vide" => "avc1", "text" => "tx3g", _ => "mebx" });
+
+    private static byte[] Track(string kind, params string[] formats) =>
+        Box("trak",
+        [
+            .. Box("tkhd", new byte[84]),
+            .. Box("mdia",
+            [
+                .. Box("hdlr", [.. new byte[8], .. Encoding.Latin1.GetBytes(kind), .. new byte[13]]),
+                .. Box("minf", Box("stbl", Box("stsd", [0, 0, 0, 0, 0, 0, 0, (byte)formats.Length, .. formats.SelectMany(f => Box(f, new byte[28]))]))),
+            ]),
+        ]);
 
     private static byte[] Box(string type, byte[] content)
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Common;
@@ -74,6 +75,8 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("HYPERLINK(\"https://example.com\",\"Site\")")]
     [InlineData("'O''Brien'!B2")]
     [InlineData("IMAGES(1)+MYCALL(2)")]
+    [InlineData("_xlfn._xlws.FILTER(A1:A9,B1:B9>1)+_xlfn.BYROW(A1:B2,_xleta.SUM)")]
+    [InlineData("Files!A1+IMAGE1+INDIRECT(\"Sheet2!A1\")")]
     public async Task An_ordinary_formula_is_taken(string formula) =>
         Assert.True((await CheckAsync(OfficeSamples.Excel(Cell(formula)))).IsAccepted);
 
@@ -243,7 +246,65 @@ public sealed class OfficeDocumentCheckTests
         await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word(
             "<w:p><wp15:webVideoPr xmlns:wp15=\"http://schemas.microsoft.com/office/word/2012/wordprocessingDrawing\" embeddedHtml=\"&lt;iframe/&gt;\"/></w:p>"));
 
+    [Theory]
+    [InlineData("_AssemblyLocation")]
+    [InlineData("_AssemblyName")]
+    [InlineData(" _assemblylocation")]
+    public async Task An_add_in_named_by_the_documents_properties_is_active(string name)
+    {
+        var properties = $"<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\"><property name=\"{name}\"><t>https://example.com/a.vsto</t></property></Properties>";
+        const string type = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word().Part("docProps/custom.xml", properties, type));
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Excel().Part("docProps/custom.xml", properties, type));
+        Assert.True((await CheckAsync(OfficeSamples.Word().Part("docProps/custom.xml", properties.Replace(name, "Case number"), type))).IsAccepted);
+    }
+
+    [Fact]
+    public async Task A_word_document_held_as_text_is_unreadable()
+    {
+        // Word shows it in a content control bound to it, with the fields in it. The namespace can be escaped twice; an element's
+        // name cannot, but it can be split by a comment.
+        const string start = "&lt;pkg:package xmlns:pkg=&quot;http://&amp;#x73;chemas.microsoft.com/office/2006/xmlPackage&quot;&gt;&lt;pkg:part&gt;";
+        foreach (var held in new[] { "&lt;pkg:xmlData&gt;", "&lt;xmlData&gt;", "&lt;pkg:xml<!-- a -->Data&gt;", "&lt;pkg:binary<![CDATA[Data>]]>" })
+            foreach (var before in new[] { 0, 4_090 })
+                await RefusedAsync(RecordFileRefusal.OfficeUnreadable,
+                    OfficeSamples.Word().Part("customXml/item1.xml", $"<a>{new string('b', before)}{start}{held}</a>"));
+        Assert.True((await CheckAsync(OfficeSamples.Word().Part("customXml/item1.xml", "<a>xmlData, binaryData</a>"))).IsAccepted);
+    }
+
     // What comes from outside
+
+    [Theory]
+    [InlineData("<a:blip r:link=\"rId9\" xmlns:a=\"a\"/>")]
+    [InlineData("<a:blip s:embed=\"rId9\" xmlns:a=\"a\" xmlns:s=\"http://purl.oclc.org/ooxml/officeDocument/relationships\"/>")]
+    [InlineData("<w:subDoc r:id=\"rId9\"/>")]
+    [InlineData("<w:attachedTemplate r:id=\"rId9\"/>")]
+    [InlineData("<v:imagedata r:id=\"rId9\"/>")]
+    [InlineData("<v:fill o:relid=\"rId9\" xmlns:o=\"urn:schemas-microsoft-com:office:office\"/>")]
+    public async Task What_loads_by_itself_cannot_use_a_links_relationship(string element)
+    {
+        const string relationships = "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+        OfficeSamples With(string body) =>
+            OfficeSamples.Word(body).Relationship("hyperlink", "https://example.com/a", isExternal: true, identifier: "rId9");
+
+        await RefusedAsync(RecordFileRefusal.OfficeOutsideContent, With($"<w:p {relationships}>{element}</w:p>"));
+        Assert.True((await CheckAsync(With($"<w:p {relationships}><w:hyperlink r:id=\"rId9\"/><a:hlinkClick r:id=\"rId9\" xmlns:a=\"a\"/></w:p>"))).IsAccepted);
+    }
+
+    [Fact]
+    public async Task Two_relationships_with_one_identifier_are_unreadable() =>
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word().Data("word/media/a.png", Png, "image/png")
+            .Relationship("image", "media/a.png", identifier: "rId9").Relationship("hyperlink", "https://example.com/a", isExternal: true, identifier: "rId9"));
+
+    [Theory]
+    [InlineData("<customXsn xmlns=\"http://schemas.microsoft.com/office/2006/metadata/customXsn\"><xsnLocation>https://example.com/a.xsn</xsnLocation><openByDefault>True</openByDefault></customXsn>", false)]
+    // What a document from a SharePoint library holds.
+    [InlineData("<customXsn xmlns=\"http://schemas.microsoft.com/office/2006/metadata/customXsn\"><xsnLocation> </xsnLocation><openByDefault>True</openByDefault></customXsn>", true)]
+    [InlineData("<l:schemaLibrary xmlns:l=\"http://schemas.openxmlformats.org/schemaLibrary/2006/main\"><l:schema l:uri=\"a\" l:manifestLocation=\"https://example.com/a.xml\"/></l:schemaLibrary>", false)]
+    [InlineData("<l:schemaLibrary xmlns:l=\"http://schemas.openxmlformats.org/schemaLibrary/2006/main\"><l:schema l:uri=\"a\"/></l:schemaLibrary>", true)]
+    public async Task An_older_forms_or_schemas_address_is_refused(string xml, bool isAccepted) =>
+        Assert.Equal(isAccepted ? RecordFileRefusal.None : RecordFileRefusal.OfficeOutsideContent,
+            (await CheckAsync(OfficeSamples.Word().Part("customXml/item1.xml", xml))).Refusal);
 
     [Theory]
     [InlineData("image", "https://example.com/pixel.png")]
@@ -301,6 +362,7 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("<w:mailMerge><w:connectString w:val=\"Provider=Microsoft.ACE.OLEDB.12.0\"/></w:mailMerge>")]
     [InlineData("<w:mailMerge><w:query w:val=\"SELECT * FROM a\"/></w:mailMerge>")]
     [InlineData("<w:mailMerge><w:dataSource/></w:mailMerge>")]
+    [InlineData("<w:mailMerge><w:odso><w:udl w:val=\"Data Source=a\"/></w:odso></w:mailMerge>")]
     public async Task A_mail_merges_source_is_refused(string settings) =>
         await RefusedAsync(RecordFileRefusal.OfficeOutsideContent,
             OfficeSamples.Word().Part("word/settings.xml", $"<w:settings {OfficeSamples.WordNamespaces}>{settings}</w:settings>"));
@@ -380,8 +442,12 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("_xlfn.IMAGE(\"https://example.com/a.png\")", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("webservice (A1)", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("RTD(\"a.b\",,\"c\")", RecordFileRefusal.OfficeOutsideContent)]
-    [InlineData("CALL(\"Kernel32\",\"WinExec\",\"JCJ\",\"calc\",0)", RecordFileRefusal.OfficeOutsideContent)]
-    [InlineData("REGISTER.ID(\"a\",\"b\")", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("_xlfn.IMPORTCSV(\"https://example.com/a.csv\")", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("_xlfn.MAP(A1,_xleta.WEBSERVICE)", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("CALL(\"Kernel32\",\"WinExec\",\"JCJ\",\"calc\",0)", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("REGISTER.ID(\"a\",\"b\")", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("EXEC(\"calc\")", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("DDE(\"cmd\",\"/c calc\",\"!A0\")", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("\"never closed", RecordFileRefusal.OfficeUnreadable)]
     [InlineData("Table1[never closed", RecordFileRefusal.OfficeUnreadable)]
     public async Task A_formula_that_runs_or_fetches_is_refused_wherever_it_is(string formula, RecordFileRefusal refusal)
@@ -395,7 +461,53 @@ public sealed class OfficeDocumentCheckTests
         await RefusedAsync(refusal, OfficeSamples.Excel($"<row><c><f>{OfficeSamples.Xml(formula[..3])}<!-- a --><![CDATA[{formula[3..]}]]></f></c></row>"));
     }
 
+    [Theory]
+    [InlineData("<cfRule><colorScale><cfvo type=\"formula\" val=\"cmd|'/c calc'!A0\"/></colorScale></cfRule>", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("<sp textlink=\"'\\\\server\\share\\[b.xlsx]S'!A1\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("<calculatedItem formula=\"_xlfn.WEBSERVICE(A1)\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("<formControlPr fmlaLink=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("<cfRule><cfvo type=\"num\" val=\"0\"/><cfvo type=\"max\"/></cfRule><sp macro=\"[0]!Go\" textlink=\"$A$1\"/>", RecordFileRefusal.None)]
+    // A newer rule keeps its formula one element further in.
+    [InlineData("<formula1><f>Sheet1!$A$1</f></formula1>", RecordFileRefusal.None)]
+    [InlineData("<formula1><f>cmd|'/c calc'!A0</f></formula1>", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("<formula1><f>1</f>cmd|'/c calc'!A0</formula1>", RecordFileRefusal.OfficeActiveContent)]
+    // Excel leaves out an element it may ignore, and with it the quotes that would hide what is between them.
+    [InlineData("<f><y:z xmlns:y=\"y\">\"</y:z>cmd|'/c calc'!A0<y:z xmlns:y=\"y\">\"</y:z></f>", RecordFileRefusal.OfficeUnreadable)]
+    public async Task A_formula_kept_elsewhere_is_read_too(string part, RecordFileRefusal refusal) =>
+        Assert.Equal(refusal, (await CheckAsync(OfficeSamples.Excel().Part("xl/drawings/a.xml", $"<a>{part}</a>"))).Refusal);
+
     // One reading only
+
+    [Theory]
+    // A made-up namespace Word ignores where the document says so: its "separate" mark would hide the rest of the type.
+    [InlineData("<y:fldChar y:fldCharType=\"separate\" xmlns:y=\"urn:wordprocessingml\"/><w:instrText>D</w:instrText><w:instrText>DE c</w:instrText>")]
+    // The other edition's namespace, whose elements a document may say to ignore too.
+    [InlineData("<s:fldChar s:fldCharType=\"separate\" xmlns:s=\"http://purl.oclc.org/ooxml/wordprocessingml/main\"/><w:instrText>D</w:instrText><w:instrText>DE c</w:instrText>")]
+    [InlineData("<w:fldChar fldCharType=\"separate\"/><w:instrText>D</w:instrText><w:instrText>DE c</w:instrText>")]
+    [InlineData("<w:fldSimple s:instr=\"DDEAUTO c\" xmlns:s=\"http://purl.oclc.org/ooxml/wordprocessingml/main\"/>")]
+    [InlineData("<w:fldSimple w:instr=\"PAGE\" instr=\"DDEAUTO c\"/>")]
+    [InlineData("<w:fldSimple/>")]
+    // Blanks at the ends of a text are dropped unless it says to keep them.
+    [InlineData("<w:instrText>D </w:instrText><w:instrText>DEAUTO c</w:instrText>")]
+    [InlineData("<w:instrText>D</w:instrText><w:instrText> DEAUTO c</w:instrText>")]
+    [InlineData("<w:instrText>D</w:instrText><w:tab/><w:instrText>DEAUTO c</w:instrText>")]
+    // Deleted with changes tracked, and what is left once the deletion is accepted.
+    [InlineData("<w:delInstrText xml:space=\"preserve\">PAGE </w:delInstrText><w:instrText>DDEAUTO c</w:instrText>")]
+    [InlineData("<w:instrText>D</w:instrText><w:delInstrText xml:space=\"preserve\"> </w:delInstrText><w:instrText>DEAUTO c</w:instrText>")]
+    [InlineData("<w:instrText><w:proofErr/>DDEAUTO c</w:instrText>")]
+    public async Task A_field_that_hides_its_type_is_unreadable(string instruction) =>
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable,
+            OfficeSamples.Word($"<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/>{instruction}<w:fldChar w:fldCharType=\"end\"/></w:r></w:p>"));
+
+    [Theory]
+    [InlineData("<w:instrText>PAGE</w:instrText>")]
+    [InlineData("<w:instrText> PAGE </w:instrText>")]
+    [InlineData("<w:instrText> PAGE  \\* MERGEFORMAT </w:instrText>")]
+    [InlineData("<w:instrText> PAGE </w:instrText><w:instrText>\\* MERGEFORMAT</w:instrText>")]
+    [InlineData("<w:instrText>MERGEFIELD Name</w:instrText>")]
+    [InlineData("<w:instrText xml:space=\"preserve\"> MERGEFIELD </w:instrText><w:instrText>Name</w:instrText>")]
+    public async Task A_field_written_without_keeping_its_blanks_is_taken_where_they_change_nothing(string instruction) =>
+        Assert.True((await CheckAsync(OfficeSamples.Word(FieldOf($"<w:r>{instruction}</w:r>")))).IsAccepted);
 
     [Theory]
     [InlineData("<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>")]
@@ -453,6 +565,21 @@ public sealed class OfficeDocumentCheckTests
                      $"<a>{string.Concat(Enumerable.Range(0, 40_000).Select(i => $"<b{i}/>"))}</a>",
                  })
             await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word().Data("word/media/a.png", picture, "image/png").Part("word/a.xml", xml));
+    }
+
+    [Fact]
+    public async Task A_long_name_used_many_times_costs_no_more_than_a_short_one()
+    {
+        // A namespace of 900,000 characters, changed on each of 200,000 elements, took 11 seconds when each was searched. And a
+        // content type as long, which each part that has it would search again.
+        var name = "a" + new string('w', 900_000);
+        var body = $"<w:p xmlns:a=\"{name}\">{string.Concat(Enumerable.Repeat("<a:x/><w:r/>", 100_000))}</w:p>";
+        var document = OfficeSamples.Word(body).Data("word/media/a.png", Noise(200 * 1024), "image/png").Build();
+        var stopwatch = Stopwatch.StartNew();
+
+        Assert.True((await CheckAsync(document)).IsAccepted);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Took {stopwatch.Elapsed}.");
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word().Default("a", "image/" + new string('a', 250)));
     }
 
     [Fact]

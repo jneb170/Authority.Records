@@ -19,8 +19,18 @@ internal static class AudioFileCheck
     /// </summary>
     private static readonly HashSet<string> Mp4Brands = new(StringComparer.Ordinal) { "M4A ", "M4B ", "mp41", "mp42", "isom", "iso2" };
 
-    /// <summary>Tracks a sound file may hold beside its sound: chapter titles, lyrics and timed notes.</summary>
-    private static readonly HashSet<string> TrackKindsBesideSound = new(StringComparer.Ordinal) { "text", "sbtl", "meta" };
+    /// <summary>
+    /// The kinds of track a sound file may hold, by what each track's handler says it is, with the formats its content may
+    /// be in: sound, and beside it chapter titles, lyrics and timed notes. Players go by the format, so a video track that calls
+    /// itself text is still one.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> TrackFormats = new(StringComparer.Ordinal)
+    {
+        ["soun"] = ["mp4a", "alac", "samr", "sawb", "ac-3", "ec-3", "Opus", "fLaC"],
+        ["text"] = ["text", "tx3g"],
+        ["sbtl"] = ["tx3g"],
+        ["meta"] = ["mebx", "mett", "metx"],
+    };
 
     /// <summary>More boxes than a recording has at any one level: a long one cut in fragments has two for each few seconds.</summary>
     private const int MaxBoxes = 50_000;
@@ -113,39 +123,48 @@ internal static class AudioFileCheck
     /// </summary>
     private static async Task<bool> HoldsOnlySoundAsync(Stream content, CancellationToken cancellationToken)
     {
+        if (await OnlyBoxAsync(content, new Box(string.Empty, 0, content.Length), "moov", cancellationToken) is not { } movie
+            || await BoxesAsync(content, movie, "trak", cancellationToken) is not { } tracks)
+            return false;
         var hasSound = false;
-        var movies = await BoxesAsync(content, 0, content.Length, "moov", cancellationToken);
-        if (movies is not { Count: 1 })
-            return false;
-        if (await BoxesAsync(content, movies[0].Start, movies[0].End, "trak", cancellationToken) is not { } tracks)
-            return false;
+        var start = new byte[12];
         foreach (var track in tracks)
         {
-            if (await BoxesAsync(content, track.Start, track.End, "mdia", cancellationToken) is not { Count: 1 } media
-                || await BoxesAsync(content, media[0].Start, media[0].End, "hdlr", cancellationToken) is not { Count: 1 } handler
-                || handler[0].End - handler[0].Start < 12)
+            if (await OnlyBoxAsync(content, track, "mdia", cancellationToken) is not { } media
+                || await OnlyBoxAsync(content, media, "hdlr", cancellationToken) is not { } handler || handler.End - handler.Start < 12
+                || await OnlyBoxAsync(content, media, "minf", cancellationToken) is not { } information
+                || await OnlyBoxAsync(content, information, "stbl", cancellationToken) is not { } table
+                || await OnlyBoxAsync(content, table, "stsd", cancellationToken) is not { } descriptions || descriptions.End - descriptions.Start < 8)
                 return false;
             // Its version and flags, four bytes of the older format's, then the kind.
-            var start = new byte[12];
-            content.Position = handler[0].Start;
+            content.Position = handler.Start;
             await content.ReadExactlyAsync(start, cancellationToken);
             var kind = Letters(start.AsSpan(8));
-            if (kind == "soun")
-                hasSound = true;
-            else if (!TrackKindsBesideSound.Contains(kind))
+            // A version, a count, then a box for each format, called by its name.
+            if (!TrackFormats.TryGetValue(kind, out var formats)
+                || await BoxesAsync(content, descriptions with { Start = descriptions.Start + 8 }, null, cancellationToken) is not { Count: > 0 } used
+                || used.Exists(f => !formats.Contains(f.Type)))
                 return false;
+            hasSound |= kind == "soun";
         }
 
         return hasSound;
     }
 
+    /// <summary>A box: its type, and where its inside starts and ends.</summary>
+    private readonly record struct Box(string Type, long Start, long End);
+
+    /// <summary>The one box of a type inside another, or null where there is none, or more than one of which a player takes either.</summary>
+    private static async Task<Box?> OnlyBoxAsync(Stream content, Box inside, string type, CancellationToken cancellationToken) =>
+        await BoxesAsync(content, inside, type, cancellationToken) is [var only] ? only : null;
+
     /// <summary>
-    /// The insides of the boxes of one type between two places in the file, which boxes must fill exactly; null when they do not.
+    /// The boxes of one type (or of any) inside another, which boxes must fill exactly; null when they do not.
     /// </summary>
-    private static async Task<List<(long Start, long End)>?> BoxesAsync(
-        Stream content, long start, long end, string type, CancellationToken cancellationToken)
+    private static async Task<List<Box>?> BoxesAsync(Stream content, Box inside, string? type, CancellationToken cancellationToken)
     {
-        var found = new List<(long, long)>();
+        var (_, start, end) = inside;
+        var found = new List<Box>();
         var header = new byte[16];
         for (var boxes = 0; start < end; boxes++)
         {
@@ -173,8 +192,9 @@ internal static class AudioFileCheck
 
             if (size < headerBytes || size > end - start)
                 return null;
-            if (Letters(header.AsSpan(4)) == type)
-                found.Add((start + headerBytes, start + size));
+            var name = Letters(header.AsSpan(4));
+            if (type is null || name == type)
+                found.Add(new Box(name, start + headerBytes, start + size));
             start += size;
         }
 

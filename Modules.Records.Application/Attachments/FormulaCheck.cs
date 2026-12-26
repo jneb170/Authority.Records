@@ -11,18 +11,21 @@ namespace Modules.Records.Application.Attachments;
 /// </summary>
 /// <remarks>
 /// A formula is read wherever Excel keeps one: a cell, a name, a rule for formatting or for what may be typed, a table's
-/// column, a chart, a button. <c>HYPERLINK</c> is left alone: it does nothing until clicked, and its address may be put
-/// together by the formula, so reading it here would say little.
+/// column, a chart, a button, and the few it keeps in attributes. One with an element inside it is unreadable: Excel leaves
+/// out an element the workbook says it may ignore, so a quote in one would hide what follows. <c>HYPERLINK</c> and
+/// <c>INDIRECT</c> are left alone: the first does nothing until clicked, the second reads open workbooks only, and the address
+/// of either may be put together by the formula, so reading it here would say little.
 /// </remarks>
 internal sealed class FormulaCheck
 {
     /// <summary>Excel's own limit is 8,192 characters.</summary>
     private const int MaxFormula = 64 * 1024;
 
-    private readonly StringBuilder _formula = new();
+    /// <summary>A formula that is being read, and the depth of its element.</summary>
+    private readonly record struct Open(int Depth, StringBuilder Text);
 
-    /// <summary>The depth of the formula's element being read, or -1.</summary>
-    private int _depth = -1;
+    /// <summary>A newer rule holds its formula one element further in, so two may be open: <c>formula1</c> and <c>f</c>.</summary>
+    private readonly Stack<Open> _formulas = new();
 
     /// <summary>Takes the node the reader stands on, which may be read (a text's characters) but not moved past.</summary>
     public void Take(BoundedXmlReader reader)
@@ -31,31 +34,51 @@ internal sealed class FormulaCheck
         switch (xml.NodeType)
         {
             case XmlNodeType.Element:
-                // A drawing's or a button's macro, which can be another workbook's. "[0]" is this workbook, which has none.
-                if (xml.HasAttributes && xml.GetAttribute("macro") is { Length: > 0 } macro)
-                    JudgeMacro(macro);
-                if (_depth < 0 && !xml.IsEmptyElement && IsFormula(xml.LocalName))
-                {
-                    _depth = xml.Depth;
-                    _formula.Clear();
-                }
+                if (_formulas.Count > 0 && (_formulas.Count > 1 || !IsFormula(xml.LocalName)))
+                    throw new InvalidDataException("The workbook holds a formula with something else in it.");
+                if (!xml.IsEmptyElement && IsFormula(xml.LocalName))
+                    _formulas.Push(new Open(xml.Depth, new StringBuilder()));
+                if (xml.HasAttributes)
+                    TakeAttributes(xml);
                 break;
-            case XmlNodeType.EndElement when xml.Depth == _depth:
-                _depth = -1;
+            case XmlNodeType.EndElement when _formulas.TryPeek(out var open) && open.Depth == xml.Depth:
+                _formulas.Pop();
                 if (xml.LocalName == "FmlaMacro")
-                    JudgeMacro(_formula.ToString());
+                    JudgeMacro(open.Text.ToString());
                 else
-                    Judge(_formula.ToString());
+                    Judge(open.Text.ToString());
                 break;
-            case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace when _depth >= 0:
+            case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace when _formulas.TryPeek(out var open):
                 for (var piece = reader.ReadText(); !piece.IsEmpty; piece = reader.ReadText())
                 {
-                    if (_formula.Length + piece.Length > MaxFormula)
+                    if (open.Text.Length + piece.Length > MaxFormula)
                         throw new InvalidDataException("The workbook holds a formula that is too long.");
-                    _formula.Append(piece);
+                    open.Text.Append(piece);
                 }
                 break;
         }
+    }
+
+    private static void TakeAttributes(XmlReader xml)
+    {
+        var isThreshold = xml.LocalName == "cfvo";
+        while (xml.MoveToNextAttribute())
+        {
+            switch (xml.LocalName)
+            {
+                // A drawing's or a button's macro, which can be another workbook's. "[0]" is this workbook, which has none.
+                case "macro" or "fmlaMacro":
+                    JudgeMacro(xml.Value);
+                    break;
+                // A shape's text and a control's cells, a calculated field, and the threshold of a colour scale.
+                case "textlink" or "formula" or "fmlaLink" or "fmlaRange" or "fmlaGroup" or "fmlaTxbx" or "fmlaPict":
+                case "val" when isThreshold:
+                    Judge(xml.Value);
+                    break;
+            }
+        }
+
+        xml.MoveToElement();
     }
 
     private static bool IsFormula(string element) => element is
@@ -96,8 +119,11 @@ internal sealed class FormulaCheck
                 case '|':
                     throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
                 case '(':
-                    if (IsFetchingFunction(formula, i))
-                        throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
+                    JudgeFunction(NameBefore(formula, i));
+                    break;
+                // A function handed to another by its name alone, which Excel marks so: MAP(A1, _xleta.WEBSERVICE).
+                case '.' when formula.AsSpan(0, i).EndsWith("_xleta", StringComparison.OrdinalIgnoreCase):
+                    JudgeFunction(NameAfter(formula, i));
                     break;
             }
         }
@@ -127,18 +153,62 @@ internal sealed class FormulaCheck
     }
 
     /// <summary>
-    /// Whether the name before the parenthesis is a function that asks a web address, a program or a library for its answer.
-    /// Excel writes the newer ones with a prefix (<c>_xlfn.WEBSERVICE</c>), so the name is read back to its last full stop.
+    /// Functions that ask a web address, a file, a program or a library for their answer. The second line's are the older macro
+    /// language's, which a name can hold; the last is LibreOffice's own for a DDE link.
     /// </summary>
-    private static bool IsFetchingFunction(string formula, int parenthesis)
+    private static readonly Dictionary<string, RecordFileRefusal> Functions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WEBSERVICE"] = RecordFileRefusal.OfficeOutsideContent,
+        ["IMAGE"] = RecordFileRefusal.OfficeOutsideContent,
+        ["IMPORTTEXT"] = RecordFileRefusal.OfficeOutsideContent,
+        ["IMPORTCSV"] = RecordFileRefusal.OfficeOutsideContent,
+        ["RTD"] = RecordFileRefusal.OfficeOutsideContent,
+        ["SQL.REQUEST"] = RecordFileRefusal.OfficeOutsideContent,
+        ["CALL"] = RecordFileRefusal.OfficeActiveContent,
+        ["REGISTER"] = RecordFileRefusal.OfficeActiveContent,
+        ["REGISTER.ID"] = RecordFileRefusal.OfficeActiveContent,
+        ["EXEC"] = RecordFileRefusal.OfficeActiveContent,
+        ["EXECUTE"] = RecordFileRefusal.OfficeActiveContent,
+        ["INITIATE"] = RecordFileRefusal.OfficeActiveContent,
+        ["FILES"] = RecordFileRefusal.OfficeActiveContent,
+        ["FOPEN"] = RecordFileRefusal.OfficeActiveContent,
+        ["DDE"] = RecordFileRefusal.OfficeActiveContent,
+    };
+
+    /// <summary>
+    /// Refuses a function of <see cref="Functions"/> by its name, with or without the prefixes programs write before the newer
+    /// ones (<c>_xlfn.WEBSERVICE</c>).
+    /// </summary>
+    private static void JudgeFunction(string name)
+    {
+        for (var start = 0; start >= 0 && start < name.Length; start = name.IndexOf('.', start) is >= 0 and var dot ? dot + 1 : -1)
+        {
+            if (Functions.TryGetValue(name[start..], out var refusal))
+                throw new OfficeRefusedException(refusal);
+        }
+    }
+
+    private static string NameBefore(string formula, int parenthesis)
     {
         var end = parenthesis;
         while (end > 0 && char.IsWhiteSpace(formula[end - 1]))
             end--;
         var start = end;
-        while (start > 0 && char.IsAsciiLetterOrDigit(formula[start - 1]))
+        while (start > 0 && IsNameCharacter(formula[start - 1]) && end - start < LongestName)
             start--;
-        return formula[start..end].ToUpperInvariant() is "WEBSERVICE" or "IMAGE" or "RTD" or "CALL" or "REGISTER" or "EXEC"
-               || formula[..end].EndsWith("REGISTER.ID", StringComparison.OrdinalIgnoreCase);
+        return formula[start..end];
     }
+
+    private static string NameAfter(string formula, int dot)
+    {
+        var end = dot + 1;
+        while (end < formula.Length && IsNameCharacter(formula[end]) && end - dot <= LongestName)
+            end++;
+        return formula[(dot + 1)..end];
+    }
+
+    /// <summary>Longer than any function's name with its prefixes.</summary>
+    private const int LongestName = 64;
+
+    private static bool IsNameCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or '_';
 }

@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Tests.Attachments;
 
 /// <summary>
 /// What plain text is (roadmap 1.8, D9, PR 2b): UTF-8 from start to end, without control characters, and not opening as
-/// markup, a script, RTF or PostScript. What a sheet exports as CSV is text like any other.
+/// markup, a script, RTF, PostScript or a web archive. What a sheet exports as CSV is text like any other.
 /// </summary>
 public sealed class TextFileCheckTests
 {
@@ -36,6 +36,7 @@ public sealed class TextFileCheckTests
     [InlineData("#!/usr/bin/env python\n")]
     [InlineData("  {\\rtf1\\ansi Statement}")]
     [InlineData("%!PS-Adobe-3.0\n")]
+    [InlineData("\r\nMime-Version: 1.0\r\nContent-Type: multipart/related")]
     [InlineData("Statement\0of the witness")]
     [InlineData("Statement \u001B[31mof the witness")]
     [InlineData("Statement\u007F")]
