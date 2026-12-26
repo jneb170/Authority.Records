@@ -230,34 +230,3 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];
 }
-
-/// <summary>A host with a low sign-in limit, so the rate limit can be met without slowing the other tests.</summary>
-public sealed class RateLimitedApiTestHost : ApiTestHost
-{
-    public const int Limit = 3;
-    protected override int SignInPermitLimit => Limit;
-}
-
-public sealed class SignInRateLimitTests(RateLimitedApiTestHost host) : IClassFixture<RateLimitedApiTestHost>
-{
-    [Fact]
-    public async Task RepeatedSignInAttempts_From_OneAddress_Get429()
-    {
-        using var client = host.NewClient();
-        await client.RefreshAntiforgeryTokenAsync();
-
-        for (var i = 0; i < RateLimitedApiTestHost.Limit; i++)
-        {
-            var attempt = await client.PostPasswordAsync("nobody@api-tests.example", "Wrong-Pass-1!");
-            Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
-        }
-
-        var limited = await client.PostPasswordAsync("nobody@api-tests.example", "Wrong-Pass-1!");
-
-        var problem = await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests);
-        Assert.Equal("rate-limited", Problem.Code(problem));
-        // Each limit answers in its own words (roadmap 1.14, A6): sign-in's are about signing in, a search's about searching.
-        Assert.Equal("Too many sign-in attempts", problem.GetProperty("title").GetString());
-        Assert.True(limited.Headers.RetryAfter is not null);
-    }
-}

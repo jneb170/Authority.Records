@@ -17,9 +17,9 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Tests.Account;
 
 /// <summary>
-/// Roadmap 1.5 PR 7a (D17, D18) through the real host: the sign-in, code, unlock and set-password pages and the API's
-/// re-authentication refuse a try past the limit before anything it holds is checked; a right password never uses one up; reading a
-/// page and the demo's button have no limit. <c>SignInThrottleTests</c> has the counting.
+/// Roadmap 1.5 PR 7a (D17, D18) through the real host: the sign-in, code, unlock and set-password pages, and the API's sign-in and
+/// re-authentication in one count with them, refuse a try past the limit before anything it holds is checked; a right password never
+/// uses one up; reading a page and the demo's button have no limit. <c>SignInThrottleTests</c> has the counting.
 /// </summary>
 public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost host) : IClassFixture<WebSignInThrottleTests.AddressHost>
 {
@@ -115,10 +115,7 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         // Their own wrong tries: the page and the API are one count, and a refused one reaches no password check.
         host.UseUp(address, SignInTryKind.Reauthentication, SignInThrottle.TriesPerAccount, officer.UserId.ToString());
         await RefusedAsync(await SignInPageAuditTests.PostFormAsync(client, "/account/unlock", ("Input.Password", Wrong)));
-        var api = await client.PostAsync("/api/v1/auth/reauthenticate", new { password = Wrong });
-        Assert.NotNull(api.Headers.RetryAfter);
-        var problem = await Problem.ReadAsync(api, HttpStatusCode.TooManyRequests);
-        Assert.Equal(("rate-limited", "Too many tries"), (Problem.Code(problem), problem.GetProperty("title").GetString()));
+        await ApiRefusedAsync(await client.PostAsync("/api/v1/auth/reauthenticate", new { password = Wrong }));
         Assert.Equal(0, await FailedAttemptsAsync(officer));
         Assert.Null((await host.SessionsOfAsync(officer.UserId))[0].EndedUtc);
     }
@@ -160,16 +157,66 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
     }
 
     [Fact]
-    public async Task Reading_the_pages_and_the_api_s_own_sign_in_are_not_limited_by_it()
+    public async Task Reading_the_pages_is_not_limited()
     {
-        var officer = await host.CreateUserAsync(RoleNames.Officer);
         var (client, address) = host.ClientSomewhere();
         using var _client = client;
         host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/account/login")).StatusCode);
-        // The React sign-in screen's limit is the API's own (ApiOptions.SignIn).
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/options")).StatusCode);
+    }
+
+    /// <summary>The app's sign-in screen has the page's limits, in one count with it (owner, 26 December 2026).</summary>
+    [Fact]
+    public async Task The_api_s_sign_in_and_the_page_s_are_one_count()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        await client.RefreshAntiforgeryTokenAsync();
+        for (var i = 0; i < SignInThrottle.TriesPerAccount / 2; i++)
+        {
+            await SignInAsync(client, "nobody@api-tests.example", Wrong);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostPasswordAsync("nobody@api-tests.example", Wrong)).StatusCode);
+        }
+
+        await ApiRefusedAsync(await client.PostPasswordAsync("nobody@api-tests.example", Wrong));
+        await RefusedAsync(await SignInAsync(client, "nobody@api-tests.example", Wrong));
+        // A colleague at the same station is not held up, password or code.
         Assert.Equal(HttpStatusCode.OK, (await client.SignInAsync(officer)).StatusCode);
+
+        // Nor is anybody's code checked past the address's limit.
+        var (second, elsewhere) = host.ClientSomewhere();
+        using var _second = second;
+        await second.RefreshAntiforgeryTokenAsync();
+        Assert.Equal("second-factor-required", await ApiClient.StatusOfAsync(await second.PostPasswordAsync(officer.Email, ApiTestHost.Password)));
+        host.UseUp(elsewhere, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress);
+        await ApiRefusedAsync(await second.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "000000" }));
+        Assert.Equal(0, await FailedAttemptsAsync(officer));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)] // No second factor yet: refused, but the password was right.
+    [InlineData(true, PasswordChangeReasons.Temporary)]
+    public async Task A_right_password_over_the_api_never_counts_whatever_the_answer(bool enrolled, string? mustChange)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: enrolled);
+        if (mustChange is not null)
+        {
+            using var scope = host.Services.CreateScope();
+            var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            Assert.Equal(1, await accounts.Users.Where(u => u.Id == officer.UserId.ToString()).ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.PasswordChangeRequired, mustChange).SetProperty(x => x.TemporaryPasswordExpiresUtc, DateTime.UtcNow.AddDays(7))));
+        }
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+        await client.RefreshAntiforgeryTokenAsync();
+
+        for (var i = 0; i < 3; i++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await client.PostPasswordAsync(officer.Email, ApiTestHost.Password)).StatusCode);
     }
 
     [Fact]
@@ -234,6 +281,13 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         Assert.Contains("Too many wrong tries have come from this network in the last minute.", html);
         Assert.Contains("it does not count toward locking an account", html);
         Assert.DoesNotContain("Invalid email or password", html);
+    }
+
+    private static async Task ApiRefusedAsync(HttpResponseMessage response)
+    {
+        var problem = await Problem.ReadAsync(response, HttpStatusCode.TooManyRequests);
+        Assert.Equal(("rate-limited", "Too many tries"), (Problem.Code(problem), problem.GetProperty("title").GetString()));
+        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), SignInThrottle.Window);
     }
 
     private async Task<int> FailedAttemptsAsync(TestAccount account)

@@ -22,12 +22,14 @@ namespace Modules.Records.UI.Api;
 /// <see cref="SignInSecurityOptions.RequireMfa"/> is on, is refused (403 <c>mfa-required</c>) without a session and
 /// enrols in the web app. Demo accounts are exempt while the server runs the demo, as they are on the sign-in page.
 /// <see cref="Middleware.MfaEnforcementMiddleware"/> refuses a session without a second factor everywhere else in
-/// the API. Both sign-in steps are rate-limited per client address (<see cref="ApiOptions.SignIn"/>), and re-authentication by
-/// the limit on wrong tries its page has (<see cref="SignInThrottle"/>, roadmap 1.5 PR 7a). All need the antiforgery token.
+/// the API. Both sign-in steps and re-authentication have the limits on wrong tries their pages have, in one count with them
+/// (<see cref="SignInThrottle"/>, roadmap 1.5 PR 7a). All need the antiforgery token.
 /// </remarks>
 public static class AuthApiEndpoints
 {
-    public const string SignInRateLimitPolicy = "api-sign-in";
+    private const string TooManyTries =
+        "429 rate-limited, with nothing checked, after too many wrong passwords or codes from the client's address: 10 a minute for " +
+        "one account and 60 in all, on this route and the web app's own page together. A right one never counts.";
 
     /// <summary>The session's idle lock and end (roadmap 1.5 PR 3a); <c>/activity</c> under it reports the user's input.</summary>
     public const string SessionPath = ApiRoutes.Auth + "/session";
@@ -63,10 +65,11 @@ public static class AuthApiEndpoints
                 "user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the " +
                 "server would accept it.");
 
-        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
+        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().Produces<SignInResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Sign in with email and password")
             .WithDescription("Needs noticeAcknowledged true and the noticeVersion the user was shown, both from GET /auth/options: 400 " +
                 "notice-not-acknowledged without them, or when the server's notice is another by now, before any credential " +
@@ -74,15 +77,16 @@ public static class AuthApiEndpoints
                 "password whose 7 days have passed. 403 password-change-required, with no session, for an account that must " +
                 "set a new password first (a temporary password from an administrator, or a reset second factor): it sets it " +
                 "on the web app's /account/set-password. 403 mfa-required, with no session, for an account that must set up " +
-                "two-step sign-in first.");
+                "two-step sign-in first. " + TooManyTries);
 
-        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
+        auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().Produces<SignInResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Complete sign-in with an authenticator or recovery code")
             .WithDescription("401 sign-in-failed for a wrong or blank code (counted toward the lockout), or when the password step " +
                 "is missing or expired. 403 password-change-required, with no session and the code not checked, for an account " +
-                "that must set a new password first: it sets it on the web app's /account/set-password.");
+                "that must set a new password first: it sets it on the web app's /account/set-password. " + TooManyTries);
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");
@@ -104,6 +108,7 @@ public static class AuthApiEndpoints
             .Produces<SessionStatusResponse>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithSummary("Unlock the session, or confirm the password in an open one")
             .WithDescription("The password, and a code from the authenticator app or a recovery code once the session has been " +
@@ -112,7 +117,8 @@ public static class AuthApiEndpoints
                 "password or code, which counts toward the lockout; locking the account ends the session (401 unauthenticated). " +
                 "400 validation when the password or a needed code is missing. 403 forbidden when the session cannot be " +
                 "unlocked at all (canUnlock false): sign out and sign in again. Recorded before it takes effect: 503 " +
-                "audit-unavailable when it cannot be, and nothing changes. Allowed while the session is locked.");
+                "audit-unavailable when it cannot be, and nothing changes. 429 rate-limited, with nothing checked, after too many " +
+                "wrong passwords or codes from the client's address, counted apart from sign-in's. Allowed while the session is locked.");
 
         auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
             .ProducesValidationProblem()
@@ -151,8 +157,15 @@ public static class AuthApiEndpoints
         IOptions<SignInSecurityOptions> security,
         IConfiguration configuration,
         SignInAuditRecorder audit,
-        ActiveAgencySwitcher agencies)
+        ActiveAgencySwitcher agencies,
+        SignInThrottle throttle)
     {
+        // Past the limit of wrong tries from here nothing is read or recorded: the sign-in page's limit, in one count with it
+        // (roadmap 1.5 PR 7a, D17; owner, 26 December 2026).
+        var attempt = throttle.Begin(signInManager.Context, SignInTryKind.SignIn, request.Email);
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(signInManager.Context, attempt);
+
         // The logon notice first (roadmap 1.5 PR 4, D10; CJIS AC-8): nothing is looked up or checked for a client that does not
         // say its user acknowledged it, or that does not name this text as the one it showed.
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
@@ -200,6 +213,7 @@ public static class AuthApiEndpoints
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
             {
+                attempt.GiveBack();
                 await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
                     $"Sign-in refused: the account must set a new password first ({reason}).");
                 return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
@@ -215,6 +229,7 @@ public static class AuthApiEndpoints
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
             if (check.Succeeded)
             {
+                attempt.GiveBack();
                 await audit.RecordAsync(AuthenticationActions.SecondFactorNotEnrolled, "ApiSignIn", user,
                     "Sign-in refused: the account must set up two-step sign-in first.");
             }
@@ -228,6 +243,10 @@ public static class AuthApiEndpoints
         Microsoft.AspNetCore.Identity.SignInResult result;
         using (AuditingSignInManager.AcknowledgingNotice(notice.Version))
             result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
+
+        // The password was right, so the try does not count; the code step has a try of its own.
+        if (result.Succeeded || result.RequiresTwoFactor)
+            attempt.GiveBack();
 
         if (result.RequiresTwoFactor)
             return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));
@@ -245,9 +264,16 @@ public static class AuthApiEndpoints
         IConfiguration configuration,
         ILoggerFactory loggers,
         SignInAuditRecorder audit,
-        ActiveAgencySwitcher agencies)
+        ActiveAgencySwitcher agencies,
+        SignInThrottle throttle)
     {
         var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
+
+        // Before the code is looked at, under the name the password step was counted under.
+        var attempt = throttle.Begin(http, SignInTryKind.SignIn, user?.UserName);
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(http, attempt);
+
         if (user is null)
         {
             await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn",
@@ -283,6 +309,7 @@ public static class AuthApiEndpoints
         var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
         if (result.Succeeded)
         {
+            attempt.GiveBack();
             if (request.UseRecoveryCode)
                 logger.LogWarning("User {UserId} signed in to the API with a recovery code.", user.Id);
             return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration, agencies)));

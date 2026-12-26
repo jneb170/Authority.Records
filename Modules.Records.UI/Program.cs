@@ -320,8 +320,8 @@ app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), pe
 });
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
-// Only endpoints that name a policy (the API's sign-in, and the search's two at once per user) are limited here. The sign-in, code,
-// unlock and set-password pages count wrong tries themselves (SignInThrottle, roadmap 1.5 PR 7a), and answer with their own page.
+// Only endpoints that name a policy (such as the search's two at once per user) are limited here. Sign-in, unlock and set-password count
+// wrong tries themselves, pages and API alike (SignInThrottle, roadmap 1.5 PR 7a).
 app.UseRateLimiter();
 app.UseAntiforgery();
 

@@ -40,9 +40,6 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     private SqliteConnection? _appKeepAlive;
     private SqliteConnection? _authKeepAlive;
 
-    /// <summary>Sign-in attempts allowed per minute. High by default, so tests that sign in often never meet it.</summary>
-    protected virtual int SignInPermitLimit => 10_000;
-
     /// <summary>The demo quota the visitor test meets: records per window for a demo account.</summary>
     public const int DemoCreatesPerWindow = 2;
 
@@ -72,7 +69,6 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Mugshots:StoragePath", _photoDirectory);
         builder.UseSetting("Attachments:StoragePath", AttachmentStoreRoot);
         builder.UseSetting("Demo:RateLimit:MaxCreatesPerWindow", DemoCreatesPerWindow.ToString());
-        builder.UseSetting("Api:SignIn:PermitLimit", SignInPermitLimit.ToString());
         builder.UseSetting("About:Enabled", "false");
 
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());

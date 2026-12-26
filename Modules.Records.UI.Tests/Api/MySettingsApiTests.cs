@@ -346,6 +346,9 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         };
         Assert.True((await users.CreateAsync(user, ApiTestHost.Password)).Succeeded);
         Assert.True((await users.AddToRoleAsync(user, RoleNames.Supervisor)).Succeeded);
-        return new TestAccount(Guid.Parse(user.Id), user.Email, "Demo Account", null);
+        // This host's demo is off, so the account needs a second factor as any other does (roadmap 1.5, D16).
+        Assert.True((await users.ResetAuthenticatorKeyAsync(user)).Succeeded);
+        Assert.True((await users.SetTwoFactorEnabledAsync(user, true)).Succeeded);
+        return new TestAccount(Guid.Parse(user.Id), user.Email, "Demo Account", await users.GetAuthenticatorKeyAsync(user));
     }
 }
