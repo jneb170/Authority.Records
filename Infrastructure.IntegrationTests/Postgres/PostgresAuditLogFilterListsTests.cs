@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Persistence;
 
@@ -15,7 +16,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
 /// The audit log's filter lists on PostgreSQL, whose order of a column's values is a language's and not the bytes', as SQLite's is; that no statement asks
-/// every row of the log for one, which would be right and slow; and what a reader is told beside a sealed record.
+/// every row of the log for one, which would be right and slow; what a reader is told beside a sealed record; and what a record's number finds.
 /// </summary>
 public sealed class PostgresAuditLogFilterListsTests : AuditLogOfRecordsHarness
 {
@@ -111,6 +112,30 @@ public sealed class PostgresAuditLogFilterListsTests : AuditLogOfRecordsHarness
 
         AsCustodian();
         Assert.Equal(acts, (await LookAsync()).AvailableActionTypes.Intersect(acts).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>More rows that list the record than are asked about at a time, some of them of a restricted report.</summary>
+    [PostgresFact]
+    public async Task A_records_number_finds_on_postgres_the_rows_that_list_it_and_are_shown_in_full()
+    {
+        var records = await OfOneNumberAsync();
+        var (closed, (listed, number)) = (records[AuditSubjects.Citation].Id, records[AuditSubjects.Arrest]);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Citation, closed, nameof(RecordRestrictions.Sensitive), "Under review."));
+        const int rows = AuditLogQueryExecutor.ListingCheckSize + 2;
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange(Enumerable.Range(0, rows).Select(i => Logged(AuditKind.View, nameof(AuditKind.View), "Asked",
+                i % 500 == 0 ? AuditSubject.ById(AuditSubjects.Citation, closed) : AuditSubject.ById(AuditSubjects.Incident, records[AuditSubjects.Incident].Id),
+                AuditSubject.ById(AuditSubjects.Arrest, listed))));
+            await db.SaveChangesAsync();
+        }
+        async Task<int> FoundAsync() => (await Send(new GetJurisdictionAuditLogsQuery(
+            Asked(new(RecordNumber: number, SubjectRecordType: AuditSubjects.Arrest, UserId: Custodian))))).TotalCount;
+
+        AsCustodian();
+        Assert.Equal(rows, await FoundAsync());
+        AsReaderWithout(Permissions.RestrictedSensitive);
+        Assert.Equal(rows - 3, await FoundAsync());
     }
 
     private sealed class Statements : DbCommandInterceptor

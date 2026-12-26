@@ -364,8 +364,8 @@ public sealed class RecordVisibilityCoverageTests
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
-        // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20): those rows are
-        // shown as a sealed record's, and no number is.
+        // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20), and the names whose
+        // numbers its rows give: those rows are shown as a sealed record's or as restricted, and nothing read here is shown.
         ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,

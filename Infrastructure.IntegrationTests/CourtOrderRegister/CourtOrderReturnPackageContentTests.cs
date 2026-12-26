@@ -271,6 +271,8 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
     // Of a defendant with the victim's surname, whom the case is called after.
     [InlineData("State v. Pseudovictim", "State v. Pseudovictim", "Pseudovictim", "Marlowe")]
     [InlineData("In re Alma Pseudovictim", "In re [A.B.]", "Pseudovictim", "Marlowe")]
+    // One with the victim's first name too, which a case is not called after.
+    [InlineData("State v. Pseudovictim (Alma)", "State v. Pseudovictim ([Withheld])", "Pseudovictim", "Marlowe Alma")]
     // Of the victim, who was arrested too.
     [InlineData("State v. Pseudovictim", "State v. [A.B.]", "Pseudovictim", "Alma")]
     public async Task A_filings_case_number_that_names_a_protected_victim_is_printed_as_the_filings_notes_are(string number, string printed, string last, string first)
@@ -292,7 +294,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
 
         Holds(rest, "Filing 1", printed);
         Assert.DoesNotContain("Alma", rest, StringComparison.OrdinalIgnoreCase);
-        if (printed != number)
+        if (!printed.Contains("Pseudovictim", StringComparison.Ordinal))
             Assert.DoesNotContain("Pseudovictim", rest, StringComparison.OrdinalIgnoreCase);
     }
 
