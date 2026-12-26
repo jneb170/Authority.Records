@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// Builds a <see cref="FilingPacket"/> from the record as it is now: the case, the filing, the
-/// incident, the people on it, and the narratives and log entries being disclosed. Called when a
+/// incident, the people on it, the narratives and log entries being disclosed, and the files. Called when a
 /// case is filed or more is disclosed (the result is then stored), and for a draft's preview.
 /// </summary>
 public static class FilingPacketBuilder
@@ -46,6 +46,7 @@ public static class FilingPacketBuilder
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
+    /// <param name="onCase">Everything on the case now: its files are all listed, those an earlier disclosure sent too.</param>
     public static async Task<FilingPacket> BuildAsync(
         IApplicationDbContext db,
         ICaseAssigneeDirectory directory,
@@ -55,6 +56,7 @@ public static class FilingPacketBuilder
         CaseFiling filing,
         CaseFilingDisclosure? disclosure,
         CaseDisclosableSet items,
+        CaseDisclosableSet onCase,
         Guid actingUserId,
         DateTime nowUtc,
         CancellationToken cancellationToken)
@@ -167,6 +169,7 @@ public static class FilingPacketBuilder
             .Concat(filing.FiledByUserId is { } fb ? [fb] : [])
             .Concat(items.Narratives.Select(n => n.AuthorUserId))
             .Concat(items.Activities.SelectMany(a => new[] { a.Entry.PerformedByUserId, a.Entry.StruckByUserId ?? Guid.Empty }))
+            .Concat(onCase.Files.Select(f => f.File.CreatedBy))
             .Where(id => id != Guid.Empty)
             .Distinct();
         var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
@@ -235,6 +238,12 @@ public static class FilingPacketBuilder
         if (unanswered.Count > 0)
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
 
+        // The arrest's own files are not sent (roadmap 1.8, D26: the case's and its incident's), and the prosecutor is told there are some.
+        var arrestFiles = arrest is null ? 0
+            : await db.Attachments.CountAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrest.Id, cancellationToken);
+        if (arrestFiles > 0)
+            notices.Add($"Arrest {arrest!.ArrestNum} has {(arrestFiles == 1 ? "1 file of its own, which is" : $"{arrestFiles} files of its own, which are")} not in this packet. Ask the agency for {(arrestFiles == 1 ? "it" : "them")}.");
+
         var charges = filing.FiledCharges
             .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts,
                 FilingArrestLines.Describe(arrestLines.Where(l => l.ChargeId == c.ChargeId), arrestNumbers, state.State.ArrestTracking)))
@@ -281,6 +290,9 @@ public static class FilingPacketBuilder
                     : null,
                 ChangeNote(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
             .ToList();
+
+        var files = await FilingPacketFiles.IndexAsync(
+            db, caseRecord.AgencyId, filing, disclosure, items.Files, onCase.Files, UserName, Local, cancellationToken);
 
         var office = LabelOf(filing.ProsecutorOfficeId) ?? "Prosecutor";
         FilingPacketStatement? statement = null;
@@ -355,7 +367,10 @@ public static class FilingPacketBuilder
                 .Select(c => new FilingPacketChecklistItem(c.Label, CaseFilings.ChecklistAnswerLabel(c.Answer), c.Note))
                 .ToList(),
             statement,
-            notices);
+            notices)
+        {
+            Attachments = files,
+        };
     }
 
     public static string FormatName(Name n)

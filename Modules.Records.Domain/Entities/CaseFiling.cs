@@ -393,7 +393,8 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
     /// which the caller adds to the context; its event is the audit entry for the dissemination.
     /// </summary>
     /// <param name="disclosureNumber">The stored packet sent with that disclosure; null for a preview of a draft.</param>
-    public CaseFilingExport RecordExport(int? disclosureNumber, Guid byUserId, DateTime nowUtc)
+    /// <param name="fileCount">How many of the case's files went along with it (roadmap 1.8, D26); null for the packet alone.</param>
+    public CaseFilingExport RecordExport(int? disclosureNumber, Guid byUserId, DateTime nowUtc, int? fileCount = null)
     {
         if (Status == CaseFilings.Discarded)
             throw new DomainException("case.filing.discarded", "A discarded draft has no packet.");
@@ -402,7 +403,11 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
         if (disclosureNumber is null && !IsDraft)
             throw new DomainException("case.filing.preview-filed", "A filed case's packet is the copy that was sent. Choose which disclosure.");
 
-        return new CaseFilingExport(this, disclosureNumber, byUserId, nowUtc);
+        // A draft has sent nothing, so there are no files of a disclosure to hand out.
+        if (fileCount is not null && disclosureNumber is null)
+            throw new DomainException("case.filing.preview-files", "A draft's files go along once it is filed.");
+
+        return new CaseFilingExport(this, disclosureNumber, byUserId, nowUtc, fileCount);
     }
 
     /// <summary>
@@ -422,7 +427,7 @@ public sealed class CaseFiling : AggregateRoot, IMultiTenant, IAgencyOwned
         foreach (var item in items)
         {
             if (!CaseFilings.ItemTypes.Contains(item.ItemType))
-                throw new DomainException("case.filing.item-type", "Only narratives and activity-log entries are disclosed here.");
+                throw new DomainException("case.filing.item-type", "Only narratives, activity-log entries and files are disclosed here.");
             if (item.ItemId == Guid.Empty || string.IsNullOrWhiteSpace(item.Fingerprint) || item.Fingerprint.Length > MaxFingerprintLength)
                 throw new DomainException("case.filing.item", "Each disclosed item needs its id and content fingerprint.");
             if (!seen.Add((item.ItemType, item.ItemId)))
@@ -613,14 +618,14 @@ public sealed class CaseFilingDisclosure
     }
 }
 
-/// <summary>One narrative or activity-log entry sent in a disclosure, with a fingerprint of its content then.</summary>
+/// <summary>One narrative, activity-log entry or file sent in a disclosure, with a fingerprint of its content then.</summary>
 public sealed class CaseFilingDisclosedItem
 {
     public Guid Id { get; private set; }
     public Guid FilingId { get; private set; }
     public int DisclosureNumber { get; private set; }
 
-    /// <summary><see cref="CaseFilings.NarrativeItem"/> or <see cref="CaseFilings.ActivityItem"/>.</summary>
+    /// <summary>One of <see cref="CaseFilings.ItemTypes"/>.</summary>
     public string ItemType { get; private set; } = string.Empty;
 
     public Guid ItemId { get; private set; }
@@ -643,7 +648,7 @@ public sealed class CaseFilingDisclosedItem
 
 /// <summary>
 /// The packet exactly as it was sent with one disclosure: the cover sheet, charges, persons, the
-/// report and supplements, the activity log, the checklist and the disclosure statement, stored as
+/// report and supplements, the list of files, the activity log, the checklist and the disclosure statement, stored as
 /// a document so a later question about what the prosecutor received can be answered from it. The
 /// PDF is drawn from this copy every time, never from the record as it is now.
 /// </summary>
@@ -702,7 +707,7 @@ public sealed class CaseFilingExport : AggregateRoot, IMultiTenant, IAgencyOwned
 
     private CaseFilingExport() { } // EF Core materialization: must not raise events.
 
-    internal CaseFilingExport(CaseFiling filing, int? disclosureNumber, Guid byUserId, DateTime nowUtc)
+    internal CaseFilingExport(CaseFiling filing, int? disclosureNumber, Guid byUserId, DateTime nowUtc, int? fileCount)
     {
         Id               = Guid.NewGuid();
         JurisdictionId   = filing.JurisdictionId;
@@ -714,6 +719,6 @@ public sealed class CaseFilingExport : AggregateRoot, IMultiTenant, IAgencyOwned
         ExportedByUserId = byUserId;
         ExportedAtUtc    = nowUtc;
 
-        AddDomainEvent(new CaseFilingPacketExportedDomainEvent(CaseId, IncidentId, FilingId, filing.Number, disclosureNumber, byUserId));
+        AddDomainEvent(new CaseFilingPacketExportedDomainEvent(CaseId, IncidentId, FilingId, filing.Number, disclosureNumber, byUserId, fileCount));
     }
 }

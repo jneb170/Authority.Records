@@ -50,7 +50,8 @@ public sealed class DiscloseToProsecutorHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var undisclosed = (await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken)).NotYetDisclosedTo(filing);
+        var onCase = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+        var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
             throw new InvalidOperationException("The prosecutor already has everything on this case as it is now.");
 
@@ -58,7 +59,7 @@ public sealed class DiscloseToProsecutorHandler(
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);
 
         var packet = await FilingPacketBuilder.BuildAsync(
-            db, directory, users, currentUser, caseRecord, filing, disclosure, undisclosed, userId, now, cancellationToken);
+            db, directory, users, currentUser, caseRecord, filing, disclosure, undisclosed, onCase, userId, now, cancellationToken);
         db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

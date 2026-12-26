@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// Hands out a filing packet: the stored copy sent with a disclosure, or, for a draft, a preview built
 /// from the record now and stamped as not sent. The packet carries criminal justice information, so
 /// every export is recorded (who, when, which filing and disclosure) in the audit trail. For the
-/// case's primary investigator, or a supervisor or admin.
+/// case's primary investigator, or a supervisor or admin. It lists the case's files and holds none of them (roadmap 1.8, D26):
+/// <see cref="ExportFilingPacketBundle.ExportFilingPacketBundleCommand"/> sends them with it.
 /// </summary>
 /// <remarks>
 /// An <see cref="AuditKind.Export"/> (roadmap 1.4 PR 4c): its access row is always written, refused, failed or not, and
@@ -62,54 +63,17 @@ public sealed class ExportFilingPacketHandler(
         FilingPacket packet;
         if (request.DisclosureNumber is { } number)
         {
-            var stored = await db.CaseFilingPackets.AsNoTracking()
-                .Where(p => p.FilingId == filing.Id && p.DisclosureNumber == number)
-                .Select(p => p.Content)
-                .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException("The packet for that disclosure is no longer held.");
-            // The stored packet is the record of what was disclosed to the prosecutor, so it is exported as stored to
-            // anyone who may print this case's packets and see its incident, whatever else they can read now (roadmap 1.3,
-            // decided in the spec).
-            packet = FilingPacket.Deserialize(stored);
+            packet = await FilingPacketExports.StoredAsync(db, filing, number, cancellationToken);
         }
         else
         {
             var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
             packet = await FilingPacketBuilder.BuildAsync(
-                db, directory, users, currentUser, caseRecord, filing, disclosure: null, items, userId, now, cancellationToken);
+                db, directory, users, currentUser, caseRecord, filing, disclosure: null, items, items, userId, now, cancellationToken);
         }
+        (packet, _) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, packet, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
-        return packet with { ExportedRecords = ExportedRecords(caseRecord, filing, packet) };
-    }
-
-    /// <summary>
-    /// The records the packet sends out, as it holds them: the case, its incident, the defendant and the arrest the filing
-    /// names, every other person on the report (victims, witnesses, juveniles), each by the name record number the packet
-    /// prints for them, and each narrative (the report and its supplements). A stored packet holds no other id for its
-    /// people. The places in it (the incident's, the arrest's, the people's addresses) are named through those records.
-    /// </summary>
-    private static IReadOnlyList<AuditSubject> ExportedRecords(
-        Modules.Records.Domain.Entities.Case caseRecord, Modules.Records.Domain.Entities.CaseFiling filing, FilingPacket packet)
-    {
-        var defendantNumber = packet.Defendant.NameRecordNumber();
-        var records = new List<AuditSubject>
-        {
-            AuditSubject.ById(AuditSubjects.Case, caseRecord.Id),
-            new(AuditSubjects.Incident, caseRecord.IncidentId, packet.IncidentRecordNumber),
-            new(AuditSubjects.Name, filing.DefendantNameId, defendantNumber),
-        };
-        if (filing.ArrestId is { } arrestId)
-            records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
-        records.AddRange(packet.Persons
-            .Select(p => p.NameRecordNumber())
-            .OfType<long>()
-            .Where(n => n != defendantNumber)
-            .Distinct()
-            .Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)));
-        records.AddRange(packet.Narratives
-            .Select(n => AuditSubject.ByNumber(AuditSubjects.Narrative, n.RecordNumber))
-            .Distinct());
-        return records;
+        return packet with { ExportedRecords = FilingPacketExports.RecordsIn(caseRecord, filing, packet) };
     }
 }

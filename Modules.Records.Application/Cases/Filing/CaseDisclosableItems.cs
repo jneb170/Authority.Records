@@ -21,24 +21,35 @@ public sealed record DisclosableNarrative(
 /// <summary>An activity-log entry on the case, struck or not, as it is now.</summary>
 public sealed record DisclosableActivity(CaseActivity Entry, string Fingerprint);
 
+/// <summary>A file on the case or its incident, not removed, as it is now (roadmap 1.8, D26).</summary>
+public sealed record DisclosableAttachment(Attachment File, string Fingerprint);
+
 /// <summary>
-/// What on a case falls under the duty to disclose and the RMS holds: the narratives on the incident
-/// and every activity-log entry, struck ones included (there is no private stash). Each carries a
-/// fingerprint of its content so a later edit or strike shows the item as changed since it was sent.
+/// What on a case falls under the duty to disclose and the RMS holds: the narratives on the incident,
+/// every activity-log entry, struck ones included (there is no private stash), and the files on the case
+/// and on its incident (roadmap 1.8, D26). Each carries a fingerprint of its content so a later edit or
+/// strike, or a file's new title or type, shows the item as changed since it was sent.
 /// </summary>
-public sealed record CaseDisclosableSet(IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableActivity> Activities)
+/// <remarks>
+/// It holds every file, one that may name a protected victim included: such a file is disclosed like the rest, and
+/// whoever shows the set decides what its reader may see of it (<see cref="Attachments.AttachmentWithholding"/>).
+/// </remarks>
+public sealed record CaseDisclosableSet(
+    IReadOnlyList<DisclosableNarrative> Narratives, IReadOnlyList<DisclosableActivity> Activities, IReadOnlyList<DisclosableAttachment> Files)
 {
-    public int Count => Narratives.Count + Activities.Count;
+    public int Count => Narratives.Count + Activities.Count + Files.Count;
 
     public IReadOnlyList<CaseDisclosedItemRef> Refs =>
         Narratives.Select(n => new CaseDisclosedItemRef(CaseFilings.NarrativeItem, n.Id, n.Fingerprint))
             .Concat(Activities.Select(a => new CaseDisclosedItemRef(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
+            .Concat(Files.Select(f => new CaseDisclosedItemRef(CaseFilings.AttachmentItem, f.File.Id, f.Fingerprint)))
             .ToList();
 
     /// <summary>The items the prosecutor on <paramref name="filing"/> has not received in their present form: new, or changed since sent.</summary>
     public CaseDisclosableSet NotYetDisclosedTo(CaseFiling filing) => new(
         Narratives.Where(n => filing.LastDisclosureOf(CaseFilings.NarrativeItem, n.Id, n.Fingerprint) is not { Unchanged: true }).ToList(),
-        Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList());
+        Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList(),
+        Files.Where(f => filing.LastDisclosureOf(CaseFilings.AttachmentItem, f.File.Id, f.Fingerprint) is not { Unchanged: true }).ToList());
 }
 
 public static class CaseDisclosableItems
@@ -56,6 +67,13 @@ public static class CaseDisclosableItems
             .Where(a => a.CaseId == caseRecord.Id)
             .ToListAsync(cancellationToken);
 
+        // The agency's files on the two records, removed ones left out. No owner check here: every caller that hands out what is
+        // read has refused, or leaves out, the incident's from whoever may not see it.
+        var files = await db.Attachments.AsNoTracking()
+            .Where(a => (a.OwnerType == AttachmentOwnerTypes.Incident && a.OwnerId == caseRecord.IncidentId)
+                        || (a.OwnerType == AttachmentOwnerTypes.Case && a.OwnerId == caseRecord.Id))
+            .ToListAsync(cancellationToken);
+
         return new CaseDisclosableSet(
             narratives
                 .DistinctBy(n => n.Id)
@@ -70,10 +88,22 @@ public static class CaseDisclosableItems
                 .OrderBy(a => a.PerformedOnUtc)
                 .ThenBy(a => a.LoggedOnUtc)
                 .Select(a => new DisclosableActivity(a, ActivityFingerprint(a)))
+                .ToList(),
+            // The report's files, then the case's own, each in the order they were added.
+            files
+                .OrderBy(f => f.OwnerType == AttachmentOwnerTypes.Case)
+                .ThenBy(f => f.Sequence)
+                .Select(f => new DisclosableAttachment(f, AttachmentFingerprint(f)))
                 .ToList());
     }
 
     public static string NarrativeFingerprint(string title, string content) => Hash("N", title, content);
+
+    /// <summary>
+    /// What the prosecutor was told of a file and sent (roadmap 1.8, D26): its bytes, its type and its title. Its description is not
+    /// in a packet, and who added it and when do not change.
+    /// </summary>
+    public static string AttachmentFingerprint(Attachment a) => Hash("F", a.Sha256, a.TypeCode ?? string.Empty, a.Title);
 
     public static string ActivityFingerprint(CaseActivity a) => Hash(
         "A",

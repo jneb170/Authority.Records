@@ -107,6 +107,23 @@ public sealed class CaseDisclosableItemsTests
         Assert.Equal(asStoredOnFilings, CaseDisclosableItems.ActivityFingerprint(activity));
     }
 
+    [Fact]
+    public void AFilesFingerprint_IsItsBytesItsTypeAndItsTitle_AndNothingElse()
+    {
+        // Roadmap 1.8, D26: what the prosecutor was sent and told of it. Its description is not in a packet, so a new one sends nothing again.
+        static Attachment File(string title = "Front door", string? type = "ScenePhotograph", char hash = 'a', string? description = null, string name = "door.jpg") =>
+            new AttachmentFactory().Create(Guid.NewGuid(), Guid.NewGuid(), AttachmentOwnerTypes.Incident, Guid.NewGuid(), 1,
+                new AttachmentDetails(type, title, description, null),
+                new AttachmentFile(name, "image/jpeg", 2_048, new string(hash, 64)), AttachmentScanStatuses.NotScanned, Detective);
+
+        var sent = CaseDisclosableItems.AttachmentFingerprint(File());
+
+        Assert.Equal(HashAsFilingsDo("F", new string('a', 64), "ScenePhotograph", "Front door"), sent);
+        Assert.Equal(sent, CaseDisclosableItems.AttachmentFingerprint(File(description: "From the porch", name: "IMG_0001.jpg")));
+        Assert.All(new[] { File(title: "Back door"), File(type: null), File(hash: 'b') },
+            changed => Assert.NotEqual(sent, CaseDisclosableItems.AttachmentFingerprint(changed)));
+    }
+
     // CaseDisclosableItems.Hash, written out again on purpose: the stored fingerprints are data now.
     private static string HashAsFilingsDo(params string[] parts)
     {

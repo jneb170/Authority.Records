@@ -80,14 +80,14 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        CreateOwnerOnlyDirectory(Path.GetFullPath(directory));
+        OwnerOnlyFiles.CreateDirectory(Path.GetFullPath(directory));
         var path = Path.Combine(Path.GetFullPath(directory), $"upload-{Guid.NewGuid():N}");
         var completed = false;
         try
         {
             long length = 0;
             string sha256;
-            await using (var file = new FileStream(path, NewOwnerOnlyFile()))
+            await using (var file = new FileStream(path, OwnerOnlyFiles.New()))
             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 var buffer = new byte[CopyBufferBytes];
@@ -141,44 +141,6 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     {
         await _content.DisposeAsync();
         TryDelete(_path);
-    }
-
-    /// <summary>
-    /// Creates the buffer's directory, and each missing parent, that the app's user alone can list and enter (0700): the
-    /// mode given to <see cref="Directory.CreateDirectory(string, UnixFileMode)"/> reaches only the last directory it makes.
-    /// </summary>
-    private static void CreateOwnerOnlyDirectory(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-            return;
-        }
-
-        if (Directory.Exists(directory))
-            return;
-        if (Path.GetDirectoryName(directory) is { } parent)
-            CreateOwnerOnlyDirectory(parent);
-        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
-    /// <summary>
-    /// Options for a new file only its owner may read (0600 outside Windows): an upload is criminal justice information
-    /// before anything has checked it.
-    /// </summary>
-    private static FileStreamOptions NewOwnerOnlyFile()
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-            BufferSize = CopyBufferBytes,
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return options;
     }
 
     private static void TryDelete(string path)

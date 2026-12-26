@@ -6145,6 +6145,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "fileCount": {
+            "format": "int32",
+            "type": "integer"
+          },
           "isSupplemental": {
             "type": "boolean"
           },
@@ -6162,7 +6166,8 @@
           "disclosedAtUtc",
           "certifiedByName",
           "itemCount",
-          "isSupplemental"
+          "isSupplemental",
+          "fileCount"
         ],
         "type": "object"
       },
@@ -6470,6 +6475,10 @@
               "$ref": "#/components/schemas/FilingOptionDto"
             },
             "type": "array"
+          },
+          "withheldFileCount": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -6482,7 +6491,8 @@
           "defendants",
           "arrests",
           "offices",
-          "checklistItems"
+          "checklistItems",
+          "withheldFileCount"
         ],
         "type": "object"
       },
@@ -19789,6 +19799,15 @@
               }
             ]
           },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketAttachment"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "caseNumber": {
             "type": "string"
           },
@@ -20021,6 +20040,105 @@
           "arrestedAt",
           "location",
           "arrestingOfficer"
+        ],
+        "type": "object"
+      },
+      "FilingPacketAttachment": {
+        "properties": {
+          "addedAt": {
+            "type": "string"
+          },
+          "addedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isSent": {
+            "type": "boolean"
+          },
+          "isWithheld": {
+            "default": false,
+            "type": "boolean"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ownerType",
+          "reference",
+          "type",
+          "title",
+          "kind",
+          "size",
+          "sizeBytes",
+          "sha256",
+          "addedBy",
+          "addedAt",
+          "status",
+          "isSent",
+          "fileName"
+        ],
+        "type": "object"
+      },
+      "FilingPacketBundleRequest": {
+        "properties": {
+          "disclosureNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disclosureNumber"
         ],
         "type": "object"
       },
@@ -72718,9 +72836,71 @@
         ]
       }
     },
+    "/api/v1/filings/{filingId}/packet/bundle": {
+      "post": {
+        "description": "Body: `disclosureNumber`, the disclosure. The ZIP holds the packet's PDF, each file that disclosure sent (new, or changed since it was sent) named by its reference (INC-A3.pdf, CASE-A1.docx), and manifest.csv with each file's reference, type, title, size and SHA-256. Needs what printing the packet needs, and records.read. It holds the files you could download one by one: one that may name a protected victim is listed as withheld and left out unless you hold records.pseudonym over the report, one removed since unless you hold records.delete, and the manifest says why. Every file is checked against its SHA-256 first: one that fails refuses the whole download (500 attachment-integrity). A draft has sent nothing (422). One download at a time for each user, and a few for the server (429 download-busy). Each is logged on the filing, as a print is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingPacketBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Download the filing packet with its files (ZIP): what a disclosure sent the prosecutor",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/filings/{filingId}/packet/pdf": {
       "post": {
-        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). Each print is logged on the filing, as the JSON export is.",
+        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). It lists the files on the report and the case, and holds none of them (packet/bundle sends them). Each print is logged on the filing, as the JSON export is.",
         "parameters": [
           {
             "in": "path",

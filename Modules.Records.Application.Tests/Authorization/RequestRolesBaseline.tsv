@@ -70,6 +70,7 @@ Modules.Records.Application.Cases.Commands.CompleteCaseTask.CompleteCaseTaskComm
 Modules.Records.Application.Cases.Commands.DiscardCaseFiling.DiscardCaseFilingCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.DiscloseToProsecutor.DiscloseToProsecutorCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.ExportFilingPacket.ExportFilingPacketCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
+Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle.ExportFilingPacketBundleCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.FileCase.FileCaseCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.LogCaseActivity.LogCaseActivityCommand	Admin,InvestigationsSupervisor@unit,Investigator@assigned,Officer@assigned,Supervisor@assigned	cases
 Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand	Admin,InvestigationsSupervisor@unit	cases
