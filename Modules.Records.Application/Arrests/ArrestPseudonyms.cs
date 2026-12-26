@@ -6,7 +6,9 @@ using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -16,7 +18,7 @@ namespace Modules.Records.Application.Arrests;
 /// <summary>
 /// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). An arrest's narratives, files, juvenile's custody record, review
 /// comments and amendment reasons are shown under the pseudonyms of the incidents it is linked to: the texts with the victim's details
-/// replaced, the files not at all. So is a field contact linked to the arrest, and the reason its lock, or a narrative's, was taken over
+/// replaced, the files not at all. So is a field contact linked to the arrest, a warrant that it served, a protection order that arose from it, and the reason its lock, or a narrative's, was taken over
 /// for, in the notice to whoever lost it; the audit log withholds that. Off the incident all of it is shown in full, so one from whom
 /// something is kept may not take it off, as with a field contact's own links (<see cref="FieldContactPseudonyms.EnsureMayUnlinkAsync"/>).
 /// Both requests that take an arrest off an incident ask here, the arrest's page and the unlink; a court order that removes the incident
@@ -31,7 +33,7 @@ internal static class ArrestPseudonyms
 {
     /// <summary>
     /// The code of <see cref="NarrativeHeldMessage"/>, <see cref="ReviewHeldMessage"/>, <see cref="ContactHeldMessage"/>,
-    /// <see cref="UnseenHeldMessage"/> and <see cref="FileHeldMessage"/>.
+    /// <see cref="WarrantHeldMessage"/>, <see cref="UnseenHeldMessage"/> and <see cref="FileHeldMessage"/>.
     /// </summary>
     public const string HeldCode = "arrest.pseudonym";
 
@@ -45,9 +47,15 @@ internal static class ArrestPseudonyms
     public const string ContactHeldMessage =
         "A field contact linked to this arrest, or the reason that contact's lock was taken over for, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
-    /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
+    /// <summary>
+    /// As <see cref="ContactHeldMessage"/> or <see cref="WarrantHeldMessage"/>, for one the caller cannot see: that there is one is not theirs to learn. And for any
+    /// protection order, which may not say that it goes with the arrest.
+    /// </summary>
     public const string UnseenHeldMessage =
         "Something linked to this arrest that you cannot see could show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    public const string WarrantHeldMessage =
+        "A warrant that this arrest served, or the reason its lock was taken over for, holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string FileHeldMessage =
         "This arrest has a file (it may be a removed one) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
@@ -78,7 +86,9 @@ internal static class ArrestPseudonyms
             .Concat((await LockTakeoverRows.ReasonsAsync(db, [arrestId], cancellationToken))[arrestId]).ToList();
         var hasContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
             .AnyAsync(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId), cancellationToken);
-        if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts)
+        var hasPapers = await db.Warrants.AsNoTracking().ReadToDecide(db.Access).AnyAsync(w => w.Services.Any(s => s.ArrestId == arrestId), cancellationToken)
+            || await db.ProtectionOrders.AsNoTracking().ReadToDecide(db.Access).AnyAsync(o => o.ArrestId == arrestId, cancellationToken);
+        if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts && !hasPapers)
             return;
 
         var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
@@ -101,6 +111,16 @@ internal static class ArrestPseudonyms
                     db, screens, InvolvementOwnerTypes.Arrest, arrestId, incidentIds, cancellationToken) is { Count: > 0 } holding)
                 throw new DomainException(HeldCode,
                     await FieldContactPseudonyms.ShowsAnyAsync(db, holding, cancellationToken) ? ContactHeldMessage : UnseenHeldMessage);
+            if (hasPapers)
+            {
+                var warrants = await WarrantPseudonyms.LeaveIncidentsAsync(db, caller, InvolvementOwnerTypes.Arrest, arrestId, incidentIds, cancellationToken);
+                if (warrants.Count > 0)
+                    throw new DomainException(HeldCode,
+                        await db.Warrants.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(w => warrants.Contains(w.Id), cancellationToken)
+                            ? WarrantHeldMessage : UnseenHeldMessage);
+                if (await ProtectionOrderPseudonyms.LeaveIncidentsAsync(db, caller, arrestId, incidentIds, cancellationToken))
+                    throw new DomainException(HeldCode, UnseenHeldMessage);
+            }
         }
 
         // No code reads a name in a file, so each is withheld while an incident has a pseudonym: what would withhold one added to the

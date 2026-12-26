@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -110,6 +112,16 @@ public sealed class GetLockTakeoverNoticeHandler(
     {
         if (recordType == AuditSubjects.Location)
             return (await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Saying(recordId, reason)], cancellationToken)).Text(recordId, reason) ?? reason;
+        // Under those of the incidents a warrant or an order came from, but for whom it names itself: as what else is typed on it is shown. Withheld where it cannot
+        // be read, and so not known which those are (the caller works in another agency now).
+        if (recordType == AuditSubjects.Warrant)
+            return await db.Warrants.AsNoTracking().ReadToDecide(db.Access).FirstOrDefaultAsync(w => w.Id == recordId, cancellationToken) is { } warrant
+                ? (await WarrantPseudonyms.LoadAsync(db, currentUser, [warrant], cancellationToken)).For(warrant, isTold: false).Text(reason) ?? reason
+                : PseudonymText.Withheld;
+        if (recordType == AuditSubjects.ProtectionOrder)
+            return await db.ProtectionOrders.AsNoTracking().ReadToDecide(db.Access).FirstOrDefaultAsync(o => o.Id == recordId, cancellationToken) is { } order
+                ? (await ProtectionOrderPseudonyms.LoadAsync(db, currentUser, [order], cancellationToken)).For(order, isTold: false).Text(reason) ?? reason
+                : PseudonymText.Withheld;
         var incidents = recordType == AuditSubjects.Narrative
             ? await ScreenPseudonyms.IncidentsOfNarrativeAsync(db, recordId, cancellationToken)
             : await ScreenPseudonyms.IncidentsOfAsync(db, recordType, recordId, cancellationToken);
