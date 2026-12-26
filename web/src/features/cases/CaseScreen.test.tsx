@@ -459,8 +459,9 @@ describe('the case page', () => {
       checklist: [],
       disclosures: [],
       undisclosed: [],
-      arrestFileCount: 0,
-      hasUnreadFiles: false,
+      disclosableCount: 0,
+      withheldFileCount: 0,
+      notSent: ['1 file of arrest 26-000122'],
     } as unknown as CaseFilings['filings'][number];
     const filed = {
       ...draft,
@@ -468,6 +469,7 @@ describe('the case page', () => {
       number: 2,
       status: 'Filed',
       statusLabel: 'Filed',
+      notSent: [],
       disclosures: [
         {
           number: 1,
@@ -517,10 +519,26 @@ describe('the case page', () => {
     expect(screen.queryByRole('button', { name: /Filing packet with/ })).not.toBeInTheDocument();
     expect(new Set(bundleCalls.map(([, number]) => number))).toEqual(new Set([2]));
     expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
+    // What a draft holds back is said on its form, before the officer certifies.
+    expect(screen.queryByText('Held back from this filing')).not.toBeInTheDocument();
     third.unmount();
 
+    // Of one the prosecutor has it is said here: a file held back since makes no disclosure by itself, so no form opens to say it.
+    theFilings = filings({
+      filings: [
+        { ...filed, notSent: ['1 file of arrest 26-000123', 'narratives and files on a record that I cannot read'] },
+      ],
+    });
+    const fourth = mount();
+    const heldBack = (await screen.findByText('Held back from this filing')).parentElement;
+    expect(heldBack).toHaveTextContent(
+      'Held back from this filing1 file of arrest 26-000123Narratives and files on a record that you cannot readA disclosure from here leaves it out. If any of it must be disclosed, arrange it with the records office.',
+    );
+    expect(screen.queryByRole('button', { name: /Disclose to prosecutor/ })).not.toBeInTheDocument();
+    fourth.unmount();
+
     // A user who may not see a protected victim's name is told whose copy the prosecutor needs.
-    theFilings = filings({ filings: [filed], withheldFileCount: 1 });
+    theFilings = filings({ filings: [{ ...filed, withheldFileCount: 1 }] });
     mount();
     expect(
       await screen.findByText(

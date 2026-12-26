@@ -645,6 +645,20 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
     }
 
+    /// <summary>A filing against the wrong person keeps the packet that names the arrest beside them, on a report the arrest is off by now.</summary>
+    [Fact]
+    public async Task A_packet_that_names_the_arrest_beside_the_wrong_person_stops_the_line_when_the_arrest_is_off_its_report()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        await FileAndTakeOffReportAsync(r, OfArrest.File);
+        await DeliverOutboxAsync();
+        var orderId = await OrderedAsync(r, await RealAsync());
+
+        Assert.Contains("Another filing that stays keeps the packet as it was sent", await RefusedForAsync(orderId), StringComparison.Ordinal);
+    }
+
     /// <summary>The person was arrested and cited on one report, somebody else takes their place on the arrest alone, and a filing does not say which of the two it is for.</summary>
     [Fact]
     public async Task A_filing_that_can_be_for_either_of_two_records_is_given_to_nobody_on_a_guess()
