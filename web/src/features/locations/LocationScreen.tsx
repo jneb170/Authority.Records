@@ -38,6 +38,7 @@ import {
   locationLockRoutes,
   locationQuery,
   picklistQuery,
+  refreshLocations,
   saveLocation,
   unlessDeleted,
   type FindLocationMatchesRequest,
@@ -105,7 +106,7 @@ function LocationEditor({
     settings.lockTimeoutSeconds,
     locationLockRoutes(location.id),
     // Returned, so that after a lock take-over editing starts from the newest read.
-    () => queryClient.invalidateQueries({ queryKey: locationKeys.all }),
+    () => refreshLocations(queryClient),
   );
 
   const editing = lock.mode === 'editing';
@@ -201,7 +202,7 @@ function LocationEditor({
           setDuplicates(undefined);
           clear();
           if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
-          await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+          await refreshLocations(queryClient);
           reset(updated ? locationValues(updated) : values);
           setSaved(true);
           // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
@@ -295,7 +296,7 @@ function LocationEditor({
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
       // The screen has left and its query is gone: a later visit (or Undo) reads the location afresh.
       locationDeletion.end(location.id);
-      await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+      await refreshLocations(queryClient);
     } catch (e) {
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
       // as a failed delete, put the record back as the server has it (the user chose to discard the edits, and the

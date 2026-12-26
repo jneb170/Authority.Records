@@ -99,7 +99,7 @@ vi.mock('./api', async (original) => ({
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   premiseTypesQuery: { queryKey: ['nibrs-code-lists'], queryFn: () => Promise.reject(new Error('refused')) },
   locationMatchesQuery: (request: unknown) => ({
-    queryKey: ['matches', request],
+    queryKey: ['locations', 'matches', request],
     queryFn: () => findMatches(request) as unknown,
     enabled: request !== undefined,
   }),
@@ -316,12 +316,16 @@ describe('LocationScreen', () => {
     await screen.findByRole('heading', { name: 'Is it one of these?' });
     await userEvent.click(screen.getByRole('checkbox', { name: /I have checked/ }));
     saveLocation.mockResolvedValue({ ...base, streetAddress: 'Elm' });
+    const askedBefore = findMatches.mock.calls.length;
     await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
     await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(2));
     expect((saveLocation.mock.calls[1] as [string, unknown])[1]).toMatchObject({
       checkMatches: true,
       confirmedDifferentFrom: [match.locationId],
     });
+    // Once as each kind of place was left; the save asks nothing more.
+    await waitFor(() => expect(steps).toContain('release'));
+    expect(findMatches).toHaveBeenCalledTimes(askedBefore);
   });
 
   it('forgets the matches of an edit that was discarded', async () => {
@@ -360,6 +364,18 @@ describe('LocationScreen', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Street address' }));
     await userEvent.clear(screen.getByRole('textbox', { name: /Description/ }));
     expect(screen.getByRole('textbox', { name: /Description/ })).toBeInTheDocument();
+  });
+
+  it('reads a comma typed for the decimal point as a mistake, not as both coordinates', async () => {
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add coordinates' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Latitude' }), '33.0198');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Longitude' }), '-96,6989');
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Longitude: Enter decimal degrees');
+    expect(screen.getByRole('textbox', { name: 'Latitude' })).toHaveValue('33.0198');
+    expect(saveLocation).not.toHaveBeenCalled();
   });
 
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {

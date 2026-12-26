@@ -21,8 +21,8 @@ import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
   LocationPicklists,
   createLocation,
-  locationKeys,
   picklistQuery,
+  refreshLocations,
   type FindLocationMatchesRequest,
   type LocationMatch,
 } from './api';
@@ -111,7 +111,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
             confirmedDifferentFrom,
           });
           setDuplicates(undefined);
-          await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+          await refreshLocations(queryClient);
           if (then === 'open' && location) {
             leaving.current = true;
             setCreatedNotice(location.id, location.recordNumber);

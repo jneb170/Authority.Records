@@ -45,29 +45,30 @@ export function LocationMatches({ request }: { request: FindLocationMatchesReque
   const { data: matches, error, isPending } = useQuery(locationMatchesQuery(request));
   // Nothing to look for yet, or the check is refused (a role that may create but not read): no panel at all.
   if (!request || error) return null;
-  if (isPending || matches.length === 0)
-    return (
-      <p role="status" className={styles.noMatches}>
-        {isPending ? 'Looking for this place in the index…' : 'Not in the index yet.'}
-      </p>
-    );
+  const found = matches?.length ?? 0;
+  // One status line throughout, whose words change: a screen reader passes over one that is put on the page with its words in it.
   return (
-    <section className={styles.matches} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.matchesTitle}>
-        May already be in the index
-      </h2>
-      <p role="status" className={styles.matchesCount}>
-        {matches.length === 1 ? '1 location looks' : `${matches.length} locations look`} like this one. If it is the
-        same place, use that one.
+    <section className={found > 0 ? styles.matches : undefined} aria-labelledby={found > 0 ? titleId : undefined}>
+      {found > 0 && (
+        <h2 id={titleId} className={styles.matchesTitle}>
+          May already be in the index
+        </h2>
+      )}
+      <p role="status" className={found > 0 ? styles.matchesCount : styles.noMatches}>
+        {isPending
+          ? 'Looking for this place in the index…'
+          : found === 0
+            ? 'Not in the index yet.'
+            : `${found === 1 ? '1 location looks' : `${found} locations look`} like this one. If it is the same place, use that one.`}
       </p>
       {/* Keyed: another place's matches start with the likeliest again. */}
-      <MatchList key={matches.map((m) => m.locationId).join()} matches={matches} />
+      {matches && found > 0 && <MatchList key={matches.map((m) => m.locationId).join()} matches={matches} />}
     </section>
   );
 }
 
-function MatchList({ matches }: { matches: readonly LocationMatch[] }) {
-  const [all, setAll] = useState(false);
+function MatchList({ matches, showAll = false }: { matches: readonly LocationMatch[]; showAll?: boolean }) {
+  const [all, setAll] = useState(showAll);
   const list = useRef<HTMLUListElement>(null);
   return (
     <>
@@ -81,10 +82,8 @@ function MatchList({ matches }: { matches: readonly LocationMatch[] }) {
           variant="quiet"
           onPress={() => {
             setAll(true);
-            // The button goes away: the first link it added takes the focus.
-            requestAnimationFrame(() =>
-              list.current?.querySelectorAll<HTMLElement>('li > div > a')[shownFirst]?.focus(),
-            );
+            // The button goes away: the first location it added takes the focus.
+            requestAnimationFrame(() => (list.current?.children[shownFirst] as HTMLElement | undefined)?.focus());
           }}
         >
           Show all {matches.length}
@@ -121,7 +120,8 @@ function MatchItem({ match }: { match: LocationMatch }) {
   };
 
   return (
-    <li ref={item}>
+    // Takes the focus from "Show all": a deleted location has no link to give it to.
+    <li ref={item} tabIndex={-1}>
       <div className={styles.matchHead}>
         {isDeleted ? (
           <span className={styles.address}>{text}</span>
@@ -220,7 +220,8 @@ export function LocationDuplicateReview({ matches, mode, isSending, onConfirm }:
         Nothing was {mode === 'save' ? 'saved' : 'created'}. The index already has{' '}
         {matches.length === 1 ? 'a location' : `${matches.length} locations`} that may be this place.
       </p>
-      <MatchList key={listed} matches={matches} />
+      {/* All of them: the tick says that each was looked at. */}
+      <MatchList key={listed} matches={matches} showAll />
       <div className={styles.reviewConfirm}>
         <CheckboxField
           label={

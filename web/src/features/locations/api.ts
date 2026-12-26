@@ -1,6 +1,6 @@
 // The Master Location Index over /api/v1/locations (Modules.Records.UI/Api/LocationApiEndpoints.cs) and the
 // picklists its form reads. One query-key factory, so every mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -46,9 +46,23 @@ export const locationKeys = {
   all: ['locations'] as const,
   lists: ['locations', 'list'] as const,
   list: (params: LocationListParams) => ['locations', 'list', params] as const,
+  allMatches: ['locations', 'matches'] as const,
   matches: (request: FindLocationMatchesRequest | undefined) => ['locations', 'matches', request ?? null] as const,
   // Shared with the incident editor's location line (features/incidents/api.ts), so a save here refreshes it there.
   detail: (id: string) => ['locations', 'detail', id] as const,
+};
+
+/**
+ * After a location changed: every read of them is stale, and those on screen are read again. The possible matches are not: asking for
+ * them is a search in the audit log, and the answer to what was just saved would be the record itself. They are asked for afresh the
+ * next time that place is typed.
+ */
+export const refreshLocations = async (queryClient: QueryClient) => {
+  await queryClient.invalidateQueries({ queryKey: locationKeys.allMatches, refetchType: 'none' });
+  await queryClient.invalidateQueries({
+    queryKey: locationKeys.all,
+    predicate: ({ queryKey }) => queryKey[1] !== locationKeys.allMatches[1],
+  });
 };
 
 export const locationListQuery = (params: LocationListParams) =>

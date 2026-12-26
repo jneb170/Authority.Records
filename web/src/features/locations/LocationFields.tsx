@@ -20,6 +20,7 @@ import { PicklistField } from './PicklistField';
 import {
   kindHas,
   locationLabels as labels,
+  addressGoes,
   notKept,
   unreadCoordinates,
   type LocationField,
@@ -118,6 +119,7 @@ export function LocationFields({
       (f: LocationField) =>
         !lead.includes(f) &&
         kindHas(kind, f) &&
+        (f !== 'address' || !addressGoes(values)) &&
         // Any kind can have a description, but only one is asked for it: elsewhere it is shown where there is one.
         (f !== 'placeDescription' || hasDescription || Boolean(loaded.placeDescription)),
     );
@@ -191,9 +193,9 @@ export function LocationFields({
             onChanged={onKindChange}
           />
         )}
-        {lost.length > 0 && (
-          <p className={styles.notKept} role="status">
-            Not kept with this kind of location: {lost.join(', ')}.
+        {!isReadOnly && (
+          <p className={styles.formNote} role="status">
+            {lost.length > 0 && `Not kept with this kind of location: ${lost.join(', ')}.`}
           </p>
         )}
         {kind === 'NamedPlace' && shows('commonPlaceName') && (
@@ -581,9 +583,9 @@ function PointFields({
           {source && <p className={styles.pointSource}>{source}.</p>}
         </div>
       )}
-      {!common.isReadOnly && looksSwapped(values) && (
-        <p className={styles.notKept} role="status">
-          These look swapped: a place in the United States has a longitude below zero.
+      {!common.isReadOnly && (
+        <p className={styles.formNote} role="status">
+          {looksSwapped(values) && 'These look swapped: a place in the United States has a longitude below zero.'}
         </p>
       )}
     </>

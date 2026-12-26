@@ -64,10 +64,16 @@ const fieldsWithout: Record<LocationKind, readonly LocationField[]> = {
 
 export const kindHas = (kind: LocationKind, field: LocationField) => !fieldsWithout[kind].includes(field);
 
+/** Whether the one-line address is that of a street the kind chosen now does not have: it goes with the street. */
+export const addressGoes = (values: LocationFormValues) =>
+  values.kind === 'CoordinatesOnly' && Boolean(values.address.trim()) && streetFields.some((f) => values[f].trim());
+
 /** The labels of what is filled in and will not be kept with this kind, for the form to say so before the save. */
-export const notKept = (values: LocationFormValues) =>
+export const notKept = (values: LocationFormValues) => [
   // An intersection's one-line address is written again from its streets, so nothing is lost.
-  fieldsWithout[values.kind].filter((f) => f !== 'address' && values[f].trim()).map((f) => locationLabels[f]);
+  ...fieldsWithout[values.kind].filter((f) => f !== 'address' && values[f].trim()).map((f) => locationLabels[f]),
+  ...(addressGoes(values) ? [locationLabels.address] : []),
+];
 
 /**
  * Whether a named place may be saved without a name: only one that came without any, whose names name a protected person whom this reader
@@ -267,7 +273,7 @@ export function toLocationRequest(
     premiseTypeCode: field('premiseTypeCode', latest?.premiseTypeCode),
     floors:
       latest && !changed('floors') ? (latest.floors ?? null) : values.floors.trim() ? Number(values.floors) : null,
-    address: field('address', latest?.address),
+    address: addressGoes(values) ? null : field('address', latest?.address),
     comments: field('comments', latest?.comments),
   } satisfies LocationBody;
 }

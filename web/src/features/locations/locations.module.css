@@ -184,8 +184,13 @@
   overflow-wrap: anywhere;
 }
 
-.notKept {
+/* A note that comes and goes. Its element stays on the page, so that a screen reader hears it come, and takes no room while empty. */
+.formNote {
   font-size: var(--font-size-300);
+}
+
+.card > .formNote:empty {
+  margin-top: 0;
 }
 
 .card > * + * {

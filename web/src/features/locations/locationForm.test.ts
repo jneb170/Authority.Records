@@ -276,6 +276,20 @@ describe('the kinds of location', () => {
     for (const { id } of locationKinds) expect(kindHas(id, 'city'), id).toBe(true);
   });
 
+  it('drops the one-line address with the street it was the address of', () => {
+    const values = {
+      ...locationValues(stored),
+      kind: 'CoordinatesOnly' as const,
+      address: '4521 N Maple Ave, Plano, TX 75074',
+    };
+    expect(notKept(values)).toContain('Full address');
+    expect(toLocationRequest(values, stored).address).toBeNull();
+    // A point that never had a street keeps the line it was recorded with.
+    const point = { ...values, streetNumber: '', preDirectionId: '', streetAddress: '', streetTypeId: '' };
+    expect(notKept(point)).toEqual([]);
+    expect(toLocationRequest(point).address).toBe('4521 N Maple Ave, Plano, TX 75074');
+  });
+
   it('reads two streets typed in one box, and offers them as an intersection', () => {
     for (const typed of ['15th St & K Ave', '15th St / K Ave', '15th St and K Ave', '15th St at K Ave'])
       expect(twoStreets(typed), typed).toEqual(['15th St', 'K Ave']);
@@ -315,7 +329,12 @@ describe('the point', () => {
 
   it('is pasted as one text, and a swapped pair is noticed', () => {
     expect(pastedPair(' 33.0198, -96.6989 ')).toEqual(at('33.0198', '-96.6989'));
-    for (const no of ['33.0198', '33.0198 -96', 'a, b', undefined]) expect(pastedPair(no)).toBeNull();
+    expect(pastedPair('33.0198,-96.6989')).toEqual(at('33.0198', '-96.6989'));
+    expect(pastedPair('33,-96')).toEqual(at('33', '-96'));
+    expect(pastedPair('13.444,144.794')).toEqual(at('13.444', '144.794'));
+    // The last three may be one number, with a comma typed for its decimal point.
+    for (const no of ['33.0198', '33.0198 -96', 'a, b', undefined, '-96,6989', '33,0098', '33.0198,96'])
+      expect(pastedPair(no)).toBeNull();
     expect(looksSwapped(at('-84.388', '33.749'))).toBe(true);
     expect(looksSwapped(at('13.444', '144.794'))).toBe(false);
     expect(looksSwapped(at('33.0198', '-96.6989'))).toBe(false);

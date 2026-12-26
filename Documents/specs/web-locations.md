@@ -125,7 +125,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   (classic retirement B3); the "Open in the classic view" link went with the classic page in A4.
 - **The form is by kind** (roadmap 1.12 PR 8a; the rules and what each choice settled are in
   [1.12, "PR 8a"](1.12-location-index.md#pr-8a-the-location-form-by-kind)). A street address, intersection, named place,
-  described place or coordinates only: chosen first while editing, said in the eyebrow while reading. Then, each part only
+  described place or coordinates only: chosen first while editing; while reading, the header's meta line says it for every kind but a street address. Then, each part only
   where the kind has it:
   1. **Where it is**: the street (with a second one for an intersection), unit type and number, city, state, ZIP, county and
      country; a named place's name or a described place's description comes before them.
@@ -203,7 +203,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   a link that opens in a new tab, with its strength and why it is listed. It is a labelled region with a
   polite count, and it stops nothing by itself; a refusal (a role that may create but not read) hides it.
 - **The save checks again** (`checkMatches`). Where the agency asks for it (`LocationDuplicateOnCreate`, `Confirm`), a strong match is a
-  409 and nothing is created: "Is it one of these?" takes the focus, and "Create anyway" after "I have checked" sends
+  409 and nothing is created: "Is it one of these?" lists every one of them and takes the focus, and "Create anyway" after "I have checked" sends
   the ids shown as `confirmedDifferentFrom`. Typing another place ends the review. A deleted match offers **Restore** to a
   holder of `location.delete`.
 - **Save** (Alt+S) creates and opens the new record in read mode with "Location #n

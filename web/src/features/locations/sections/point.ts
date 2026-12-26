@@ -84,10 +84,16 @@ export function pointProblems(values: {
 export const looksSwapped = (values: { latitude: string; longitude: string }) =>
   (degrees(values.latitude) ?? 0) < 0 && (degrees(values.longitude) ?? 0) > 0;
 
-/** "32.7767, -96.797" pasted as one text, or null when it is not that. */
+/**
+ * "32.7767, -96.797" pasted as one text, or null when it is not that. "-96,6989" is one number with a comma typed for its decimal point,
+ * not two: with no space after the comma, the second number needs a sign, or both a decimal point.
+ */
 export function pastedPair(text: string | null | undefined): { latitude: string; longitude: string } | null {
-  const match = /^\s*([+-]?\d+(?:\.\d*)?)\s*,\s*([+-]?\d+(?:\.\d*)?)\s*$/.exec(text ?? '');
-  return match ? { latitude: match[1] as string, longitude: match[2] as string } : null;
+  const match = /^\s*([+-]?\d+(?:\.\d*)?)\s*,(\s*)([+-]?\d+(?:\.\d*)?)\s*$/.exec(text ?? '');
+  if (!match) return null;
+  const [, latitude, space, longitude] = match as unknown as [string, string, string, string];
+  const isPair = space !== '' || /^[+-]/.test(longitude) || (latitude.includes('.') && longitude.includes('.'));
+  return isPair ? { latitude, longitude } : null;
 }
 
 const sources: Record<string, string> = {
