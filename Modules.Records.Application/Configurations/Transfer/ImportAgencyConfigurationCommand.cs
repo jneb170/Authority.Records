@@ -32,6 +32,7 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// importing confirms the restricted access the preview said the roles or a setting would open (roadmap 1.3R, R10).
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ImportAgencyConfigurationCommand(
     // A file's content is never written to the audit trail (roadmap 1.4); each setting it changes is its own change row.

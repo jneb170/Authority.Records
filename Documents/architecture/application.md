@@ -62,7 +62,7 @@ Arrest and citation links to incidents are projected to `IncidentArrestLinkReadM
 
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
-`AddApplication()` registers seven open behaviors, outermost first: `AuditBehavior` (every request audited, refusals included; see Audit Trail), `AuthorizationBehavior` (the permission check, see Authorization), `RecordScopeBehavior` (the permission's scope against each record a request names, 1.3 PR 5), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior`, `LockExpiryBehavior` and `RecordVersionBehavior` (each record in an answer carries its content version).
+`AddApplication()` registers nine open behaviors, outermost first: `AuditBehavior` (every request audited, refusals included; see Audit Trail), `SessionGateBehavior` (a locked or ended session gets nothing, 1.5 PR 3a), `AuthorizationBehavior` (the permission check, see Authorization), `ReauthenticationBehavior` (the password again before an administrator's change, 1.5 PR 7b), `RecordScopeBehavior` (the permission's scope against each record a request names, 1.3 PR 5), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior`, `LockExpiryBehavior` and `RecordVersionBehavior` (each record in an answer carries its content version).
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 

@@ -1,5 +1,6 @@
 import { api, forgetAntiforgeryToken, unwrap } from './client';
 import { ApiProblem } from './problems';
+import { reauthentication } from '../auth/reauthentication';
 import { sessionEvents } from '../auth/sessionEvents';
 
 const json = (status: number, body: unknown) =>
@@ -64,6 +65,107 @@ describe('unwrap', () => {
     ).rejects.toBeInstanceOf(ApiProblem);
     expect(sent).toHaveLength(1);
     expect(onSignedOut).toHaveBeenCalled();
+  });
+});
+
+describe("an administrator's change refused until the password is given again (roadmap 1.5 PR 7b)", () => {
+  let refusals: number;
+  let after: () => Response;
+  let takeDown: () => void;
+  const sent: { path: string; body: string }[] = [];
+  const onSignedOut = vi.fn();
+
+  const change = () =>
+    unwrap(() =>
+      api.PUT('/api/v1/users/{id}/roles', { params: { path: { id: 'u-dana' } }, body: { roles: ['Officer'] } }),
+    );
+
+  beforeEach(() => {
+    refusals = 1;
+    after = () => new Response(null, { status: 204 });
+    sent.length = 0;
+    onSignedOut.mockReset();
+    forgetAntiforgeryToken();
+    sessionEvents.setUser('user-1');
+    sessionEvents.connect({ onSignedOut, onUserChanged: () => {}, onAgencyChanged: () => {} });
+    takeDown = reauthentication.promptOnShow();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
+        const path = new URL(request.url, 'http://localhost').pathname;
+        if (path === '/api/v1/auth/antiforgery')
+          return json(200, { headerName: 'RequestVerificationToken', requestToken: 't' });
+        if (path === '/api/v1/auth/me') return json(200, { userId: 'user-1' });
+        sent.push({ path, body: await request.text() });
+        return refusals-- > 0
+          ? json(401, { code: 'reauthentication-required', status: 401, title: 'Password needed', detail: 'Again.' })
+          : after();
+      }),
+    );
+  });
+  afterEach(() => {
+    takeDown();
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the same request again once the person has confirmed, and never reports them signed out', async () => {
+    const answer = change();
+    await vi.waitFor(() => expect(reauthentication.open()).not.toBe(0));
+    expect(sent).toHaveLength(1);
+    reauthentication.answer(reauthentication.open(), 'confirmed');
+    await answer;
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing more when the question is closed, and says that nothing was changed', async () => {
+    const answer = change().catch((e: unknown) => e);
+    await vi.waitFor(() => expect(reauthentication.open()).not.toBe(0));
+    reauthentication.answer(reauthentication.open(), 'cancelled');
+    const error = await answer;
+    expect(error).toMatchObject({ code: 'reauthentication-cancelled', problem: { title: 'Nothing was changed' } });
+    expect(sent).toHaveLength(1);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('asks again when the confirmation no longer counts, and passes on what the change is answered with', async () => {
+    refusals = 2;
+    after = () => json(409, { code: 'concurrency', status: 409 });
+    const answer = change().catch((e: unknown) => e);
+    await vi.waitFor(() => expect(reauthentication.open()).not.toBe(0));
+    const first = reauthentication.open();
+    reauthentication.answer(first, 'confirmed');
+    await vi.waitFor(() => expect(reauthentication.open()).toBe(first + 1));
+    // An answer to the first question, arriving late, does not answer the second.
+    reauthentication.answer(first, 'confirmed');
+    expect(reauthentication.open()).toBe(first + 1);
+    reauthentication.answer(first + 1, 'confirmed');
+    expect(await answer).toMatchObject({ code: 'concurrency' });
+    expect(sent).toHaveLength(3);
+  });
+
+  it('asks once for changes refused together, and sends each again', async () => {
+    refusals = 2;
+    const both = Promise.all([change(), change()]);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    await vi.waitFor(() => expect(reauthentication.open()).not.toBe(0));
+    await new Promise((resolve) => setTimeout(resolve));
+    reauthentication.answer(reauthentication.open(), 'confirmed');
+    await both;
+    expect(sent).toHaveLength(4);
+    expect(reauthentication.open()).toBe(0);
+  });
+
+  it("shows the server's own words where no prompt is on the page to ask with", async () => {
+    takeDown();
+    await expect(change()).rejects.toMatchObject({
+      code: 'reauthentication-required',
+      problem: { title: 'Password needed' },
+    });
+    expect(sent).toHaveLength(1);
+    expect(onSignedOut).not.toHaveBeenCalled();
   });
 });
 

@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, regionAdmin?: true, notices?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -86,6 +86,8 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
 // its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
+// asksPassword answers the page's changes of an account as the server does once the password was given too long ago (roadmap 1.5 PR 7b): 15 minutes
+// is longer than the crawl waits, so the refusal is given here, "Confirm it's you" opens over the page, and nothing is saved.
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
 // region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
@@ -344,6 +346,8 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/users', admin: true },
     { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },
     { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
+    // The password asked again over the Edit dialog (roadmap 1.5 PR 7b).
+    { route: '/app/admin/users', admin: true, asksPassword: true, clicks: ['[role="rowheader"] button', '[role="dialog"] button:has-text("Save")'], waitFor: '[role="dialog"]:has-text("Confirm it’s you") input[type="password"]', as: 'password asked again' },
     // My settings (roadmap 3.11 PR 9a): the signed-in user's own theme, density and keyboard shortcuts.
     { route: '/app/settings' },
     { route: '/app/settings', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'own narrative template dialog' },
@@ -626,6 +630,16 @@ async function showLockScreen(page) {
       },
     });
   });
+}
+
+// Every change of an account refused until the password is given again (401 `reauthentication-required`), for `asksPassword` entries.
+const USER_ROUTES = '**/api/v1/users/**';
+async function askForPassword(page) {
+  await page.route(USER_ROUTES, (route) => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({
+    status: 401,
+    contentType: 'application/problem+json',
+    json: { status: 401, code: 'reauthentication-required', title: 'Password needed', detail: 'Enter your password again to make this change.' },
+  })));
 }
 
 // A region administrator's page (roadmap 3.11 PR 6), for `regionAdmin` entries: the permission the server gives none of the
@@ -951,6 +965,7 @@ async function runAxe(page) {
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
+          if (p.asksPassword) await askForPassword(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
             // waitFor holds the check until the lock screen shows.
@@ -981,6 +996,7 @@ async function runAxe(page) {
           }
           await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
+          if (p.asksPassword) await t.page.unroute(USER_ROUTES);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.notices) await stopShowingNotices(t.page);
           if (p.modify) await leaveModify(t);
@@ -990,6 +1006,7 @@ async function runAxe(page) {
           }
         } catch (e) {
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
+          if (p.asksPassword) await t.page.unroute(USER_ROUTES).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           if (p.notices) await stopShowingNotices(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);

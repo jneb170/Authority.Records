@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Roles.Commands.AssignRole;
 /// <param name="ConfirmRestrictedAccess">Confirms the restricted access, or the permissions of a module limited to units, that the
 /// role holds (R10); without it such a role is refused (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record AssignRoleCommand(
     Guid UserId,

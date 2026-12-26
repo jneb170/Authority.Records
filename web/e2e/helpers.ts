@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
@@ -150,6 +150,11 @@ export function adminTwoStepCode(): Promise<string> {
 // meets a session as fresh as a test expects.
 const adminSessionFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'e2e', 'admin-session.json');
 const adminSessionMs = 5 * 60_000;
+
+/** The administrator's next sign-in is a new one, for a test that leaves the session's times other than a sign-in does. */
+export function forgetAdminSession() {
+  rmSync(adminSessionFile, { force: true });
+}
 
 /** Carries on the administrator's last sign-in in this browser, on the page a sign-in lands on; false when it can't. */
 async function resumeAdminSession(page: Page): Promise<boolean> {

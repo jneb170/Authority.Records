@@ -22,6 +22,7 @@ namespace Modules.Records.Application.Configurations.ByRole;
 /// <param name="Role">The role's key.</param>
 /// <param name="Locked">Said each time, never assumed: a request that left it out would lift a lock nobody meant to lift.</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetRoleSettingCommand(string Role, string Key, string Value, bool? Locked) : IRequest;
 
@@ -53,6 +54,7 @@ public sealed class SetRoleSettingHandler(IApplicationDbContext db, ITenantProvi
 
 /// <summary>Takes a role's value of a setting away, and its lock with it: its people have the agency's again (roadmap 3.11, D22).</summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ResetRoleSettingCommand(string Role, string Key) : IRequest;
 

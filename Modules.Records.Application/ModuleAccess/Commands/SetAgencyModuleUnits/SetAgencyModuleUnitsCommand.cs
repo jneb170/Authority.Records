@@ -19,6 +19,7 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits
 /// <param name="ConfirmRestrictedAccess">Confirms the access a wider limit, or none, gives (roadmap 1.3R, R10); without it such a
 /// change is refused (<see cref="ConfirmationRequiredException"/>). A limit that only narrows needs none.</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyModuleUnitsCommand(
     string ModuleKey, bool Limited, IReadOnlyList<Guid> UnitIds, long ExpectedVersion,

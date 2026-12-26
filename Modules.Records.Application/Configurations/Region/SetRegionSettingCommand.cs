@@ -21,7 +21,14 @@ namespace Modules.Records.Application.Configurations.Region;
 /// </param>
 [RequiresPermission(Permissions.JurisdictionSettings)]
 [Audited(AuditKind.Admin)]
-public sealed record SetRegionSettingCommand(string Key, string Value, bool? Locked) : IRequest;
+public sealed record SetRegionSettingCommand(string Key, string Value, bool? Locked) : IRequest, ISometimesPrivileged
+{
+    // Roadmap 1.5 PR 7b, D19: the region's value is in force in every agency of it that has no stricter one.
+    bool ISometimesPrivileged.IsPrivileged => PrivilegedSettings.IsForRegion(Key);
+
+    // Holding jurisdiction.settings, which the request itself needs, is all a region's value takes.
+    string? ISometimesPrivileged.HandlerAlsoRequires => null;
+}
 
 public sealed class SetRegionSettingValidator : AbstractValidator<SetRegionSettingCommand>
 {
@@ -54,7 +61,14 @@ public sealed class SetRegionSettingHandler(
 /// </summary>
 [RequiresPermission(Permissions.JurisdictionSettings)]
 [Audited(AuditKind.Admin)]
-public sealed record ResetRegionSettingCommand(string Key) : IRequest;
+public sealed record ResetRegionSettingCommand(string Key) : IRequest, ISometimesPrivileged
+{
+    // Roadmap 1.5 PR 7b, D19: the region's value is in force in every agency of it that has no stricter one.
+    bool ISometimesPrivileged.IsPrivileged => PrivilegedSettings.IsForRegion(Key);
+
+    // Holding jurisdiction.settings, which the request itself needs, is all a region's value takes.
+    string? ISometimesPrivileged.HandlerAlsoRequires => null;
+}
 
 public sealed class ResetRegionSettingValidator : AbstractValidator<ResetRegionSettingCommand>
 {

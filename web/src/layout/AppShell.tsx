@@ -13,6 +13,7 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
+import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
@@ -142,6 +143,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         <AgencyChangedNotice user={user} />
         <AgencyLinkPrompt user={user} />
       </AppFrame>
+      {/* The password again before an administrator's change (roadmap 1.5 PR 7b), over a dialog that made it too. */}
+      <ReauthenticatePrompt user={user} page={pathname} />
       {/* Over the whole viewport, header and portals included (roadmap 1.5 PR 3b). */}
       <LockScreen user={user} />
     </>

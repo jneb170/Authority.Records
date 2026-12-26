@@ -403,9 +403,10 @@ public sealed class AuditingSignInManager(
     }
 
     /// <summary>
-    /// Keeps the open session's row for its cookie issued again, its methods following the factor it gained or lost; a factor
-    /// just proved (an authenticator enrolled with its code) is a re-authentication. Returns the session as it was before,
-    /// or null when it is not open.
+    /// Keeps the open session's row for its cookie issued again, its methods following the factor it gained or lost. A password
+    /// just changed is a re-authentication, since the change takes the current one. An authenticator just enrolled is not (PR 7b,
+    /// D19): the page that enrolls one asks for no password, so it would open the administrator changes to whoever sits down at
+    /// an unlocked session. Returns the session as it was before, or null when it is not open.
     /// </summary>
     private async Task<SessionState?> ReissueSessionAsync(string sessionId, bool hadSecondFactor, bool hasSecondFactor, bool passwordChanged)
     {
@@ -420,7 +421,6 @@ public sealed class AuditingSignInManager(
         {
             if (!methods.Contains(SessionMethods.Authenticator, StringComparer.Ordinal))
                 methods.Add(SessionMethods.Authenticator);
-            authenticatedUtc = clock.GetUtcNow().UtcDateTime;
         }
         else if (hadSecondFactor && !hasSecondFactor)
         {

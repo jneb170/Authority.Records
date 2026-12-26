@@ -17,6 +17,7 @@ public static class SettingLayerRules
     {
         [ConfigurationKeys.SessionIdleLockMinutes] = SessionLimitReason,
         [ConfigurationKeys.SessionAbsoluteLimitHours] = SessionLimitReason,
+        [ConfigurationKeys.PrivilegedReauthenticationMinutes] = SessionLimitReason,
     };
 
     private const string SessionLimitReason =

@@ -18,6 +18,7 @@ namespace Modules.Records.Application.Roles.Commands.AddPermissionConflict;
 /// no role or user: those already in conflict stay as they are, listed.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record AddPermissionConflictCommand(
     [property: AuditKeep] string First,

@@ -381,6 +381,32 @@ public sealed partial class WarrantAndOrderPseudonymTests
         Assert.Equal($"Burglary of {Street}", (await StoredWarrantAsync(warrant)).Charges.OrderBy(c => c.Sequence).First().OffenseText);
     }
 
+    [Theory]
+    // As the form sends them: in the order shown, one with its counts changed, to those of the other as well.
+    [InlineData(1, 1, 3, 1, false)]
+    [InlineData(1, 1, 1, 3, false)]
+    [InlineData(1, 2, 2, 2, false)]
+    // The same two the other way round.
+    [InlineData(1, 2, 2, 1, true)]
+    public async Task Two_charges_shown_alike_each_keep_their_own_words(int first, int second, int firstSent, int secondSent, bool otherWayRound)
+    {
+        var report = await ReportAsync();
+        var (one, two) = ($"Burglary of {Street}", $"Burglary of {Street.ToUpperInvariant()}");
+        var warrant = (await Send(new CreateWarrantCommand(await WarrantDetailsAsync(report.Suspect) with
+        {
+            BondNote = null, CautionNote = null, Notes = null, Charges = [new(null, one, first), new(null, two, second)],
+        }))).Id;
+        await Send(new LinkWarrantRecordsCommand(warrant, report.Incident, null, null));
+        ActWith(NonHolder);
+        var sent = SentBack(await WarrantShownAsync(warrant));
+        Assert.Equal(["Burglary of [Withheld]", "Burglary of [Withheld]"], sent.Charges.Select(c => c.OffenseText));
+
+        await Send(new UpdateWarrantCommand(warrant, sent with { Charges = [sent.Charges[0] with { Counts = firstSent }, sent.Charges[1] with { Counts = secondSent }] }));
+
+        Assert.Equal(otherWayRound ? [(two, firstSent), (one, secondSent)] : [(one, firstSent), (two, secondSent)],
+            (await StoredWarrantAsync(warrant)).Charges.OrderBy(c => c.Sequence).Select(c => (c.OffenseText!, c.Counts)));
+    }
+
     [Fact]
     public async Task Why_a_lock_was_taken_over_is_told_under_the_pseudonym_and_the_audit_log_withholds_it()
     {

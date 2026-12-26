@@ -17,6 +17,7 @@ namespace Modules.Records.Application.Users.Commands.CreateUserAccount;
 /// never kept readable; the user replaces it at the first sign-in, within 7 days.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateUserAccountCommand(
     [property: AuditRedact(AuditMask.Omit)] string FirstName,

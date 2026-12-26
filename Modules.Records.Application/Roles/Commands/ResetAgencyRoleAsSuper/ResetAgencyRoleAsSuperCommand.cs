@@ -19,6 +19,7 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
 /// the agency's own decision under D37 and R10; <c>Admin</c>, the role this reset exists to repair, can never be retired.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.Agency, SubjectKey = nameof(AgencyId))]
 public sealed record ResetAgencyRoleAsSuperCommand(Guid AgencyId, string RoleName) : IRequest<long>;
 
