@@ -119,27 +119,31 @@ internal static class AudioFileCheck
 
     /// <summary>
     /// Whether the container's tracks are all sound, with at least one: the kind each track's handler names. Every box must
-    /// fit the one it is in, and a track or a movie in the places players also look for one is refused: beside the movie, in
-    /// space marked free, compressed, or in another file the movie refers to.
+    /// fit the one it is in, and a track or a movie in the places players also look for one is refused: beside the movie, inside
+    /// another box, in space marked free, compressed, or in another file the movie refers to.
     /// </summary>
     private static async Task<bool> HoldsOnlySoundAsync(Stream content, CancellationToken cancellationToken)
     {
-        if (await BoxesAsync(content, new Box(string.Empty, 0, content.Length), null, cancellationToken) is not { } boxes
-            || boxes.FindAll(b => b.Type == "moov") is not [var movie]
-            || boxes.Exists(b => b.Type == "trak")
-            || await BoxesAsync(content, movie, null, cancellationToken) is not { } parts
-            || parts.Exists(p => p.Type is "cmov" or "rmra" or "rmda"))
+        if (await BoxesAsync(content, new Box(string.Empty, 0, 0, content.Length), null, cancellationToken) is not { } boxes
+            || boxes.FindAll(b => MovieBoxes.Contains(b.Type)) is not [{ Type: "moov" } movie]
+            || await BoxesAsync(content, movie, "trak", cancellationToken) is not { } tracks)
             return false;
-        foreach (var free in boxes.Where(b => b.Type is "free" or "skip" or "wide" or "hoov" && b.End - b.Start >= 8))
+        var known = tracks.Select(t => t.TypeAt).ToHashSet();
+        var buffer = new byte[64 * 1024];
+        foreach (var box in boxes)
         {
-            var inside = new byte[8];
-            content.Position = free.Start;
-            await content.ReadExactlyAsync(inside, cancellationToken);
-            if (Letters(inside.AsSpan(4)) == "moov")
+            var hidesMovie = box.Type switch
+            {
+                // The sound itself, where no player looks for a movie.
+                "mdat" => false,
+                // What a program that edits the file leaves behind may be an old movie's tracks, which no player reads: only a whole movie counts.
+                "free" or "skip" or "wide" => await HoldsMovieBoxAsync(content, box with { End = Math.Min(box.End, box.Start + 8) }, known, buffer, cancellationToken),
+                _ => await HoldsMovieBoxAsync(content, box, known, buffer, cancellationToken),
+            };
+            if (hidesMovie)
                 return false;
         }
 
-        var tracks = parts.FindAll(p => p.Type == "trak");
         var hasSound = false;
         var start = new byte[12];
         foreach (var track in tracks)
@@ -165,8 +169,53 @@ internal static class AudioFileCheck
         return hasSound;
     }
 
-    /// <summary>A box: its type, and where its inside starts and ends.</summary>
-    private readonly record struct Box(string Type, long Start, long End);
+    /// <summary>A movie and its tracks, and the boxes that lead to one: a compressed movie, one moved, or one in another file.</summary>
+    private static readonly string[] MovieBoxes = ["moov", "trak", "cmov", "hoov", "rmra", "rmda"];
+
+    private static readonly byte[][] MovieBoxTypes = [.. MovieBoxes.Select(System.Text.Encoding.Latin1.GetBytes)];
+
+    /// <summary>
+    /// Whether anything inside the box, at any depth, reads as the start of one of <see cref="MovieBoxes"/> but the tracks that are
+    /// known: its type, behind a length no longer than the file. Players differ in which boxes they look into, so every byte is looked at.
+    /// </summary>
+    private static async Task<bool> HoldsMovieBoxAsync(Stream content, Box box, HashSet<long> known, byte[] buffer, CancellationToken cancellationToken)
+    {
+        // A length and a type, less one byte: what the next piece needs of this one.
+        const int overlap = 7;
+        var kept = 0;
+        for (var position = box.Start; position < box.End;)
+        {
+            var count = (int)Math.Min(buffer.Length - kept, box.End - position);
+            content.Position = position;
+            await content.ReadExactlyAsync(buffer.AsMemory(kept, count), cancellationToken);
+            position += count;
+            var length = kept + count;
+            if (HoldsOne(buffer.AsSpan(0, length), position - length))
+                return true;
+            kept = Math.Min(overlap, length);
+            buffer.AsSpan(length - kept, kept).CopyTo(buffer);
+        }
+
+        return false;
+
+        bool HoldsOne(ReadOnlySpan<byte> piece, long pieceStart)
+        {
+            foreach (var type in MovieBoxTypes)
+            {
+                for (var from = 4; from < piece.Length && piece[from..].IndexOf(type) is >= 0 and var next; from += next + 1)
+                {
+                    var at = from + next;
+                    if (BinaryPrimitives.ReadUInt32BigEndian(piece[(at - 4)..]) <= content.Length && !known.Contains(pieceStart + at))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>A box: its type, where that is written, and where its inside starts and ends.</summary>
+    private readonly record struct Box(string Type, long TypeAt, long Start, long End);
 
     /// <summary>The one box of a type inside another, or null where there is none, or more than one of which a player takes either.</summary>
     private static async Task<Box?> OnlyBoxAsync(Stream content, Box inside, string type, CancellationToken cancellationToken) =>
@@ -177,7 +226,7 @@ internal static class AudioFileCheck
     /// </summary>
     private static async Task<List<Box>?> BoxesAsync(Stream content, Box inside, string? type, CancellationToken cancellationToken)
     {
-        var (_, start, end) = inside;
+        var (_, _, start, end) = inside;
         var found = new List<Box>();
         var header = new byte[16];
         for (var boxes = 0; start < end; boxes++)
@@ -208,7 +257,7 @@ internal static class AudioFileCheck
                 return null;
             var name = Letters(header.AsSpan(4));
             if (type is null || name == type)
-                found.Add(new Box(name, start + headerBytes, start + size));
+                found.Add(new Box(name, start + 4, start + headerBytes, start + size));
             start += size;
         }
 

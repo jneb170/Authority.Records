@@ -113,6 +113,33 @@ public sealed class AudioFileCheckTests
         await RefusedAsync([.. file, .. Box("free", Box("moov", Track("vide"))), .. Box("moov", sound)]);
         foreach (var other in new[] { "cmov", "rmra", "rmda" })
             await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box(other, new byte[16])])]);
+        await RefusedAsync([.. file, .. Box("hoov", Track("vide")), .. Box("moov", sound)]);
+    }
+
+    [Fact]
+    public async Task A_movie_inside_another_box_is_found_at_any_depth()
+    {
+        var sound = Track("soun");
+        var file = FileType("M4A ");
+        var movie = Box("moov", Track("vide"));
+
+        await RefusedAsync([.. file, .. Box("udta", movie), .. Box("moov", sound)]);
+        await RefusedAsync([.. file, .. Box("moov", [.. Box("udta", movie), .. sound])]);
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("udta", Box("meta", movie))])]);
+        await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box("mvex", Track("vide"))])]);
+        // Wherever the pieces the file is read in are cut.
+        for (var before = 64 * 1024 - 24; before <= 64 * 1024; before++)
+            await RefusedAsync([.. file, .. Box("moov", sound), .. Box("udta", [.. new byte[before], .. movie])]);
+    }
+
+    [Fact]
+    public async Task A_name_like_a_movies_that_starts_none_is_no_movie()
+    {
+        var file = FileType("M4A ");
+        // A title, the sound itself, and what an editor left of an old movie in space it marked free.
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("moov", [.. Track("soun"), .. Box("udta", Box("data", [.. "DJ Smoove, soundtrak 1"u8]))])]);
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("mdat", Box("moov", Track("vide"))), .. Box("moov", Track("soun"))]);
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("free", [.. Box("mvhd", new byte[100]), .. Track("soun")]), .. Box("moov", Track("soun"))]);
     }
 
     /// <summary>A second of silence at 8 kHz.</summary>

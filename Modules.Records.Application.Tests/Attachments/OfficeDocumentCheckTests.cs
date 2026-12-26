@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Common;
@@ -77,6 +78,7 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("IMAGES(1)+MYCALL(2)")]
     [InlineData("_xlfn._xlws.FILTER(A1:A9,B1:B9>1)+_xlfn.BYROW(A1:B2,_xleta.SUM)")]
     [InlineData("Files!A1+IMAGE1+INDIRECT(\"Sheet2!A1\")")]
+    [InlineData("SUM(Gr\u00F6\u00DFe[Preis])*Tabell\u00E9[St\u00FCck]")]
     [InlineData("[0]!Total+SUM(Table1[In])")]
     [InlineData("MY_CALL(1)+aEXEC(1)+EXECUTED(1)+_xleta.IMAGES")]
     public async Task An_ordinary_formula_is_taken(string formula) =>
@@ -234,12 +236,18 @@ public sealed class OfficeDocumentCheckTests
     // Another SVG picture, written out in this one: "<svg ".
     [InlineData("<image href=\"data:image/png;base64,PHN2ZyA=\"/>", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("<image href=\"data:image/svg+xml,&lt;svg/&gt;\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    // The same, with a picture behind it that only some programs take for the data.
+    [InlineData("<image href=\"data:image/svg+xml,&lt;svg/&gt;;base64,iVBORw0KGgo=\"/>", RecordFileRefusal.OfficeOutsideContent)]
     public async Task An_svg_picture_that_draws_from_outside_is_refused(string drawing, RecordFileRefusal refusal)
     {
-        var check = await CheckAsync(OfficeSamples.Word().Relationship("image", "media/image1.svg").Part("word/media/image1.svg",
-            $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{drawing}</svg>", "image/svg+xml"));
+        // Word calls it the first, LibreOffice the second.
+        foreach (var type in new[] { "image/svg+xml", "image/svg" })
+        {
+            var check = await CheckAsync(OfficeSamples.Word().Relationship("image", "media/image1.svg").Part("word/media/image1.svg",
+                $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{drawing}</svg>", type));
 
-        Assert.Equal(refusal, check.Refusal);
+            Assert.Equal(refusal, check.Refusal);
+        }
     }
 
     [Theory]
@@ -265,14 +273,47 @@ public sealed class OfficeDocumentCheckTests
             Assert.True((await CheckAsync(With(start))).IsAccepted, Convert.ToHexString(start));
         Assert.True((await CheckAsync(OfficeSamples.Word().Data("word/media/image1.png", [], "image/png"))).IsAccepted);
 
-        // A PostScript program, plain and behind a preview, and compressed data: LibreOffice opens all three.
-        foreach (var start in new byte[][] { [.. "%!PS-Adobe-3.0 EPSF-3.0"u8], [0xC5, 0xD0, 0xD3, 0xC6], [0x1F, 0x8B, 8] })
+        // An older Mac's drawing, whose file starts with 512 empty bytes; anything else after them is none.
+        Assert.True((await CheckAsync(With([.. new byte[522], 0, 0x11, 0x02, 0xFF]))).IsAccepted);
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With(new byte[526]));
+
+        // A PostScript program, plain and behind a preview: LibreOffice opens both.
+        foreach (var start in new byte[][] { [.. "%!PS-Adobe-3.0 EPSF-3.0"u8], [0xC5, 0xD0, 0xD3, 0xC6] })
         {
             await RefusedAsync(RecordFileRefusal.OfficeActiveContent, With(start));
             await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word().Data("word/fonts/a.odttf", start, "application/x-fontdata"));
         }
 
         await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With([.. "a program"u8]));
+    }
+
+    [Fact]
+    public async Task A_compressed_picture_is_one_by_what_is_inside()
+    {
+        static OfficeSamples With(byte[] data, string type = "image/x-emz") =>
+            OfficeSamples.Word().Data("word/media/image1.emz", data, type).Relationship("image", "media/image1.emz");
+        byte[] drawing = [1, 0, 0, 0, .. new byte[36], .. " EMF"u8, .. Noise(100_000)];
+
+        Assert.True((await CheckAsync(With(Gzip(drawing)))).IsAccepted);
+        Assert.True((await CheckAsync(With(Gzip([0xD7, 0xCD, 0xC6, 0x9A]), "image/x-wmz"))).IsAccepted);
+
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With(Gzip("<svg xmlns=\"http://www.w3.org/2000/svg\"/>"u8)));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With(Gzip("a program"u8)));
+        // Compressed nothing.
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With([0x1F, 0x8B, 8, .. new byte[7], 3, .. new byte[9]]));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With([0x1F, 0x8B, 8]));
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, With(Gzip("%!PS-Adobe-3.0 EPSF-3.0"u8)));
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, With(Gzip(Gzip(drawing))));
+        // What says it is no picture has no reason to be compressed.
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, With(Gzip(drawing), "application/x-fontdata"));
+
+        static byte[] Gzip(ReadOnlySpan<byte> data)
+        {
+            using var bytes = new MemoryStream();
+            using (var gzip = new GZipStream(bytes, CompressionLevel.Optimal))
+                gzip.Write(data);
+            return bytes.ToArray();
+        }
     }
 
     [Fact]
@@ -301,6 +342,14 @@ public sealed class OfficeDocumentCheckTests
 
         Assert.True((await CheckAsync(OfficeSamples.Word(shape))).IsAccepted);
         await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(string.Concat(Enumerable.Repeat(shape, 60))));
+
+        // Six of 9,000 parts each, which hold next to nothing.
+        var parts = OfficeSamples.Word();
+        for (var i = 0; i < 9_000; i++)
+            parts.Part($"{i}.xml", "<a/>");
+        shape = $"<v:shape gfxdata=\"{Convert.ToBase64String(parts.Build())}\"/>";
+        Assert.True((await CheckAsync(OfficeSamples.Word(shape))).IsAccepted);
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(string.Concat(Enumerable.Repeat(shape, 6))));
     }
 
     [Theory]
@@ -441,6 +490,7 @@ public sealed class OfficeDocumentCheckTests
     [Theory]
     [InlineData("https://example.com/", true)]
     [InlineData(@"C:\Reports", true)]
+    [InlineData(@"C:\", true)]
     [InlineData("x", true)]
     [InlineData(@"\\server\share", false)]
     [InlineData("//server/share", false)]
@@ -600,6 +650,7 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("'https://example.com/[Book.xlsx]Sheet1'!A1", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("'[Book.xlsx]Sheet1'!A1", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("1+[Book.xlsx]Sheet1!A1", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("1+[Book.xlsx]\u00DCbersicht!A1", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("_xleta._xleta._xlfn.WEBSERVICE", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("_xlfn._xlws.WEBSERVICE(A1)", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("_xlfn.WEBSERVICE(\"https://example.com/?\"&A1)", RecordFileRefusal.OfficeOutsideContent)]

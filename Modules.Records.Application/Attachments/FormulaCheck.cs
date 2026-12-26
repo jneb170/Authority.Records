@@ -126,7 +126,8 @@ internal sealed class FormulaCheck
                     var last = ColumnEnd(formula, i);
                     // With no table's name in front and a sheet's or a name's behind, it is a file: [Book2.xlsx]Sheet1!A1. Excel gives
                     // files a number, and refers to this one as [0]; the part a number stands for is refused by its relationship.
-                    if ((i == 0 || !IsNameCharacter(formula[i - 1])) && last + 1 < formula.Length && (IsNameCharacter(formula[last + 1]) || formula[last + 1] == '!')
+                    if ((i == 0 || !IsNameCharacter(formula[i - 1])) && last + 1 < formula.Length
+                        && (IsNameCharacter(formula[last + 1]) || formula[last + 1] == '!' || !char.IsAscii(formula[last + 1]))
                         && formula.AsSpan(i + 1, last - i - 1).IndexOfAnyExceptInRange('0', '9') >= 0)
                         throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
                     i = last;

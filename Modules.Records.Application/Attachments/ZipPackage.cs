@@ -99,8 +99,9 @@ internal sealed class ZipPackage
             Require(inflated <= maxInflated, "inflates to too much");
         }
 
-        // In the order they lie in the file, each must start where the one before it ended.
+        // In the order they lie in the file, each must start where the one before it ended, and the last before the directory.
         stored.Sort((a, b) => a.HeaderStart.CompareTo(b.HeaderStart));
+        Require(stored[^1].HeaderStart < directoryStart, "an entry is not where the directory says");
         var entries = new List<Entry>(stored.Count);
         long next = 0;
         for (var i = 0; i < stored.Count; i++)

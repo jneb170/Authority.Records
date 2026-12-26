@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Xml;
 
 namespace Modules.Records.Application.Attachments;
@@ -155,13 +156,18 @@ internal static class OfficeDocumentCheck
     private sealed class Drawings
     {
         private const long MaxInflated = 100L * 1024 * 1024;
+
+        /// <summary>The most entries. A package has about five, and each takes a moment however little it holds.</summary>
+        private const int MaxEntries = 50_000;
+
         private long _inflated;
-        private int _count;
+        private int _entries;
 
         public void Add(ZipPackage package)
         {
             _inflated += package.Entries.Sum(e => e.Size);
-            if (++_count > ZipPackage.MaxEntries || _inflated > MaxInflated)
+            _entries += package.Entries.Count;
+            if (_entries > MaxEntries || _inflated > MaxInflated)
                 throw new InvalidDataException("The document's drawings carry too much.");
         }
     }
@@ -189,9 +195,9 @@ internal static class OfficeDocumentCheck
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
             if (OutsideContentTypeWords.Any(type.Contains))
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
-            // An SVG picture is XML too: read, not only looked at, since it can name a picture on a server.
+            // An SVG picture is XML too: read, not only looked at, since it can name a picture on a server. LibreOffice calls it "image/svg".
             if (type.EndsWith("+xml", StringComparison.Ordinal)
-                || type is "application/xml" or "text/xml" or "application/vnd.openxmlformats-officedocument.vmldrawing")
+                || type is "application/xml" or "text/xml" or "image/svg" or "application/vnd.openxmlformats-officedocument.vmldrawing")
             {
                 var links = byName.TryGetValue(RelationshipsOf(entry.Name), out var own) ? CheckRelationships(package, own, cancellationToken) : new Links();
                 CheckXml(reading, entry, IsImage(type), links);
@@ -339,7 +345,7 @@ internal static class OfficeDocumentCheck
     {
         const string scheme = "file:///";
         var path = (address.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) ? address[scheme.Length..] : address).Replace('/', '\\');
-        return path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' && path[3] != '\\'
+        return path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' && (path.Length == 3 || path[3] != '\\')
                || IsOnOwnMac(address);
     }
 
@@ -370,7 +376,10 @@ internal static class OfficeDocumentCheck
     {
         using var data = package.Open(part);
         var buffer = new byte[16 * 1024];
-        var start = buffer.AsSpan(0, data.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
+        ReadOnlySpan<byte> start = buffer.AsSpan(0, data.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
+        // Windows' drawings may be compressed (.emz, .wmz). LibreOffice goes by what is inside, so that is what must be a picture.
+        if (isImage && start.StartsWith(GzipSignature))
+            start = StartOfCompressed(start);
         if (IsFileOfAnotherKind(start))
             throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
         if (LooksLikeXml(start) || isImage && !IsPicture(start))
@@ -380,6 +389,17 @@ internal static class OfficeDocumentCheck
             cancellationToken.ThrowIfCancellationRequested();
     }
 
+    private static ReadOnlySpan<byte> GzipSignature => [0x1F, 0x8B];
+
+    /// <summary>The first bytes of what is compressed, inflated no further: more than any signature is long.</summary>
+    private static ReadOnlySpan<byte> StartOfCompressed(ReadOnlySpan<byte> compressed)
+    {
+        using var data = new GZipStream(new MemoryStream(compressed.ToArray(), writable: false), CompressionMode.Decompress);
+        var start = new byte[1024];
+        var read = data.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+        return read > 0 ? start.AsSpan(0, read) : throw new InvalidDataException("A compressed picture is empty.");
+    }
+
     /// <summary>
     /// An older Office file or an embedded object (OLE), a ZIP or a newer Office file, a PDF or RTF; a PostScript program, plain or
     /// behind a preview, which LibreOffice hands to an interpreter; compressed data, which it opens to look for a picture.
@@ -387,7 +407,7 @@ internal static class OfficeDocumentCheck
     private static bool IsFileOfAnotherKind(ReadOnlySpan<byte> start) =>
         start.StartsWith(RecordFileTypes.OleSignature) || start.StartsWith(RecordFileTypes.ZipSignature)
         || start.StartsWith("%PDF-"u8) || start.StartsWith("{\\rt"u8)
-        || start.StartsWith("%!"u8) || start.StartsWith((ReadOnlySpan<byte>)[0xC5, 0xD0, 0xD3, 0xC6]) || start.StartsWith((ReadOnlySpan<byte>)[0x1F, 0x8B]);
+        || start.StartsWith("%!"u8) || start.StartsWith((ReadOnlySpan<byte>)[0xC5, 0xD0, 0xD3, 0xC6]) || start.StartsWith(GzipSignature);
 
     /// <summary>
     /// The pictures office programs put in a document, by their first bytes. Programs go by these and not by the type, and hand
@@ -400,7 +420,9 @@ internal static class OfficeDocumentCheck
         // Windows' own drawings: EMF, and WMF with and without a header in front. Then an icon.
         || start.Length >= 44 && start.StartsWith((ReadOnlySpan<byte>)[1, 0, 0, 0]) && start[40..44].SequenceEqual(" EMF"u8)
         || start.StartsWith((ReadOnlySpan<byte>)[0xD7, 0xCD, 0xC6, 0x9A]) || start.StartsWith((ReadOnlySpan<byte>)[1, 0, 9, 0])
-        || start.StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0]);
+        || start.StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0])
+        // An older Mac's drawing (PICT): 512 empty bytes, ten of its size and place, then its version.
+        || start.Length >= 526 && !start[..512].ContainsAnyExcept((byte)0) && start[522..526].SequenceEqual((ReadOnlySpan<byte>)[0, 0x11, 0x02, 0xFF]);
 
     /// <summary>
     /// Whether the data is XML by its first bytes, whatever its content type says. Some programs find a header or a sheet by its
@@ -551,12 +573,13 @@ internal static class OfficeDocumentCheck
         address = address.Trim();
         if (address.Length == 0 || address[0] == '#')
             return true;
-        const string mark = ";base64,";
-        var data = address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? address.IndexOf(mark, StringComparison.OrdinalIgnoreCase) : -1;
-        if (data < 0)
+        // The first comma ends what the address says of its data. LibreOffice also takes a ";base64," behind it.
+        var comma = address.IndexOf(',');
+        if (comma < 0 || !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || !address.AsSpan(0, comma).EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
             return false;
-        // Enough for the longest signature there is (EMF's 44 bytes).
-        var start = string.Concat(address.Skip(data + mark.Length).Where(c => !char.IsWhiteSpace(c)).Take(64));
+        // Enough for the signatures of the pictures an SVG holds, and for EMF's 44 bytes.
+        var start = string.Concat(address.Skip(comma + 1).Where(c => !char.IsWhiteSpace(c)).Take(64));
         var bytes = new byte[48];
         return Convert.TryFromBase64String(start.PadRight((start.Length + 3) / 4 * 4, '='), bytes, out var length)
                && length > 0 && IsPicture(bytes.AsSpan(0, length));

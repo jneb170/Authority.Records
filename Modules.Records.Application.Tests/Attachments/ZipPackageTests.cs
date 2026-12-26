@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Modules.Records.Application.Attachments;
@@ -199,6 +200,23 @@ public sealed class ZipPackageTests
 
         Assert.Equal(ZipPackage.MaxEntries, ZipPackage.Read(new MemoryStream(Of(ZipPackage.MaxEntries).Build()), CancellationToken.None).Entries.Count);
         Refused(Of(ZipPackage.MaxEntries + 1));
+    }
+
+    [Theory]
+    [InlineData(0x0010_0000)]
+    // Further than a file in memory, as a drawing's package is, can be asked for.
+    [InlineData(0xFFFF_FF00)]
+    public void An_entry_the_directory_puts_past_the_end_is_refused(uint start)
+    {
+        var zip = new ZipSamples().Entry(Part("a.xml")).Entry(Part("b.xml")).Entry(Part("c.xml")).Build();
+        // The first entry's own header claims a long extra field, and the directory's last two records (each ends with its start and
+        // its name) put their entries far away, so there seems to be room for it.
+        zip[28] = zip[29] = 0xFF;
+        const int directoryEnd = 22, record = 46 + 5, startAndName = 4 + 5;
+        BinaryPrimitives.WriteUInt32LittleEndian(zip.AsSpan(zip.Length - directoryEnd - startAndName), start + 100);
+        BinaryPrimitives.WriteUInt32LittleEndian(zip.AsSpan(zip.Length - directoryEnd - record - startAndName), start);
+
+        Refused(zip);
     }
 
     private static ZipSampleEntry Part(string name) => new(name, Text);
