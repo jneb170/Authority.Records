@@ -118,9 +118,10 @@ public sealed class GetPremiseNotesHandler : IRequestHandler<GetPremiseNotesQuer
     }
 
     /// <summary>
-    /// The notes whose report this caller is told: one they can open, and on which, as on the incidents they can open that it is linked to, nobody's name is
-    /// hidden from them. The place can be the home of the person the report is about, and the source would tie the two. Of any other the answer says only
-    /// that it was a report. An incident they cannot open changes nothing here, or the answer would tell of it.
+    /// The notes whose report this caller is told: one they can open, and on which, as on the incidents it is linked to, nobody's name is hidden from
+    /// them. The place can be the home of the person the report is about, and the source would tie the two. Of any other the answer says only that it was a
+    /// report. An incident behind a citation that they cannot open changes nothing here, or the answer would tell of it; one behind an arrest does, whose
+    /// files tell of it already.
     /// </summary>
     private async Task<HashSet<Guid>> SourcesShownAsync(IReadOnlyList<PremiseNote> notes, CancellationToken cancellationToken)
     {

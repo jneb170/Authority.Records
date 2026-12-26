@@ -1117,7 +1117,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Empty((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
         Assert.Equal(PremiseNoteStates.Removed, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId, IncludePast: true)))!.Notes).State);
 
-        // One learned from an arrest or a citation asks which of the incidents it is linked to the reader can open.
+        // One learned from an arrest or a citation asks which incidents it is linked to, and of a citation which of them the reader can open.
         var (arrest, citation) = await ReadAsync(async db => (
             await db.IncidentArrestLinks.IgnoreQueryFilters().Where(l => !l.IsDeleted && db.Arrests.Any(a => a.Id == l.ArrestId && a.AgencyId == yard.AgencyId))
                 .OrderBy(l => l.ArrestId).Select(l => l.ArrestId).FirstAsync(),

@@ -465,7 +465,10 @@ describe('LocationScreen', () => {
   });
 
   it('another location opened while one is verified can be edited at once', async () => {
-    verifyLocation.mockReturnValue(new Promise<void>(() => {}));
+    let finishOther = () => {};
+    verifyLocation
+      .mockReturnValueOnce(new Promise<void>(() => {}))
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finishOther = resolve)));
     const events = userEvent.setup();
     record = base;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -483,8 +486,11 @@ describe('LocationScreen', () => {
     expect(await screen.findByText('Location · #5001')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled();
 
-    // Verified too, it does not open the first again, whose Verify has not ended.
+    // Verified too, and to its end, it does not open the first again, whose Verify has not ended.
     await events.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
+    finishOther();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled());
     record = base;
     rerender(page(base.id));
     expect(await screen.findByText(`Location · #${base.recordNumber}`)).toBeInTheDocument();
