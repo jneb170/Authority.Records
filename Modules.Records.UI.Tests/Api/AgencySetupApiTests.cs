@@ -3,7 +3,10 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -32,12 +35,18 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Equal(["state", "timeZoneId", "timeDisplayFormat", "incidentFormat", "arrestFormat", "citationFormat"], fields.Keys);
         Assert.True(fields["state"].GetProperty("required").GetBoolean());
         Assert.Equal(ConfigurationKeys.DefaultTimeZoneId, fields["timeZoneId"].GetProperty("defaultValue").GetString());
-        Assert.NotEmpty(defaults.GetProperty("stillToAdd").EnumerateArray());
+        Assert.Contains(defaults.GetProperty("administratorStillToAdd").GetString(),
+            defaults.GetProperty("stillToAdd").EnumerateArray().Select(line => line.GetString()));
+        Assert.Equal(RoleNames.Admin, defaults.GetProperty("administratorRoles")[0].GetProperty("name").GetString());
+        Assert.DoesNotContain(RoleNames.Super, defaults.GetProperty("administratorRoles").EnumerateArray().Select(r => r.GetProperty("name").GetString()));
 
         var code = Code();
         var setUp = await JsonAsync(await jurisdictionAdmin.PostAsync("/api/v1/agencies", NewAgency(code)), HttpStatusCode.Created);
         var agencyId = setUp.GetProperty("agencyId").GetGuid();
         Assert.Equal(code, setUp.GetProperty("code").GetString());
+        // Nobody was named, so nobody was made and nothing is said of it (roadmap 1.5 PR 9).
+        Assert.Equal(JsonValueKind.Null, setUp.GetProperty("administrator").ValueKind);
+        Assert.Equal(JsonValueKind.Null, setUp.GetProperty("administratorNotCreated").ValueKind);
         Assert.Contains(ConfigurationKeys.AgencyState,
             setUp.GetProperty("defaults").GetProperty("settingsWritten").EnumerateArray().Select(s => s.GetString()));
 
@@ -64,6 +73,95 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Empty(again.GetProperty("picklistsSeeded").EnumerateArray());
     }
 
+    private static object WithAdministrator(string code, string email, params string[] roles) => new
+    {
+        name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago",
+        administrator = new { firstName = " Dana ", lastName = " Rivera ", email = $" {email} ", roles },
+    };
+
+    private static string Email() => $"first-{Guid.NewGuid():N}@api-tests.example";
+
+    private async Task<ApplicationUser?> AccountAsync(string email)
+    {
+        using var scope = host.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.AsNoTracking().SingleOrDefaultAsync(u => u.Email == email);
+    }
+
+    private async Task<bool> AgencyExistsAsync(string code)
+    {
+        using var scope = host.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Agencies.AsNoTracking().AnyAsync(a => a.Code == code);
+    }
+
+    [Fact]
+    public async Task The_first_administrator_is_made_with_a_temporary_password_shown_once_and_can_only_set_their_own()
+    {
+        // Roadmap 1.5 PR 9 (D14; CJIS IA-5 e, AC-2).
+        var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        using var jurisdictionAdmin = await host.SignedInAsync(creator);
+        var (code, email) = (Code(), Email());
+
+        var response = await jurisdictionAdmin.PostAsync("/api/v1/agencies", WithAdministrator(code, email));
+
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var setUp = await JsonAsync(response, HttpStatusCode.Created);
+        var agencyId = setUp.GetProperty("agencyId").GetGuid();
+        Assert.Equal(JsonValueKind.Null, setUp.GetProperty("administratorNotCreated").ValueKind);
+        var id = setUp.GetProperty("administrator").GetProperty("id").GetGuid();
+        var password = setUp.GetProperty("administrator").GetProperty("temporaryPassword").GetString()!;
+
+        var stored = (await AccountAsync(email))!;
+        Assert.Equal((id.ToString(), ApiTestHost.JurisdictionId, agencyId, "Dana", "Rivera", true),
+            (stored.Id, stored.JurisdictionId, stored.AgencyId, stored.FirstName, stored.LastName, stored.IsActive));
+        Assert.Equal(PasswordChangeReasons.Temporary, stored.PasswordChangeRequired);
+        using (var scope = host.Services.CreateScope())
+        {
+            var account = (await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(id))!;
+            Assert.Equal([RoleNames.Admin], account.Roles);
+            Assert.Equal([agencyId], account.Agencies);
+        }
+
+        // Audited as any create is: the account's own rows, and the setup's row naming it; the password is in none of them.
+        var rows = await host.AuditRowsOfAsync(creator.UserId);
+        var made = Assert.Single(rows, r => r.ActionType == AccountActions.AccountCreated);
+        Assert.Equal((AuditCategories.Account, AuditOutcomes.Succeeded), (made.Category, made.Outcome));
+        Assert.Single(rows, r => r.ActionType == AccountActions.RoleGranted);
+        var row = Assert.Single(rows, r => r.RequestName == "SetUpAgencyCommand");
+        Assert.Equal((AuditOutcomes.Succeeded, AuditSubjects.User, id, made.CorrelationId), (row.Outcome, row.RecordType, row.AggregateId, row.CorrelationId));
+        Assert.DoesNotContain(email, row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await host.AuditRowsContainingAsync(password));
+
+        // The password works once, to set one's own: nothing else opens with it.
+        using var newcomer = host.NewClient();
+        Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(
+            await newcomer.SignInAsync(new TestAccount(id, email, "Dana Rivera", null), password), HttpStatusCode.Forbidden)));
+        Assert.NotEqual(HttpStatusCode.OK, (await newcomer.GetAsync("/api/v1/users")).StatusCode);
+
+        // Whoever set the agency up administers its users, the first administrator among them.
+        Assert.Equal(email, (await JsonAsync(await jurisdictionAdmin.GetAsync($"/api/v1/users/{id}"))).GetProperty("email").GetString());
+    }
+
+    [Fact]
+    public async Task What_refuses_the_first_administrator_leaves_no_agency()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
+        var taken = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA);
+
+        async Task<JsonElement> RefusedAsync(string code, string email, params string[] roles)
+        {
+            var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/agencies", WithAdministrator(code, email, roles)), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.False(await AgencyExistsAsync(code));
+            return problem.GetProperty("errors");
+        }
+
+        Assert.Contains("already taken", (await RefusedAsync(Code(), taken.Email)).GetProperty("Administrator.Email")[0].GetString());
+        Assert.Contains("already taken", (await RefusedAsync(Code(), taken.Email.ToUpperInvariant())).GetProperty("Administrator.Email")[0].GetString());
+        Assert.Contains("valid e-mail address", (await RefusedAsync(Code(), "nobody")).GetProperty("Administrator.Email")[0].GetString());
+        Assert.Contains("needs the Admin role", (await RefusedAsync(Code(), Email(), RoleNames.Officer)).GetProperty("Administrator.Roles")[0].GetString());
+        Assert.Contains(RoleNames.Super, (await RefusedAsync(Code(), Email(), RoleNames.Admin, RoleNames.Super)).GetProperty("Administrator.Roles")[0].GetString());
+    }
+
     [Theory]
     [InlineData(RoleNames.Admin)]
     [InlineData(RoleNames.Supervisor)]
@@ -74,6 +172,7 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/agencies/setup-defaults")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/agencies", NewAgency(Code()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/agencies", WithAdministrator(Code(), Email()))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await client.PostAsync($"/api/v1/agencies/{ApiTestHost.AgencyA}/apply-defaults")).StatusCode);
     }
@@ -114,5 +213,49 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
         var response = await client.SendAsync(HttpMethod.Post, "/api/v1/agencies", NewAgency(Code()), withToken: false);
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+    }
+}
+
+/// <summary>Setup over a host whose audit writer can refuse the row that restricted access given needs first (D27).</summary>
+public sealed class AgencySetupAuditFailureTests(FailingRestrictedAccessAuditHost host) : IClassFixture<FailingRestrictedAccessAuditHost>
+{
+    [Fact]
+    public async Task An_administrator_who_cannot_be_made_once_the_agency_exists_leaves_a_working_agency_that_says_so()
+    {
+        // Roadmap 1.5 PR 9: a records clerk sees juvenile records and the creator does not, so the role is given only with its row.
+        var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        using var client = await host.SignedInAsync(creator);
+        var code = "F" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var email = $"first-{Guid.NewGuid():N}@api-tests.example";
+
+        host.FailWarnings = true;
+        JsonElement setUp;
+        try
+        {
+            setUp = await JsonAsync(await client.PostAsync("/api/v1/agencies", new
+            {
+                name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago",
+                administrator = new { firstName = "Dana", lastName = "Rivera", email, roles = new[] { RoleNames.Admin, RoleNames.Records } },
+            }), HttpStatusCode.Created);
+        }
+        finally
+        {
+            host.FailWarnings = false;
+        }
+
+        Assert.Equal(JsonValueKind.Null, setUp.GetProperty("administrator").ValueKind);
+        Assert.Equal(FirstAdministratorAccount.NotCreated, setUp.GetProperty("administratorNotCreated").GetString());
+        var agencyId = setUp.GetProperty("agencyId").GetGuid();
+        var rows = await host.AuditRowsOfAsync(creator.UserId);
+        var row = Assert.Single(rows, r => r.EventType == FirstAdministratorAccount.AuditEvent);
+        Assert.Equal((AuditCategories.Account, "Warning", agencyId, AuditSources.Api), (row.Category, row.Severity, row.AgencyId!.Value, row.Source));
+        Assert.NotEqual(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.DoesNotContain(email, row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Nothing is left of the account, so the Users page can add them, as the answer says.
+        await JsonAsync(await client.PostAsync("/api/v1/users", new
+        {
+            firstName = "Dana", lastName = "Rivera", email, primaryAgencyId = agencyId, roles = new[] { RoleNames.Admin }, agencyIds = Array.Empty<Guid>(),
+        }), HttpStatusCode.Created);
     }
 }

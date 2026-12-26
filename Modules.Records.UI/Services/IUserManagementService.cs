@@ -64,6 +64,13 @@ public interface IUserManagementService
     Task<UserDto?> GetManageableByIdAsync(string userId);
 
     /// <summary>
+    /// What Identity would refuse a new account for (its e-mail address, which is also its user name, taken or not a valid one),
+    /// without making it (roadmap 1.5 PR 9): a success when it would refuse nothing. <see cref="CreateAsync(string, string, string, Guid, Guid, IEnumerable{string}, IEnumerable{Guid})"/>
+    /// checks it again.
+    /// </summary>
+    Task<IdentityResult> GetNewAccountRefusalAsync(string firstName, string lastName, string email);
+
+    /// <summary>
     /// Creates an account with a temporary password the application generates (roadmap 1.5, D14; CJIS IA-5 e), returned once
     /// in <see cref="UserCreation.TemporaryPassword"/>: the user must set their own at the first sign-in, within 7 days.
     /// </summary>

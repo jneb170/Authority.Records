@@ -359,7 +359,7 @@ public sealed class UserRolesRequestTests
         // account is missing): its second check refuses, and the account is removed again.
         f.Users.Calls.Clear();
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var create = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant);
+        var create = new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant);
         await Assert.ThrowsAsync<DemoAccountRefusedException>(() => create.Handle(
             new CreateUserAccountCommand("Demo", "Account", "demo@agency.example", North, [RoleNames.Officer], []), default));
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
@@ -426,7 +426,7 @@ public sealed class UserRolesRequestTests
         var f = Fakes();
         var created = f.Users.CreatedId;
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var handler = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant);
+        var handler = new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant);
         var command = new CreateUserAccountCommand("Dana", "Rivera", "dana@agency.example", North, [RoleNames.InternalAffairs], []);
 
         // The warning row cannot be written: the account made is deleted again, and the refusal says nothing was made.
@@ -447,7 +447,7 @@ public sealed class UserRolesRequestTests
         f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToArray());
         f.Users.DeleteRefusals = [new UserAccountRefusal("ConcurrencyFailure", "Changed meanwhile.")];
         var left = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(command, default));
-        Assert.Equal(CreateUserAccountHandler.AccountLeftWithoutRoles, left.Message);
+        Assert.Equal(UserAccountOpening.AccountLeftWithoutRoles, left.Message);
         Assert.IsType<AuditUnavailableException>(left.InnerException);
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
         f.Users.DeleteRefusals = [];

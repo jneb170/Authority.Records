@@ -50,6 +50,9 @@ namespace Modules.Records.Application
             services.AddTransient<FieldContacts.FieldContactPresenter>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
+            // An account made and given its roles by those rules, for the Users page and an agency's setup (roadmap 1.5 PR 9).
+            services.AddTransient<Users.UserAccountOpening>();
+            services.AddTransient<Configurations.Setup.FirstAdministratorAccount>();
             // And those of the roles given in one agency for dates (roadmap 1.3R PR 5b), by the same rules.
             services.AddTransient<Roles.RoleAssignmentRequests>();
             services.AddTransient<Roles.Queries.GetUserRoleAssignments.UserRoleReading>();

@@ -26,6 +26,25 @@ public static class UserAccountInputRules
         Expression<Func<T, IReadOnlyList<string>>> roles,
         Expression<Func<T, IReadOnlyList<Guid>>> agencyIds)
     {
+        validator.AddPersonRules(firstName, lastName, email);
+        validator.RuleFor(primaryAgencyId)
+            .NotEqual(Guid.Empty).WithMessage("Choose the primary agency.");
+        validator.RuleFor(roles)
+            .Must(r => r is not null && r.Any(role => !string.IsNullOrWhiteSpace(role))).WithMessage("At least one role is required.");
+        validator.RuleFor(agencyIds)
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty)).WithMessage("An agency id is empty.");
+    }
+
+    /// <summary>
+    /// The fields that say whose account it is, the first administrator's in an agency's setup too (roadmap 1.5 PR 9), whose
+    /// home agency is the one being set up.
+    /// </summary>
+    public static void AddPersonRules<T>(
+        this AbstractValidator<T> validator,
+        Expression<Func<T, string>> firstName,
+        Expression<Func<T, string>> lastName,
+        Expression<Func<T, string>> email)
+    {
         validator.RuleFor(firstName)
             .Must(s => !string.IsNullOrWhiteSpace(s)).WithMessage("Enter the first name.")
             .Must(s => s is null || s.Trim().Length <= MaxNameLength).WithMessage($"The first name can be at most {MaxNameLength} characters.");
@@ -37,12 +56,6 @@ public static class UserAccountInputRules
             .Must(s => !string.IsNullOrWhiteSpace(s)).WithMessage("Enter the e-mail address.")
             .Must(s => s.Trim().Length <= MaxEmailLength).WithMessage($"The e-mail address can be at most {MaxEmailLength} characters.")
             .Must(s => LooksLikeEmail(s.Trim())).WithMessage("Enter a valid e-mail address.");
-        validator.RuleFor(primaryAgencyId)
-            .NotEqual(Guid.Empty).WithMessage("Choose the primary agency.");
-        validator.RuleFor(roles)
-            .Must(r => r is not null && r.Any(role => !string.IsNullOrWhiteSpace(role))).WithMessage("At least one role is required.");
-        validator.RuleFor(agencyIds)
-            .Must(ids => ids is null || ids.All(id => id != Guid.Empty)).WithMessage("An agency id is empty.");
     }
 
     /// <summary>One <c>@</c>, neither first nor last (FluentValidation's ASP.NET Core-compatible check), and no white space.</summary>

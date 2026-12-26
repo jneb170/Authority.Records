@@ -1,7 +1,9 @@
 // The guided setup of a new agency (roadmap 1.26, Documents/specs/1.26-agency-configuration.md, "Front end"): the
-// agency, then its time zone, clock and numbering with live previews, then a review of what setup stores and what the
-// agency still has to add. It sends the same request as the Set up an agency form on the classic Agencies page
-// (SetUpAgencyCommand, POST /api/v1/agencies), so the catalog's checks for the chosen state apply unchanged. Only a
+// agency, then its time zone, clock and numbering with live previews, then its first administrator (roadmap 1.5 PR 9,
+// AdministratorStep.tsx), then a review of what setup stores and what the agency still has to add. It sends the same request
+// as the Set up an agency form on the classic Agencies page (SetUpAgencyCommand, POST /api/v1/agencies), which names no
+// administrator, so the catalog's checks for the chosen state apply unchanged. The administrator's temporary password is in
+// this screen's state alone, and gone when it is left. Only a
 // jurisdiction admin holds jurisdiction.agency-setup (routes.tsx); the server still decides.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control, type FieldErrors } from 'react-hook-form';
@@ -17,10 +19,14 @@ import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFi
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { TemporaryPassword } from '../../components/TemporaryPassword';
 import { formatInstant } from '../../time/zonedTime';
 import { setUpAgency, setupDefaultsQuery, type SetUpResult, type SetupDefaults } from './api';
+import { AdministratorStep } from './AdministratorStep';
 import {
+  administratorRoleNames,
   fieldOf,
+  formId,
   initialValues,
   isKnownZone,
   numberFields,
@@ -31,15 +37,16 @@ import {
   setupSchema,
   stepOf,
   steps,
+  stillToAdd,
   toSetUpRequest,
   withoutTitle,
+  type AgencyFieldName,
   type SetupFieldName,
   type SetupValues,
 } from './setupForm';
 import { zoneLabel } from '../../time/zoneLabels';
 import styles from './agencies.module.css';
 
-const formId = 'agency-setup';
 const otherZone = '__other__';
 
 export function AgencySetupScreen() {
@@ -72,7 +79,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
   const [step, setStep] = useState(0);
   const current = steps[Math.min(step, steps.length - 1)] ?? steps[0];
-  const [result, setResult] = useState<SetUpResult>();
+  const [result, setResult] = useState<{ agency: SetUpResult; administrator: string }>();
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
@@ -130,7 +137,10 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
         setSaveError(undefined);
         setUnplaced([]);
         try {
-          setResult(await setUpAgency(toSetUpRequest(values)));
+          setResult({
+            agency: await setUpAgency(toSetUpRequest(values)),
+            administrator: `${values.firstName.trim()} ${values.lastName.trim()}`,
+          });
         } catch (e) {
           const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => fieldFor(serverFieldKey(n)));
           if (!handled) {
@@ -163,7 +173,8 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
   if (result)
     return (
       <SetupDone
-        result={result}
+        result={result.agency}
+        administrator={result.administrator}
         defaults={defaults}
         onAnother={() => {
           reset(blank);
@@ -235,6 +246,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
         {current.id === 'agency' && <AgencyStep defaults={defaults} control={control} labels={labels} />}
         {current.id === 'time' && <TimeStep defaults={defaults} control={control} labels={labels} />}
+        {current.id === 'administrator' && <AdministratorStep defaults={defaults} form={form} labels={labels} />}
         {current.id === 'review' && (
           <ReviewStep defaults={defaults} values={form.getValues()} labels={labels} onChange={goTo} />
         )}
@@ -291,7 +303,7 @@ function FormSelect({
   help,
   isRequired,
 }: {
-  name: SetupFieldName;
+  name: AgencyFieldName;
   control: Control<SetupValues>;
   label: string;
   options: { id: string; label: string }[];
@@ -473,15 +485,15 @@ function ReviewStep({
   labels: Record<SetupFieldName, string>;
   onChange: (step: number) => void;
 }) {
-  const choice = (name: SetupFieldName) => {
+  const choice = (name: AgencyFieldName) => {
     const value = values[name];
     const allowed = fieldOf(defaults, name)?.allowedValues.find((c) => c.code === value);
     if (name === 'timeZoneId') return zoneLabel(value);
     if (name === 'state' && allowed) return `${allowed.label} (${allowed.code})`;
     return allowed?.label ?? value;
   };
-  const isDefault = (name: SetupFieldName) => fieldOf(defaults, name)?.defaultValue === values[name];
-  const rows: { name: SetupFieldName; mono?: boolean }[] = [
+  const isDefault = (name: AgencyFieldName) => fieldOf(defaults, name)?.defaultValue === values[name];
+  const rows: { name: AgencyFieldName; mono?: boolean }[] = [
     { name: 'name' },
     { name: 'code', mono: true },
     { name: 'state' },
@@ -510,6 +522,24 @@ function ReviewStep({
             </dd>
           </div>
         ))}
+        <div className={styles.reviewRow}>
+          <dt>First administrator</dt>
+          <dd>
+            {values.addAdministrator ? (
+              <>
+                {values.firstName.trim()} {values.lastName.trim()}, {values.email.trim()}
+                <span className={styles.muted}> ({administratorRoleNames(defaults, values.roles)})</span>
+              </>
+            ) : (
+              'Not now: add them on the Users page'
+            )}
+          </dd>
+          <dd>
+            <Button variant="quiet" onPress={() => onChange(stepOf('addAdministrator'))}>
+              Change<span className="sr-only"> First administrator</span>
+            </Button>
+          </dd>
+        </div>
       </dl>
       <FromRegion defaults={defaults} heading="h3" />
       <section aria-labelledby={`${formId}-applies`} className={styles.group}>
@@ -518,12 +548,15 @@ function ReviewStep({
           {defaults.applies.map((line) => (
             <li key={line}>{line}</li>
           ))}
+          {values.addAdministrator && (
+            <li>The first administrator’s account. Its temporary password is shown once, on the next page.</li>
+          )}
         </ul>
       </section>
       <section aria-labelledby={`${formId}-still`} className={styles.group}>
         <h3 id={`${formId}-still`}>What the agency adds itself</h3>
         <ul>
-          {defaults.stillToAdd.map((line) => (
+          {stillToAdd(defaults, values.addAdministrator).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -551,10 +584,13 @@ function FromRegion({ defaults, heading: Heading }: { defaults: SetupDefaults; h
 
 function SetupDone({
   result,
+  administrator,
   defaults,
   onAnother,
 }: {
   result: SetUpResult;
+  /** The first administrator's name, as typed. */
+  administrator: string;
   defaults: SetupDefaults;
   onAnother: () => void;
 }) {
@@ -573,12 +609,24 @@ function SetupDone({
       <PageHeader
         eyebrow="Administration"
         title={`${result.name} (${result.code}) is set up`}
-        meta="It is active and ready for its first administrator. You are a member of it, so you can add them."
+        meta={
+          result.administrator
+            ? 'It is active, and its first administrator can sign in.'
+            : 'It is active and ready for its first administrator. You are a member of it, so you can add them.'
+        }
       />
       <div className={styles.done}>
         <StatusMessage kind="success">
           {result.name} is set up. Its settings page shows every setting and where its value comes from.
         </StatusMessage>
+        {result.administrator && (
+          <TemporaryPassword password={result.administrator.temporaryPassword} forName={administrator} />
+        )}
+        {result.administratorNotCreated && (
+          <StatusMessage kind="warning" title="No account for the first administrator">
+            {result.administratorNotCreated}
+          </StatusMessage>
+        )}
         <section aria-labelledby="setup-stored" className={styles.group}>
           <h2 id="setup-stored">What setup stored</h2>
           <ul>
@@ -598,14 +646,14 @@ function SetupDone({
         <section aria-labelledby="setup-next" className={styles.group}>
           <h2 id="setup-next">What to add next</h2>
           <ul>
-            {defaults.stillToAdd.map((line) => (
+            {stillToAdd(defaults, Boolean(result.administrator)).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
         </section>
         <div className={styles.actions}>
           <Link to="/admin/users" className={styles.primaryLink}>
-            Add the first administrator on the Users page
+            {result.administrator ? 'Go to the Users page' : 'Add the first administrator on the Users page'}
           </Link>
           <a href="/admin/agencies">Go to Agencies</a>
           <Button variant="secondary" onPress={onAnother}>

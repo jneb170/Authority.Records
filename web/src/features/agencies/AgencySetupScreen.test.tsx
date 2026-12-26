@@ -69,7 +69,13 @@ const defaults: SetupDefaults = {
   ],
   fromRegion: [],
   applies: ['The state and time zone, and any clock or number format you chose that is not the default.'],
-  stillToAdd: ["The agency's first administrator: add them on the Users page."],
+  stillToAdd: ["The agency's first administrator: add them on the Users page.", 'Its rosters and beats.'],
+  administratorStillToAdd: "The agency's first administrator: add them on the Users page.",
+  administratorRoles: [
+    { name: 'Admin', displayName: 'Administrator' },
+    { name: 'CommandStaff', displayName: 'Command Staff' },
+    { name: 'RecordsClerk', displayName: 'Records Clerk' },
+  ],
 };
 
 vi.mock('@tanstack/react-router', () => ({
@@ -110,8 +116,44 @@ async function fillAgency(u: ReturnType<typeof userEvent.setup>) {
   await u.type(await screen.findByRole('textbox', { name: /Agency name/ }), 'North Plano PD');
   await u.type(textbox(/Agency code/), 'npd');
   await u.click(screen.getByRole('button', { name: 'Next' }));
-  await screen.findByRole('heading', { name: 'Step 2 of 3: Time and numbering' });
+  await screen.findByRole('heading', { name: 'Step 2 of 4: Time and numbering' });
 }
+
+const next = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Next' }));
+
+/** From the time step to the first administrator's. */
+async function toAdministrator(u: ReturnType<typeof userEvent.setup>) {
+  await fillAgency(u);
+  await next(u);
+  await screen.findByRole('heading', { name: 'Step 3 of 4: First administrator' });
+}
+
+/** From the first step to the review, leaving the first administrator for later. */
+async function toReviewWithout(u: ReturnType<typeof userEvent.setup>) {
+  await toAdministrator(u);
+  await u.click(screen.getByRole('checkbox', { name: 'Create their account now' }));
+  await next(u);
+  await screen.findByRole('heading', { name: 'Step 4 of 4: Review and set up' });
+}
+
+/** From the first step to the review, with the first administrator entered. */
+async function toReviewWith(u: ReturnType<typeof userEvent.setup>) {
+  await toAdministrator(u);
+  await u.type(textbox(/First name/), 'Dana');
+  await u.type(textbox(/Last name/), 'Reyes');
+  await u.type(textbox(/E-mail address/), 'dana@example.gov');
+  await next(u);
+  await screen.findByRole('heading', { name: 'Step 4 of 4: Review and set up' });
+}
+
+/** What the server answers, with the first administrator's account or what became of it. */
+const agencySetUp = (administrator: object = { administrator: null, administratorNotCreated: null }) => ({
+  agencyId: '11111111-1111-4111-8111-111111111111',
+  name: 'North Plano PD',
+  code: 'NPD',
+  defaults: { agencyId: '11111111-1111-4111-8111-111111111111', settingsWritten: [], picklistsSeeded: [] },
+  ...administrator,
+});
 
 beforeEach(() => {
   setUpAgency.mockReset();
@@ -121,7 +163,7 @@ beforeEach(() => {
 describe('the agency setup wizard', () => {
   it('starts on the agency step with the jurisdiction state, and passes axe', async () => {
     const { container } = show();
-    expect(await screen.findByRole('heading', { name: 'Step 1 of 3: Agency' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Step 1 of 4: Agency' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Setup steps' })).toBeInTheDocument();
     expect(screen.getByText('Agency', { selector: '[aria-current="step"]' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /State/ })).toHaveTextContent('Texas (TX)');
@@ -138,7 +180,7 @@ describe('the agency setup wizard', () => {
     expect(
       within(summary).getByText(/Agency code: The agency code holds letters, digits and hyphens only/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Step 1 of 3: Agency' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Step 1 of 4: Agency' })).toBeInTheDocument();
     await waitFor(() => expect(summary).toHaveFocus());
   });
 
@@ -146,7 +188,7 @@ describe('the agency setup wizard', () => {
     const u = userEvent.setup();
     show();
     await fillAgency(u);
-    expect(screen.getByRole('heading', { name: 'Step 2 of 3: Time and numbering' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Step 2 of 4: Time and numbering' })).toHaveFocus();
     expect(screen.getByText(/Now in this zone: .* (CST|CDT)/)).toBeInTheDocument();
 
     const incident = textbox(/Incident number format/);
@@ -208,9 +250,7 @@ describe('the agency setup wizard', () => {
         .map((item) => item.textContent);
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
-    await u.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Step 3 of 3: Review and set up' });
+    await toReviewWithout(u);
     expect(listed()).toEqual(expected);
 
     await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
@@ -234,9 +274,9 @@ describe('the agency setup wizard', () => {
     });
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
-    await u.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeInTheDocument();
+    await toReviewWithout(u);
+    expect(screen.getByText('Not now: add them on the Users page')).toBeInTheDocument();
+    expect(screen.getByText(defaults.administratorStillToAdd)).toBeInTheDocument();
     expect(screen.getByText('NPD')).toBeInTheDocument();
     expect(screen.getByText('Central (America/Chicago)')).toBeInTheDocument();
     expect(screen.getByText('What the agency adds itself')).toBeInTheDocument();
@@ -278,10 +318,9 @@ describe('the agency setup wizard', () => {
     );
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
-    await u.click(screen.getByRole('button', { name: 'Next' }));
-    await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
-    expect(await screen.findByRole('heading', { name: 'Step 1 of 3: Agency' })).toBeInTheDocument();
+    await toReviewWithout(u);
+    await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+    expect(await screen.findByRole('heading', { name: 'Step 1 of 4: Agency' })).toBeInTheDocument();
     expect(textbox(/Agency code/)).toHaveAccessibleDescription(/Another agency in your jurisdiction uses the code NPD/);
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Agency code: Another agency in your jurisdiction uses the code NPD.',
@@ -301,10 +340,9 @@ describe('the agency setup wizard', () => {
     );
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
-    await u.click(screen.getByRole('button', { name: 'Next' }));
-    await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
-    expect(await screen.findByRole('heading', { name: 'Step 2 of 3: Time and numbering' })).toBeInTheDocument();
+    await toReviewWithout(u);
+    await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+    expect(await screen.findByRole('heading', { name: 'Step 2 of 4: Time and numbering' })).toBeInTheDocument();
     const summary = screen.getByRole('alert');
     expect(summary).toHaveTextContent('Time zone: It must be an IANA time zone, for example America/Chicago.');
     expect(summary).not.toHaveTextContent('Time zone: Time zone');
@@ -314,9 +352,10 @@ describe('the agency setup wizard', () => {
   it('does not set the agency up from a double click on Next', async () => {
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
+    await toAdministrator(u);
+    await u.click(screen.getByRole('checkbox', { name: 'Create their account now' }));
     await u.dblClick(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Step 4 of 4: Review and set up' })).toBeInTheDocument();
     expect(setUpAgency).not.toHaveBeenCalled();
   });
 
@@ -329,11 +368,124 @@ describe('the agency setup wizard', () => {
     });
     const u = userEvent.setup();
     show();
-    await fillAgency(u);
-    await u.click(screen.getByRole('button', { name: 'Next' }));
-    await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
+    await toReviewWithout(u);
+    await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
     await u.click(await screen.findByRole('button', { name: 'Set up another agency' }));
     expect(await screen.findByRole('heading', { name: 'Set up an agency', level: 1 })).toHaveFocus();
     expect(textbox(/Agency name/)).toHaveValue('');
+  });
+
+  describe('the first administrator', () => {
+    it('asks for their name and e-mail address, says which role they get, and passes axe', async () => {
+      const u = userEvent.setup();
+      const { container } = show();
+      await toAdministrator(u);
+      expect(screen.getByRole('checkbox', { name: 'Create their account now' })).toBeChecked();
+      expect(within(screen.getByRole('group', { name: 'Roles' })).getByText('Administrator')).toBeInTheDocument();
+      expect((await axe(container)).violations).toEqual([]);
+
+      await next(u);
+      const summary = await screen.findByRole('alert');
+      expect(summary).toHaveTextContent('First name: Enter the first name.');
+      expect(summary).toHaveTextContent('Last name: Enter the last name.');
+      expect(summary).toHaveTextContent('E-mail address: Enter the e-mail address.');
+
+      // Leaving them for later asks nothing more about them.
+      await u.click(screen.getByRole('checkbox', { name: 'Create their account now' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      await next(u);
+      expect(await screen.findByRole('heading', { name: 'Step 4 of 4: Review and set up' })).toBeInTheDocument();
+    });
+
+    it('reviews them, makes their account with the agency, and shows the temporary password once', async () => {
+      setUpAgency.mockResolvedValue(
+        agencySetUp({
+          administrator: { userId: 'u1', temporaryPassword: 'Kestrel-49-Harbor' },
+          administratorNotCreated: null,
+        }),
+      );
+      const u = userEvent.setup();
+      const { container } = show();
+      await toAdministrator(u);
+      await u.type(textbox(/First name/), 'Dana');
+      await u.type(textbox(/Last name/), 'Reyes ');
+      await u.type(textbox(/E-mail address/), 'dana@example.gov');
+      await u.click(screen.getByText('Give other roles too'));
+      expect(screen.queryByRole('checkbox', { name: 'Administrator' })).not.toBeInTheDocument();
+      await u.click(screen.getByRole('checkbox', { name: 'Command Staff' }));
+      await u.click(screen.getByRole('checkbox', { name: 'Records Clerk' }));
+      await u.click(screen.getByRole('checkbox', { name: 'Command Staff' }));
+      await next(u);
+
+      await screen.findByRole('heading', { name: 'Step 4 of 4: Review and set up' });
+      expect(screen.getByText('Dana Reyes, dana@example.gov')).toHaveTextContent('(Administrator, Records Clerk)');
+      expect(screen.getByText(/The first administrator’s account/)).toBeInTheDocument();
+      expect(screen.queryByText(defaults.administratorStillToAdd)).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: /^Change\s*First administrator$/ }));
+      expect(textbox(/First name/)).toHaveValue('Dana');
+      await next(u);
+
+      await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
+      expect(await screen.findByRole('heading', { name: 'North Plano PD (NPD) is set up', level: 1 })).toHaveFocus();
+      expect(setUpAgency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          administrator: {
+            firstName: 'Dana',
+            lastName: 'Reyes',
+            email: 'dana@example.gov',
+            roles: ['Admin', 'RecordsClerk'],
+          },
+        }),
+      );
+      const password = screen.getByRole('region', { name: 'Temporary password for Dana Reyes' });
+      expect(password).toHaveTextContent('Kestrel-49-Harbor');
+      expect(password).toHaveTextContent('The user must change it at first sign-in, within 7 days.');
+      expect(within(password).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+      expect(screen.queryByText(defaults.administratorStillToAdd)).not.toBeInTheDocument();
+      expect(screen.getByText('Its rosters and beats.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to the Users page' })).toHaveAttribute('href', '/app/admin/users');
+      expect((await axe(container)).violations).toEqual([]);
+
+      // Another agency starts with nobody in it, and the password is gone.
+      await u.click(screen.getByRole('button', { name: 'Set up another agency' }));
+      expect(screen.queryByText('Kestrel-49-Harbor')).not.toBeInTheDocument();
+      await toAdministrator(u);
+      expect(textbox(/First name/)).toHaveValue('');
+      expect(textbox(/E-mail address/)).toHaveValue('');
+      expect(screen.getByRole('checkbox', { name: 'Records Clerk', hidden: true })).not.toBeChecked();
+    });
+
+    it('says when the agency is set up and the account was not made', async () => {
+      const notCreated = 'The account could not be made. Add them on the Users page.';
+      setUpAgency.mockResolvedValue(agencySetUp({ administrator: null, administratorNotCreated: notCreated }));
+      const u = userEvent.setup();
+      show();
+      await toReviewWith(u);
+      await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+      expect(await screen.findByRole('heading', { name: 'North Plano PD (NPD) is set up', level: 1 })).toHaveFocus();
+      expect(screen.getByText(notCreated)).toBeInTheDocument();
+      expect(screen.queryByText(/Temporary password/)).not.toBeInTheDocument();
+      expect(screen.getByText(defaults.administratorStillToAdd)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Add the first administrator on the Users page' })).toBeInTheDocument();
+    });
+
+    it("puts the server's refusal of the account on its field", async () => {
+      setUpAgency.mockRejectedValue(
+        new ApiProblem(400, {
+          status: 400,
+          code: 'validation',
+          title: 'Validation failed',
+          errors: { 'Administrator.Email': ['Another account uses that e-mail address.'] },
+        }),
+      );
+      const u = userEvent.setup();
+      show();
+      await toReviewWith(u);
+      await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+      expect(await screen.findByRole('heading', { name: 'Step 3 of 4: First administrator' })).toBeInTheDocument();
+      expect(textbox(/E-mail address/)).toHaveAccessibleDescription(/Another account uses that e-mail address/);
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+    });
   });
 });

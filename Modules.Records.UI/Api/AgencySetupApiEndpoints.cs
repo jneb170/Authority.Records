@@ -6,7 +6,8 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Setting up a new agency from the defaults (roadmap 1.26), the same requests as the Agencies page. Held by a
 /// jurisdiction admin (<c>jurisdiction.agency-setup</c>): the Admin of no agency, made on the Super pages. An agency's own
-/// Admin does not hold it. The jurisdiction is the caller's; an agency of another is not found.
+/// Admin does not hold it. The jurisdiction is the caller's; an agency of another is not found. The page's form makes no first
+/// administrator (roadmap 1.5 PR 9): only the wizard and this route's <c>administrator</c> do.
 /// </summary>
 public static class AgencySetupApiEndpoints
 {
@@ -19,7 +20,9 @@ public static class AgencySetupApiEndpoints
             .WithDescription("fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time "
                 + "zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists "
                 + "what the new agency has from its region without storing anything, and what the region locked. applies says "
-                + "what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).");
+                + "what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges). "
+                + "administratorStillToAdd is the line of stillToAdd about the first administrator, which POST /agencies can make "
+                + "instead, and administratorRoles the roles they can be given.");
 
         agencies.MapPost("/", SetUpAsync)
             .Produces<AgencySetUpResult>(StatusCodes.Status201Created)
@@ -27,7 +30,13 @@ public static class AgencySetupApiEndpoints
             .WithDescription("Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's "
                 + "key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any "
                 + "chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates "
-                + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.");
+                + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency. "
+                + "administrator, which may be left out, makes the agency's first administrator as POST /users would: a home "
+                + "agency of the new one, the Admin role and any other given (never one whose permissions the caller does not hold: 403), and a temporary password "
+                + "the application generates, in this answer only (administrator.temporaryPassword), which they must replace at their first "
+                + "sign-in, within 7 days. What refuses them is a 400 under administrator.email or another field of theirs, or a 403, and then no agency "
+                + "is made either. If the account fails after that, the agency stands, administrator is null and "
+                + "administratorNotCreated says so: add them with POST /users.");
 
         agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)
             .Produces<AgencyDefaultsResult>()

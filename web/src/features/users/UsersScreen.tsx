@@ -21,6 +21,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { TemporaryPassword, temporaryPasswordDays, temporaryPasswordTitleId } from '../../components/TemporaryPassword';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
   deleteUser,
@@ -37,9 +38,6 @@ import { UserDialog, type UserDialogMode, type UserSaved } from './UserDialog';
 import { isNoAgency } from './userForm';
 import type { UsersListParams } from './usersSearch';
 import styles from './users.module.css';
-
-/** TemporaryPasswords.Lifetime (roadmap 1.5, D14): the user sets their own password within this many days. */
-export const temporaryPasswordDays = 7;
 
 type Asking = { kind: 'password'; user: ManagedUser } | { kind: 'two-step'; user: ManagedUser };
 
@@ -77,7 +75,7 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
 
   const showPassword = (password: string, forName: string) => {
     setShown({ password, forName });
-    focusAfterDialog(() => document.getElementById('users-temporary-password-title'));
+    focusAfterDialog(() => document.getElementById(temporaryPasswordTitleId));
   };
 
   const saved = async (s: UserSaved) => {
@@ -161,13 +159,16 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
         <ProblemMessage error={failure.error} action={failure.action} onDismiss={() => setFailure(undefined)} />
       )}
       {shown && (
-        <TemporaryPassword
-          shown={shown}
-          onDone={() => {
-            setShown(undefined);
-            focusAfterDialog(() => document.querySelector<HTMLElement>('h1'));
-          }}
-        />
+        <div className={styles.password}>
+          <TemporaryPassword
+            password={shown.password}
+            forName={shown.forName}
+            onDone={() => {
+              setShown(undefined);
+              focusAfterDialog(() => document.querySelector<HTMLElement>('h1'));
+            }}
+          />
+        </div>
       )}
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage users.</p>
@@ -373,42 +374,5 @@ function Email({ address }: { address: string }) {
       <wbr />
       {address.slice(at)}
     </span>
-  );
-}
-
-/** The temporary password, shown this once (D14; CJIS IA-5 e): Copy, then Done forgets it. */
-function TemporaryPassword({ shown, onDone }: { shown: Shown; onDone: () => void }) {
-  const [copied, setCopied] = useState<string>();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(shown.password);
-      setCopied('Copied.');
-    } catch {
-      setCopied('This browser did not allow copying. Select the password and copy it.');
-    }
-  };
-  return (
-    <section className={styles.password} aria-labelledby="users-temporary-password-title">
-      <h2 id="users-temporary-password-title" tabIndex={-1} className={styles.passwordTitle}>
-        Temporary password for {shown.forName}
-      </h2>
-      <p>Give this password to the user in person. It is shown only now.</p>
-      <div className={styles.passwordRow}>
-        {/* A code element cannot be named (ARIA 1.2): the group around it carries the name. */}
-        <span role="group" aria-label="Temporary password">
-          <code className={styles.passwordValue}>{shown.password}</code>
-        </span>
-        <Button onPress={() => void copy()}>Copy</Button>
-        <span role="status" className={styles.muted}>
-          {copied}
-        </span>
-      </div>
-      <p>
-        <strong>The user must change it at first sign-in, within {temporaryPasswordDays} days.</strong>
-      </p>
-      <Button variant="primary" onPress={onDone}>
-        Done
-      </Button>
-    </section>
   );
 }
