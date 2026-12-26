@@ -72,16 +72,29 @@ public sealed class LocalOutputBuffer : IOutputBuffer
     {
         private readonly string _path = path;
 
+        // Its room is given back even when the last write fails: the file is gone either way.
         protected override void Dispose(bool disposing)
         {
-            base.Dispose(disposing);
-            closed(_path);
+            try
+            {
+                base.Dispose(disposing);
+            }
+            finally
+            {
+                closed(_path);
+            }
         }
 
         public override async ValueTask DisposeAsync()
         {
-            await base.DisposeAsync();
-            closed(_path);
+            try
+            {
+                await base.DisposeAsync();
+            }
+            finally
+            {
+                closed(_path);
+            }
         }
     }
 }

@@ -300,7 +300,7 @@ public static class FilingPacketBuilder
         {
             var officer = UserName(disclosure.CertifiedByUserId);
             var text = disclosure.IsSupplemental
-                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were discovered or acquired by {agencyName} after filing {filing.Number} of case {incident.IncidentNum}, and are being disclosed to the {office}."
+                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
                 : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing.";
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }

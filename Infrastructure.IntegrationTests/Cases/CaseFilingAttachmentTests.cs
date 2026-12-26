@@ -253,11 +253,36 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         Assert.Equal([Row(renamed, "Garage door"), Row(added)], second.Manifest);
         Assert.Equal(2, second.Files.Count);
 
+        // The agency held one of them when it filed, so the officer does not certify that it was acquired since.
+        Assert.Contains("were discovered, acquired or changed by Agency after filing 1 of case ", second.Packet.Statement!.Text);
+        Assert.Contains(", or were not in an earlier disclosure, and are being disclosed to the District Attorney.", second.Packet.Statement.Text);
+
         // The first disclosure is what it was: the packet keeps the title the file was sent under.
         var first = await DownloadAsync(filingId);
         Assert.Equal([Row(kept), Row(renamed)], first.Manifest);
         Assert.Equal([2, 2], Assert.Single((await FilingsAsync(s)).Filings).Disclosures.Select(d => d.FileCount));
         Assert.Empty(Assert.Single((await FilingsAsync(s)).Filings).Undisclosed);
+    }
+
+    [Fact]
+    public async Task A_supplement_certifies_that_its_files_came_after_the_filing_only_when_they_did()
+    {
+        var s = await CaseAsync();
+        await AddAsync(AttachmentOwnerTypes.Incident, s.IncidentId, "Front door");
+        var filingId = await FileAsync(s);
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Lab report", 5_000);
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+        var acquired = (await Send(new ExportFilingPacketCommand(filingId, 2))).Statement!.Text;
+        Assert.Contains("listed in this supplemental disclosure were discovered or acquired by Agency after filing 1 of case ", acquired);
+        Assert.DoesNotContain("earlier disclosure", acquired);
+
+        // A case filed before files were disclosed: the agency held the photo then, and no disclosure had it.
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM CaseFilingDisclosedItems WHERE ItemType = 'Attachment' AND DisclosureNumber = 1");
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+        var third = await Send(new ExportFilingPacketCommand(filingId, 3));
+        Assert.Equal(["New", "Sent with disclosure 2"], third.Attachments!.Select(a => a.Status));
+        Assert.Contains(", or were not in an earlier disclosure, and are being disclosed to the District Attorney.", third.Statement!.Text);
     }
 
     [Fact]
@@ -387,6 +412,7 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
             zip.Manifest.Select(r => r[^1]));
         Assert.Equal(["No longer held", "Canvass notes"], zip.Packet.Attachments!.Select(a => a.Title));
         Assert.DoesNotContain("heron man", zip.Packet.Serialize());
+        Assert.Contains("2 files are listed and not in this download: manifest.csv says why.", zip.Packet.Notices);
         // Nobody is told that a holder could get it: nothing is withheld from this reader.
         Assert.DoesNotContain(zip.Packet.Notices, n => n.Contains("withheld from this copy", StringComparison.Ordinal));
     }
@@ -456,6 +482,38 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
             Assert.Equal(0, await after.CaseFilingExports.CountAsync());
         // Asked again, it holds what is theirs now.
         Assert.Equal(what == "a pseudonym recorded" ? [] : ["INC-A1.jpg"], (await DownloadAsync(filingId)).Files.Keys);
+    }
+
+    [Fact]
+    public async Task A_file_the_packet_only_lists_is_decided_again_too_before_the_ZIP_is_handed_over()
+    {
+        var s = await CaseAsync();
+        var first = await AddAsync(AttachmentOwnerTypes.Incident, s.IncidentId, "Pseudovictim by the heron pond");
+        var filingId = await FileAsync(s);
+        var second = await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+        await PseudonymAsync(s);
+        foreach (var id in new[] { first.Id, second.Id })
+        {
+            var open = await Send(new GetAttachmentQuery(id));
+            await Send(new ClearAttachmentOfProtectedNamesCommand(id, open.PseudonymsRecordedUpToUtc!.Value, open.Version));
+        }
+        _store.BeforeOpen = async _ => // the packet is made by now, and lists the file disclosure 1 sent by its title
+        {
+            _store.BeforeOpen = null;
+            ActWith(Holder);
+            await RetitleAsync(first.Id, "Front door");
+            ActWith(NonHolder);
+        };
+        ActWith(NonHolder);
+
+        Assert.Equal("The files changed while they were being put together. Download them again.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ExportFilingPacketBundleCommand(filingId, 2)))).Message);
+
+        Assert.All(_buffer.Created, b => Assert.False(b.CanRead));
+        var again = await DownloadAsync(filingId, 2);
+        Assert.Equal(["CASE-A1.jpg"], again.Files.Keys);
+        Assert.DoesNotContain("heron pond", again.Packet.Serialize());
     }
 
     [Fact]

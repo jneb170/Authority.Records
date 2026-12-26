@@ -94,13 +94,14 @@ public sealed class ExportFilingPacketBundleHandler(
         if (!currentUser.HasPermission(Permissions.RecordsRead))
             throw new UnauthorizedAccessException("You don't have permission to open the files on this case. Ask someone who has to download them.");
 
-        var (packet, sent, leftOut) = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
+        var (packet, listed, leftOut) = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
+        var sent = listed.Where(f => f.Row.IsSent).ToList();
         if (sent.Count == 0)
             throw new InvalidOperationException("That disclosure sent no files. Print its packet instead.");
 
         var included = sent.Where(f => !leftOut.ContainsKey(f.Row.Id)).ToList();
-        // The packet says of itself which files are withheld from its reader; the rest of what the ZIP lacks, here.
-        if (sent.Count(f => !f.Withheld && leftOut.ContainsKey(f.Row.Id)) is > 0 and var missing)
+        // The packet says of itself which files may name a protected victim; the rest of what the ZIP lacks, here.
+        if (sent.Count(f => f is not { File: not null, Withheld: true } && leftOut.ContainsKey(f.Row.Id)) is > 0 and var missing)
             packet = packet with
             {
                 Notices = [.. packet.Notices, $"{(missing == 1 ? "1 file is" : $"{missing} files are")} listed and not in this download: {ManifestName} says why."],
@@ -133,9 +134,10 @@ public sealed class ExportFilingPacketBundleHandler(
             }
             output.Position = 0;
 
+            // Every file the packet lists, not only those in the ZIP: its PDF, made before the copying, names them all.
             var now = await DecideAsync(caseRecord, filing, request.DisclosureNumber, cancellationToken);
-            if (!sent.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
-                    .SequenceEqual(now.Sent.Select(f => (f.Row, now.LeftOut.GetValueOrDefault(f.Row.Id)))))
+            if (!listed.Select(f => (f.Row, leftOut.GetValueOrDefault(f.Row.Id)))
+                    .SequenceEqual(now.Listed.Select(f => (f.Row, now.LeftOut.GetValueOrDefault(f.Row.Id)))))
                 throw ChangedMeanwhile();
 
             // Logged once there is something to hand over: a ZIP refused for a file that fails its check went to nobody.
@@ -157,15 +159,14 @@ public sealed class ExportFilingPacketBundleHandler(
     private static InvalidOperationException ChangedMeanwhile() =>
         new("The files changed while they were being put together. Download them again.");
 
-    /// <summary>The packet as its reader may have it now, the files its disclosure sent, and why each that is left out is.</summary>
-    private async Task<(FilingPacket Packet, IReadOnlyList<FilingPacketFile> Sent, IReadOnlyDictionary<Guid, string> LeftOut)> DecideAsync(
+    /// <summary>The packet as its reader may have it now, every file it lists, and why each its disclosure sent that is left out is.</summary>
+    private async Task<(FilingPacket Packet, IReadOnlyList<FilingPacketFile> Listed, IReadOnlyDictionary<Guid, string> LeftOut)> DecideAsync(
         Case caseRecord, CaseFiling filing, int disclosureNumber, CancellationToken cancellationToken)
     {
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Exporting the filing packet", cancellationToken);
         var stored = await FilingPacketExports.StoredAsync(db, filing, disclosureNumber, cancellationToken);
         var (packet, listed) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, stored, cancellationToken);
-        var sent = listed.Where(f => f.Row.IsSent).ToList();
-        return (packet, sent, await LeftOutAsync(caseRecord, sent, cancellationToken));
+        return (packet, listed, await LeftOutAsync(caseRecord, listed.Where(f => f.Row.IsSent), cancellationToken));
     }
 
     /// <summary>
@@ -173,7 +174,7 @@ public sealed class ExportFilingPacketBundleHandler(
     /// why, by the attachment's id.
     /// </summary>
     private async Task<IReadOnlyDictionary<Guid, string>> LeftOutAsync(
-        Case caseRecord, IReadOnlyList<FilingPacketFile> sent, CancellationToken cancellationToken)
+        Case caseRecord, IEnumerable<FilingPacketFile> sent, CancellationToken cancellationToken)
     {
         var seesIncident = await AgencyRecordAccess.CanAccessOwnerAsync(
             db, AttachmentOwnerTypes.Incident, caseRecord.IncidentId, cancellationToken);
