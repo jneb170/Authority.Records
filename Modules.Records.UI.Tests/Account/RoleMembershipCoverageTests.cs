@@ -58,6 +58,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Modules.Records.Application/Roles/Queries/GetAgencyRoles/GetAgencyRolesHandler.cs"] = "Lists the agency's roles, default and own, retired ones too.",
         ["Modules.Records.Application/Reports/ReportSettings.cs"] = "Writes a setting's roles in the usual order.",
         ["Modules.Records.Application/Configurations/Settings/SettingsCatalog.cs"] = "The default roles as a setting's choices.",
+        ["Modules.Records.Application/Configurations/Setup/GetAgencySetupDefaultsQuery.cs"] = "The roles setup offers for an agency that does not exist yet, so has none stored.",
         ["Modules.Records.Application/Configurations/ByRole/GetRoleSettingsQuery.cs"] = "Lists the agency's roles, default and own, retired ones too.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Sections.cs"] = "Finds the default role a file names.",
         ["Shared.Infrastructure/Identity/UserRoleStore.cs"] = "The order an account's stored roles are listed in.",

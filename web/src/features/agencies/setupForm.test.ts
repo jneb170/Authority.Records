@@ -1,4 +1,15 @@
-import { numberFormatProblem, previewNumber, serverFieldFor, stepOf, toSetUpRequest, withoutTitle } from './setupForm';
+import {
+  administratorRoleNames,
+  numberFormatProblem,
+  previewNumber,
+  serverFieldFor,
+  setupSchema,
+  stepOf,
+  stillToAdd,
+  toSetUpRequest,
+  withoutTitle,
+  type SetupValues,
+} from './setupForm';
 import type { SetupDefaults } from './api';
 
 const defaults = {
@@ -8,8 +19,29 @@ const defaults = {
     { field: 'incidentFormat', key: 'IncidentFormat' },
   ],
   applies: [],
-  stillToAdd: [],
+  stillToAdd: ['The first administrator.', 'Its rosters.'],
+  administratorStillToAdd: 'The first administrator.',
+  administratorRoles: [
+    { name: 'Admin', displayName: 'Administrator' },
+    { name: 'RecordsClerk', displayName: 'Records Clerk' },
+  ],
 } as unknown as SetupDefaults;
+
+const values: SetupValues = {
+  name: ' North Plano PD ',
+  code: ' npd ',
+  state: 'TX',
+  timeZoneId: ' America/Chicago ',
+  timeDisplayFormat: '24h',
+  incidentFormat: 'yyyy-xxxxxx ',
+  arrestFormat: 'AR-yyyy-xxxxxx',
+  citationFormat: 'CT-yyyy-xxxxxx',
+  addAdministrator: false,
+  firstName: ' Dana ',
+  lastName: ' Reyes ',
+  email: ' dana@example.gov ',
+  roles: ['RecordsClerk'],
+};
 
 describe('the setup form', () => {
   it('previews the first number of the year as the server writes it', () => {
@@ -34,24 +66,17 @@ describe('the setup form', () => {
     expect(fieldFor('agencystate')).toBe('state');
     expect(fieldFor('state')).toBe('state');
     expect(fieldFor('incidentformat')).toBe('incidentFormat');
+    expect(fieldFor('email')).toBe('email');
+    expect(fieldFor('firstname')).toBe('firstName');
+    expect(fieldFor('roles')).toBe('roles');
     expect(fieldFor('somethingelse')).toBeUndefined();
   });
 
   it('asks each field on one step, and sends the values trimmed', () => {
     expect(stepOf('code')).toBe(0);
     expect(stepOf('citationFormat')).toBe(1);
-    expect(
-      toSetUpRequest({
-        name: ' North Plano PD ',
-        code: ' npd ',
-        state: 'TX',
-        timeZoneId: ' America/Chicago ',
-        timeDisplayFormat: '24h',
-        incidentFormat: 'yyyy-xxxxxx ',
-        arrestFormat: 'AR-yyyy-xxxxxx',
-        citationFormat: 'CT-yyyy-xxxxxx',
-      }),
-    ).toEqual({
+    expect(stepOf('email')).toBe(2);
+    const agency = {
       name: 'North Plano PD',
       code: 'npd',
       state: 'TX',
@@ -60,7 +85,57 @@ describe('the setup form', () => {
       incidentFormat: 'yyyy-xxxxxx',
       arrestFormat: 'AR-yyyy-xxxxxx',
       citationFormat: 'CT-yyyy-xxxxxx',
+    };
+    // Not asked for: what was typed about them before the box was cleared is not sent.
+    expect(toSetUpRequest(values)).toStrictEqual(agency);
+    expect(toSetUpRequest({ ...values, addAdministrator: true })).toStrictEqual({
+      ...agency,
+      administrator: {
+        firstName: 'Dana',
+        lastName: 'Reyes',
+        email: 'dana@example.gov',
+        roles: ['Admin', 'RecordsClerk'],
+      },
     });
+  });
+
+  it("checks the first administrator only when their account is asked for, beside the agency's own fields", () => {
+    const wrong = (changes: Partial<SetupValues>) =>
+      setupSchema.safeParse({ ...values, ...changes }).error?.issues.map((i) => `${i.path.join('.')}: ${i.message}`) ??
+      [];
+    expect(wrong({ firstName: '', lastName: '', email: 'nobody' })).toEqual([]);
+    expect(wrong({ addAdministrator: true })).toEqual([]);
+    expect(wrong({ addAdministrator: true, firstName: ' ', lastName: '', email: '' })).toEqual([
+      'firstName: Enter the first name.',
+      'lastName: Enter the last name.',
+      'email: Enter the e-mail address.',
+    ]);
+    expect(
+      wrong({
+        addAdministrator: true,
+        firstName: 'a'.repeat(101),
+        lastName: 'b'.repeat(101),
+        email: 'nobody',
+        name: '',
+      }),
+    ).toEqual([
+      'name: Give the agency a name.',
+      'firstName: The first name can be at most 100 characters.',
+      'lastName: The last name can be at most 100 characters.',
+      'email: Enter a valid e-mail address.',
+    ]);
+  });
+
+  it('drops the first administrator from what is left to add only when their account is made', () => {
+    expect(stillToAdd(defaults, 'none')).toEqual(['The first administrator.', 'Its rosters.']);
+    expect(stillToAdd(defaults, 'made')).toEqual(['Its rosters.']);
+    // Where it could not, the server's message says what to do, which may not be to add them.
+    expect(stillToAdd(defaults, 'notCreated')).toEqual([
+      'The agency’s first administrator: see the message above.',
+      'Its rosters.',
+    ]);
+    expect(administratorRoleNames(defaults, [])).toBe('Administrator');
+    expect(administratorRoleNames(defaults, ['RecordsClerk'])).toBe('Administrator, Records Clerk');
   });
 
   it("drops the setting's title from a refusal that opens with it", () => {

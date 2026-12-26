@@ -314,7 +314,7 @@ public sealed class RegionValuePagesTests : IDisposable
             new("Only", "Name linking", "On", RegionLock.None, RegionOnly: true),
         ];
 
-        public Task<AgencySetupDefaults> GetDefaultsAsync() => Task.FromResult(new AgencySetupDefaults([], FromRegion, [], []));
+        public Task<AgencySetupDefaults> GetDefaultsAsync() => Task.FromResult(new AgencySetupDefaults([], FromRegion, [], [], "", []));
         public Task<AgencySetUpResult> SetUpAsync(SetUpAgencyCommand command) => throw new NotSupportedException();
     }
 
