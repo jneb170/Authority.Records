@@ -282,8 +282,8 @@ jobs:
         run: node scripts/demo-browser/smoke.js
 
       # What the deploy runs against the live site, where a failure rolls the deploy back. EXPECTED_REVISION is set
-      # as a deploy sets it, so no step is skipped as it is for an older deployed version. It runs after a failed
-      # crawl too, so one run reports both.
+      # as a deploy sets it, so the dispatch step is not skipped as it is for an older deployed version. It runs after
+      # a failed crawl too, so one run reports both.
       - name: The deploy's visitor check
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         env:
@@ -295,7 +295,7 @@ jobs:
         if: success() || failure()
         run: |
           if grep -nE '^(fail|crit): ' "$DEMO_WORK_DIR/app.log"; then
-            echo "::error::The app logged errors during the crawl (above)."
+            echo "::error::The app logged errors during the crawl or the visitor check (above)."
             exit 1
           fi
 
