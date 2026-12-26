@@ -423,8 +423,8 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **The notice before sign-in:** every sign-in page shows the four statements CJIS AC-8 requires; no setting changes or
   removes them. If your CJIS Systems Agency asks for wording of its own, put it in
   `Authentication__LogonNotice__Text` in `app.env`: one line of plain text in single quotes, up to 2,000 characters, with
-  `\'` for an apostrophe (a bare one ends the text, and Docker Compose then refuses the whole file); it follows the
-  four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
+  `\'` for an apostrophe (a bare one ends the text there: Docker Compose then refuses the whole file, or cuts the notice
+  short and says nothing); it follows the four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
   selecting the sign-in button acknowledges the notice, and the page says so. Nobody is signed out by a change of either.
   The log at start names a value that needs correcting. A misspelled setting name is not read and nothing says so, so open
   the sign-in page after a change.
@@ -443,7 +443,11 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the
   start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
   (`DemoModules.WithoutScreens`: none since roadmap 1.17 PR 8a) are switched off whatever the setting says.
-- **Turn the demo off:** `Demo__Enabled=false`.
+- **Turn the demo off:** `Demo__Enabled=false`. An agency's server must. Its demo accounts are then ordinary ones: they need a
+  second factor, and at the next start every demo visitor is signed out, and the shared account can lock and loses its published
+  password. That is for good: with the demo on again the button works as before, but nobody can sign in as that account with
+  `Demo@1234` until the accounts database is made anew. While the demo is on, administrators see a banner on every page of the app that the server's sign-in settings do not
+  meet the CJIS Security Policy; only the demo's own administrator (`admin@demo.authorityrecords.dev`) does not.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
   run **Actions → Demo reset → Run workflow**.
@@ -489,6 +493,11 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - Ubuntu security updates install automatically (`unattended-upgrades`). Reboot
   occasionally for kernel updates: the containers restart on their own
   (`restart: unless-stopped`).
+- **A proxy of your own.** Caddy, as set up here, tells the app who is calling, and replaces whatever address a caller claims.
+  Another proxy or load balancer in front must do the same: set `X-Forwarded-For` and `X-Forwarded-Proto` itself on every
+  request, and be the only way to reach the app. Without the address, everybody behind the proxy counts as one client for the
+  limits on wrong sign-in tries (60 a minute in all), and a proxy on the app's own machine looks like a browser there, which
+  `Authentication__RequireMfa=false` would excuse from the second factor.
 - The app container runs as a non-root user. Data Protection keys are stored unencrypted
   on the `app-keys` volume (same as on Azure App Service); access to the instance is
   equivalent to access to those keys.

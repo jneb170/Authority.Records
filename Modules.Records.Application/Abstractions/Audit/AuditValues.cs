@@ -205,6 +205,12 @@ public static class AuthenticationActions
     public const string NoticeNotAcknowledged = "NoticeNotAcknowledged";
 
     /// <summary>
+    /// Tries to sign in, unlock or confirm a password were refused unread, because too many wrong ones had come from their address
+    /// within a minute (roadmap 1.5 PR 7a, D17). One row for each address and minute, with how many; no account is named.
+    /// </summary>
+    public const string SignInThrottled = "SignInThrottled";
+
+    /// <summary>
     /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address (an IPv6 one
     /// counts as its /64) and hour: a system signs on with every call it makes.
     /// </summary>

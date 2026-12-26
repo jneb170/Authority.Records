@@ -359,7 +359,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     [Fact]
     public async Task DemoVisitor_CreateQuota_CountsNames()
     {
-        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, demoVisitor: true);
         using var client = await host.SignedInAsync(visitor);
 
         for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)

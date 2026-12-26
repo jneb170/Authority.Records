@@ -44,6 +44,14 @@ public static class DemoUserMatching
     }
 
     /// <summary>
+    /// Whether <paramref name="principal"/> is excused from what sign-in asks of an account (the second factor, a forced new password)
+    /// because it is a demo account: only while the server runs the demo (<paramref name="demoEnabled"/>, <c>Demo:Enabled</c>; roadmap
+    /// 1.5, D16). With the demo off a demo account is an ordinary one.
+    /// </summary>
+    public static bool IsExemptAsDemo(ClaimsPrincipal? principal, bool demoEnabled, string demoEmail) =>
+        demoEnabled && IsDemoPrincipal(principal, demoEmail);
+
+    /// <summary>
     /// True when the principal is the shared demo account itself, which visitors past the hourly cap use together, and not a
     /// visitor's own account (roadmap 3.11, D27).
     /// </summary>

@@ -126,7 +126,6 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
         builder.UseSetting("ConnectionStrings:PostgresAuthConnection", ConnectionTo(AuthDatabase));
         builder.UseSetting("Demo:Enabled", "true");
         builder.UseSetting("About:Enabled", "false");
-        builder.UseSetting("Api:SignIn:PermitLimit", "10000");
         builder.UseSetting("Database:StartupWaitSeconds", "10");
         builder.UseSetting("Attachments:StoragePath", Path.Combine(_attachmentDirectory, "store"));
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());

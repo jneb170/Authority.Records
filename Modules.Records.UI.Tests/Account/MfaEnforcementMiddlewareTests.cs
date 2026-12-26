@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -138,12 +139,49 @@ public sealed class MfaEnforcementMiddlewareTests
         Assert.True(reachedNext);
     }
 
-    [Fact]
-    public async Task EnforcementOff_PassesThrough()
+    /// <summary>Roadmap 1.5 (D16): no exemption reaches a server that does not run the demo.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DemoAccounts_AreOrdinary_WithTheDemoOff(bool visitor)
     {
-        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/incidents", requireMfa: false);
+        var principal = PasswordOnly(visitor ? "visitor-7@visitors.example.test" : DemoEmail);
+        if (visitor)
+            principal.Identities.First().AddClaim(new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+
+        var (context, reachedNext) = await RunAsync(principal, "GET", "/incidents", demoEnabled: false);
+
+        Assert.False(reachedNext);
+        Assert.Equal(StatusCodes.Status302Found, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task EnforcementOff_PassesThrough_ForABrowserOnThisMachine()
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/incidents", requireMfa: false,
+            request: http => (http.Request.Host, http.Connection.RemoteIpAddress) = (new HostString("localhost", 8080), IPAddress.Loopback));
 
         Assert.True(reachedNext);
+    }
+
+    /// <summary>Roadmap 1.5 PR 7a (D18): over a network the setting is ignored, whatever the request says of itself.</summary>
+    [Theory]
+    [InlineData("rms.example.gov", "203.0.113.9", null)]
+    [InlineData("localhost", "203.0.113.9", null)]
+    [InlineData("localhost", "127.0.0.1", "X-Original-For")]
+    [InlineData("localhost", "127.0.0.1", "X-Forwarded-For")]
+    [InlineData("localhost", null, null)]
+    public async Task EnforcementOff_IsIgnored_OverANetwork(string host, string? address, string? proxyHeader)
+    {
+        var (_, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), "GET", "/incidents", requireMfa: false, request: http =>
+        {
+            http.Request.Host = new HostString(host);
+            http.Connection.RemoteIpAddress = address is null ? null : IPAddress.Parse(address);
+            if (proxyHeader is not null)
+                http.Request.Headers[proxyHeader] = "127.0.0.1";
+        });
+
+        Assert.False(reachedNext);
     }
 
     private static ClaimsPrincipal PasswordOnly(string email) => new(new ClaimsIdentity(
@@ -155,10 +193,15 @@ public sealed class MfaEnforcementMiddlewareTests
     ], "Identity.Application"));
 
     private static async Task<(HttpContext Context, bool ReachedNext)> RunAsync(
-        ClaimsPrincipal user, string method, string path, string query = "", bool requireMfa = true, Endpoint? endpoint = null)
+        ClaimsPrincipal user, string method, string path, string query = "", bool requireMfa = true, Endpoint? endpoint = null,
+        bool demoEnabled = true, Action<HttpContext>? request = null)
     {
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [DemoUserMatching.LoginEmailConfigKey] = DemoEmail })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [DemoUserMatching.LoginEmailConfigKey] = DemoEmail,
+                ["Demo:Enabled"] = demoEnabled ? "true" : "false",
+            })
             .Build();
         var reachedNext = false;
         var middleware = new MfaEnforcementMiddleware(
@@ -177,6 +220,8 @@ public sealed class MfaEnforcementMiddlewareTests
         context.Request.QueryString = new QueryString(string.IsNullOrEmpty(query) ? null : query);
         if (endpoint is not null)
             context.SetEndpoint(endpoint);
+
+        request?.Invoke(context);
 
         await middleware.InvokeAsync(context);
         return (context, reachedNext);
