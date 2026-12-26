@@ -466,6 +466,9 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     [InlineData(InvolvementOwnerTypes.Arrest, "no incidents")]
     [InlineData("Arrest's primary incident", "sealed")]
     [InlineData("Arrest's primary incident", "restricted")]
+    [InlineData("Arrest's primary incident", "deleted")]
+    [InlineData("Arrest's primary incident", "out of scope")]
+    [InlineData("Arrest's primary incident", "no incidents")]
     [InlineData(InvolvementOwnerTypes.Citation, "sealed")]
     [InlineData(InvolvementOwnerTypes.Citation, "restricted")]
     [InlineData(InvolvementOwnerTypes.Citation, "deleted")]
@@ -491,6 +494,34 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         ActWithout(opens, closed);
         Assert.False(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
         Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+    }
+
+    /// <summary>
+    /// A part in a restricted incident opens it, as the permission does: what the reader holds is not the question, but whether they can open it.
+    /// </summary>
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Arrest)]
+    [InlineData(InvolvementOwnerTypes.Citation)]
+    public async Task A_restricted_incident_that_the_readers_own_part_opens_still_turns_the_source_into_a_report(string reportType)
+    {
+        var (place, incident) = await ProtectedHomeAsync();
+        var report = await ArrestOrCitationAsync(reportType);
+        await PutOnAsync(incident, reportType, report);
+        await WriteAsync(place, "Dog", null, report, reportType);
+        await CloseAsync(incident, "restricted");
+        var investigator = Guid.NewGuid();
+        ActAs(investigator, AgencyA);
+        ActWithout(Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet(), "restricted");
+        Assert.Equal((PremiseNoteSources.Report, reportType, report), await SourceAsync(place));
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incident, investigator,
+                RecordAccessReason.Investigator, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.True(await CanOpenAsync(InvolvementOwnerTypes.Incident, incident));
+        Assert.Equal(AReport, await SourceAsync(place));
     }
 
     /// <summary>What closes an incident to whoever lacks what <see cref="ActWithout"/> takes away.</summary>

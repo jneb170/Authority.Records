@@ -1117,12 +1117,17 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Empty((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
         Assert.Equal(PremiseNoteStates.Removed, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId, IncludePast: true)))!.Notes).State);
 
-        // One learned from a citation asks which of its incidents are sealed.
-        var citation = await ReadAsync(db => db.Citations.IgnoreQueryFilters().Where(c => c.AgencyId == yard.AgencyId && !c.IsDeleted)
-            .OrderBy(c => c.RecordNumber).Select(c => c.Id).FirstAsync());
+        // One learned from an arrest or a citation asks which of the incidents it is linked to the reader can open.
+        var (arrest, citation) = await ReadAsync(async db => (
+            await db.IncidentArrestLinks.IgnoreQueryFilters().Where(l => !l.IsDeleted && db.Arrests.Any(a => a.Id == l.ArrestId && a.AgencyId == yard.AgencyId))
+                .OrderBy(l => l.ArrestId).Select(l => l.ArrestId).FirstAsync(),
+            await db.IncidentCitationLinks.IgnoreQueryFilters().Where(l => !l.IsDeleted && db.Citations.Any(c => c.Id == l.CitationId && c.AgencyId == yard.AgencyId))
+                .OrderBy(l => l.CitationId).Select(l => l.CitationId).FirstAsync()));
+        await SendAsync(AdminEmail, new WritePremiseNoteCommand(
+            yard.LocationId, "Dog", "Dog in the office", PremiseNoteSources.Report, InvolvementOwnerTypes.Arrest, arrest));
         await SendAsync(AdminEmail, new WritePremiseNoteCommand(
             yard.LocationId, "Other", "Forklifts at the gate", PremiseNoteSources.Report, InvolvementOwnerTypes.Citation, citation));
-        Assert.Equal(citation, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes).SourceOwnerId);
+        Assert.Equal([arrest, citation], (await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes.Select(n => n.SourceOwnerId!.Value));
     }
 
     /// <summary>An evidence technician in the demo agency (roadmap 1.11): accepts and checks out the item the evidence sweep takes in.</summary>

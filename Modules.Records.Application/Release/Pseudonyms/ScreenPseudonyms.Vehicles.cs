@@ -82,7 +82,8 @@ internal sealed partial class ScreenPseudonyms
             ? []
             : await db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(db.Access)
                 .Where(i => leadTo.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
-        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId).Where(open.Contains).Cast<Guid?>().ToList());
+        // An incident asked about is itself always counted: were a caller to ask about one they cannot open, it must not come back as hiding nobody.
+        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId).Where(id => id == r.OwnerId || open.Contains(id)).Cast<Guid?>().ToList());
         var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
         return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
     }
