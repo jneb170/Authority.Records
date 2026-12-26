@@ -10,7 +10,7 @@ import type { AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
+import { focusIfDialogLostIt, focusIfLost } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatWallDate } from '../../time/wallClock';
@@ -43,7 +43,7 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [showsPast, setShowsPast] = useState(startsWithPast && canWrite);
-  const { data, error } = useQuery({
+  const { data, error, isPlaceholderData } = useQuery({
     ...premiseNotesQuery(locationId, showsPast),
     enabled: unlessDeleted(locationId),
     // The list with the past notes takes the place of the one without them, not of nothing. Never another location's.
@@ -92,10 +92,18 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
       setProblem(e);
       // Somebody changed or removed it meanwhile: it is shown as it now is.
       await reread();
+      // The button was off meanwhile, and may be gone now.
+      focusIfLost(() => heading.current);
     } finally {
       setSending(undefined);
     }
   };
+
+  // Two dogs are two notes: where a kind is listed twice, its buttons say which note by when it was written.
+  const nameOf = (note: PremiseNote) =>
+    notes.some((n) => n.id !== note.id && n.category === note.category)
+      ? `${note.category} note written ${when(note.writtenAtUtc)}`
+      : `${note.category} note`;
 
   const item = (note: PremiseNote) => (
     <li key={note.id} className={isPast(note) ? styles.notePast : undefined}>
@@ -126,17 +134,17 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
                 variant="secondary"
                 isDisabled={sending !== undefined}
                 onPress={() => void confirm(note)}
-                aria-label={`Still true: ${note.category} note`}
+                aria-label={`Still true: ${nameOf(note)}`}
               >
                 <Check aria-hidden="true" />
                 Still true
               </Button>
             )}
-            <Button variant="quiet" onPress={() => setChanging(note)} aria-label={`Change the ${note.category} note`}>
+            <Button variant="quiet" onPress={() => setChanging(note)} aria-label={`Change the ${nameOf(note)}`}>
               <Pencil aria-hidden="true" />
               Change
             </Button>
-            <Button variant="quiet" onPress={() => setRemoving(note)} aria-label={`Remove the ${note.category} note`}>
+            <Button variant="quiet" onPress={() => setRemoving(note)} aria-label={`Remove the ${nameOf(note)}`}>
               <Trash2 aria-hidden="true" />
               Remove
             </Button>
@@ -217,6 +225,10 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
           <h3 className={styles.notesTitle}>Past notes</h3>
           {past.length > 0 ? (
             <ul className={styles.notes}>{past.map(item)}</ul>
+          ) : isPlaceholderData ? (
+            <p aria-busy="true" className={styles.muted}>
+              Loading…
+            </p>
           ) : (
             <p className={styles.muted}>No note has lapsed or been removed.</p>
           )}
@@ -226,6 +238,7 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
         <HazardNoteDialog
           locationId={locationId}
           note={changing}
+          name={changing && nameOf(changing)}
           onCancel={() => {
             setWriting(false);
             setChanging(undefined);
@@ -243,6 +256,7 @@ export function HazardNotes({ locationId, settings, canWrite, startsWithPast = f
         <RemoveHazardNoteDialog
           locationId={locationId}
           note={removing}
+          name={nameOf(removing)}
           onCancel={() => setRemoving(undefined)}
           onReread={() => void reread()}
           onDone={async () => {

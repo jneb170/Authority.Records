@@ -26,6 +26,8 @@ export interface LockBannerProps {
    * offered only to a user who may edit the record and whom the server's lock refusal allows to (`canTakeOver`).
    */
   canEdit: boolean;
+  /** Something else on the screen holds the lock for a moment (Verify on a location): Modify waits until it has let it go. */
+  isBusy?: boolean;
   isSaving?: boolean;
   /**
    * The same record in the classic interface, linked for taking over a lock where the API has no take-over route
@@ -84,6 +86,7 @@ export function LockBanner({
   lock,
   holder,
   canEdit,
+  isBusy = false,
   isSaving,
   classicHref,
   shortcuts = {},
@@ -304,7 +307,7 @@ export function LockBanner({
           if (onModify) onModify();
           else void lock.startEditing();
         }}
-        isDisabled={mode === 'acquiring'}
+        isDisabled={mode === 'acquiring' || isBusy}
       >
         <Pencil aria-hidden="true" />
         {mode === 'acquiring' ? 'Locking…' : label}

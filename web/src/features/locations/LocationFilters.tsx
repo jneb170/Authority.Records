@@ -83,7 +83,11 @@ export function Filters({ params, onApply }: { params: LocationListParams; onApp
     if (near && (!point || Math.abs(Number(point.latitude)) > 90 || Math.abs(Number(point.longitude)) > 180))
       found.near = 'Enter latitude and longitude, such as 33.0198, -96.6989.';
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      // They are all behind the button: what is wrong must be seen.
+      setShowsMore(true);
+      return;
+    }
     onApply({
       q: clean('q'),
       city: clean('city'),

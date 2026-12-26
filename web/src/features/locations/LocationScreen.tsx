@@ -117,6 +117,8 @@ function LocationEditor({
   );
 
   const editing = lock.mode === 'editing';
+  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. */
+  const [verifying, setVerifying] = useState(false);
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -338,7 +340,7 @@ function LocationEditor({
   const bindings = useShortcuts({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canModify && !editing && !verifying && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !saving ? () => void save() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -463,7 +465,9 @@ function LocationEditor({
         settings={settings}
         userId={user.userId}
         // Not beside an edit: what is confirmed is the record as it was read, and a save that moves the place takes it back.
-        canVerify={canModify && !editing && !heldByOther && !unsaved}
+        canVerify={canModify && !editing && lock.mode !== 'acquiring' && !heldByOther && !unsaved}
+        isVerifying={verifying}
+        onVerifying={setVerifying}
       />
 
       <LockBanner
@@ -471,6 +475,7 @@ function LocationEditor({
         lock={lock}
         holder={holder}
         canEdit={canModify}
+        isBusy={verifying}
         isSaving={saving}
         // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
         // when the server says this user's roles may.

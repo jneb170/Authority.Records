@@ -1,5 +1,5 @@
 // The windows of the hazard notes (HazardNotes.tsx): one that writes or changes a note, and one that removes it with a reason.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -21,6 +21,7 @@ import {
   writePremiseNote,
   type PremiseNote,
 } from './api';
+import { useIsOpen } from './useIsOpen';
 import styles from './locations.module.css';
 
 /** PremiseNote's column lengths. */
@@ -52,7 +53,7 @@ const incidentsQuery = (term: string) =>
     staleTime: 30_000,
   });
 
-/** An arrest's or a citation's id by its number, as it is printed on the report; undefined where there is none this user may open. */
+/** An arrest's or a citation's id by its record number, not the number the agency gave it; undefined where there is none this user may open. */
 async function reportByNumber(type: 'Arrest' | 'Citation', recordNumber: number): Promise<string | undefined> {
   const params = { path: { recordNumber } };
   try {
@@ -87,21 +88,10 @@ function placeErrors(e: unknown, place: (errors: Partial<Record<Field, string>>)
   return entries.length > 0 && entries.every(([name]) => known[serverFieldKey(name)]);
 }
 
-/** Whether the window is still open when an answer comes: one that was cancelled must not close the window opened after it. */
-function useIsOpen() {
-  const isOpen = useRef(true);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
-  return isOpen;
-}
-
 export function HazardNoteDialog({
   locationId,
   note,
+  name,
   onCancel,
   onReread,
   onDone,
@@ -109,6 +99,8 @@ export function HazardNoteDialog({
   locationId: string;
   /** The note to change; none to write one. */
   note?: PremiseNote | undefined;
+  /** What the page calls the note to change. */
+  name?: string | undefined;
   onCancel: () => void;
   /** The page reads the notes again: the server refused, or answered after the window was cancelled. */
   onReread: () => void;
@@ -147,7 +139,7 @@ export function HazardNoteDialog({
     if (!category) found.categoryCode = 'Choose the kind of hazard.';
     if (needsReport && reportType === 'Incident' && !incident) found.sourceOwnerId = 'Choose the incident.';
     if (needsReport && reportType !== 'Incident' && !/^\d{1,15}$/.test(number.trim()))
-      found.sourceOwnerId = `Enter the ${reportType.toLowerCase()} number.`;
+      found.sourceOwnerId = `Enter the ${reportType.toLowerCase()}'s record number, digits only.`;
     setErrors(found);
     setProblem(undefined);
     if (Object.keys(found).length > 0) return;
@@ -162,7 +154,9 @@ export function HazardNoteDialog({
             ? incident?.id
             : await reportByNumber(reportType, Number(number.trim()));
         if (reportId === undefined) {
-          setErrors({ sourceOwnerId: `There is no ${reportType.toLowerCase()} ${number.trim()} that you can open.` });
+          setErrors({
+            sourceOwnerId: `There is no ${reportType.toLowerCase()} with record number ${number.trim()} that you can open.`,
+          });
           return;
         }
         await writePremiseNote(locationId, {
@@ -184,7 +178,11 @@ export function HazardNoteDialog({
   };
 
   return (
-    <FormDialog isOpen title={note ? `Change the ${note.category} note` : 'Add a hazard note'} onCancel={onCancel}>
+    <FormDialog
+      isOpen
+      title={note ? `Change the ${name ?? `${note.category} note`}` : 'Add a hazard note'}
+      onCancel={onCancel}
+    >
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && (
           <ProblemMessage error={problem} action={note ? 'Could not change the note' : 'Could not add the note'} />
@@ -258,8 +256,9 @@ export function HazardNoteDialog({
         )}
         {needsReport && reportType !== 'Incident' && (
           <TextField
-            label={`${reportType} number`}
+            label={`${reportType} record #`}
             isRequired
+            description={`The Record # on the ${reportType.toLowerCase()}'s page, not its own ${reportType.toLowerCase()} number.`}
             inputMode="numeric"
             mono
             maxLength={15}
@@ -284,12 +283,14 @@ export function HazardNoteDialog({
 export function RemoveHazardNoteDialog({
   locationId,
   note,
+  name,
   onCancel,
   onReread,
   onDone,
 }: {
   locationId: string;
   note: PremiseNote;
+  name: string;
   onCancel: () => void;
   onReread: () => void;
   onDone: () => Promise<void>;
@@ -321,7 +322,7 @@ export function RemoveHazardNoteDialog({
     }
   };
   return (
-    <FormDialog isOpen title={`Remove the ${note.category} note?`} onCancel={onCancel}>
+    <FormDialog isOpen title={`Remove the ${name}?`} onCancel={onCancel}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && <ProblemMessage error={problem} action="Could not remove the note" />}
         <p>Officers no longer see it on this place. It is kept with who removed it, when and why.</p>

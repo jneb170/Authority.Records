@@ -29,6 +29,7 @@ let readHeld: Promise<void> | undefined;
 const saveLocation = vi.fn();
 const findMatches = vi.fn();
 const deleteLocation = vi.fn();
+const verifyLocation = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
@@ -110,6 +111,7 @@ vi.mock('./api', async (original) => ({
   }),
   saveLocation: (...args: unknown[]) => saveLocation(...args) as unknown,
   deleteLocation: (...args: unknown[]) => deleteLocation(...args) as unknown,
+  verifyLocation: (...args: unknown[]) => verifyLocation(...args) as unknown,
 }));
 
 const { LocationScreen } = await import('./LocationScreen');
@@ -464,6 +466,22 @@ describe('LocationScreen', () => {
 
   // The order only: that the delete also waits for the lock's hold on other writes to end (an effect cleanup, which
   // act() flushes here before any await resumes) is the e2e test's, 'deleting a location returns to the list'.
+  it('starts no edit while Verify holds the lock, which it lets go at its end', async () => {
+    let finish = () => {};
+    verifyLocation.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    const events = userEvent.setup();
+    show(base);
+    await events.click(await screen.findByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
+    await events.keyboard('{Alt>}m{/Alt}');
+    expect(steps).toEqual([]);
+    finish();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled());
+    await events.keyboard('{Alt>}m{/Alt}');
+    expect(steps).toEqual(['lock']);
+    expect(screen.queryByRole('button', { name: /^Verify/ })).not.toBeInTheDocument();
+  });
+
   it('deletes while editing only once the lock is released, then leaves for the list', async () => {
     show(base);
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

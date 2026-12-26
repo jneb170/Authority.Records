@@ -221,6 +221,8 @@ export const locationLockRoutes = (id: string) => ({
   renew: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/locations/${encodeURIComponent(id)}/lock`,
+  // Hazard notes are the agency's own and take no lock on the shared location: a lock lost meanwhile must not stop one.
+  writesWithoutLock: (subPath: string) => /^\/premise-notes(\/|$)/.test(subPath),
 });
 
 /** Soft delete (needs location.delete; refused while another user holds the lock). The location then reads as 404. */

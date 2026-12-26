@@ -93,6 +93,8 @@ export function LocationReviewScreen({ search }: { search: ReviewSearch }) {
     } catch (e) {
       setProblem({ error: e, of: nameOf(location) });
       await refreshLocations(queryClient);
+      // The button was off meanwhile, which can lose the focus.
+      focusIfLost(() => buttons()[at] ?? document.querySelector<HTMLElement>('h1'));
     } finally {
       setSending(undefined);
     }

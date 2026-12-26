@@ -27,6 +27,15 @@ describe('offenses staged for the save', () => {
     expect(toChargeChanges(s)).toEqual({ add: ['t'], remove: [] });
   });
 
+  it('lists a charge once when the report is read back before the staged one is let go', () => {
+    const s = stageAdd(noStagedCharges, theft, linked);
+    const saved = [...linked, { chargeId: 't', offenseName: 'Theft', isActive: true } as RecordCharge];
+    expect(offenseRows(saved, s).map((r) => [r.chargeId, r.state])).toEqual([
+      ['a', 'linked'],
+      ['t', 'linked'],
+    ]);
+  });
+
   it('removes a linked charge on the save, and drops a staged one at once', () => {
     let s = stageAdd(noStagedCharges, theft, linked);
     s = stageRemove(s, 't');

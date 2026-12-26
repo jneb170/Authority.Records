@@ -1,20 +1,14 @@
 // Under the location's heading, on one line: the agency's areas it is in today (roadmap 1.12, D18) and whether somebody has checked it
 // (D8), with Verify. The areas are the reader's own agency's: another agency that shares the location has its own.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
+import { focusIfLost } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import {
-  locationAreasQuery,
-  locationKeys,
-  refreshLocations,
-  unlessDeleted,
-  verifyLocation,
-  type Location,
-} from './api';
+import { locationAreasQuery, refreshLocations, unlessDeleted, verifyLocation, type Location } from './api';
 import { areaFacts } from './areas';
 import styles from './locations.module.css';
 
@@ -36,43 +30,50 @@ export function PlaceFacts({
   settings,
   userId,
   canVerify,
+  isVerifying,
+  onVerifying,
 }: {
   location: Location;
   settings: AgencySettings;
   userId: string;
   /** location.write, nobody else holding the record, and no edit of it under way. */
   canVerify: boolean;
+  /** Under way, which the page knows: Verify lets the record's lock go at its end, so no edit may start meanwhile. */
+  isVerifying: boolean;
+  onVerifying: (isVerifying: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const { data: areas, error: areasError } = useQuery({
     ...locationAreasQuery(location.id),
     enabled: unlessDeleted(location.id),
   });
-  const [sending, setSending] = useState(false);
+  const section = useRef<HTMLElement>(null);
   const [error, setError] = useState<unknown>();
   const [said, setSaid] = useState('');
   const verified = isVerified(location);
 
   const verify = async () => {
-    if (sending) return;
-    setSending(true);
+    if (isVerifying) return;
+    onVerifying(true);
     setError(undefined);
     setSaid('');
     try {
-      const updated = await verifyLocation(location, userId);
-      if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
+      // Its answer is not shown: it was read back under the lock that has since been let go, and would say "Locked by you".
+      await verifyLocation(location, userId);
       setSaid('Location verified.');
     } catch (e) {
       setError(e);
     } finally {
       // After a refusal too: the record that was changed meanwhile, or is held now, is shown as it is.
       await refreshLocations(queryClient);
-      setSending(false);
+      onVerifying(false);
+      // The button was off meanwhile, which can lose the focus.
+      focusIfLost(() => section.current?.querySelector('button') ?? document.querySelector<HTMLElement>('h1'));
     }
   };
 
   return (
-    <section className={styles.placeFacts} aria-label="Areas and verification">
+    <section ref={section} className={styles.placeFacts} aria-label="Areas and verification">
       <dl>
         {areaFacts(areas ?? []).map((a) => (
           <div key={a.key}>
@@ -96,7 +97,7 @@ export function PlaceFacts({
         </div>
       </dl>
       {canVerify && (
-        <Button variant={verified ? 'quiet' : 'secondary'} isDisabled={sending} onPress={() => void verify()}>
+        <Button variant={verified ? 'quiet' : 'secondary'} isDisabled={isVerifying} onPress={() => void verify()}>
           <BadgeCheck aria-hidden="true" />
           {verified ? 'Verify again' : 'Verify'}
         </Button>

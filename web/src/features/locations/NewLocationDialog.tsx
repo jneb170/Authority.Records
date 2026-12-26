@@ -35,6 +35,7 @@ import {
 } from './locationForm';
 import { parseStreet } from './parseStreet';
 import { asksTheSame, useMatchRequest } from './useMatchRequest';
+import { useIsOpen } from './useIsOpen';
 import styles from './locations.module.css';
 
 const formId = 'new-location-dialog';
@@ -135,6 +136,7 @@ function NewLocationForm({
   onChosen: (locationId: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const isOpen = useIsOpen();
   const [start] = useState(() => ({ ...blank, ...typed }));
   const form = useForm<LocationFormValues>({
     resolver: zodResolver(schema),
@@ -175,6 +177,8 @@ function NewLocationForm({
           setDuplicates(undefined);
           clear();
           void refreshLocations(queryClient);
+          // Cancelled while it was sent: it is in the index, and the report stays as it was.
+          if (!isOpen.current) return;
           if (location) onChosen(location.id);
           else setUnreadable(recordNumber ?? 0);
         } catch (e) {

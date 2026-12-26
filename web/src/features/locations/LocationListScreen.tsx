@@ -165,10 +165,8 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
       <Filters
         key={JSON.stringify(filterKeys.map((k) => params[k] ?? null))}
         params={params}
-        // Another point lists the nearest to it first, whatever the list was sorted by; a header sorts it otherwise.
-        onApply={(f) =>
-          update({ ...f, page: 1, ...(f.near && f.near !== params.near && { sort: undefined, desc: undefined }) })
-        }
+        // A search near a point lists the nearest first, whatever the list was sorted by; a header sorts it otherwise.
+        onApply={(f) => update({ ...f, page: 1, ...(f.near && { sort: undefined, desc: undefined }) })}
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load locations" />

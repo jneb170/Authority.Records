@@ -58,6 +58,16 @@ describe('the location filters', () => {
     expect(screen.queryByRole('button', { name: /(More|Fewer) filters/ })).not.toBeInTheDocument();
   });
 
+  it('opens the filters again when what is wrong is behind the button', async () => {
+    const { user, onApply } = mount();
+    await user.click(screen.getByRole('button', { name: 'More filters' }));
+    await user.type(screen.getByRole('textbox', { name: 'Near a point' }), '133.0, -96.6');
+    await user.click(screen.getByRole('button', { name: 'Fewer filters' }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(screen.getByText(/Enter latitude and longitude/)).toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('refuses a block that ends below its start, and a point that is not one, before anything is sent', async () => {
     const { user, onApply } = mount({ cross: 'x' });
     await user.type(screen.getByRole('textbox', { name: 'Block from' }), '1400');

@@ -34,7 +34,9 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
     isActive: c.isActive,
     state: staged.remove.includes(c.chargeId) ? 'removing' : 'linked',
   }));
-  for (const c of staged.add)
+  for (const c of staged.add) {
+    // Saved, and read back before the staged ones are let go (or added by somebody else meanwhile): it is on the report once.
+    if (linked.some((l) => l.chargeId === c.id)) continue;
     rows.push({
       chargeId: c.id,
       offenseName: c.offenseName,
@@ -45,6 +47,7 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
       isActive: c.isActive,
       state: 'adding',
     });
+  }
   return rows;
 }
 
