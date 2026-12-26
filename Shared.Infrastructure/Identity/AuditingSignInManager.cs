@@ -608,7 +608,7 @@ public sealed class AuditingSignInManager(
                 var lockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
                 var refused = lockedOut ? SignInResult.LockedOut : SignInResult.Failed;
                 await RecordReauthenticationRefusalAsync(session, refused, wasLockedOut: false, purpose,
-                    authenticator ? WhyRefused(check, "the authenticator code was wrong") : "the recovery code was wrong", secondStep: true);
+                    WhyRefused(check, authenticator ? "the authenticator code was wrong" : "the recovery code was wrong"), secondStep: true);
                 return refused;
             }
 

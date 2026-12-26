@@ -36,7 +36,7 @@ public sealed class SecondFactorHardeningTests : IDisposable
     private readonly RecordingAuthenticationService _auth = new();
     private readonly CapturingAuditWriter _audit = new();
     private readonly PhoneClock _clock = new() { Now = Start };
-    private readonly AfterASave _afterASave = new();
+    private readonly AroundASave _save = new();
 
     public SecondFactorHardeningTests()
     {
@@ -44,7 +44,7 @@ public sealed class SecondFactorHardeningTests : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddHttpContextAccessor();
-        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection).AddInterceptors(_afterASave));
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection).AddInterceptors(_save));
         services.AddKeyedSingleton<TimeProvider>(RecordsAuthenticatorTokenProvider.ClockKey, _clock);
         services.AddRecordsIdentity();
         services.AddSingleton<IAuditWriter>(_audit);
@@ -342,27 +342,37 @@ public sealed class SecondFactorHardeningTests : IDisposable
         Assert.True((await RecoverAsync(code)).Succeeded);
     }
 
-    [Fact]
-    public async Task A_right_recovery_code_refused_because_the_account_changed_is_not_recorded_as_wrong()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_right_recovery_code_refused_because_the_account_changed_is_not_recorded_as_wrong(bool onceUsed, int left)
     {
         await EnrolledAsync();
         var code = await RecoveryCodeAsync();
         await PasswordStepAsync();
         await RecoverAsync("WRONG-CODE0");
 
-        // Another save (somebody's wrong password for the account) lands between the code's use and the count starting again,
-        // which Identity then refuses.
-        _afterASave.Then = async () =>
+        // Another save (somebody's wrong password for the account) lands just before the save that uses the code up, or between
+        // it and the one that starts the count of tries again. Identity refuses the save that comes second.
+        async Task Other()
         {
             using var scope = _provider.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users
                 .ExecuteUpdateAsync(set => set.SetProperty(u => u.ConcurrencyStamp, "saved meanwhile"));
-        };
+        }
+        if (onceUsed)
+            _save.After = Other;
+        else
+            _save.Before = Other;
         Assert.False((await RecoverAsync(code)).Succeeded);
 
-        Assert.Null(_afterASave.Then);
+        Assert.Null(_save.Before);
+        Assert.Null(_save.After);
         Assert.Null(_auth.Principal(IdentityConstants.ApplicationScheme));
         Assert.Equal("Sign-in refused: the code was right, but the account changed while it was checked.", _audit.Entries[^1].Message);
+        using var scope = _provider.CreateScope();
+        var (users, user) = await LoadAsync(scope);
+        Assert.Equal(left, await users.CountRecoveryCodesAsync(user));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -507,19 +517,30 @@ public sealed class SecondFactorHardeningTests : IDisposable
         }
     }
 
-    /// <summary>What another request does, once, right after the next save.</summary>
-    private sealed class AfterASave : SaveChangesInterceptor
+    /// <summary>What another request does, once, right before or right after the next save.</summary>
+    private sealed class AroundASave : SaveChangesInterceptor
     {
-        public Func<Task>? Then { get; set; }
+        public Func<Task>? Before { get; set; }
+
+        public Func<Task>? After { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var other = Before;
+            Before = null;
+            if (other is not null)
+                await other();
+            return result;
+        }
 
         public override async ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            if (Then is { } other)
-            {
-                Then = null;
+            var other = After;
+            After = null;
+            if (other is not null)
                 await other();
-            }
             return result;
         }
     }

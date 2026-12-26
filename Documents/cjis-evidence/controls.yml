@@ -1303,7 +1303,11 @@ controls:
     title: Sign-in resists replay
     cloud: both
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      An authenticator code and a recovery code work once. An account that signs in with its password alone has no such
+      factor: a host setting can turn the second one off, and demo accounts are exempt even with the demo off.
+    closed_by: [1.5 PR 7a]
     evidence:
       - test: SecondFactorHardeningTests.A_code_signs_in_once
       - test: PostgresSecondFactorTests.Of_ten_requests_with_one_authenticator_code_at_once_one_is_accepted

@@ -71,7 +71,7 @@ public sealed class RecordsAuthenticatorTokenProvider(
         return check;
     }
 
-    /// <summary>A recovery code was right, and is spent (<see cref="AuditingUserManager"/>).</summary>
+    /// <summary>A recovery code was right (<see cref="AuditingUserManager.RedeemTwoFactorRecoveryCodeAsync"/>).</summary>
     internal static void NoteRecoveryCodeRight()
     {
         if (Watching.Value is { } check)

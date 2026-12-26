@@ -89,11 +89,14 @@ public sealed class AuditingUserManager(
         return result;
     }
 
-    /// <summary>A right recovery code is told to whoever watches (<see cref="RecordsAuthenticatorTokenProvider.Watch"/>).</summary>
+    /// <summary>
+    /// A right recovery code is told to whoever watches (<see cref="RecordsAuthenticatorTokenProvider.Watch"/>), also when it
+    /// could not be used up because another request saved the account meanwhile: Identity has an error of its own for a wrong one.
+    /// </summary>
     public override async Task<IdentityResult> RedeemTwoFactorRecoveryCodeAsync(ApplicationUser user, string code)
     {
         var result = await base.RedeemTwoFactorRecoveryCodeAsync(user, code);
-        if (result.Succeeded)
+        if (result.Errors.All(e => e.Code != nameof(IdentityErrorDescriber.RecoveryCodeRedemptionFailed)))
             RecordsAuthenticatorTokenProvider.NoteRecoveryCodeRight();
         return result;
     }
