@@ -607,6 +607,20 @@ internal sealed class ScreenSubstitution
     }
 
     /// <summary>
+    /// As <see cref="Person"/>, for what the page of the name record <paramref name="nameId"/> tells of these reports
+    /// (<see cref="PseudonymSubstitution.VictimListedAs"/>).
+    /// </summary>
+    /// <param name="isTold">False where nothing is told yet, so that nothing is recorded.</param>
+    public Shown? Listed(Guid nameId, bool isTold = true)
+    {
+        if (_substitution.VictimListedAs(nameId) is not { } victim)
+            return null;
+        if (SeesTrueName && isTold)
+            Record(victim);
+        return ShownAs(victim);
+    }
+
+    /// <summary>
     /// The text as the screen shows it: the victims' names, phones, street lines and dates of birth replaced, or, for a
     /// user who sees the true name, as written, recorded on the audit row when it holds one of them. Null stays null.
     /// </summary>

@@ -318,10 +318,14 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var screen = await ScreenPseudonyms.LoadAsync(_db, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken, asking: [nameId]);
         if (screen.IsEmpty)
             return links;
+        // An entry among a report's people shows whoever it copied, which is the victim too where it was moved from their record to this one.
         return links.Select(link =>
             onReport.TryGetValue(link.RecordId, out var owners)
             && (copies.GetValueOrDefault(link.RecordId) ?? []).Append((null, null)) is var made
-            && owners.Any(owner => screen.For(incidentsOf[owner]) is var shows && made.Any(copy => shows.Person(nameId, copy.Name, copy.Born) is { Hide: true }))
+            && owners.Any(owner => screen.For(incidentsOf[owner]) is var shows
+                && (link.RecordType == NameLinkRecordTypes.Involvement
+                    ? shows.Listed(nameId) is { Hide: true }
+                    : made.Any(copy => shows.Person(nameId, copy.Name, copy.Born) is { Hide: true })))
                 ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }

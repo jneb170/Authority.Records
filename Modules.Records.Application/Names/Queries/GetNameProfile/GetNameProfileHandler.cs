@@ -152,7 +152,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
             if (ownerType is not null && !access.CanReadOwner(ownerType))
                 return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             if (ownerId is { } sourceId && incidentsOf.TryGetValue(sourceId, out var protecting)
-                && screen.For(protecting).Person(request.NameId) is { Hide: true })
+                && screen.For(protecting).Listed(request.NameId) is { Hide: true })
                 return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             var visible = ownerId is { } id && sources.TryGetValue(id, out var source) ? source : default((long, string?)?);
             return new NameDetailProvenanceDto(

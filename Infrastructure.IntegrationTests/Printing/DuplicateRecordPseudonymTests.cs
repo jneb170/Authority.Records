@@ -27,6 +27,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Queries.GetNameLastReport;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
@@ -251,6 +252,81 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
         ActWith(NonHolder);
         var vehicle = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
         Assert.Equal((true, "A.B.", true, (Guid?)null), (vehicle.DriverWithheld, vehicle.DriverPseudonym, vehicle.VehicleWithheld, vehicle.VehicleId));
+    }
+
+    /// <summary>
+    /// An entry recorded against the victim's record by mistake and moved to whom it was meant for keeps the copy it was made with, so the report calls them by
+    /// the victim's name there. They are not the victim: their own record gives another name and was born on another day. Without a date of birth on it nothing
+    /// says so, and they stay withheld.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Somebody_an_entry_was_moved_to_from_the_victims_record_is_shown_where_their_date_of_birth_is_known(bool isBornKnown)
+    {
+        var report = await ReportAsync();
+        var witness = await CreateNameAsync("Walker", "Wendy", isBornKnown ? new DateTime(1992, 2, 3) : null);
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, report.Victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Involvement, entry, report.Victim, witness, "Picked the wrong person"));
+        await VehicleAsync(report, witness, witness);
+        await Send(new CreateArrestCommand(witness, DateTime.UtcNow.Date.AddDays(-3).AddHours(9), [report.RecordNumber], "AR-26-DUP4"));
+
+        ActWith(NonHolder);
+        var arrest = Assert.Single(await Send(new GetArrestsByIncidentQuery(report.IncidentId)));
+        var row = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
+        var paper = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(report.IncidentId))));
+        Assert.Equal((!isBornKnown, !isBornKnown, !isBornKnown, !isBornKnown, isBornKnown),
+            (arrest.NameWithheld, row.DriverWithheld, row.OwnerWithheld, row.VehicleWithheld, paper.Contains("Walker", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain("Pseudovictim", paper, StringComparison.OrdinalIgnoreCase);
+        // The entry itself says "A.B.", so their own page does not name it: it would say who that is.
+        var pointing = await Send(new GetNameLinksQuery(witness));
+        Assert.DoesNotContain(pointing, l => l.RecordType == NameLinkRecordTypes.Involvement);
+        Assert.Equal(isBornKnown, pointing.Any(l => l.RecordType == NameLinkRecordTypes.VehicleDriver));
+    }
+
+    /// <summary>
+    /// A date of birth recorded since tells a namesake whom the report copied without one from the victim. Not one that contradicts what the report copied
+    /// from a record that still has the victim's name: that can as well be the victim, whose own date was entered wrong.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_date_of_birth_recorded_since_tells_a_namesake_from_the_victim_unless_the_report_copied_the_victims(bool isCopiedWithBirth, bool isVictim)
+    {
+        var report = await ReportAsync();
+        if (!isCopiedWithBirth)
+            await CorrectAsync(report.Duplicate, born: null);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, report.Duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await OwnsAsync(report, report.Duplicate);
+        ActWith(NonHolder);
+        Assert.Equal((true, null), await OwnerAsync(report));
+
+        ActWith(Holder);
+        await CorrectAsync(report.Duplicate, born: new DateTime(1992, 2, 3));
+        ActWith(NonHolder);
+        Assert.Equal((isVictim, isVictim ? null : report.Duplicate), await OwnerAsync(report));
+    }
+
+    /// <summary>
+    /// Several reports are read together where a name's own page asks about all of them, and one of them can list a duplicate that another names by the record
+    /// alone. Each is answered for as when it is opened by itself.
+    /// </summary>
+    [Fact]
+    public async Task Two_protected_reports_read_together_answer_as_each_does_alone()
+    {
+        var report = await ReportAsync(duplicatesMiddle: "Jane");
+        await OwnsAsync(report, report.Duplicate);
+        var other = await CreateIncidentAsync(number: NextIncidentNumber("26-DUP"));
+        await Send(new RecordVictimPseudonymCommand(await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, report.Victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))), "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, report.Duplicate, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        ActWith(NonHolder);
+        Assert.Equal((true, null), await OwnerAsync(report));
+        Assert.Equal((0, 2), await PointingAsync(report.Duplicate));
+        Assert.Null((await Send(new GetNameLastReportQuery(report.Duplicate)))!.LastReport);
     }
 
     /// <summary>

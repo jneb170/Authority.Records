@@ -179,8 +179,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
-        // Which arrests the filings of an incident name, read to decide whether their arrestee is a victim with a pseudonym (roadmap 1.27).
-        ["Cases/Filing/CaseFilingPseudonyms.cs"] = 1,
+        // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
+        ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
         ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
         ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,

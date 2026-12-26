@@ -62,11 +62,12 @@ internal static class LastReports
     /// <para>
     /// Victim pseudonyms (roadmap 1.27): a report on which the person is shown to this caller by a pseudonym is passed over without a word,
     /// in whichever part it names them, since its date and number beside the name would say who the pseudonym stands for. Whether it is them is
-    /// asked as the report's own parts ask it, of the record alone (<see cref="PseudonymSubstitution.VictimOf"/>), so a duplicate of the victim's
-    /// record is found too. An arrest hides whom the incidents it is linked to protect, but not its own arrestee. A citation hides nobody,
-    /// whoever it names: its screens keep the true name, as an arrest's do its arrestee's (the owner's rulings of 6 and 7 December 2026), and
-    /// passing over a report that shows the person elsewhere would tell that it is tied to a protected victim, on an incident the caller may
-    /// not even open. For a caller who may see the name, naming the report is recorded.
+    /// asked as the report's own parts ask it, of the record alone, so a duplicate of the victim's record is found too, and so is whoever the
+    /// report lists under the victim's name (<see cref="PseudonymSubstitution.VictimListedAs"/>). An arrest hides whom the incidents it is
+    /// linked to protect, but not its own arrestee. A citation hides nobody, whoever it names: its screens keep the true name, as an arrest's
+    /// do its arrestee's (the owner's rulings of 6 and 7 December 2026), and passing over a report that shows the person elsewhere would tell
+    /// that it is tied to a protected victim, on an incident the caller may not even open. For a caller who may see the name, naming the
+    /// report is recorded.
     /// </para>
     /// </summary>
     public static async Task<LastReportDto?> OfNameAsync(
@@ -104,7 +105,7 @@ internal static class LastReports
 
         if (InOrder(found, s => s.Report).FirstOrDefault() is not { } newest)
             return null;
-        newest.Screen?.Person(nameId);
+        newest.Screen?.Listed(nameId);
         return ToDto(newest.Report);
 
         static Shown Plain(Report report) => new(report, null);
@@ -122,7 +123,7 @@ internal static class LastReports
                 foreach (var report in page)
                 {
                     var screen = screens.For(incidentsOf(report.Type, report.Id).Cast<Guid?>());
-                    if (screen.PersonWithoutReveal(nameId) is not { Hide: true })
+                    if (screen.Listed(nameId, isTold: false) is not { Hide: true })
                         return [new Shown(report, screen)];
                 }
                 if (page.Count < PageSize)

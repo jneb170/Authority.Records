@@ -143,7 +143,7 @@ internal static class OrganizationPeopleRules
             if (ownerId is { } sourceId && _incidentsOf.TryGetValue(sourceId, out var protecting))
             {
                 var screen = _pseudonyms.For(protecting);
-                if (personIds.Distinct().Any(id => screen.Person(id) is { Hide: true }))
+                if (personIds.Distinct().Any(id => screen.Listed(id) is { Hide: true }))
                     return new OrganizationRowProvenanceDto(recordedAtUtc, recordedByUserId, null, null, null, null);
             }
 
