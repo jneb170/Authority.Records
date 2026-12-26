@@ -92,3 +92,20 @@ describe('the field contact’s header', () => {
     expect(cell('Where', { place: null })).toMatchObject({ lines: ['No location chosen'], muted: true });
   });
 });
+
+it('the beat stands under the place, and a place not shown gives none away', () => {
+  const areas = [
+    {
+      layerId: 'b',
+      layerKind: 'Beat',
+      layerName: 'Patrol beats',
+      method: 'Coordinates',
+      areaCode: '11',
+      areaName: '11',
+    },
+  ] as FieldContact['areas'];
+  const where = (change: Partial<FieldContact>) => JSON.stringify(cell('Where', { areas, ...change }));
+  expect(where({})).toContain('Beat 11');
+  expect(where({ locationHidden: true })).not.toContain('Beat');
+  expect(where({ place: null })).not.toContain('Beat');
+});

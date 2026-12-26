@@ -12,8 +12,9 @@ import { SelectField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useIsOpen } from '../../components/useIsOpen';
 import { BatchResult, FileUpload } from './FileImport';
-import { fileBatchQuery, fileConnectionsQuery, useIsOpen, type FileBatch } from './fileImportQueries';
+import { fileBatchQuery, fileConnectionsQuery, type FileBatch } from './fileImportQueries';
 import styles from './interfaces.module.css';
 
 export function ImportCallsScreen({ batchId }: { batchId: string | undefined }) {

@@ -21,7 +21,7 @@ import {
   writePremiseNote,
   type PremiseNote,
 } from './api';
-import { useIsOpen } from './useIsOpen';
+import { useIsOpen } from '../../components/useIsOpen';
 import styles from './locations.module.css';
 
 /** PremiseNote's column lengths. */

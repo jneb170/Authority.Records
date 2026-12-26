@@ -7,6 +7,7 @@ import { Play } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
 import type { StandardReport } from './api';
+import { ReportAreaFilter } from './ReportAreaFilter';
 import {
   comparisonLabels,
   comparisons,
@@ -14,8 +15,10 @@ import {
   defaultPeriod,
   groupingLabels,
   groupings,
+  joinList,
   relativeLabels,
   relativePeriods,
+  splitList,
   type ReportSearch,
 } from './reportSearch';
 import styles from './reports.module.css';
@@ -41,32 +44,37 @@ const custom = 'custom';
 const anyUnit = 'any';
 const noSplit = 'none';
 
-/** "75074, Plano" from a list, and the list back from what was typed: trimmed, empty entries dropped. */
-const joinList = (xs: readonly string[] | undefined) => (xs ?? []).join(', ');
-const splitList = (text: string) =>
-  text
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean);
+/** The areas a report counts: every one, ZIP codes and cities as typed, or those of a layer, which has its id here. */
+const everyArea = 'every';
+const places = 'places';
 
 export function ReportFilters({ report, search, defaultCompare, onRun, canFilterAreas, units }: ReportFiltersProps) {
   const [draft, setDraft] = useState<ReportSearch>(search);
   const [period, setPeriod] = useState<string>(search.from && search.to ? custom : (search.period ?? defaultPeriod));
   const [areas, setAreas] = useState(joinList(search.areas));
+  const layers = canFilterAreas && report.takesAreas ? report.areaLayers : [];
+  // A layer the report no longer takes is not kept: the server has just refused it.
+  const [areasOf, setAreasOf] = useState(
+    layers.find((l) => l.id === search.layer)?.id ?? (search.areas?.length && !search.layer ? places : everyArea),
+  );
+  const layer = layers.find((l) => l.id === areasOf);
   const [codes, setCodes] = useState(joinList(search.codes));
   const set = (change: Partial<ReportSearch>) => setDraft((d) => ({ ...d, ...change }));
 
   const columns = draft.columns ?? report.columns[0]?.key;
   const [missing, setMissing] = useState(false);
+  const [noArea, setNoArea] = useState(false);
   const run = (e: FormEvent) => {
     e.preventDefault();
     const isCustom = period === custom;
     // Chosen dates need both ends: with one, the run would fall back to the year to date.
-    if (isCustom && (!draft.from || !draft.to)) {
-      setMissing(true);
-      return;
-    }
-    setMissing(false);
+    const lacksDates = isCustom && (!draft.from || !draft.to);
+    const chosenAreas = layers.length > 0 && areasOf === everyArea ? [] : splitList(areas);
+    // A layer with nothing of it chosen would run for the whole agency, without a word.
+    const lacksArea = layers.length > 0 && areasOf !== everyArea && chosenAreas.length === 0;
+    setMissing(lacksDates);
+    setNoArea(lacksArea);
+    if (lacksDates || lacksArea) return;
     onRun({
       ...draft,
       period: isCustom ? undefined : (period as ReportSearch['period']),
@@ -74,7 +82,8 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
       to: isCustom ? draft.to : undefined,
       // A grouping only applies to period columns (ReportChoices.For).
       grouping: columns === 'period' ? draft.grouping : undefined,
-      areas: canFilterAreas && report.takesAreas && splitList(areas).length > 0 ? splitList(areas) : undefined,
+      layer: layer?.id,
+      areas: canFilterAreas && report.takesAreas && chosenAreas.length > 0 ? chosenAreas : undefined,
       codes: report.codesAre && splitList(codes).length > 0 ? splitList(codes).map((c) => c.toUpperCase()) : undefined,
     });
   };
@@ -180,15 +189,6 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             onSelectionChange={(u) => set({ units: u === anyUnit ? undefined : [u] })}
           />
         )}
-        {canFilterAreas && report.takesAreas && (
-          <TextField
-            label="Areas"
-            help="ZIP codes or cities, separated by commas. Empty for the whole agency."
-            value={areas}
-            onChange={setAreas}
-            maxLength={500}
-          />
-        )}
         {report.codesAre && (
           <TextField
             label="Codes"
@@ -197,6 +197,40 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
             onChange={setCodes}
             maxLength={500}
             mono
+          />
+        )}
+        {layers.length > 0 && (
+          <SelectField
+            label="Areas"
+            options={[
+              { id: everyArea, label: 'The whole agency' },
+              ...layers.map((l) => ({ id: l.id, label: l.name })),
+              { id: places, label: 'ZIP codes or cities' },
+            ]}
+            selectedKey={areasOf}
+            onSelectionChange={(chosen) => {
+              setAreasOf(chosen);
+              setAreas('');
+              setNoArea(false);
+            }}
+          />
+        )}
+        {canFilterAreas && report.takesAreas && (layers.length === 0 || areasOf === places) && (
+          <TextField
+            label={layers.length === 0 ? 'Areas' : 'ZIP codes or cities'}
+            help={`${layers.length === 0 ? 'ZIP codes or cities, separated' : 'Separated'} by commas.${layers.length === 0 ? ' Empty for the whole agency.' : ''}`}
+            error={noArea ? 'Give a ZIP code or a city, or choose the whole agency.' : undefined}
+            value={areas}
+            onChange={setAreas}
+            maxLength={500}
+          />
+        )}
+        {layer && (
+          <ReportAreaFilter
+            layer={layer}
+            value={areas}
+            onChange={setAreas}
+            error={noArea ? 'Choose at least one, or choose the whole agency.' : undefined}
           />
         )}
       </div>

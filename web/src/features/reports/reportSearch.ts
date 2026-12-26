@@ -2,7 +2,7 @@
 // basis and the report's choices live in the URL, so a view can be shared and reproduced). Every value is optional and
 // a bad one falls back to its default; the server still checks each against the report (a choice it does not offer, a
 // code that is not a NIBRS code) and the screen shows its refusal. Nothing here is typed text about a person: the areas
-// are ZIP codes or city names, the codes NIBRS codes and the units ids, each a code the audit row keeps (D30).
+// are ZIP codes, city names or an area layer's codes, the codes NIBRS codes and the units ids, each a code the audit row keeps (D30).
 import { z } from 'zod';
 import type {
   ReportCellPart,
@@ -84,6 +84,17 @@ const key = z.string().trim().min(1).max(40);
  */
 const list = (item: z.ZodType<string>, max: number) => z.array(item).max(max).optional().catch(undefined);
 
+/** ReportLimits.MaxAreas. */
+export const maxAreas = 30;
+
+/** "75074, Plano" from a list, and the list back from what was typed: trimmed, empty entries dropped. */
+export const joinList = (xs: readonly string[] | undefined) => (xs ?? []).join(', ');
+export const splitList = (text: string) =>
+  text
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+
 export const reportSearch = z.object({
   period: z.enum(relativePeriods).optional().catch(undefined),
   from: z.string().regex(isoDate).optional().catch(undefined),
@@ -95,7 +106,9 @@ export const reportSearch = z.object({
   split: key.optional().catch(undefined),
   basis: z.enum(dateBases).optional().catch(undefined),
   grouping: z.enum(groupings).optional().catch(undefined),
-  areas: list(z.string().trim().min(1).max(40), 30),
+  /** The layer whose codes `areas` are; without one they are ZIP codes and cities (roadmap 1.12, D24). */
+  layer: z.string().regex(uuid).optional().catch(undefined),
+  areas: list(z.string().trim().min(1).max(40), maxAreas),
   units: list(z.string().regex(uuid), 20),
   codes: list(z.string().trim().min(1).max(20), 50),
 });
@@ -126,6 +139,8 @@ export function toParameters(s: ReportSearch, reportKey: string): ReportParamete
     split: s.split ?? null,
     dateBasis: s.basis ?? null,
     grouping: s.grouping ?? null,
+    // The server takes a layer only with codes of it.
+    areaLayerId: s.layer && s.areas?.length ? s.layer : null,
     areas: s.areas ?? [],
     owningUnitIds: s.units ?? [],
     codes: s.codes ?? [],

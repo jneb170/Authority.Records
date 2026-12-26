@@ -1,6 +1,6 @@
 // The Master Location Index over /api/v1/locations (Modules.Records.UI/Api/LocationApiEndpoints.cs) and the
 // picklists its form reads. One query-key factory, so every mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import { pastedPair } from './sections/point';
@@ -13,7 +13,6 @@ export type FindLocationMatchesRequest = components['schemas']['FindLocationMatc
 export type LocationMatch = components['schemas']['LocationMatchDto'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 export type LocationArea = components['schemas']['LocationAreaDto'];
-export type AreaLayer = components['schemas']['AreaLayerDto'];
 export type PremiseNotes = components['schemas']['PremiseNotesDto'];
 export type PremiseNote = components['schemas']['PremiseNoteDto'];
 export type SharedPremiseNote = components['schemas']['SharedPremiseNoteDto'];
@@ -268,33 +267,6 @@ export const locationAreasQuery = (id: string) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/locations/{id}/areas', { signal, params: { path: { id } } })),
   });
-
-/** The agency's area layers, for the list's filter: those with boundaries in force. */
-export const areaLayersQuery = queryOptions({
-  queryKey: ['area-layers'] as const,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/area-layers', { signal })),
-  staleTime: 10 * 60_000,
-  select: (layers) => layers.filter((l) => l.inForceVersionId),
-});
-
-/** The areas of a layer as they are in force, by code. */
-export const layerAreasQuery = (layer: AreaLayer | undefined) => {
-  const versionId = layer?.inForceVersionId;
-  return queryOptions({
-    queryKey: ['area-layers', layer?.id, 'areas', versionId] as const,
-    queryFn:
-      layer && versionId
-        ? ({ signal }) =>
-            unwrap(() =>
-              api.GET('/api/v1/area-layers/{id}/versions/{versionId}/areas', {
-                signal,
-                params: { path: { id: layer.id, versionId } },
-              }),
-            )
-        : skipToken,
-    staleTime: 10 * 60_000,
-  });
-};
 
 /**
  * The hazard notes on the place: the agency's own, and what other agencies share. `includePast` adds the agency's own that are out of
