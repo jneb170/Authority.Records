@@ -33,6 +33,7 @@ import {
   ListChecks,
   ListOrdered,
   MapPin,
+  MapPinCheck,
   MapPinned,
   Megaphone,
   MessagesSquare,
@@ -111,7 +112,13 @@ export const navigation: NavSection[] = [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
       { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
-      { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents', recordList: true },
+      {
+        label: 'Incidents',
+        icon: icon(FileText),
+        anyOf: [Permissions.incidentRead],
+        to: '/incidents',
+        recordList: true,
+      },
       // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
       { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls', recordList: true },
       {
@@ -153,6 +160,13 @@ export const navigation: NavSection[] = [
         to: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations', recordList: true },
+      // Roadmap 1.12 PR 8b (D28). No count beside it: each count would read the whole index and be a row of the audit log.
+      {
+        label: 'Location review',
+        icon: icon(MapPinCheck),
+        anyOf: [Permissions.locationWrite],
+        to: '/locations/review',
+      },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
       { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.11).
@@ -167,7 +181,13 @@ export const navigation: NavSection[] = [
         recordList: true,
       },
       // A new module: React screens only, no Blazor page (roadmap 1.16).
-      { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants', recordList: true },
+      {
+        label: 'Warrants',
+        icon: icon(FileWarning),
+        anyOf: [Permissions.warrantRead],
+        to: '/warrants',
+        recordList: true,
+      },
       // Stops, detentions and other contacts (roadmap 1.17): React screens only.
       {
         label: 'Field contacts',

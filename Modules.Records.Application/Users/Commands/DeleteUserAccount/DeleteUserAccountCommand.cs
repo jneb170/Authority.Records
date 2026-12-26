@@ -16,6 +16,7 @@ namespace Modules.Records.Application.Users.Commands.DeleteUserAccount;
 /// kept for themselves go with the account (roadmap 3.11, D32): nobody else can read or delete them.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record DeleteUserAccountCommand(Guid UserId) : IRequest<Unit>;
 

@@ -39,6 +39,7 @@
 {
     <div class="alert alert-danger" role="alert">@_error</div>
 }
+<PasswordNeeded @ref="_password" />
 
 @if (_loading)
 {
@@ -155,7 +156,7 @@ else if (_view is not null)
                                     {
                                         <span class="me-1 small">Reset to @Display(s, s.InheritedValue)?</span>
                                         <button class="btn btn-sm btn-danger me-1" @onclick="() => ResetAsync(s)">Reset<span class="visually-hidden"> @s.Title</span></button>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmResetKey = null">Cancel</button>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="CancelReset">Cancel</button>
                                     }
                                     else
                                     {
@@ -251,6 +252,7 @@ else if (_view is not null)
     private bool _loading = true;
     private string? _error;
     private string? _fieldError;
+    private PasswordNeeded _password = null!;
     private string? _successMessage;
     private string? _editingKey;
     private string? _confirmResetKey;
@@ -356,6 +358,13 @@ else if (_view is not null)
         _confirmation = null;
         _editingKey = null;
         _fieldError = null;
+        _password.Clear();
+    }
+
+    private void CancelReset()
+    {
+        _confirmResetKey = null;
+        _password.Clear();
     }
 
     private static HashSet<string> SplitCodes(string? value) =>
@@ -428,7 +437,9 @@ else if (_view is not null)
         _successMessage = null;
         try
         {
-            await action();
+            // The settings that decide access and sign-in want the password again first (roadmap 1.5 PR 7b).
+            if (!await _password.RunAsync(action))
+                return false;
             await LoadAsync();
             _successMessage = successMsg;
             return true;

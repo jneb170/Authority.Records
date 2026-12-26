@@ -21,6 +21,7 @@ namespace Modules.Records.Application.Roles.Commands.CreateAgencyRole;
 /// holds the new role until it is given to somebody, for dates (PR 5b).
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateAgencyRoleCommand(
     [property: AuditRedact(AuditMask.FreeText)] string Name,

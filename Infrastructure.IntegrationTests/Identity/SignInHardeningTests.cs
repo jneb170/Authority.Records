@@ -158,7 +158,7 @@ public sealed class SignInHardeningTests : IDisposable
         Assert.True(first.RequiresTwoFactor);
         Assert.Null(_auth.Principal(IdentityConstants.ApplicationScheme));
 
-        var second = await AuthenticatorSignInAsync(Totp.Code(key));
+        var second = await AuthenticatorSignInAsync(Totp.Next(key));
 
         Assert.True(second.Succeeded);
         Assert.True(SignInSecurityOptions.IsMultiFactorSession(_auth.Principal(IdentityConstants.ApplicationScheme)));
@@ -198,7 +198,7 @@ public sealed class SignInHardeningTests : IDisposable
             last = await AuthenticatorSignInAsync(wrong);
 
         Assert.True(last.IsLockedOut);
-        Assert.False((await AuthenticatorSignInAsync(Totp.Code(key))).Succeeded);
+        Assert.False((await AuthenticatorSignInAsync(Totp.Next(key))).Succeeded);
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class SignInHardeningTests : IDisposable
         await users.ResetAuthenticatorKeyAsync(user);
         var key = (await users.GetAuthenticatorKeyAsync(user))!;
 
-        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Code(key)));
+        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Next(key)));
         await users.SetTwoFactorEnabledAsync(user, true);
         return key;
     }

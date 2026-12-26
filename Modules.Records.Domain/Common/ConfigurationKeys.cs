@@ -1259,6 +1259,24 @@ public static class ConfigurationKeys
     public const int SessionUnlockSecondFactorMinutes = 30;
 
     /// <summary>
+    /// Whole minutes since a session's sign-in or latest password check within which an administrator's change (a privileged
+    /// function) goes ahead without asking for the password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11 and
+    /// AC-6(1)): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
+    /// <see cref="MaxPrivilegedReauthenticationMinutes"/>, default <see cref="DefaultPrivilegedReauthenticationMinutes"/>. A
+    /// session takes the strictest value among every agency its account belongs to (D8).
+    /// </summary>
+    public const string PrivilegedReauthenticationMinutes = "PrivilegedReauthenticationMinutes";
+
+    /// <summary>The owner's choice of 6 December 2026, and the longest.</summary>
+    public const int DefaultPrivilegedReauthenticationMinutes = 15;
+
+    /// <summary>Asks for the password before each change.</summary>
+    public const int MinPrivilegedReauthenticationMinutes = 0;
+
+    /// <summary>The policy sets no number for IA-11's privileged functions; the owner set this one. No agency may set more.</summary>
+    public const int MaxPrivilegedReauthenticationMinutes = 15;
+
+    /// <summary>
     /// The fewest characters (Unicode code points) a password may have (roadmap 1.5 PR 6a, D13; CJIS Security Policy
     /// IA-5(1)(a)(5)): <see cref="MinPasswordMinimumLength"/> to <see cref="MaxPasswordMinimumLength"/>, default
     /// <see cref="DefaultPasswordMinimumLength"/>. A rule about the account, so the account's primary agency's value

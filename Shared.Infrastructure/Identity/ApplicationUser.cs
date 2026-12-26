@@ -23,5 +23,13 @@ public sealed class ApplicationUser : IdentityUser
     /// <summary>When the <see cref="PasswordChangeReasons.Temporary"/> password stops working (D14); null for any other password.</summary>
     public DateTime? TemporaryPasswordExpiresUtc { get; set; }
 
+    /// <summary>
+    /// The 30-second step (Unix time / 30) of the last authenticator code the account used (roadmap 1.5 PR 5a, D12): only a
+    /// later step's code is accepted. Null when none of its authenticator's codes was used. Stored only by
+    /// <see cref="RecordsAuthenticatorTokenProvider"/>'s conditional update, never by a save of the account, so the value read
+    /// here may be older than the database's: decide nothing by it.
+    /// </summary>
+    public long? LastAuthenticatorStep { get; private set; }
+
     public string FullName => $"{FirstName} {LastName}".Trim();
 }

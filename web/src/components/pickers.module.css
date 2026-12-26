@@ -1,4 +1,4 @@
-/* The shared pickers (LocationPicker, NewLocationDialog, ChargePicker): only tokens, as every component's CSS. */
+/* The shared pickers (LocationPicker, ChargePicker): only tokens, as every component's CSS. */
 .picker {
   display: flex;
   flex-direction: column;
@@ -58,40 +58,9 @@
   color: var(--color-text-muted);
 }
 
-.wideModal {
-  --dialog-max-width: 40rem;
-}
-
-.grid3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.span2 {
-  grid-column: span 2;
-}
-
 .muted {
   color: var(--color-text-muted);
   font-size: var(--font-size-200);
-}
-
-.matchList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.matchList li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .tag {
@@ -104,14 +73,4 @@
   font-weight: 600;
   color: var(--color-text-muted);
   vertical-align: middle;
-}
-
-@media (max-width: 40rem) {
-  .grid3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .span2 {
-    grid-column: auto;
-  }
 }

@@ -126,7 +126,7 @@ public sealed class UserSessionTests : IDisposable
         Assert.True((await PasswordSignInAsync("officer@example.com")).RequiresTwoFactor);
         Assert.Empty(await RowsAsync());
 
-        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
 
         Assert.Equal("pwd otp", (await RowAsync(SessionOf(Cookie())!)).AuthenticationMethods);
     }
@@ -289,7 +289,9 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(SessionOf(signedIn), SessionOf(Cookie()));
         var row = await RowAsync(SessionOf(signedIn)!);
         Assert.Equal("pwd otp", row.AuthenticationMethods);
-        Assert.Equal(Start.AddMinutes(5).UtcDateTime, row.LastAuthenticatedUtc);
+        // The page that enrolls one asks for no password, so it is no re-authentication (PR 7b, D19): it would open the
+        // administrator's changes to whoever sits down at an unlocked session.
+        Assert.Equal(Start.UtcDateTime, row.LastAuthenticatedUtc);
         Assert.Equal(Start.UtcDateTime, row.SignedInUtc);
     }
 
@@ -299,7 +301,7 @@ public sealed class UserSessionTests : IDisposable
         await CreateUserAsync("officer@example.com");
         var key = await EnrollAsync("officer@example.com");
         await PasswordSignInAsync("officer@example.com");
-        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
         var signedIn = Cookie()!;
         _clock.Now = Start.AddMinutes(5);
 
@@ -876,6 +878,9 @@ public sealed class UserSessionTests : IDisposable
 
         public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
             Task.FromResult(IdleLock);
+
+        public Task<TimeSpan> PrivilegedWindowAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(DefaultSessionLimits.PrivilegedWindow);
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
@@ -1054,6 +1059,23 @@ public sealed class AgencySessionLimitsTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync(Of(AgencyC)));
         Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([]));
         Assert.Equal(TimeSpan.FromHours(6), await limits.AbsoluteLimitAsync(Of(AgencyA, AgencyB)));
+    }
+
+    [Fact]
+    public async Task The_window_for_administrator_changes_is_the_strictest_agencys_and_zero_is_the_strictest()
+    {
+        // Roadmap 1.5 PR 7b (D8, D19).
+        const string key = ConfigurationKeys.PrivilegedReauthenticationMinutes;
+        await SetAsync(AgencyA, "10", key);
+        await SetAsync(AgencyB, "0", key);
+        await SetAsync(AgencyC, "60", key);
+        var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal(TimeSpan.FromMinutes(10), await limits.PrivilegedWindowAsync(Of(AgencyA, AgencyC)));
+        Assert.Equal(TimeSpan.Zero, await limits.PrivilegedWindowAsync(Of(AgencyA, AgencyB, AgencyC)));
+        // 60 is past the longest, so it is not used: the default is. Somebody in no agency (Super) gets the default too.
+        Assert.Equal(TimeSpan.FromMinutes(15), await limits.PrivilegedWindowAsync(Of(AgencyC)));
+        Assert.Equal(TimeSpan.FromMinutes(15), await limits.PrivilegedWindowAsync([]));
     }
 
     /// <summary>

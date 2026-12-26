@@ -495,6 +495,28 @@ public sealed class AccountAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task The_last_authenticator_code_used_is_in_no_row()
+    {
+        // Roadmap 1.5 PR 5a: the sign-in rows describe a code's use; the account's rows neither change for it nor name it.
+        var user = await CreateUserAsync("officer@example.com");
+        Assert.DoesNotContain(nameof(ApplicationUser.LastAuthenticatorStep), Assert.Single(AccountRows).Payload);
+        _audit.Clear();
+
+        await WithDbAsync(db => db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)59_409_120)));
+        Assert.Empty(AccountRows);
+
+        await WithUsersAsync(async users =>
+        {
+            var loaded = (await users.FindByIdAsync(user.Id))!;
+            loaded.LastName = "Renamed";
+            await users.UpdateAsync(loaded);
+            await users.DeleteAsync(loaded);
+        });
+        Assert.Equal([AccountActions.AccountChanged, AccountActions.AccountDeleted], AccountRows.Select(r => r.ActionType));
+        Assert.All(AccountRows, r => Assert.DoesNotContain(nameof(ApplicationUser.LastAuthenticatorStep), r.Payload + r.Message));
+    }
+
+    [Fact]
     public async Task An_agency_change_goes_to_the_agency_and_a_jurisdiction_change_to_each_of_its_agencies()
     {
         await WithDbAsync(async db => (await db.Agencies.SingleAsync(a => a.Id == _agencyA)).Update("Austin PD", "APD"));

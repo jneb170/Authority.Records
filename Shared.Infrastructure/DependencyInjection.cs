@@ -454,8 +454,13 @@ public static class DependencyInjection
             .AddSignInManager<AuditingSignInManager>()
             .AddUserManager<AuditingUserManager>()
             .AddDefaultTokenProviders()
+            // Roadmap 1.5 PR 5a (D12): an authenticator code works once. In place of Identity's own under the same name, so
+            // every check of a code (UserManager.VerifyTwoFactorTokenAsync) goes through it.
+            .AddTokenProvider<RecordsAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider)
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();
+
+        services.TryAddKeyedSingleton(RecordsAuthenticatorTokenProvider.ClockKey, TimeProvider.System);
 
         // Roadmap 1.5 PR 6a (D13): the password rules, the only password validator, so a refusal carries one reason per rule
         // with the length that applies. The account rules are the catalog's defaults here; a host with a records database

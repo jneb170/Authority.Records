@@ -16,6 +16,7 @@ namespace Modules.Records.Application.Roles.Commands.AcceptDefaultPermissions;
 /// returns the new one.
 /// </summary>
 [RequiresPermission(Abstractions.Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record AcceptDefaultPermissionsCommand(
     [property: AuditKeep] string RoleName,

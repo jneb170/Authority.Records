@@ -989,6 +989,23 @@ sign-in. The bootstrapped Super's configured password is temporary as well: if i
 start the app again with the same `Bootstrap__*` lines in `app.env`, which gives it 7 more days (the log says so), then
 sign in and set the Super's own.
 
+### The only administrator is locked out
+
+Five wrong passwords or codes in a row (recovery codes too since roadmap 1.5 PR 5a) lock an account until an administrator
+unlocks it on the Users page. Nobody can do that for an agency's only administrator, nor for the Super user: no Super page
+unlocks accounts. So give each agency a second administrator. Until then, once you are sure who is asking (call them back on a
+number you already had), unlock the account in the database:
+
+```sql
+-- docker compose exec -T db psql -U postgres authority_auth
+UPDATE auth."AspNetUsers" SET "LockoutEnd" = NULL, "AccessFailedCount" = 0
+WHERE "NormalizedEmail" = upper('admin@agency.example') RETURNING "Email";
+```
+
+It must return one row. The password and the second factor stay as they were. The statement writes no audit row, so record who
+asked, who ran it and when. A phone whose clock is wrong locks the account again: have its clock set automatically first, or
+use a recovery code.
+
 ## Suspected security incident
 
 For the demo, this is the owner's call. For a deployment holding criminal justice

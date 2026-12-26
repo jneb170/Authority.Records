@@ -1,6 +1,5 @@
 // The report's location: search the location index as you type, choose with Enter, or create one from what was
-// typed (search before create). As LocationSearchModal on the Blazor page, without the map: the map key comes with
-// 1.25 slice F (Documents/specs/web-incidents.md, "Location picker").
+// typed (search before create; Documents/specs/web-incidents.md, "Location picker"), in the location form's own window.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
@@ -8,7 +7,7 @@ import { Button } from './Button';
 import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
-import { NewLocationDialog } from './NewLocationDialog';
+import { NewLocationDialog } from '../features/locations/NewLocationDialog';
 import { useDebounced } from './useDebounced';
 import styles from './pickers.module.css';
 
@@ -114,10 +113,10 @@ function LocationSearch({
           agencyState={agencyState}
           canReadPicklists={canReadPicklists}
           onCancel={() => setCreating(false)}
-          onChosen={(location) => {
+          onChosen={(locationId) => {
             setCreating(false);
             setText('');
-            onChange(location.id);
+            onChange(locationId);
           }}
         />
       )}

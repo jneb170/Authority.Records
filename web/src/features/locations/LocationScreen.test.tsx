@@ -29,6 +29,7 @@ let readHeld: Promise<void> | undefined;
 const saveLocation = vi.fn();
 const findMatches = vi.fn();
 const deleteLocation = vi.fn();
+const verifyLocation = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
@@ -97,6 +98,11 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve({}),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  premiseNotesQuery: (id: string) => ({
+    queryKey: ['locations', 'notes', id],
+    queryFn: () => Promise.resolve({ locationId: id, recordNumber: 5000, notes: [], shared: [] }),
+  }),
+  locationAreasQuery: (id: string) => ({ queryKey: ['locations', 'areas', id], queryFn: () => Promise.resolve([]) }),
   premiseTypesQuery: { queryKey: ['nibrs-code-lists'], queryFn: () => Promise.reject(new Error('refused')) },
   locationMatchesQuery: (request: unknown) => ({
     queryKey: ['locations', 'matches', request],
@@ -105,6 +111,7 @@ vi.mock('./api', async (original) => ({
   }),
   saveLocation: (...args: unknown[]) => saveLocation(...args) as unknown,
   deleteLocation: (...args: unknown[]) => deleteLocation(...args) as unknown,
+  verifyLocation: (...args: unknown[]) => verifyLocation(...args) as unknown,
 }));
 
 const { LocationScreen } = await import('./LocationScreen');
@@ -455,6 +462,44 @@ describe('LocationScreen', () => {
     act(() => letReadThrough());
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(saveLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('another location opened while one is verified can be edited at once', async () => {
+    verifyLocation.mockReturnValue(new Promise<void>(() => {}));
+    const events = userEvent.setup();
+    record = base;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (id: string) => (
+      <QueryClientProvider client={client}>
+        <LocationScreen id={id} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(base.id));
+    await events.click(await screen.findByRole('button', { name: 'Verify' }));
+    const other = { ...base, id: '22222222-2222-4222-8222-222222222222', recordNumber: 5001 };
+    client.setQueryData(['locations', 'detail', other.id], other);
+    record = other;
+    rerender(page(other.id));
+    expect(await screen.findByText('Location · #5001')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeEnabled();
+  });
+
+  it('starts no edit while Verify holds the lock, which it lets go at its end', async () => {
+    let finish = () => {};
+    verifyLocation.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    const events = userEvent.setup();
+    show(base);
+    await events.click(await screen.findByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Delete/ })).toBeDisabled();
+    await events.keyboard('{Alt>}m{/Alt}');
+    expect(steps).toEqual([]);
+    finish();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Modify/ })).toBeEnabled());
+    await events.keyboard('{Alt>}m{/Alt}');
+    expect(steps).toEqual(['lock']);
+    expect(screen.queryByRole('button', { name: /^Verify/ })).not.toBeInTheDocument();
   });
 
   // The order only: that the delete also waits for the lock's hold on other writes to end (an effect cleanup, which

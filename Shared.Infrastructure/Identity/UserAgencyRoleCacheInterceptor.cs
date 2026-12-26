@@ -10,7 +10,8 @@ namespace Shared.Infrastructure.Identity;
 /// Drops from <see cref="UserAgencyRoleCache"/> every user a save to <c>AuthDbContext</c> touches: their account, their roles or
 /// their agencies (roadmap 1.3R, R15). On the context, so no writer has to remember it: the role writer, user and agency
 /// administration, agency setup, the demo's visitors and seeder, and Identity itself all save through it. A bulk update or raw
-/// SQL would pass it by, so none may write those tables (<c>RoleMembershipCoverageTests</c> holds it).
+/// SQL would pass it by, so none may write those tables (<c>RoleMembershipCoverageTests</c> holds it), except
+/// <see cref="RecordsAuthenticatorTokenProvider"/> the step of an account's last code, which the cache does not hold.
 /// </summary>
 /// <remarks>
 /// The users are noted before the save, while the entries still say what changes, and dropped once it is over, failed or not:

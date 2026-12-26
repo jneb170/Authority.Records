@@ -209,7 +209,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         BaseAddress = new Uri("https://localhost"),
         AllowAutoRedirect = false,
         HandleCookies = true,
-    }));
+    }), NextCodeAsync);
+
+    /// <summary>
+    /// <paramref name="account"/>'s authenticator code, as if its last one had been used a while ago: a code works once (roadmap
+    /// 1.5 PR 5a), and a test signs one account in many times within the half minute a code is shown.
+    /// </summary>
+    public async Task<string> NextCodeAsync(TestAccount account)
+    {
+        using var scope = Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>().Users
+            .Where(u => u.Id == account.UserId.ToString())
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)null));
+        return Totp.Code(account.AuthenticatorKey!);
+    }
 
     /// <summary>A client signed in as <paramref name="account"/>, second factor included, holding a fresh antiforgery token.</summary>
     public async Task<ApiClient> SignedInAsync(TestAccount account)
@@ -1171,7 +1184,7 @@ public sealed record TestAccount(Guid UserId, string Email, string DisplayName, 
 /// An API client as a browser app would be: it keeps the antiforgery request token in memory and sends it on every
 /// unsafe request, and fetches a new one after each sign-in step, because the token is bound to the user.
 /// </summary>
-public sealed class ApiClient(HttpClient http) : IDisposable
+public sealed class ApiClient(HttpClient http, Func<TestAccount, Task<string>> nextCode) : IDisposable
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -1203,7 +1216,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
         if (response.StatusCode == HttpStatusCode.OK && await StatusOfAsync(response) == "second-factor-required")
         {
             await RefreshAntiforgeryTokenAsync();
-            response = await PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(account.AuthenticatorKey!) });
+            response = await PostAsync("/api/v1/auth/sign-in/mfa", new { code = await nextCode(account) });
         }
 
         await RefreshAntiforgeryTokenAsync();
@@ -1307,10 +1320,13 @@ public static class Problem
 /// <summary>RFC 6238 codes (HMAC-SHA1, 30-second step, 6 digits) from a base32 key, as an authenticator app computes them.</summary>
 public static class Totp
 {
-    public static string Code(string base32Key)
+    /// <summary>The code shown now. It works once (roadmap 1.5 PR 5a): for a second in one test, <see cref="ApiTestHost.NextCodeAsync"/>.</summary>
+    public static string Code(string base32Key) => Code(base32Key, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+
+    /// <summary>The code of one 30-second step (Unix time / 30).</summary>
+    public static string Code(string base32Key, long step)
     {
         var key = Base32Decode(base32Key);
-        var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
         Span<byte> counter = stackalloc byte[8];
         System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, step);
         var hash = HMACSHA1.HashData(key, counter);

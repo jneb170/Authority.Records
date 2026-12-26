@@ -39,6 +39,7 @@
         {
             <div class="alert alert-danger mb-2" role="alert">@_statusError</div>
         }
+        <PasswordNeeded @ref="_password" />
         @* Always present, so a screen reader announces what is put in it. *@
         <div role="status">
             @if (_message is not null)
@@ -278,6 +279,7 @@
     private AuditStatusView? _status;
     private string? _statusError;
     private string? _message;
+    private PasswordNeeded _password = null!;
     private bool _busy;
     private Guid? _acknowledging;
     private string _reason = string.Empty;
@@ -408,6 +410,7 @@
         _acknowledging = null;
         _reason = string.Empty;
         _acknowledgeError = null;
+        _password.Clear();
     }
 
     private async Task AcknowledgeAsync(AuditAlertView alert)
@@ -416,10 +419,11 @@
         _acknowledgeError = null;
         try
         {
-            if (IsSuperView)
-                await AdminService.AcknowledgeSuperAuditAlertAsync(alert.Id, _reason);
-            else
-                await AdminService.AcknowledgeAuditAlertAsync(alert.Id, _reason);
+            // An administrator's change: the password again first when it was given too long ago (roadmap 1.5 PR 7b); the reason stays.
+            if (!await _password.RunAsync(() => IsSuperView
+                    ? AdminService.AcknowledgeSuperAuditAlertAsync(alert.Id, _reason)
+                    : AdminService.AcknowledgeAuditAlertAsync(alert.Id, _reason)))
+                return;
             _acknowledging = null;
             _reason = string.Empty;
             _focusNext = FocusTarget.Title;
@@ -478,7 +482,9 @@
             }
 
             var before = _settings.Effective;
-            var saved = await AdminService.SetAuditSettingsAsync(command);
+            AuditSettings saved = null!;
+            if (!await _password.RunAsync(async () => saved = await AdminService.SetAuditSettingsAsync(command)))
+                return;
             _message = saved.AccessRetentionDays < before.AccessRetentionDays || (before.PurgeSuspended && !saved.PurgeSuspended)
                 ? "Saved. A shorter retention period, or the end of a hold, applies 30 days after it is saved."
                 : "Saved.";
