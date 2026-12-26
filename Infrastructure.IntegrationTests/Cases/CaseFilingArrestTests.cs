@@ -598,12 +598,12 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var filingId = await DraftWithoutArrestAsync(s);
         await FileAsync(filingId);
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, s.ArrestId, RestrictionCategories.Sensitive, "Informant."));
-        Assert.DoesNotContain(FilingPacketRecords.NumberNotice, (await PacketAsync(filingId)).Notices);
+        Assert.DoesNotContain(FilingPacketRecords.NotShownNotice, (await PacketAsync(filingId)).Notices);
 
         ActAs(UserB, AgencyA);
         ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
         var copy = await PacketAsync(filingId);
-        Assert.Contains(FilingPacketRecords.NumberNotice, copy.Notices);
+        Assert.Contains(FilingPacketRecords.NotShownNotice, copy.Notices);
         Assert.DoesNotContain(Number, copy.Serialize());
     }
 

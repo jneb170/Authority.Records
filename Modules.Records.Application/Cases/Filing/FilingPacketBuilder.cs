@@ -310,7 +310,7 @@ public static class FilingPacketBuilder
         {
             var officer = UserName(disclosure.CertifiedByUserId);
             var heldThen = disclosure.IsSupplemental
-                ? await CaseDisclosableItems.HeldAtFilingAsync(db, caseRecord, items.Files, filing.FiledAtUtc, cancellationToken)
+                ? await CaseDisclosableItems.HeldAtFilingAsync(db, caseRecord, items, filing, cancellationToken)
                 : [];
             var text = disclosure.IsSupplemental
                 ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, heldThen, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
@@ -356,7 +356,8 @@ public static class FilingPacketBuilder
                     // #134: printed in the zone the arrest was entered in, with that zone's label, which may differ
                     // from the packet's zone after a change to the agency's setting.
                     RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown, dateTimePattern),
-                    onCase.Unplaced.Contains(arrest.Id) ? PseudonymText.Withheld
+                    onCase.Told.GetValueOrDefault(arrest.Id)?.Place is { } toldPlace ? toldPlace
+                        : onCase.Unplaced.Contains(arrest.Id) ? PseudonymText.Withheld
                         : arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrestingOfficer,
                     FilingArrestLines.Numbers(arrestNumbers, state.State.ArrestTracking)),
@@ -387,14 +388,15 @@ public static class FilingPacketBuilder
             LeftOut = leftOut.Records.Count == 0 ? null : leftOut.Records,
             OtherRecords = otherRecords.Count == 0 ? null : otherRecords.Select(r =>
             {
+                var told = onCase.Told.GetValueOrDefault(r.Record.Id);
                 var person = !onCase.Unnamed.Contains(r.Record.Id) && r.Record.PersonNameId is { } id ? names.GetValueOrDefault(id) : null;
                 return new FilingPacketRecord(
                     r.Record.Id, r.Record.Kind, r.Record.Number,
-                    onCase.Unnamed.Contains(r.Record.Id) ? PseudonymText.Withheld : person is null ? "Not named" : FormatName(person),
-                    person?.RecordNumber,
+                    told?.Person ?? (onCase.Unnamed.Contains(r.Record.Id) ? PseudonymText.Withheld : person is null ? "Not named" : FormatName(person)),
+                    told?.NameRecordNumber ?? person?.RecordNumber,
                     RecordTimeText(RecordTimes.Read(r.AtUtc, r.OffsetMinutes, r.TimeZoneId, r.At, zone), r.IsTimeUnknown, dateTimePattern),
-                    onCase.Unplaced.Contains(r.Record.Id) ? PseudonymText.Withheld
-                        : r.LocationId is { } place && locations.TryGetValue(place, out var at) ? Address(at) : null,
+                    told?.Place ?? (onCase.Unplaced.Contains(r.Record.Id) ? PseudonymText.Withheld
+                        : r.LocationId is { } place && locations.TryGetValue(place, out var at) ? Address(at) : null),
                     r.Officer, r.Charges);
             }).ToList(),
         };

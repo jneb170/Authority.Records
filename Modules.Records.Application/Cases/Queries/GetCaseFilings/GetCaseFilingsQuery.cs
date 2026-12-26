@@ -32,7 +32,8 @@ public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?
     internal bool AsRecorded { get; init; }
 }
 
-public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser)
+public sealed class GetCaseFilingsHandler(
+    IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser, IMugshotStorageService images)
     : IRequestHandler<GetCaseFilingsQuery, CaseFilingsDto?>
 {
     /// <summary>How a deleted name record is named to a reader who may not see it (D30).</summary>
@@ -81,12 +82,21 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 Files = [],
                 Photos = [],
                 SentBefore = [],
+                PhotosSentBefore = [],
                 LeftOut = FilingLeftOut.Nothing,
             });
+        // A photo whose image is missing cannot be sent, and the officer's statement will say so: neither is one offered here.
+        var missing = await CaseDisclosableSet.MissingImagesAsync(
+            images, filings.SelectMany(f => sends[f.Id].Photos.Where(p => !p.IsSentOn(f))), cancellationToken);
+        if (missing.Count > 0)
+            sends = filings.ToDictionary(f => f.Id, f => sends[f.Id].WithoutImages(missing, f));
         // One that may name a protected victim is named by its reference only to a reader who may not see it (D12). The prints ask
         // for the text as recorded and show no file by its title, so they are given none.
         var withholding = await AttachmentWithholding.ForOwnersAsync(
             db, currentUser, sends.Values.Append(disclosable).SelectMany(s => s.Files.Concat(s.SentBefore)).Select(f => (f.File.OwnerType, f.File.OwnerId)), cancellationToken);
+        // A photo is of one person, so it is withheld where they are the victim: the packet's own rule.
+        var victimOf = await FilingPacketFiles.ArrestedVictimsAsync(
+            db, currentUser, sends.Values.SelectMany(s => s.Photos.Concat(s.PhotosSentBefore)).Select(p => p.Record.Id).Distinct().ToList(), cancellationToken);
         (string Label, DateTime LastChanged) FileShown(DisclosableAttachment item)
         {
             var file = item.File;
@@ -291,7 +301,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 undisclosed,
                 sending.Count,
                 sending.Files.Concat(sending.SentBefore).Count(x => withholding.Withholds(x.File))
-                    + sending.Photos.Count(p => Protected(p.Record.PersonNameId) is { Hide: true }),
+                    + sending.Photos.Concat(sending.PhotosSentBefore).Count(p => victimOf(p.Record.Id, false) is { Hide: true }),
                 // As the packet it would make now says it: a later disclosure tells of details replaced only in what it sends, and can itself be the very
                 // thing the first filing's checklist marked to follow.
                 leftOut.Phrases((items ?? sending).WithDetailsReplaced, f.IsDraft ? FilingLeftOut.ToFollow(f) : []),

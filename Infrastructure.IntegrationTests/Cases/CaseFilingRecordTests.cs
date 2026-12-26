@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -382,7 +383,12 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
         var (path, image) = Assert.Single(StoredFiles.Files);
         StoredFiles.Files.Clear();
 
-        var filingId = await FileAsync(s);
+        // The forms say it before the officer certifies.
+        var filingId = await DraftAsync(s);
+        Assert.Equal((1, $"1 booking photo of arrest {Arrest}, because the image is missing"),
+            ((await FilingAsync(s, filingId)).DisclosableCount, Assert.Single((await FilingAsync(s, filingId)).NotSent)));
+        await FileAsync(filingId);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
 
         var packet = await PacketAsync(filingId);
         Assert.Empty(packet.Attachments!);
@@ -470,6 +476,124 @@ public sealed class CaseFilingRecordTests : FilingPacketHarness
             ActWith(Holder);
             Assert.Contains("100 Larkspur", (await PacketAsync(filingId)).Arrest!.Location);
         }
+    }
+
+    /// <summary>A mark in a later packet where the first one had a name or an address would say that this very person is protected.</summary>
+    [Fact]
+    public async Task A_later_packet_says_whose_an_arrest_is_and_where_it_was_as_the_first_did_when_they_are_protected_since()
+    {
+        var s = await CaseAsync();
+        var (elsewhere, involvement) = await ReportWithVictimAsync("Hiddenvale");
+        await using var db = CreateDb();
+        var (victim, theirs) = (await db.Names.Where(n => n.LastOrBusinessName == "Hiddenvale").Select(n => n.Id).SingleAsync(), await CreateLocationAsync("Larkspur Ln"));
+        await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.PrimaryLocationId, theirs));
+        var arrest = await ArrestAsync(victim, "AR-26-VERA", s.IncidentId, elsewhere);
+        db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, elsewhere, s.ArrestId, UserA));
+        await db.SaveChangesAsync();
+        await db.Arrests.Where(a => a.Id == arrest || a.Id == s.ArrestId).ExecuteUpdateAsync(a => a.SetProperty(x => x.LocationId, theirs));
+        await NarrativeAsync(arrest, "Arrest", "Found asleep in the van.");
+        await PhotoAsync(arrest);
+        await AddAsync(AttachmentOwnerTypes.Arrest, arrest, "Booking sheet");
+        var filingId = await FileAsync(s);
+        await PseudonymOnAsync(involvement);
+        // Their name was changed since: the prosecutor is not told the new one either.
+        await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n.SetProperty(x => x.LastOrBusinessName, "Newlyname"));
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
+        Assert.Empty((await FilingAsync(s, filingId)).NotSent);
+        await DiscloseAsync(filingId);
+
+        var (first, second) = (await PacketAsync(filingId), await PacketAsync(filingId, 2));
+        var (told, again) = (Assert.Single(first.OtherRecords!), Assert.Single(second.OtherRecords!));
+        Assert.Equal("Hiddenvale, Vera", told.Person);
+        Assert.Contains("100 Larkspur", told.Place);
+        Assert.Equal((told.Person, told.NameRecordNumber, told.Place), (again.Person, again.NameRecordNumber, again.Place));
+        Assert.Equal(first.Arrest!.Location, second.Arrest!.Location);
+        Assert.DoesNotContain("[Withheld]", second.Serialize());
+        Assert.DoesNotContain("Newlyname", second.Serialize());
+
+        // Whoever may not see the name has neither packet with it, and nothing of theirs: the first held a photo and a file.
+        ActWith(NonHolder);
+        Assert.Equal(2, (await FilingAsync(s, filingId)).WithheldFileCount);
+        foreach (var disclosure in new[] { 1, 2 })
+        {
+            var copy = await PacketAsync(filingId, disclosure);
+            var line = Assert.Single(copy.OtherRecords!);
+            Assert.Equal((null, "[Withheld]"), (line.NameRecordNumber, line.Place));
+            Assert.All(new[] { "Hiddenvale", "Larkspur" }, theirOwn => Assert.DoesNotContain(theirOwn, copy.Serialize()));
+        }
+        ActWith(Holder);
+
+        // An arrest corrected to somebody they were not told of is another matter.
+        var other = await ArrestAsync(await CreateNameAsync("Bystander", "Lee", Adult), "AR-26-LEE", s.IncidentId, elsewhere);
+        await NarrativeAsync(other, "Arrest", "Found at the depot.");
+        await DiscloseAsync(filingId);
+        await db.Arrests.Where(a => a.Id == other).ExecuteUpdateAsync(a => a.SetProperty(x => x.NameId, victim));
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "More notes", 6_000);
+        await DiscloseAsync(filingId);
+        Assert.Equal(["Bystander, Lee", "[Withheld]"], new[] { await PacketAsync(filingId, 3), await PacketAsync(filingId, 4) }
+            .Select(p => p.OtherRecords!.Single(r => r.Number == "AR-26-LEE").Person));
+    }
+
+    [Fact]
+    public async Task A_copy_without_the_line_of_a_citation_its_reader_may_not_open_says_so_though_it_has_every_item()
+    {
+        var s = await CaseAsync();
+        var citation = await CitationAsync(await CreateNameAsync("Bystander", "Lee", Adult), Cited, s.IncidentId);
+        await NarrativeAsync(citation, "Stop", "Drove off.", NarrativeOwnerTypes.Citation);
+        var filingId = await FileAsync(s);
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
+        await DiscloseAsync(filingId);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Citation, citation, RestrictionCategories.Sensitive, "Informant."));
+        Assert.Equal(Cited, Assert.Single((await PacketAsync(filingId, 2)).OtherRecords!).Number);
+
+        ActAs(UserB, AgencyA);
+        ActWith(Without(Permissions.RestrictedSensitive, Permissions.RecordRestrict));
+        var copy = await PacketAsync(filingId, 2);
+
+        Assert.Null(copy.OtherRecords);
+        Assert.Equal([FilingPacketRecords.NotShownNotice], copy.Notices.Where(n => n.Contains("whoever made this copy", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_booking_photo_of_a_protected_victim_that_is_handed_out_names_their_pseudonym_in_the_audit_log()
+    {
+        var s = await CaseAsync();
+        await using var db = CreateDb();
+        var victim = await db.Names.Where(n => n.LastOrBusinessName == "Pseudovictim").Select(n => n.Id).SingleAsync();
+        var theirs = await ArrestAsync(victim, "AR-26-ALMA", s.IncidentId);
+        var filingId = await FileAsync(s);
+        await PhotoAsync(theirs, 2);
+        await DiscloseAsync(filingId);
+        var pseudonym = await PseudonymAsync(s);
+
+        _audit.Clear();
+        await DownloadAsync(filingId, 2);
+        Assert.Equal([pseudonym], Ids(Exported(), AuditSubjects.VictimPseudonym));
+        ActWith(NonHolder);
+        _audit.Clear();
+        await DownloadAsync(filingId, 2);
+        Assert.Empty(Ids(Exported(), AuditSubjects.VictimPseudonym));
+    }
+
+    /// <summary>The officer certifies "discovered or acquired after" of a photo only where the agency did not have it when it filed.</summary>
+    [Theory]
+    [InlineData("added again")]
+    [InlineData("a file before")]
+    [InlineData("new")]
+    public async Task A_photo_the_agency_had_when_it_filed_is_not_certified_as_acquired_since(string what)
+    {
+        var s = await CaseAsync();
+        var first = await PhotoAsync(s.ArrestId);
+        if (what == "a file before")
+            await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Arrest, s.ArrestId, await _uploads.BufferAsync(Png(2), "front.png"), Photo, "Front"));
+        var filingId = await FileAsync(s);
+        if (what == "added again")
+            await Send(new UnlinkMugshotFromOwnerCommand(first, MugshotOwnerTypes.Arrest, s.ArrestId));
+        await PhotoAsync(s.ArrestId, (byte)(what == "added again" ? 1 : 2));
+        await DiscloseAsync(filingId);
+
+        var statement = (await PacketAsync(filingId, 2)).Statement!.Text;
+        Assert.Equal(what != "new", statement.Contains("or were not in an earlier disclosure", StringComparison.Ordinal));
     }
 
     [Fact]

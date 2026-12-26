@@ -257,10 +257,11 @@ public sealed class ReadToDecideCoverageTests
             ["Cases/Filing/FilingPacketFiles.cs"] = (1, "Who was arrested, on an arrest the reader may open: a booking photo of a victim with a pseudonym is withheld from their copy."),
             ["Cases/Filing/FilingPacketRecords.cs"] = (1,
                 "Who was arrested, on an arrest the reader may open: whoever the packet names keeps their name beside a victim with a pseudonym who shares a word of it."),
-            ["Cases/Filing/FilingRecords.cs"] = (6,
+            ["Cases/Filing/FilingRecords.cs"] = (7,
                 "Whether an arrest or a citation of the report that the officer may not see has narratives, files or photos: their statement excepts \"narratives and files on a "
                 + "record that I cannot read\", with nothing of the record. Whether a date of birth is recorded of whoever is on one: without it the record stays behind. And "
-                + "which records an item is on: a closed one keeps the item's files back, and the reports of the others say whom the files can name."),
+                + "which records an item is on: a closed one keeps the item's files back, and the reports of the others say whom the files can name. "
+                + "And whether an earlier packet of the filing named the person who is on the record now, by their record number: what it said is said again."),
             ["Cases/Filing/FilingPacketBuilder.cs"] = (1, "Whether the filing's arrest still exists: the packet is refused."),
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 

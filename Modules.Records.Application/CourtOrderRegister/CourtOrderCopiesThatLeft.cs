@@ -448,9 +448,9 @@ internal static class CourtOrderCopies
             .Where(l => l.OwnerType == MugshotOwnerTypes.Arrest && recordIds.Contains(l.OwnerId)).Select(l => l.MugshotId).ToListAsync(cancellationToken));
         var filings = items.Count == 0 ? [] : await db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == access.AgencyId && f.DisclosedItems.Any(i => items.Contains(i.ItemId))).Select(f => f.Id).ToListAsync(cancellationToken);
-        foreach (var record in recordIds.Select(id => id.ToString()))
-            filings.AddRange(await db.CaseFilingPackets.AsNoTracking()
-                .Where(p => p.AgencyId == access.AgencyId && p.Content.Contains(record)).Select(p => p.FilingId).ToListAsync(cancellationToken));
+        var records = recordIds.Select(id => id.ToString()).ToList();
+        filings.AddRange(await db.CaseFilingPackets.AsNoTracking()
+            .Where(p => p.AgencyId == access.AgencyId && records.Any(id => p.Content.Contains(id))).Select(p => p.FilingId).ToListAsync(cancellationToken));
         return filings.Distinct().ToList();
     }
 

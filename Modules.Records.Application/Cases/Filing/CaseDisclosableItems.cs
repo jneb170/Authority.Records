@@ -115,6 +115,9 @@ public sealed record CaseDisclosableSet(
     /// <summary>The records whose place the packet does not say (<see cref="FilingSends.Unplaced"/>).</summary>
     internal IReadOnlySet<Guid> Unplaced { get; init; } = new HashSet<Guid>();
 
+    /// <summary>What this filing's prosecutor was told already of records whose person or place would be withheld now (<see cref="FilingSends.Told"/>).</summary>
+    internal IReadOnlyDictionary<Guid, FilingRecordTold> Told { get; init; } = new Dictionary<Guid, FilingRecordTold>();
+
     /// <summary>The arrest that the filing this was read for names, if the reader may see it.</summary>
     internal DisclosableRecord? Named { get; init; }
 
@@ -138,6 +141,9 @@ public sealed record CaseDisclosableSet(
     /// <summary>The records' files that its prosecutor was sent and that would stay behind now, somebody having been protected since.</summary>
     internal IReadOnlyList<DisclosableAttachment> SentBefore { get; init; } = [];
 
+    /// <summary>The arrests' booking photos, the same.</summary>
+    internal IReadOnlyList<DisclosablePhoto> PhotosSentBefore { get; init; } = [];
+
     /// <summary>With what <paramref name="filing"/> sends of the report's records: the report's own items first, then theirs, by record.</summary>
     internal CaseDisclosableSet With(FilingRecords records, CaseFiling filing)
     {
@@ -145,7 +151,8 @@ public sealed record CaseDisclosableSet(
         return (this with
         {
             Narratives = [.. Narratives, .. sends.Narratives], Files = [.. Files, .. sends.Files], Photos = sends.Photos,
-            LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, Unnamed = sends.Unnamed, Unplaced = sends.Unplaced, Named = sends.Named,
+            LeftOut = sends.LeftOut, SentBefore = sends.SentBefore, PhotosSentBefore = sends.PhotosSentBefore,
+            Unnamed = sends.Unnamed, Unplaced = sends.Unplaced, Told = sends.Told, Named = sends.Named,
         }).WithRecordsListed(filing);
     }
 
@@ -164,9 +171,33 @@ public sealed record CaseDisclosableSet(
             if (image is not null)
                 read.Add(photo with { SizeBytes = image.Length, Sha256 = await RecordFileHashes.ComputeAsync(image, cancellationToken) });
         }
-        var missing = Photos.ExceptBy(read.Select(p => p.Id), p => p.Id).Where(p => !p.IsSentOn(filing)).GroupBy(p => p.Record)
+        return WithPhotos(read, filing);
+    }
+
+    /// <summary>As <see cref="WithImagesReadAsync"/>, for a screen, which has been told whose images are missing and needs neither size nor hash.</summary>
+    internal CaseDisclosableSet WithoutImages(IReadOnlySet<Guid> missing, CaseFiling filing) =>
+        Photos.Any(p => missing.Contains(p.Id)) ? WithPhotos(Photos.Where(p => !missing.Contains(p.Id)).ToList(), filing) : this;
+
+    /// <summary>Those of <paramref name="photos"/> whose image is missing.</summary>
+    internal static async Task<IReadOnlySet<Guid>> MissingImagesAsync(
+        IMugshotStorageService images, IEnumerable<DisclosablePhoto> photos, CancellationToken cancellationToken)
+    {
+        var missing = new HashSet<Guid>();
+        foreach (var photo in photos.DistinctBy(p => p.Id))
+        {
+            await using var image = await images.OpenReadAsync(photo.StoragePath, cancellationToken);
+            if (image is null)
+                missing.Add(photo.Id);
+        }
+        return missing;
+    }
+
+    /// <summary>With <paramref name="photos"/> alone, and the others, whose images are missing, among what is left out.</summary>
+    private CaseDisclosableSet WithPhotos(IReadOnlyList<DisclosablePhoto> photos, CaseFiling filing)
+    {
+        var missing = Photos.ExceptBy(photos.Select(p => p.Id), p => p.Id).Where(p => !p.IsSentOn(filing)).GroupBy(p => p.Record)
             .Select(g => new FilingPacketRecordLeftOut(g.Key.Id, g.Key.Kind, g.Key.Number, Photos: g.Count(), Reason: FilingPacketRecordLeftOut.NoImage));
-        return (this with { Photos = read, LeftOut = LeftOut with { Records = [.. LeftOut.Records, .. missing] } }).WithRecordsListed(filing);
+        return (this with { Photos = photos, LeftOut = LeftOut with { Records = [.. LeftOut.Records, .. missing] } }).WithRecordsListed(filing);
     }
 
     /// <summary>The records with details of somebody protected on another report replaced: in a narrative here, or where the packet says whose each record is, and where it was.</summary>
@@ -270,24 +301,26 @@ public static class CaseDisclosableItems
         .ToList();
 
     /// <summary>
-    /// Which of <paramref name="files"/> the agency held when it filed, by hash: on the case, its incident, an arrest, a citation or an item on the incident or one they are on,
-    /// removed ones included. A file moves from one record to another only by being removed and added again, with a new id and date.
+    /// Which of the files and booking photos of <paramref name="items"/> the agency held when it filed, by hash: on the case, its incident, an arrest, a citation or an item on
+    /// the incident or one they are on, removed ones included. A file moves from one record to another only by being removed and added again, with a new id and date.
+    /// A photo has no hash but the one a packet took, so one that was taken off and added again is known by the packets that sent it.
     /// </summary>
     internal static async Task<HashSet<string>> HeldAtFilingAsync(
-        IApplicationDbContext db, Case caseRecord, IReadOnlyList<DisclosableAttachment> files, DateTime? filedAtUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, Case caseRecord, CaseDisclosableSet items, CaseFiling filing, CancellationToken cancellationToken)
     {
-        if (files.Count == 0 || filedAtUtc is not { } filedAt)
+        var (files, photos) = (items.Files, items.Photos.Select(p => p.Sha256).OfType<string>().ToHashSet());
+        if (files.Count + photos.Count == 0 || filing.FiledAtUtc is not { } filedAt)
             return [];
-        var hashes = files.Select(f => f.File.Sha256).Distinct().ToList();
+        var hashes = files.Select(f => f.File.Sha256).Union(photos).ToList();
         var records = (await db.IncidentArrestLinks.AsNoTracking()
                 .Where(l => l.IncidentId == caseRecord.IncidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Concat(await db.IncidentCitationLinks.AsNoTracking()
                 .Where(l => l.IncidentId == caseRecord.IncidentId).Select(l => l.CitationId).ToListAsync(cancellationToken))
             .Concat(await db.PropertyInvolvements.AsNoTracking()
                 .Where(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.OwnerId == caseRecord.IncidentId).Select(p => p.PropertyItemId).ToListAsync(cancellationToken))
-            .Union(files.Select(f => f.Record?.Id).OfType<Guid>()).ToList();
+            .Union(files.Select(f => f.Record?.Id).Concat(items.Photos.Select(p => (Guid?)p.Record.Id)).OfType<Guid>()).ToList();
         var kinds = new[] { AttachmentOwnerTypes.Arrest, AttachmentOwnerTypes.Citation, AttachmentOwnerTypes.Property };
-        return (await db.Attachments.AsNoTracking()
+        var held = (await db.Attachments.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(a => (a.OwnerType == AttachmentOwnerTypes.Incident && a.OwnerId == caseRecord.IncidentId)
                         || (a.OwnerType == AttachmentOwnerTypes.Case && a.OwnerId == caseRecord.Id)
@@ -295,6 +328,10 @@ public static class CaseDisclosableItems
             .Where(a => a.CreatedAt <= filedAt && hashes.Contains(a.Sha256))
             .Select(a => a.Sha256)
             .ToListAsync(cancellationToken)).ToHashSet();
+        if (photos.Count > 0)
+            foreach (var content in await db.CaseFilingPackets.AsNoTracking().Where(p => p.FilingId == filing.Id).Select(p => p.Content).ToListAsync(cancellationToken))
+                held.UnionWith((FilingPacket.Deserialize(content).Attachments ?? []).Where(f => f.IsPhoto && f.Sha256 is { } hash && photos.Contains(hash)).Select(f => f.Sha256!));
+        return held;
     }
 
     public static string NarrativeFingerprint(string title, string content) => Hash("N", title, content);

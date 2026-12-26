@@ -65,8 +65,8 @@ internal static class FilingPacketRecords
         var narrativesGone = packet.Narratives.Count - narratives.Count;
         if (narrativesGone + gone[true].Count() + gone[false].Count() > 0)
             notices.Add(LeftOutNotice(narrativesGone, gone[false].Count(), gone[true].Count()));
-        else if (statement != packet.Statement || !notices.SequenceEqual(packet.Notices))
-            notices.Add(NumberNotice);
+        else if (others?.Count != packet.OtherRecords?.Count || statement != packet.Statement || !notices.SequenceEqual(packet.Notices))
+            notices.Add(NotShownNotice);
         return packet with
         {
             Narratives = narratives, Attachments = files, LeftOut = leftOut is { Count: > 0 } ? leftOut : null, OtherRecords = others is { Count: > 0 } ? others : null,
@@ -159,9 +159,10 @@ internal static class FilingPacketRecords
         $"{FilingLeftOut.Counted(narratives, files, photos)} on a record that whoever made this copy cannot open {(narratives + files + photos == 1 ? "is" : "are")} left out of it. "
         + "Somebody who can must make the copy the prosecutor is given.";
 
-    /// <summary>On the cover of a copy that says "[not shown]" where the packet had a record's number, and has everything else.</summary>
-    internal const string NumberNotice =
-        "The number of a record that whoever made this copy cannot open is not shown in it. Somebody who can must make the copy the prosecutor is given.";
+    /// <summary>On the cover of a copy that has every narrative, file and photo of the packet, but not a record's number or its line in the list of whose each is.</summary>
+    internal const string NotShownNotice =
+        "What the packet says of a record that whoever made this copy cannot open, its number included, is not shown in it. "
+        + "Somebody who can must make the copy the prosecutor is given.";
 
     /// <summary>On the cover of a copy with details replaced that were sent as recorded.</summary>
     internal const string ReplacedNotice =

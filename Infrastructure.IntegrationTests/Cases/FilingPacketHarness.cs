@@ -146,9 +146,9 @@ public abstract class FilingPacketHarness : MasterIndexHarness, IAsyncLifetime
     /// <summary>What every cover and every first statement leaves out.</summary>
     protected const string NeverSent =
         "other details of the report, the case, the arrests, the citations and the property, such as booking, family violence and offense coding; "
-        + "what is recorded only on the warrants, protection orders, dispatch calls, field contacts, vehicles, people and places of the report "
-        + "and its arrests, their files and photos included; arrests and citations that are not on the report, or are of a juvenile other than the defendant, "
-        + "their narratives, files and photos included; anything that a court order closed; physical evidence; digital evidence kept in another system; "
+        + "what is recorded only on the warrants, protection orders, dispatch calls, field contacts, vehicles, people and places of the report, "
+        + "its arrests, its citations and its property, their files and photos included; arrests, citations and property that are not on the report, and arrests and citations "
+        + "of a juvenile other than the defendant, their narratives, files and photos included; anything that a court order closed; physical evidence; digital evidence kept in another system; "
         + "what was deleted, or removed from a record, and is still held";
     protected const string OnEveryCover = $"Not in this packet: {NeverSent}. Ask the agency for it.";
     protected const string Excepted = $" have been disclosed to the District Attorney with this filing, except the following, which is not in this packet: {NeverSent}";

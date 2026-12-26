@@ -152,7 +152,8 @@ turning a slice of it into a feature.
   supervisor or admin.
 - Disclosure tracking: the disclosable items are every narrative on the incident, every activity
   entry, struck ones included, every file on the case and on its incident (`CaseDisclosableItems`; files
-  since roadmap 1.8 PR 7b), and the narratives and files of the defendant's arrests on the report (its follow-up). Each disclosed item stores a content
+  since roadmap 1.8 PR 7b), and the narratives, files and booking photos of the report's arrests, citations and
+  property (`FilingRecords`; its two follow-ups say which stay out). Each disclosed item stores a content
   fingerprint (not the aggregate version, which locks also bump), so an edit or strike after sending
   shows as "changed since disclosure N". A supplemental disclosure sends everything not yet received;
   there is no picking.

@@ -181,21 +181,39 @@ internal static class FilingPacketFiles
         var held = links.Where(l => arrestOf[l.MugshotId] == l.OwnerId).Select(l => l.MugshotId).ToList();
         var photos = await db.Mugshots.AsNoTracking().Where(m => held.Contains(m.Id)).ToListAsync(cancellationToken);
 
+        var victimOf = await ArrestedVictimsAsync(db, user, arrests, cancellationToken);
+        var closedTo = new HashSet<Guid>();
+        foreach (var (id, closed) in await FilingRecords.ClosedPhotosAsync(db, ids, cancellationToken))
+            foreach (var arrest in closed)
+                if (!await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Arrest, arrest, cancellationToken))
+                    closedTo.Add(id);
+        var result = closedTo.ToDictionary(id => id, _ => ((Mugshot?)null, false));
+        foreach (var photo in photos.Where(p => !closedTo.Contains(p.Id)))
+        {
+            // One of a victim that is shown is named on the request's audit row, as a file of theirs is.
+            result.Add(photo.Id, (photo, victimOf(arrestOf[photo.Id], true) is { Hide: true }));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Whether the person on one of <paramref name="arrests"/> is a protected victim on a report of that arrest, and hidden from <paramref name="user"/>: what decides
+    /// whether they are given its booking photos. Asked with true where the photo is shown to them, which the request's audit row then says.
+    /// </summary>
+    internal static async Task<Func<Guid, bool, ScreenSubstitution.Shown?>> ArrestedVictimsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> arrests, CancellationToken cancellationToken)
+    {
+        if (arrests.Count == 0)
+            return (_, _) => null;
         var people = await db.Arrests.AsNoTracking().ReadToDecide(db.Access).Where(a => arrests.Contains(a.Id) && a.NameId != null)
             .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
         var incidents = await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrests, cancellationToken);
         var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken, asking: people.Values);
-        var result = photos.ToDictionary(p => p.Id, p =>
+        return (arrest, isShown) =>
         {
-            var arrest = arrestOf[p.Id];
             var screen = screens.For(incidents.GetValueOrDefault(arrest, []).Cast<Guid?>());
-            return ((Mugshot?)p, screen.PersonWithoutReveal(people.GetValueOrDefault(arrest)) is { Hide: true });
-        });
-        foreach (var (id, closed) in await FilingRecords.ClosedPhotosAsync(db, ids, cancellationToken))
-            foreach (var arrest in closed)
-                if (!await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Arrest, arrest, cancellationToken))
-                    result[id] = (null, false);
-        return result;
+            return isShown ? screen.Person(people.GetValueOrDefault(arrest)) : screen.PersonWithoutReveal(people.GetValueOrDefault(arrest));
+        };
     }
 
     /// <summary>On the cover of a copy with files withheld, so it is not taken for the copy the prosecutor gets.</summary>
