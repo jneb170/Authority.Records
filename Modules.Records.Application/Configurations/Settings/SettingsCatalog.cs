@@ -2845,7 +2845,8 @@ public static class SettingsCatalog
                           "Applies to accounts whose own agency is this one, and counts from the day each person last set their password, " +
                           "or, for a password set before this was kept, from the first sign-in after that. A sign-in also asks for a new " +
                           "password when the one used has come onto the list of common or leaked passwords. A shorter age applies from the " +
-                          "next sign-in; nobody is signed out.",
+                          "next sign-in. Whoever is asked for a new password sets it before they go on in any other session they have open, " +
+                          "and those sessions end when it is set.",
             Kind = SettingKind.WholeNumber,
             StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinPasswordMaxAgeDays,

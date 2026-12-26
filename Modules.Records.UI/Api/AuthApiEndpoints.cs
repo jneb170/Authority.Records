@@ -88,8 +88,8 @@ public static class AuthApiEndpoints
             .WithDescription("401 sign-in-failed for a wrong or blank code (counted toward the lockout), or when the password step " +
                 "is missing or expired. 403 password-change-required, with no session, for an account that must set a new password " +
                 "first: it sets it on the web app's /account/set-password. A password that is too old, or on the list of leaked " +
-                "ones, is told only after a right code, which is then used up: signing in to the web app takes a new one. " +
-                "For any other reason the code is not checked. " + TooManyTries);
+                "ones, is told only after a right code: an authenticator code is then used up, so signing in to the web app takes " +
+                "the next one, and a recovery code still works. For any other reason the code is not checked. " + TooManyTries);
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");

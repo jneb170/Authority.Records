@@ -140,6 +140,15 @@ public sealed class AuditingSignInManager(
     /// <summary>Why the sign-in in progress was given no session (<see cref="NewPasswordFirst"/>).</summary>
     private string? _newPasswordFirst;
 
+    /// <summary>The sign-in in progress was given no session, because the account changed while it was made (<see cref="AccountChanged"/>).</summary>
+    private bool _accountChanged;
+
+    /// <summary>
+    /// A sign-in whose credentials were right when they were checked, of an account whose password, sign-in or access was changed
+    /// before its session was issued: refused as wrong ones are, and it starts again.
+    /// </summary>
+    private sealed class AccountChanged : SignInResult;
+
     /// <summary>True while the cookie is issued again in the session where its user has just changed the password (D15).</summary>
     private static readonly AsyncLocal<bool> PasswordJustChanged = new();
 
@@ -238,15 +247,25 @@ public sealed class AuditingSignInManager(
             await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, "PasswordSignIn", user,
                 "Password accepted; a second factor is required.", noticeVersion: AcknowledgedNotice.Value);
         }
-        return Outcome(result);
+        return await OutcomeAsync(result, user, AuthenticationActions.SignInFailed, "PasswordSignIn");
     }
 
-    /// <summary><paramref name="result"/>, or why the sign-in it accepted got no session (<see cref="NewPasswordFirst"/>).</summary>
-    private SignInResult Outcome(SignInResult result)
+    /// <summary>
+    /// <paramref name="result"/>, or why the sign-in it accepted got no session: <see cref="NewPasswordFirst"/>, whose row its caller
+    /// writes, or <see cref="AccountChanged"/>, recorded here as <paramref name="refused"/>.
+    /// </summary>
+    private async Task<SignInResult> OutcomeAsync(SignInResult result, ApplicationUser user, string refused, string step)
     {
-        var reason = _newPasswordFirst;
-        _newPasswordFirst = null;
-        return result.Succeeded && reason is not null ? new NewPasswordFirst(reason) : result;
+        var (reason, changed) = (_newPasswordFirst, _accountChanged);
+        (_newPasswordFirst, _accountChanged) = (null, false);
+        if (!result.Succeeded)
+            return result;
+        if (changed)
+        {
+            await audit.RecordAsync(refused, step, user, FirstStepOutdated);
+            return new AccountChanged();
+        }
+        return reason is not null ? new NewPasswordFirst(reason) : result;
     }
 
     /// <summary>
@@ -325,8 +344,8 @@ public sealed class AuditingSignInManager(
         {
             var result = await SecondStepAsync("TwoFactorRecoveryCodeSignIn", "the recovery code was wrong",
                 () => RecoveryCodeSignInAsync(user, recoveryCode));
-            // Right, but no session: its user signs in again where the new password is set.
-            if (result is NewPasswordFirst && user is not null)
+            // Right, but no session: its user signs in again, where the new password is set or with the one the account has now.
+            if (result is NewPasswordFirst or AccountChanged && user is not null)
                 await GiveBackAsync(user);
             return result;
         }
@@ -373,12 +392,23 @@ public sealed class AuditingSignInManager(
         return await UserManager.IsLockedOutAsync(user) ? await LockedOut(user) : result;
     }
 
-    /// <summary>Puts a recovery code back among the account's unused ones (Identity keeps them as one token).</summary>
+    /// <summary>
+    /// Puts a recovery code back among the account's unused ones (Identity keeps them as one token), unless they are no longer
+    /// those its use left: another set, which the user made or an administrator's reset led to, replaced this code too, and
+    /// writing the ones known here would bring the old set back and end the new. One that comes after this look changes the
+    /// account's concurrency stamp, so the save is refused.
+    /// </summary>
     internal async Task RestoreRecoveryCodeAsync(ApplicationUser user, string recoveryCode)
     {
         const string store = "[AspNetUserStore]", codes = "RecoveryCodes";
-        var unused = await UserManager.GetAuthenticationTokenAsync(user, store, codes) ?? string.Empty;
-        var list = unused.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var left = await UserManager.GetAuthenticationTokenAsync(user, store, codes);
+        var stored = await ((AuditingUserManager)UserManager).StoredTokenAsync(user, store, codes);
+        if (!string.Equals(stored, left, StringComparison.Ordinal))
+        {
+            Logger.LogWarning("A recovery code of user {UserId} was not given back: the account's codes were replaced meanwhile.", user.Id);
+            return;
+        }
+        var list = (left ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
         if (list.Contains(recoveryCode, StringComparer.Ordinal))
             return;
         list.Add(recoveryCode);
@@ -462,11 +492,23 @@ public sealed class AuditingSignInManager(
         else
         {
             // Before the session, so its cookie carries the reason and confines it from the first request.
-            if (CredentialStep.Value is not null && !demo
-                && await RequireNewPasswordAsync(user) is { } reason && NoConfinedSession.Value)
+            if (CredentialStep.Value is not null && !demo)
             {
-                _newPasswordFirst = reason;
-                return;
+                string? reason;
+                try
+                {
+                    reason = await RequireNewPasswordAsync(user);
+                }
+                catch (PasswordRecheck.AccountChangedException)
+                {
+                    _accountChanged = true;
+                    return;
+                }
+                if (reason is not null && NoConfinedSession.Value)
+                {
+                    _newPasswordFirst = reason;
+                    return;
+                }
             }
 
             await CreateSessionAsync(user, sessionId, attribution, MethodsOf(CredentialStep.Value, demo));
@@ -506,7 +548,7 @@ public sealed class AuditingSignInManager(
         {
             return await rechecks.RequireAsync(user, _listed);
         }
-        catch (Exception exception) when (exception is not AuditUnavailableException)
+        catch (Exception exception) when (exception is not (AuditUnavailableException or PasswordRecheck.AccountChangedException))
         {
             Logger.LogError(exception, "Whether user {UserId} must set a new password could not be decided, so no session was issued.", user.Id);
             throw new AuditUnavailableException("Your account could not be checked, so you were not signed in. Try again in a moment.");
@@ -857,7 +899,9 @@ public sealed class AuditingSignInManager(
     public async Task RecordNoFirstStepAsync(string step)
     {
         if (await base.GetTwoFactorAuthenticationUserAsync() is { } user)
-            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user, FirstStepOutdated);
+            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user, await PasswordRecheck.IsCarriedAsync(Context)
+                ? FirstStepOutdated
+                : "Sign-in refused: the password step was done before the server was updated, and has to be done again.");
         else
             await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
                 "Sign-in refused: the second step came without the first, or after it had expired.");
@@ -888,7 +932,7 @@ public sealed class AuditingSignInManager(
         using var check = RecordsAuthenticatorTokenProvider.Watch();
         var result = await signIn();
         if (result.Succeeded)
-            return Outcome(result);
+            return await OutcomeAsync(result, user, AuthenticationActions.SecondFactorFailed, step);
 
         await RecordRefusalAsync(user, result, wasLockedOut, step, WhyRefused(check, wrong));
         return result;

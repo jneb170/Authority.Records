@@ -122,6 +122,24 @@ describe('the sign-in screen', () => {
     expect(mock.navigate).not.toHaveBeenCalled();
   });
 
+  it('says that a recovery code given before it still works', async () => {
+    mock.signIn.mockResolvedValue({ status: 'second-factor-required' });
+    mock.submitSecondFactor.mockRejectedValue(
+      new ApiProblem(403, { status: 403, code: 'password-change-required', title: 'New password required' }),
+    );
+    show();
+    await submit('officer@example.test', 'an-old-pass');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Use a recovery code/ }));
+    await user.type(screen.getByRole('textbox', { name: /Recovery code/ }), 'ABCDE-FGHIJ');
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const told = await screen.findByText(/too old or on a list of leaked passwords/);
+    expect(told).toHaveTextContent('Your recovery code still works');
+    expect(told).not.toHaveTextContent('wait for the next one');
+  });
+
   it('keeps the two-step refusal its own step', async () => {
     mock.signIn.mockRejectedValue(new ApiProblem(403, { status: 403, code: 'mfa-required' }));
     show();

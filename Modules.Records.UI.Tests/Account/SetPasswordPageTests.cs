@@ -109,6 +109,29 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Empty(await host.SessionsOfAsync(officer.UserId));
     }
 
+    [Fact]
+    public async Task Right_codes_answered_with_the_need_for_a_new_password_use_up_no_tries()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var password = await PutPasswordAsync(officer, PasswordChangeReasons.Expired);
+        string recovery;
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            recovery = (await users.GenerateNewTwoFactorRecoveryCodesAsync((await users.FindByIdAsync(officer.UserId.ToString()))!, 1))!.Single();
+        }
+        using var client = host.NewClient();
+
+        // The one recovery code is given back each time, and more times than the wrong tries an account has in a minute.
+        for (var time = 0; time <= SignInThrottle.TriesPerAccount; time++)
+        {
+            await client.RefreshAntiforgeryTokenAsync();
+            Assert.Equal(HttpStatusCode.OK, (await client.PostPasswordAsync(officer.Email, password)).StatusCode);
+            var told = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = recovery, useRecoveryCode = true });
+            Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(told, HttpStatusCode.Forbidden)));
+        }
+    }
+
     [Theory]
     [InlineData(PasswordChangeReasons.Listed, "Your password is on the list of common or leaked passwords")]
     [InlineData(PasswordChangeReasons.Expired, "Passwords here are changed every 365 days, and yours is due.")]

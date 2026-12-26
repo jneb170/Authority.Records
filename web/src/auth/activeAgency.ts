@@ -190,6 +190,7 @@ export function followAgencyRestored(queryClient: QueryClient) {
 export function pageRestored() {
   restarting = false;
   unsavedChanges.resumeAsking();
+  sessionEvents.pageRestored();
 }
 
 // ----- The notice's state, outside React so the session events can open it ------------------------------------------

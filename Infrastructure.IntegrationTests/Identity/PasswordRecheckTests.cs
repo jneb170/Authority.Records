@@ -312,6 +312,32 @@ public sealed class PasswordRecheckTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_age_starts_at_the_look_at_the_password_so_the_next_sign_in_does_not_look_again(bool enrolled)
+    {
+        using var host = new PasswordRecheckTests(demo: false, SignInSecurityOptions.PwnedPasswordsRangeCheckName);
+        host._api.Body = $"{new string('A', 35)}:7";
+        var user = await host.CreateUserAsync(Officer, Password, changed: null);
+        var key = enrolled ? await host.EnrolAsync(user.Id) : null;
+        host._api.Asked.Clear();
+
+        // The clock moves on with every look at it, as it does between the two steps.
+        host._clock.Step = TimeSpan.FromSeconds(1);
+        for (var time = 0; time < 2; time++)
+        {
+            await host.PasswordSignInAsync(Officer, Password);
+            if (key is not null)
+                Assert.True((await host.CodeAsync(Totp.Next(key))).Succeeded);
+        }
+
+        Assert.Single(host._api.Asked);
+        var account = await host.FindAsync(user.Id);
+        Assert.NotNull(account.PasswordChangedUtc);
+        Assert.Equal(account.PasswordListCheckedUtc, account.PasswordChangedUtc);
+    }
+
+    [Theory]
     [InlineData(PasswordChangeReasons.Temporary)]
     [InlineData(PasswordChangeReasons.Recovery)]
     public async Task An_administrators_reason_stays_as_it_is(string reason)
@@ -438,6 +464,118 @@ public sealed class PasswordRecheckTests : IDisposable
         Assert.Equal((PasswordChangeReasons.Listed, "Changed"), (account.PasswordChangeRequired, account.LastName));
     }
 
+    /// <summary>The sign-in waits for its turn at the account, and the account is another when it comes.</summary>
+    [Fact]
+    public async Task A_password_changed_while_a_code_waits_its_turn_ends_the_sign_in()
+    {
+        var user = await CreateUserAsync(Officer, Password, changed: Start);
+        var key = await EnrolAsync(user.Id);
+        Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+
+        Task<SignInResult> code;
+        using (await _provider.GetRequiredService<AccountCheckGate>().EnterAsync(user.Id, CancellationToken.None))
+        {
+            code = CodeAsync(Totp.Next(key));
+            Assert.False(code.IsCompleted);
+            await PutPasswordAsync(user.Id, NewPassword, newStamp: true);
+        }
+
+        Assert.Same(SignInResult.Failed, await code);
+        Assert.Null(Session());
+        Assert.Equal((AuthenticationActions.SecondFactorFailed, Guid.Parse(user.Id), FirstStepOutdated),
+            (_audit.Entries[^1].ActionType, _audit.Entries[^1].UserId, _audit.Entries[^1].Message));
+    }
+
+    /// <summary>The last moment: the credentials were right, and the account's longest password age is being read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_password_changed_after_the_credentials_were_checked_ends_the_sign_in_with_a_row_and_a_recovery_code_kept(bool enrolled)
+    {
+        var user = await CreateUserAsync(Officer, Password, changed: Start.AddYears(-3));
+        IReadOnlyList<string> recovery = [];
+        if (enrolled)
+        {
+            await EnrolAsync(user.Id);
+            recovery = await RecoveryCodesAsync(user.Id);
+            Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+        }
+
+        _ages.Meanwhile = () => PutPasswordAsync(user.Id, NewPassword, newStamp: true);
+        var refused = enrolled
+            ? await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(recovery[0]))
+            : await PasswordSignInAsync(Officer, Password);
+
+        Assert.Equal((false, false, false), (refused.Succeeded, refused.IsNotAllowed, refused.IsLockedOut));
+        Assert.Null(Session());
+        await WithAccountsAsync(async db => Assert.Empty(await db.UserSessions.ToListAsync()));
+        Assert.Null((await FindAsync(user.Id)).PasswordChangeRequired);
+        Assert.Equal((enrolled ? AuthenticationActions.SecondFactorFailed : AuthenticationActions.SignInFailed, Guid.Parse(user.Id), FirstStepOutdated),
+            (_audit.Entries[^1].ActionType, _audit.Entries[^1].UserId, _audit.Entries[^1].Message));
+
+        // With the password the account has now, and the same code.
+        Assert.Equal(enrolled, (await PasswordSignInAsync(Officer, NewPassword)).RequiresTwoFactor);
+        if (enrolled)
+            Assert.True((await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(recovery[0]))).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recovery_code_is_not_given_back_over_codes_made_meanwhile(bool enrolledAgain)
+    {
+        var user = await CreateUserAsync(Officer, Password, changed: Start.AddYears(-3));
+        await EnrolAsync(user.Id);
+        var old = await RecoveryCodesAsync(user.Id);
+        IReadOnlyList<string> made = [];
+        Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+
+        _ages.Meanwhile = async () =>
+        {
+            if (enrolledAgain)
+                await EnrolAsync(user.Id);
+            made = await RecoveryCodesAsync(user.Id);
+        };
+        using (AuditingSignInManager.IssuingNoConfinedSession())
+            Assert.False((await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(old[0]))).Succeeded);
+
+        Assert.Equal(3, made.Count);
+        await WithAccountsAsync(async db => Assert.Equal(made.Order(),
+            (await db.UserTokens.SingleAsync(t => t.UserId == user.Id && t.Name == "RecoveryCodes")).Value!.Split(';').Order()));
+    }
+
+    [Fact]
+    public async Task A_look_at_a_password_the_account_no_longer_has_is_not_recorded()
+    {
+        using var host = new PasswordRecheckTests(demo: false, SignInSecurityOptions.PwnedPasswordsRangeCheckName);
+        host._api.Body = $"{new string('A', 35)}:7";
+        var user = await host.CreateUserAsync(Officer, Password);
+        host._api.Asked.Clear();
+        host._api.Meanwhile = () => host.PutPasswordAsync(user.Id, NewPassword, newStamp: true);
+
+        await host.PasswordSignInAsync(Officer, Password);
+
+        Assert.Single(host._api.Asked);
+        var account = await host.FindAsync(user.Id);
+        Assert.Equal((null, null), (account.PasswordListCheckedUtc, account.PasswordListVersion));
+    }
+
+    /// <summary>A cookie the version before this issued, for a sign-in under way at a deploy.</summary>
+    [Fact]
+    public async Task A_second_step_begun_before_the_server_was_updated_starts_again_and_its_row_says_so()
+    {
+        var user = await CreateUserAsync(Officer, Password);
+        var key = await EnrolAsync(user.Id);
+        Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+        var identity = (ClaimsIdentity)_auth.Principal(IdentityConstants.TwoFactorUserIdScheme)!.Identity!;
+        identity.RemoveClaim(identity.FindFirst(PasswordRecheck.CarriedClaimType));
+
+        Assert.Same(SignInResult.Failed, await CodeAsync(Totp.Next(key)));
+
+        Assert.Equal((Guid.Parse(user.Id), "Sign-in refused: the password step was done before the server was updated, and has to be done again."),
+            (_audit.Entries[^1].UserId, _audit.Entries[^1].Message));
+    }
+
     [Fact]
     public async Task A_sign_in_whose_password_was_changed_meanwhile_gets_no_session()
     {
@@ -447,7 +585,7 @@ public sealed class PasswordRecheckTests : IDisposable
         await PutPasswordAsync(user.Id, NewPassword, newStamp: true);
 
         // The new stamp would keep a session begun with the old password alive.
-        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+        await Assert.ThrowsAsync<PasswordRecheck.AccountChangedException>(() =>
             scope.ServiceProvider.GetRequiredService<PasswordRecheck>().RequireAsync(read, listed: true));
 
         Assert.Null((await FindAsync(user.Id)).PasswordChangeRequired);
@@ -565,17 +703,30 @@ public sealed class PasswordRecheckTests : IDisposable
         public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(ConfigurationKeys.DefaultPasswordMinimumLength);
 
-        public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
-            Fail
-                ? throw new InvalidOperationException("The records database does not answer.")
-                : Task.FromResult(Days.GetValueOrDefault(agencyId, ConfigurationKeys.DefaultPasswordMaxAgeDays));
+        /// <summary>What another request does while the setting is read, once.</summary>
+        public Func<Task>? Meanwhile { get; set; }
+
+        public async Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        {
+            if (Fail)
+                throw new InvalidOperationException("The records database does not answer.");
+            if (Meanwhile is { } other)
+            {
+                Meanwhile = null;
+                await other();
+            }
+            return Days.GetValueOrDefault(agencyId, ConfigurationKeys.DefaultPasswordMaxAgeDays);
+        }
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        /// <summary>How far it goes on at each look at it.</summary>
+        public TimeSpan Step { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now += Step;
     }
 
     /// <summary>The range API: <see cref="Body"/> as its answer, or unreachable without one.</summary>
@@ -585,12 +736,20 @@ public sealed class PasswordRecheckTests : IDisposable
 
         public List<Uri> Asked { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>What another request does while the API is asked, once.</summary>
+        public Func<Task>? Meanwhile { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add(request.RequestUri!);
+            if (Meanwhile is { } other)
+            {
+                Meanwhile = null;
+                await other();
+            }
             return Body is null
                 ? throw new HttpRequestException("No such host is known.")
-                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Body) });
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Body) };
         }
     }
 

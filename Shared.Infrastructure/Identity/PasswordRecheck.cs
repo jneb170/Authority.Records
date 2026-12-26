@@ -96,11 +96,13 @@ public sealed class PasswordRecheck(
         var asked = breached is null ? bannedList.Version : whole;
 
         // Of the password it was asked about: nothing is recorded once the account has another, whose stamp is another too.
-        await accounts.Users
+        var recorded = await accounts.Users
             .Where(u => u.Id == user.Id && u.SecurityStamp == user.SecurityStamp)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(u => u.PasswordListCheckedUtc, (DateTime?)now)
                 .SetProperty(u => u.PasswordListVersion, asked));
+        if (recorded == 1)
+            accounts.Entry(user).Property(u => u.PasswordListCheckedUtc).CurrentValue = now;
         return false;
     }
 
@@ -108,11 +110,11 @@ public sealed class PasswordRecheck(
     /// Why <paramref name="user"/>, whose sign-in is done but for its session, must set a new password first, or null when they
     /// need not: the reason the account holds already, else <see cref="PasswordChangeReasons.Listed"/> when its password was
     /// <paramref name="listed"/>, else <see cref="PasswordChangeReasons.Expired"/> when it is too old. A reason found here is saved on
-    /// the account, with its <c>Account</c> row. A password of no known age starts to age now.
+    /// the account, with its <c>Account</c> row. A password of no known age starts to age at the look the list had of it, this
+    /// sign-in's or one before it, else now.
     /// </summary>
-    /// <exception cref="AuditUnavailableException">
-    /// The reason could not be saved, or the account's password changed while it signed in: no session is issued.
-    /// </exception>
+    /// <exception cref="AuditUnavailableException">The reason could not be saved: no session is issued.</exception>
+    /// <exception cref="AccountChangedException">The account's password changed while it signed in: no session is issued.</exception>
     public async Task<string?> RequireAsync(ApplicationUser user, bool listed)
     {
         var stamp = user.SecurityStamp;
@@ -131,8 +133,10 @@ public sealed class PasswordRecheck(
             if (held is not null)
                 return held;
 
+            // From the look at it, not later, or the next sign-in would take it for a newer password than the one looked at.
             var changedUtc = user.PasswordChangedUtc;
-            (user.PasswordChangeRequired, user.PasswordChangedUtc) = (found, starts ? now : changedUtc);
+            (user.PasswordChangeRequired, user.PasswordChangedUtc) =
+                (found, starts ? user.PasswordListCheckedUtc is { } looked && looked < now ? looked : now : changedUtc);
             var saved = await users.UpdateAsync(user);
             if (saved.Succeeded)
                 return found;
@@ -142,7 +146,7 @@ public sealed class PasswordRecheck(
             // meanwhile: a session issued with the new stamp would outlive the change meant to end it.
             await ((AuditingUserManager)users).ReadAgainAsync(user);
             if (!string.Equals(user.SecurityStamp, stamp, StringComparison.Ordinal))
-                throw new AuditUnavailableException("Your account changed while you were signing in, so you were not signed in. Sign in again.");
+                throw new AccountChangedException();
 
             // Another request saved the account in between: decide again by what it holds now.
             if (attempt < Attempts && saved.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
@@ -161,6 +165,9 @@ public sealed class PasswordRecheck(
             throw new AuditUnavailableException("Your account could not be updated, so you were not signed in. Sign in again.");
         }
     }
+
+    /// <summary>The account got another security stamp, a new password's for one, while it signed in.</summary>
+    internal sealed class AccountChangedException : Exception;
 
     private async Task<bool> IsTooOldAsync(ApplicationUser user, DateTime now) =>
         user.PasswordChangedUtc is { } changed
@@ -208,6 +215,10 @@ public sealed class PasswordRecheck(
             : string.Equals(carried, Carried(user, listed: false), StringComparison.Ordinal) ? false
             : null;
     }
+
+    /// <summary>Whether the second step's cookie says anything of the first's password: not one a version before this issued.</summary>
+    internal static async Task<bool> IsCarriedAsync(HttpContext context) =>
+        (await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme))?.Principal?.HasClaim(c => c.Type == CarriedClaimType) == true;
 
     /// <summary>
     /// One character for the outcome, and which password it is about: a hash of the account's security stamp, which every new

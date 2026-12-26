@@ -30,8 +30,8 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   const queryClient = useQueryClient();
   const target = signInTarget(returnTo);
   const [step, setStep] = useState<Step>('password');
-  // The new password was asked for after a code, which that used up (a password that is too old, or on a list of leaked ones).
-  const [codeUsed, setCodeUsed] = useState(false);
+  // The new password was asked for after a code (a password that is too old, or on a list of leaked ones): which kind.
+  const [codeGiven, setCodeGiven] = useState<'authenticator' | 'recovery'>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -65,7 +65,7 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       else setStep('second-factor');
     } catch (e) {
       if (mustSetPassword(e)) {
-        setCodeUsed(false);
+        setCodeGiven(undefined);
         setStep('must-set-password');
       } else if (mustEnrol(e)) setStep('must-enrol');
       else {
@@ -89,7 +89,7 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       // The account must set a new password first (roadmap 1.5, D14): no session was made, and an authenticator code is used up
       // (a recovery code is given back).
       if (mustSetPassword(e)) {
-        setCodeUsed(!recovery);
+        setCodeGiven(recovery ? 'recovery' : 'authenticator');
         setStep('must-set-password');
         return;
       }
@@ -230,7 +230,8 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
             <StatusMessage kind="info" title="This account needs a new password first">
               Your password is temporary, too old or on a list of leaked passwords, or your two-step sign-in was reset. Choose
               a new password in the classic view: sign in there again, set the new password, and you will come back here.
-              {codeUsed && ' Your last authentication code is used up, so wait for the next one.'}
+              {codeGiven === 'authenticator' && ' Your last authentication code is used up, so wait for the next one.'}
+              {codeGiven === 'recovery' && ' Your recovery code still works, so use the same one again.'}
             </StatusMessage>
             <a className={styles.primaryLink} href={`/account/login?returnUrl=${encodeURIComponent(target)}`}>
               Set a new password
