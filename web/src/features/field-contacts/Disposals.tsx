@@ -79,7 +79,7 @@ export function Disposals({
     else
       void run(
         () => retentionCalls.withdraw(disposal.id),
-        'The proposal is withdrawn. Its contacts can be proposed again.',
+        'The proposal is withdrawn. Those of its contacts that nothing keeps can be proposed again.',
         'Could not withdraw the proposal',
       );
   };
@@ -129,9 +129,13 @@ export function Disposals({
             <p>This cannot be undone.</p>
             <p>
               Who and what is on {numbersText(asked.contacts)}, where and at what time, and everything written about it
-              are removed for good, from the entries of the audit log too. What stays is the number, the day, the kind,
-              reason and status, the officer, the proposal itself with its reason, and the coded actions and answers
-              that are counted.
+              are removed for good, from the entries of the audit log too. Backups made before it, exported files and
+              prints are not reached.
+            </p>
+            <p>
+              What stays: the number, agency and unit, the day, kind, reason and status, the officer and who entered it,
+              the coded actions and answers that are counted, this proposal with its reason, and in the audit log who
+              looked and when.
             </p>
           </>
         )}
@@ -143,7 +147,12 @@ export function Disposals({
         onCancel={() => setAsking(undefined)}
         onConfirm={decide}
       >
-        Nothing is removed. Its contacts go back to the queue, and its reason is not kept.
+        {asked && (
+          <>
+            Nothing is removed. Those of {numbersText(asked.contacts)} that nothing keeps can be proposed again, and the
+            reason is not kept.
+          </>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -192,7 +201,8 @@ function DisposalCard({
       {isOpen && notOnQueue > 0 && (
         <p className={styles.kept}>
           {notOnQueue === 1 ? 'One of its contacts is' : `${notOnQueue} of its contacts are`} not on your queue now, so
-          you can’t confirm it. It can be withdrawn, and the others proposed again.
+          you can’t confirm it. Somebody who finds them all on theirs may. Otherwise withdraw it and propose the others
+          again.
         </p>
       )}
       {isOpen && d.needsAnotherUser && <p className={styles.kept}>Somebody else has to confirm it: you proposed it.</p>}
@@ -200,11 +210,11 @@ function DisposalCard({
         <div className={styles.actions}>
           {d.canConfirm && (
             <Button variant="danger" isDisabled={busy} onPress={() => onAsk({ step: 'confirm', disposal: d })}>
-              Confirm the disposal…
+              Confirm the disposal…<span className="sr-only"> {numbersText(d.contacts)}</span>
             </Button>
           )}
           <Button isDisabled={busy} onPress={() => onAsk({ step: 'withdraw', disposal: d })}>
-            Withdraw…
+            Withdraw…<span className="sr-only"> {numbersText(d.contacts)}</span>
           </Button>
         </div>
       )}

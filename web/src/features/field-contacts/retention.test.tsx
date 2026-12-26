@@ -150,6 +150,74 @@ describe('the retention queue', () => {
     expect(screen.getAllByText(/it keeps nothing any more/)).toHaveLength(1);
   });
 
+  it('says which are deleted or drafts, since they are disposed of like the others', async () => {
+    server.answers[queue] = {
+      contacts: pageOf([
+        row(70001, { contact: listItem(70001, { isDeleted: true }) }),
+        row(70002, { contact: listItem(70002, { status: 'Draft' }) }),
+        row(70003),
+      ]),
+      restrictedCount: 0,
+    };
+    await openScreens('/field-contacts/retention');
+    expect(await screen.findByText('Deleted')).toBeInTheDocument();
+    expect(screen.getByText('Draft')).toBeInTheDocument();
+    expect(screen.queryByText('Submitted')).toBeNull();
+  });
+
+  it('proposes what its dialog was opened for, whatever the queue behind it says meanwhile', async () => {
+    server.answers[queue] = { contacts: pageOf([row(70001), row(70002)]), restrictedCount: 0 };
+    const { client } = await openScreens('/field-contacts/retention');
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose all on this page' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Propose disposal of 2…' }));
+    const dialog = await screen.findByRole('dialog');
+    server.answers[queue] = { contacts: pageOf([row(70001)]), restrictedCount: 0 };
+    await act(() => client.invalidateQueries({ queryKey: ['field-contacts', 'retention'] }));
+    expect(within(dialog).getByText(/^#70001, #70002\./)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Retention schedule item/), 'PS4125-05b');
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Over.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Propose disposal' }));
+    await waitFor(() => expect(sentTo('POST')).toHaveLength(1));
+    expect(sentTo('POST')[0]?.body).toMatchObject({ fieldContactIds: ['c70001', 'c70002'] });
+  });
+
+  it('keeps no choice from a page that was left', async () => {
+    server.answers[queue] = (sent: Sent) => ({
+      contacts: sent.query?.pageNumber === 2 ? pageOf([row(70051)], 51, 2) : pageOf([row(70001), row(70002)], 51),
+      restrictedCount: 0,
+    });
+    await openScreens('/field-contacts/retention');
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose all on this page' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByRole('checkbox', { name: /70051/ })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(await screen.findByRole('checkbox', { name: /70001/ })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Propose disposal…' })).toBeDisabled();
+  });
+
+  it('leaves a user who has gone elsewhere where they are when a proposal is answered', async () => {
+    let answer = () => {};
+    server.answers[queue] = { contacts: pageOf([row(70001)]), restrictedCount: 0 };
+    server.answers['POST /field-contacts/disposals'] = () =>
+      new Promise((resolve) => {
+        answer = () => resolve({});
+      });
+    const { router } = await openScreens('/field-contacts/retention');
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose all on this page' }));
+    await userEvent.click(screen.getByRole('button', { name: /Propose disposal of 1/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Retention schedule item/), 'PS4125-05b');
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Over.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Propose disposal' }));
+    await waitFor(() => expect(sentTo('POST')).toHaveLength(1));
+    await act(() => router.navigate({ to: '/field-contacts/search' } as never));
+    await act(async () => {
+      answer();
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(router.state.location.pathname).toBe('/field-contacts/search');
+  });
+
   it('does not say that nothing is past its period when some are restricted from the reader', async () => {
     server.answers[queue] = { contacts: pageOf([]), restrictedCount: 2 };
     await openScreens('/field-contacts/retention');
@@ -169,7 +237,7 @@ describe('a proposal', () => {
   it('is confirmed after its words are agreed to, at the version that was read', async () => {
     server.answers[disposals] = pageOf([disposal()]);
     await openScreens('/field-contacts/retention?tab=proposed');
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the disposal…' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm the disposal…/ }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/cannot be undone/)).toBeInTheDocument();
     expect(sentTo('POST')).toEqual([]);
@@ -188,12 +256,25 @@ describe('a proposal', () => {
       return {};
     };
     await openScreens('/field-contacts/retention?tab=proposed');
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the disposal…' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm the disposal…/ }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/What stays is the number, the day, the kind, reason and status/)).toBeVisible();
+    expect(
+      within(dialog).getByText(/What stays: the number, agency and unit, the day, kind, reason and status/),
+    ).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dispose of 2 field contacts' }));
     expect(await screen.findByText('No proposal waits to be decided on.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Proposed for disposal' })).toHaveFocus());
+  });
+
+  it('is confirmed at the version whose words were agreed to, not one read behind the dialog', async () => {
+    server.answers[disposals] = pageOf([disposal()]);
+    const { client } = await openScreens('/field-contacts/retention?tab=proposed');
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm the disposal…/ }));
+    server.answers[disposals] = pageOf([disposal({ version: 'v8' })]);
+    await act(() => client.invalidateQueries({ queryKey: ['field-contacts', 'disposals'] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Dispose of 2 field contacts' }));
+    await waitFor(() => expect(sentTo('POST')).toHaveLength(1));
+    expect(sentTo('POST')[0]?.body).toEqual({ expectedVersion: 'v7' });
   });
 
   it('says that a confirmation was refused, also when its tab was left before the answer', async () => {
@@ -205,7 +286,7 @@ describe('a proposal', () => {
         refuse = () => reject(refusal(409, 'field-contact.disposal-selection-changed', 'Something keeps #70001 now.'));
       });
     await openScreens('/field-contacts/retention?tab=proposed');
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the disposal…' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm the disposal…/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Dispose of 2 field contacts' }));
     await userEvent.click(screen.getByRole('tab', { name: 'On hold' }));
     await act(async () => {
@@ -225,8 +306,8 @@ describe('a proposal', () => {
     expect(await screen.findByText(/Somebody else has to confirm it/)).toBeInTheDocument();
     expect(screen.getByText(/One of its contacts is not on your queue now/)).toBeInTheDocument();
     expect(screen.getByText('The reason is not shown to you.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirm the disposal…' })).toBeNull();
-    const [first] = screen.getAllByRole('button', { name: 'Withdraw…' });
+    expect(screen.queryByRole('button', { name: /^Confirm the disposal…/ })).toBeNull();
+    const [first] = screen.getAllByRole('button', { name: /^Withdraw…/ });
     if (!first) throw new Error('no proposal');
     await userEvent.click(first);
     await userEvent.click(await screen.findByRole('button', { name: 'Withdraw the proposal' }));

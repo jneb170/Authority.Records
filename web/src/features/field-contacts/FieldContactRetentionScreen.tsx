@@ -34,7 +34,8 @@ import { contactColumns, pickColumns } from './contactColumns';
 import { ContactPages } from './ContactPages';
 import { Disposals, type DisposalProblem } from './Disposals';
 import { limits } from './fieldContactForm';
-import { contactsText, numbersText } from './labels';
+import { contactsText, numbersText, standing } from './labels';
+import { useIsHere } from './useIsHere';
 import type { RetentionParams, RetentionTab } from './retentionSearch';
 import styles from './field-contacts.module.css';
 
@@ -58,6 +59,8 @@ export function FieldContactRetentionScreen({ params }: { params: RetentionParam
   useEffect(() => {
     document.title = 'Retention of field contacts — Authority Records';
   }, []);
+  // An answer that comes after the user went to another page does not bring them back here.
+  const here = useIsHere();
   const go = (change: Partial<RetentionParams>) => {
     const next = { ...params, ...change };
     void navigate({
@@ -110,6 +113,7 @@ export function FieldContactRetentionScreen({ params }: { params: RetentionParam
             settings={settings}
             paging={paging}
             onProposed={(count) => {
+              if (!here()) return;
               setDone(
                 `${contactsText(count)} proposed for disposal. Nothing is removed until the proposal is confirmed.`,
               );
@@ -149,6 +153,10 @@ function useContactColumns(settings: AgencySettings, ...ids: Parameters<typeof p
     cell: (r) => c.cell(r.contact),
   }));
 }
+
+/** Said where a list leaves the status out: the queue has deleted contacts and drafts too, which are held and disposed of alike. */
+const unusual = (c: FieldContactListItem) =>
+  (c.isDeleted || c.status === 'Draft') && <strong className={styles.past}> {standing(c)}</strong>;
 
 const rowHref = (r: RetentionRow) => `/app/field-contacts/retention/${r.contact.id}`;
 
@@ -209,6 +217,7 @@ function Expired({
       cell: (r) => (
         <>
           {formatDate(r.periodEndsOn)}
+          {unusual(r.contact)}
           {r.hold && <span className={styles.muted}> Its hold ran out on {formatDate(r.hold.reviewOn)}</span>}
         </>
       ),
@@ -283,6 +292,7 @@ function Held({ params, settings, paging }: { params: RetentionParams; settings:
         r.hold && (
           <>
             {formatDate(r.hold.reviewOn)}
+            {unusual(r.contact)}
             {!r.hold.isInForce && <strong className={styles.past}> Past: it keeps nothing any more</strong>}
           </>
         ),

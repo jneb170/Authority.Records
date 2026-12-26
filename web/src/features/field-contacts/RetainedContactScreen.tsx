@@ -30,7 +30,7 @@ import styles from './field-contacts.module.css';
 
 export function RetainedContactScreen({ id }: { id: string }) {
   const user = useCurrentUser();
-  const { data: contact, error } = useQuery(retainedContactQuery(id));
+  const { data: contact, error, dataUpdatedAt } = useQuery(retainedContactQuery(id));
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data: options, error: optionsError } = useQuery(fieldContactOptionsQuery());
   // What its own page left to say when the release of its last hold sent the user here, once.
@@ -40,7 +40,9 @@ export function RetainedContactScreen({ id }: { id: string }) {
     queryClient.removeQueries({ queryKey: arrivalKey(id), exact: true });
   }, [queryClient, id]);
   // Its last hold was released from here and something else keeps it: the queue has it no more, which is no failure.
-  const [released, setReleased] = useState(false);
+  // Once it was read again the release explains no later failure.
+  const [releasedAt, setReleasedAt] = useState<number>();
+  const released = releasedAt !== undefined && dataUpdatedAt <= releasedAt;
   useEffect(() => {
     document.title = `${contact ? `Field contact #${contact.recordNumber}` : 'Field contact'}, retention — Authority Records`;
   }, [contact]);
@@ -53,7 +55,9 @@ export function RetainedContactScreen({ id }: { id: string }) {
           title="Not on the retention queue"
           meta={
             released
-              ? 'The contact is still kept, so it is back among the others.'
+              ? contact?.isDeleted
+                ? 'The contact is still kept, and still deleted.'
+                : 'The contact is still kept, so it is back among the others.'
               : 'Something keeps this field contact now, it was disposed of, or it is restricted from you.'
           }
         />
@@ -106,7 +110,7 @@ export function RetainedContactScreen({ id }: { id: string }) {
             contactId={contact.id}
             retention={contact.retention}
             clock={clock}
-            onReleased={() => setReleased(true)}
+            onReleased={() => setReleasedAt(Date.now())}
           />
         )}
         <ContactFacts contact={contact} options={options} clock={clock} />

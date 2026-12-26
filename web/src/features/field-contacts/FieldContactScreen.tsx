@@ -36,10 +36,12 @@ import { ContactRetention } from './ContactRetention';
 import { contactSummary } from './contactSummary';
 import { FieldContactEditor } from './FieldContactEditor';
 import { standing } from './labels';
+import { useIsHere } from './useIsHere';
 import styles from './field-contacts.module.css';
 
 export function FieldContactScreen({ id }: { id: string }) {
   const user = useCurrentUser();
+  const here = useIsHere();
   const navigate = useNavigate();
   const { data: contact, error } = useQuery(fieldContactQuery(id));
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -85,6 +87,7 @@ export function FieldContactScreen({ id }: { id: string }) {
           retention={contact.retention}
           clock={clock}
           onExpired={() => {
+            if (!here()) return Promise.resolve();
             // From here on only the retention queue opens it.
             queryClient.setQueryData<Arrival>(arrivalKey(contact.id), {
               message: 'The hold is released, and nothing keeps this contact now: only the retention queue shows it.',
