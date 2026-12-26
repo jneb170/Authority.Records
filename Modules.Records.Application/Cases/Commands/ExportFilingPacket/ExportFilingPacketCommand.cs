@@ -46,7 +46,8 @@ public sealed class ExportFilingPacketHandler(
     ITenantProvider tenantProvider,
     ICurrentUserContext currentUser,
     ICaseAssigneeDirectory directory,
-    IUserLookupService users) : IRequestHandler<ExportFilingPacketCommand, FilingPacket>
+    IUserLookupService users,
+    IMugshotStorageService images) : IRequestHandler<ExportFilingPacketCommand, FilingPacket>
 {
     public async Task<FilingPacket> Handle(ExportFilingPacketCommand request, CancellationToken cancellationToken)
     {
@@ -67,7 +68,7 @@ public sealed class ExportFilingPacketHandler(
         }
         else
         {
-            var items = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
+            var items = await CaseDisclosableItems.ReadForAsync(db, images, caseRecord, filing, cancellationToken);
             packet = await FilingPacketBuilder.BuildAsync(
                 db, directory, users, currentUser, caseRecord, filing, disclosure: null, items, items, userId, now, cancellationToken);
         }

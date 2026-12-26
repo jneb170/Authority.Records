@@ -39,7 +39,8 @@ public sealed class DiscloseToProsecutorHandler(
     ITenantProvider tenantProvider,
     ICurrentUserContext currentUser,
     ICaseAssigneeDirectory directory,
-    IUserLookupService users) : IRequestHandler<DiscloseToProsecutorCommand, int>
+    IUserLookupService users,
+    IMugshotStorageService images) : IRequestHandler<DiscloseToProsecutorCommand, int>
 {
     public async Task<int> Handle(DiscloseToProsecutorCommand request, CancellationToken cancellationToken)
     {
@@ -50,7 +51,7 @@ public sealed class DiscloseToProsecutorHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var onCase = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
+        var onCase = await CaseDisclosableItems.ReadForAsync(db, images, caseRecord, filing, cancellationToken);
         var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
             throw new InvalidOperationException(onCase.LeftOut.HasUnread

@@ -19810,15 +19810,6 @@
               }
             ]
           },
-          "arrestFiles": {
-            "items": {
-              "$ref": "#/components/schemas/FilingPacketArrestFiles"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
           "attachments": {
             "items": {
               "$ref": "#/components/schemas/FilingPacketAttachment"
@@ -19891,6 +19882,15 @@
           "isSupplemental": {
             "type": "boolean"
           },
+          "leftOut": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketRecordLeftOut"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "narratives": {
             "items": {
               "$ref": "#/components/schemas/FilingPacketNarrative"
@@ -19911,6 +19911,15 @@
               "$ref": "#/components/schemas/FilingPacketOfficer"
             },
             "type": "array"
+          },
+          "otherRecords": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketRecord"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "persons": {
             "items": {
@@ -20063,48 +20072,6 @@
         ],
         "type": "object"
       },
-      "FilingPacketArrestFiles": {
-        "properties": {
-          "arrestId": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "arrestNumber": {
-            "type": "string"
-          },
-          "count": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "narratives": {
-            "default": 0,
-            "format": "int32",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "arrestId",
-          "arrestNumber",
-          "count"
-        ],
-        "type": "object"
-      },
-      "FilingPacketArrestRef": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "number": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "number"
-        ],
-        "type": "object"
-      },
       "FilingPacketAttachment": {
         "properties": {
           "addedAt": {
@@ -20116,16 +20083,6 @@
               "string"
             ]
           },
-          "arrest": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/FilingPacketArrestRef"
-              }
-            ]
-          },
           "fileName": {
             "type": [
               "null",
@@ -20135,6 +20092,10 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "isPhoto": {
+            "default": false,
+            "type": "boolean"
           },
           "isSent": {
             "type": "boolean"
@@ -20151,6 +20112,16 @@
           },
           "ownerType": {
             "type": "string"
+          },
+          "record": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketRecordRef"
+              }
+            ]
           },
           "reference": {
             "type": "string"
@@ -20293,16 +20264,6 @@
       },
       "FilingPacketNarrative": {
         "properties": {
-          "arrest": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/FilingPacketArrestRef"
-              }
-            ]
-          },
           "author": {
             "type": "string"
           },
@@ -20326,6 +20287,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "record": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketRecordRef"
+              }
             ]
           },
           "recordNumber": {
@@ -20500,6 +20471,130 @@
           "phone",
           "isProtected",
           "isJuvenile"
+        ],
+        "type": "object"
+      },
+      "FilingPacketRecord": {
+        "properties": {
+          "charges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "date": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "officer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "person": {
+            "type": "string"
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "person",
+          "nameRecordNumber",
+          "date",
+          "place",
+          "officer",
+          "charges"
+        ],
+        "type": "object"
+      },
+      "FilingPacketRecordLeftOut": {
+        "properties": {
+          "files": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "narratives": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "number": {
+            "type": "string"
+          },
+          "photos": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number"
+        ],
+        "type": "object"
+      },
+      "FilingPacketRecordRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number"
         ],
         "type": "object"
       },

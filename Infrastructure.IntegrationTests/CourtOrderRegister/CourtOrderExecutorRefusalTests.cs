@@ -448,12 +448,28 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     [InlineData(OfArrest.Narrative, "Something of it was disclosed under a filing that stays.")]
     [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
     [InlineData(OfArrest.WordOfFile, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.Photo, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.Listed, "Another filing that stays keeps the packet as it was sent")]
     public async Task What_a_filing_that_stays_was_sent_of_the_arrest_stops_the_line_when_the_arrest_is_off_its_report(OfArrest sent, string refusal)
     {
         var r = await WithoutTextArrestAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two were seen."));
         await FileAndTakeOffReportAsync(r, sent);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Contains(refusal, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+    }
+
+    /// <summary>A filing sends the narratives and files of the report's citations too, whosever they are (the owner's second ruling of 26 December 2026).</summary>
+    [Theory]
+    [InlineData(OfArrest.Narrative, "Something of it was disclosed under a filing that stays.")]
+    [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.Listed, "Another filing that stays keeps the packet as it was sent")]
+    public async Task What_a_filing_that_stays_was_sent_of_a_citation_stops_the_line_when_the_citation_is_off_its_report(OfArrest sent, string refusal)
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two were seen."));
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, await FileWithCitationTakenOffReportAsync(r, sent)));
 
         Assert.Contains(refusal, await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }

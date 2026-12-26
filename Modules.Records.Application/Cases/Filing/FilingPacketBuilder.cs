@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// Builds a <see cref="FilingPacket"/> from the record as it is now: the case, the filing, the
-/// incident, the people on it, the narratives and log entries being disclosed, its defendant's arrests' among them, and the files. Called when a
+/// incident, the people on it, the narratives and log entries being disclosed, those of the report's arrests and citations among them, and the files. Called when a
 /// case is filed or more is disclosed (the result is then stored), and for a draft's preview.
 /// </summary>
 public static class FilingPacketBuilder
@@ -40,6 +40,9 @@ public static class FilingPacketBuilder
         : $"{time.Local.ToString(dateTimePattern, CultureInfo.InvariantCulture)} {time.ZoneLabel}";
 
     private const string DateFormat = "MM/dd/yyyy";
+
+    /// <summary>Beside an arrest or a citation in the list of a later disclosure, so that the prosecutor sees which one it brings.</summary>
+    private const string NotSentBefore = "Newly listed";
 
     /// <summary>An officer the report does not name, as the prints say it.</summary>
     private const string NotNamed = "Not named";
@@ -122,7 +125,10 @@ public static class FilingPacketBuilder
         static string? Named(IReadOnlyList<OfficerOfRecordDto> officers, string role) =>
             officers.FirstOrDefault(o => o.Role == role) is { } named ? OfficerOfRecord.Describe(named.Name, named.BadgeNumber, named.OtherAgency) : null;
 
-        var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
+        // The report's other arrests and citations, whether or not they have something to send: whose each is, when, where and for what.
+        var otherRecords = await OtherRecordsAsync(db, onCase.Listed.Where(r => r.Id != filing.ArrestId).ToList(), cancellationToken);
+
+        var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Concat(otherRecords.Select(r => r.Record.PersonNameId).OfType<Guid>()).Distinct().ToList();
         var names = await db.Names.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => nameIds.Contains(n.Id))
@@ -131,6 +137,7 @@ public static class FilingPacketBuilder
         var locationIds = names.Values.Select(n => n.PrimaryLocationId)
             .Append(incident.LocationId)
             .Append(arrest?.LocationId)
+            .Concat(otherRecords.Select(r => r.LocationId))
             .Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
         var locations = await db.Locations.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -170,6 +177,7 @@ public static class FilingPacketBuilder
             .Concat(items.Narratives.Select(n => n.AuthorUserId))
             .Concat(items.Activities.SelectMany(a => new[] { a.Entry.PerformedByUserId, a.Entry.StruckByUserId ?? Guid.Empty }))
             .Concat(onCase.Files.Select(f => f.File.CreatedBy))
+            .Concat(onCase.Photos.Select(p => p.AddedBy))
             .Where(id => id != Guid.Empty)
             .Distinct();
         var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
@@ -182,11 +190,12 @@ public static class FilingPacketBuilder
             ? RecordTimes.Incident(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, zone)
             : null;
         DateTime? offenseDate = offenseTime?.Local;
-        // The defendant is judged on the offense dates of the arrests sent too: an earlier one can be of their childhood.
-        var arrestsSent = onCase.Narratives.Select(n => n.Arrest).Concat(onCase.Files.Select(f => f.Arrest)).OfType<DisclosableArrest>().Select(a => a.Id).Distinct().ToList();
+        // The defendant is judged on the offense dates of their own arrests and citations sent too: an earlier one can be of their childhood.
+        var arrestsSent = onCase.Listed.Where(r => r.Kind == FilingRecordKinds.Arrest && r.PersonNameId == filing.DefendantNameId).Select(r => r.Id).ToList();
         var earliest = arrestsSent.Count == 0 ? null
             : await db.ArrestChargeLinks.AsNoTracking().Where(l => arrestsSent.Contains(l.ArrestId)).MinAsync(l => l.OffenseDate, cancellationToken);
-        var arrestOffense = new[] { arrestLines.Min(l => l.OffenseDate), earliest }.Min()?.ToDateTime(TimeOnly.MinValue);
+        DateTime? cited = otherRecords.Where(r => r.Record.Kind == FilingRecordKinds.Citation && r.Record.PersonNameId == filing.DefendantNameId).Min(r => (DateTime?)r.At);
+        var arrestOffense = new[] { new[] { arrestLines.Min(l => l.OffenseDate), earliest }.Min()?.ToDateTime(TimeOnly.MinValue), cited }.Min();
         var notices = new List<string>();
 
         FilingPacketPerson Person(Guid nameId, string role, bool isProtected)
@@ -243,7 +252,7 @@ public static class FilingPacketBuilder
 
         // What the packet does not hold is said to the prosecutor on its cover, and excepted in the statement the officer signs.
         var leftOut = onCase.LeftOut;
-        var replacedOn = items.ArrestsWithDetailsReplaced;
+        var replacedOn = items.WithDetailsReplaced;
         notices.AddRange(leftOut.Notices(replacedOn));
 
         var charges = filing.FiledCharges
@@ -279,7 +288,7 @@ public static class FilingPacketBuilder
                 n.LastChangedAtUtc is { } changed ? Local(changed) : null,
                 n.Content,
                 ChangeNote(CaseFilings.NarrativeItem, n.Id, n.Fingerprint),
-                n.Arrest is { } on ? new FilingPacketArrestRef(on.Id, on.Number) : null,
+                n.Record is { } on ? new FilingPacketRecordRef(on.Id, on.Kind, on.Number) : null,
                 n.Id))
             .ToList();
 
@@ -296,7 +305,7 @@ public static class FilingPacketBuilder
             .ToList();
 
         var files = await FilingPacketFiles.IndexAsync(
-            db, caseRecord.AgencyId, filing, disclosure, items.Files, onCase.Files, UserName, Local, cancellationToken);
+            db, caseRecord.AgencyId, filing, disclosure, items, onCase, UserName, Local, cancellationToken);
 
         var office = LabelOf(filing.ProsecutorOfficeId) ?? "Prosecutor";
         FilingPacketStatement? statement = null;
@@ -304,7 +313,7 @@ public static class FilingPacketBuilder
         {
             var officer = UserName(disclosure.CertifiedByUserId);
             var heldThen = disclosure.IsSupplemental
-                ? await CaseDisclosableItems.HeldAtFilingAsync(db, caseRecord, items.Files, filing.FiledAtUtc, cancellationToken)
+                ? await CaseDisclosableItems.HeldAtFilingAsync(db, caseRecord, items, filing, cancellationToken)
                 : [];
             var text = disclosure.IsSupplemental
                 ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, heldThen, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
@@ -350,7 +359,9 @@ public static class FilingPacketBuilder
                     // #134: printed in the zone the arrest was entered in, with that zone's label, which may differ
                     // from the packet's zone after a change to the agency's setting.
                     RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown, dateTimePattern),
-                    arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
+                    onCase.Told.GetValueOrDefault(arrest.Id)?.Place is { } toldPlace ? toldPlace
+                        : onCase.Unplaced.Contains(arrest.Id) ? PseudonymText.Withheld
+                        : arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
                     arrestingOfficer,
                     FilingArrestLines.Numbers(arrestNumbers, state.State.ArrestTracking)),
             charges,
@@ -377,8 +388,68 @@ public static class FilingPacketBuilder
             notices)
         {
             Attachments = files,
-            ArrestFiles = leftOut.Arrests.Count == 0 ? null : leftOut.Arrests,
+            LeftOut = leftOut.Records.Count == 0 ? null : leftOut.Records,
+            OtherRecords = otherRecords.Count == 0 ? null : otherRecords.Select(r =>
+            {
+                var told = onCase.Told.GetValueOrDefault(r.Record.Id);
+                var person = !onCase.Unnamed.Contains(r.Record.Id) && r.Record.PersonNameId is { } id ? names.GetValueOrDefault(id) : null;
+                return new FilingPacketRecord(
+                    r.Record.Id, r.Record.Kind, r.Record.Number,
+                    told?.Person ?? (onCase.Unnamed.Contains(r.Record.Id) ? PseudonymText.Withheld : person is null ? "Not named" : FormatName(person)),
+                    told?.NameRecordNumber ?? person?.RecordNumber,
+                    RecordTimeText(RecordTimes.Read(r.AtUtc, r.OffsetMinutes, r.TimeZoneId, r.At, zone), r.IsTimeUnknown, dateTimePattern),
+                    told?.Place ?? (onCase.Unplaced.Contains(r.Record.Id) ? PseudonymText.Withheld
+                        : r.LocationId is { } place && locations.TryGetValue(place, out var at) ? Address(at) : null),
+                    r.Officer, r.Charges,
+                    disclosure is { IsSupplemental: true } && items.Records.Any(x => x.Id == r.Record.Id) ? NotSentBefore : null);
+            }).ToList(),
         };
+    }
+
+    /// <summary>An arrest or a citation of the report as the packet's list of them says it.</summary>
+    private sealed record OtherRecord(
+        DisclosableRecord Record, DateTime At, DateTime? AtUtc, short? OffsetMinutes, string? TimeZoneId, bool IsTimeUnknown, Guid? LocationId, string? Officer,
+        IReadOnlyList<string> Charges);
+
+    /// <summary>Of <paramref name="records"/>, which the filing sends, the arrests and then the citations.</summary>
+    private static async Task<IReadOnlyList<OtherRecord>> OtherRecordsAsync(
+        IApplicationDbContext db, IReadOnlyList<DisclosableRecord> records, CancellationToken cancellationToken)
+    {
+        var result = new List<OtherRecord>();
+        var arrestIds = records.Where(r => r.Kind == FilingRecordKinds.Arrest).Select(r => r.Id).ToList();
+        var arrests = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).Where(a => arrestIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
+        var arrestCharges = (arrestIds.Count == 0 ? [] : await db.ArrestChargeLinks.AsNoTracking().Where(l => arrestIds.Contains(l.ArrestId))
+                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { l.ArrestId, l.Sequence, c.OffenseName, c.StatuteCode, c.StatuteCitation, l.Counts }).ToListAsync(cancellationToken))
+            .OrderBy(c => c.Sequence is null).ThenBy(c => c.Sequence).ToLookup(c => c.ArrestId);
+        var officers = await OfficersOfRecordReader.ForArrestsAsync(db, arrestIds, cancellationToken);
+        foreach (var record in records.Where(r => arrests.ContainsKey(r.Id)))
+        {
+            var arrest = arrests[record.Id];
+            var charges = arrestCharges[record.Id];
+            var officer = officers.GetValueOrDefault(record.Id, []).FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting);
+            result.Add(new OtherRecord(record, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown,
+                arrest.LocationId, officer is null ? null : OfficerOfRecord.Describe(officer.Name, officer.BadgeNumber, officer.OtherAgency),
+                charges.Select(c => Offense(c.OffenseName, c.StatuteCode, c.StatuteCitation, c.Counts)).ToList()));
+        }
+        var citationIds = records.Where(r => r.Kind == FilingRecordKinds.Citation).Select(r => r.Id).ToList();
+        var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().WhereVisibleTo(db.Access).Where(c => citationIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, cancellationToken);
+        var citationCharges = (citationIds.Count == 0 ? [] : await db.CitationChargeLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId))
+                .Join(db.Charges.AsNoTracking(), l => l.ChargeId, c => c.Id, (l, c) => new { l.CitationId, c.OffenseName, c.StatuteCode, c.StatuteCitation }).ToListAsync(cancellationToken))
+            .ToLookup(c => c.CitationId);
+        foreach (var record in records.Where(r => citations.ContainsKey(r.Id)))
+        {
+            var citation = citations[record.Id];
+            var charges = citationCharges[record.Id];
+            result.Add(new OtherRecord(record, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.IssuedAtTimeUnknown,
+                citation.LocationId, null, charges.OrderBy(c => c.OffenseName, StringComparer.Ordinal).Select(c => Offense(c.OffenseName, c.StatuteCode, c.StatuteCitation, 1)).ToList()));
+        }
+        return result;
+
+        static string Offense(string name, string? statuteCode, string? statuteCitation, int counts)
+        {
+            var statute = ChargeLabels.Statute(statuteCode, statuteCitation);
+            return $"{name}{(string.IsNullOrWhiteSpace(statute) ? "" : $", {statute}")}{(counts > 1 ? $", {counts} counts" : "")}";
+        }
     }
 
     public static string FormatName(Name n)

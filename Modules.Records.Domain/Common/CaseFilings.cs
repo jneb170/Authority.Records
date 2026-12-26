@@ -143,16 +143,28 @@ public static class CaseFilings
 
     // ---- Disclosed items ----
 
-    /// <summary>A narrative on the incident: the original report or a supplement.</summary>
+    /// <summary>A narrative on the incident (the original report or a supplement), or on an arrest or a citation of it.</summary>
     public const string NarrativeItem = "Narrative";
 
     /// <summary>An activity-log entry on the case, struck ones included.</summary>
     public const string ActivityItem = "Activity";
 
-    /// <summary>A file on the case or its incident (roadmap 1.8, D26).</summary>
+    /// <summary>A file on the case, its incident, or an arrest, a citation or an item of it (roadmap 1.8, D26).</summary>
     public const string AttachmentItem = "Attachment";
 
-    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem, AttachmentItem];
+    /// <summary>A booking photo of an arrest of the incident (the owner's ruling of 26 December 2026).</summary>
+    public const string PhotoItem = "Photo";
+
+    /// <summary>
+    /// An arrest of the incident that the filing does not name, as its packet lists it: whose it is, when, where and for what. What is on it is disclosed
+    /// under the types above; one with nothing on it is disclosed by this alone.
+    /// </summary>
+    public const string ArrestItem = "Arrest";
+
+    /// <summary>A citation of the incident, the same.</summary>
+    public const string CitationItem = "Citation";
+
+    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem, AttachmentItem, PhotoItem, ArrestItem, CitationItem];
 
     private static string Label(IReadOnlyList<(string Code, string Label)> list, string? code)
         => list.FirstOrDefault(x => x.Code == code).Label ?? code ?? string.Empty;

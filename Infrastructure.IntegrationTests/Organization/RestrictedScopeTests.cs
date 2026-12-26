@@ -565,7 +565,17 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal(1, await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0500")));
         // A supplement since, which the prosecutor has not received.
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Lab supplement", "SECRETTITLE prints."));
+        // And a citation on the report (roadmap 1.8): which are on it is the report's to tell.
+        Guid citationId;
+        await using (var db = CreateDb())
+        {
+            var number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => i.RecordNumber).SingleAsync();
+            var cited = await Send(new CreateCitationCommand("Speeding", DateTime.UtcNow.Date.AddDays(-2), [number], "C-26-SEEN", DefendantNameId: defendantId));
+            citationId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == cited).Select(c => c.Id).SingleAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Stop", "Drove off."));
         var asHolder = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.Label.Contains("C-26-SEEN"));
         Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
         Assert.Contains(asHolder.Defendants!, d => d.NameId == defendantId);
         await SensitiveAsync(layout.ByA3);
@@ -583,7 +593,10 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal(filingId, Assert.Single(asUnit.Filings).Id);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
-        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 2, asUnit.Filings.Single().DisclosableCount);
+        await using (var db = CreateDb())
+            Assert.True(await db.Citations.AnyAsync(c => c.Id == citationId)); // they may open the citation itself
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("C-26-SEEN"));
+        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 4, asUnit.Filings.Single().DisclosableCount);
         Assert.Empty(asUnit.Defendants!);
         // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
         // refusal tells nothing of who is on the report.
