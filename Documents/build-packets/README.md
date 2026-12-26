@@ -415,11 +415,10 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 Spec `Documents/specs/1.8-attachments.md`. The MVP builds the first half only: PRs 2, 8a, 3, 4a, 4b, 5 and 6, on
 incidents, arrests, citations and cases, for images and PDFs (the spec's A1). The `deploy.sh` half of PR 8 (8a) lands
 before PR 5 makes uploads reachable on the public demo. The second half (PRs 2b, 3b, 4c, 6b, 7a, 7b) waits for
-the production phase, except 4c, 6b, 7a and 8b, which are built (the packets of 6 and 8 are gone); its parts are in the packets below, each of which says in its amendments block what moved.
+the production phase, except 2b, 4c, 6b, 7a and 8b, which are built (the packets of 2, 6 and 8 are gone); its parts are in the packets below, each of which says in its amendments block what moved.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
 | [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #751; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
 | [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (built, 4c #816 included) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |

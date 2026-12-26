@@ -139,22 +139,49 @@ export const downloadAttachment = (id: string, fallbackName: string): Promise<Do
 export const attachmentKindTypes: Record<string, { label: string; types: readonly string[] }> = {
   Image: { label: 'images', types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff'] },
   Pdf: { label: 'PDFs', types: ['application/pdf'] },
+  OfficeDocument: {
+    label: 'Word and Excel documents',
+    types: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ],
+  },
+  Text: { label: 'plain text files', types: ['text/plain'] },
+  // Browsers and phones differ in what they call each.
+  Audio: {
+    label: 'sound recordings',
+    types: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/vnd.wave', 'audio/mp4', 'audio/x-m4a'],
+  },
 };
 
-/** Content types the browser may also report for a kind's files, never offered in the picker. */
-const otherKindTypes: Record<string, readonly string[]> = { Image: ['image/heic', 'image/heif'] };
+/**
+ * Content types the browser may also report for a kind's files, never offered in the picker: the server takes them, or
+ * says what to do about them (an older Office file, or one with macros). Windows with Excel on it reports a CSV file, which
+ * is text, as a workbook.
+ */
+const otherKindTypes: Record<string, readonly string[]> = {
+  Image: ['image/heic', 'image/heif'],
+  OfficeDocument: [
+    'application/msword',
+    'application/vnd.ms-excel',
+    'application/vnd.ms-word.document.macroenabled.12',
+    'application/vnd.ms-excel.sheet.macroenabled.12',
+  ],
+  Text: ['text/csv', 'text/tab-separated-values', 'text/markdown', 'application/vnd.ms-excel'],
+  Audio: ['audio/mp4a-latm'],
+};
 
 /** The types the picker offers for the agency's kinds (`attachmentFileKinds`), in the kinds' order. */
 export function pickerTypes(kinds: readonly string[]): string[] {
   return kinds.flatMap((k) => attachmentKindTypes[k]?.types ?? []);
 }
 
-/** The kind a content type the browser reported belongs to, or undefined for one no kind has (or none reported). */
-export function kindOfType(type: string): string | undefined {
+/** The kinds a content type the browser reported may be, or none. */
+export function kindsOfType(type: string): string[] {
   const t = type.toLowerCase();
-  for (const [kind, { types }] of Object.entries(attachmentKindTypes))
-    if (types.includes(t) || (otherKindTypes[kind] ?? []).includes(t)) return kind;
-  return undefined;
+  return Object.entries(attachmentKindTypes)
+    .filter(([kind, { types }]) => types.includes(t) || (otherKindTypes[kind] ?? []).includes(t))
+    .map(([kind]) => kind);
 }
 
 /** Content types the content route serves inline (D17): only these are previewed; every other file is downloaded. */

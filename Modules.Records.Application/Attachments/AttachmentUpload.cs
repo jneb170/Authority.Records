@@ -51,10 +51,17 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     /// <summary>
     /// What the file's bytes are (<see cref="RecordFileTypes.CheckAsync"/>, D9), read once: the validator asks first and the
     /// handler takes the kind and content type it stores from the same answer, so a large PDF is read in full once. The
-    /// buffered file never changes, so the answer holds for the life of the upload.
+    /// buffered file never changes, so the answer holds for the life of the upload, unless it was only that the agency did
+    /// not take the kind and its setting has changed since.
     /// </summary>
-    internal async Task<RecordFileCheck> CheckAsync(CancellationToken cancellationToken) =>
-        _check ??= await RecordFileTypes.CheckAsync(OpenContent(), cancellationToken);
+    /// <param name="kinds">The kinds the agency takes: a file of another is not read in full.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    internal async Task<RecordFileCheck> CheckAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
+    {
+        if (_check is null || _check.Refusal == RecordFileRefusal.KindNotTaken && kinds.Contains(_check.Kind!))
+            _check = await RecordFileTypes.CheckAsync(OpenContent(), kinds, cancellationToken);
+        return _check;
+    }
 
     /// <summary>
     /// Copies <paramref name="source"/>, from its current position, to a new file in <paramref name="directory"/>, hashing it
