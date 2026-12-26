@@ -53,8 +53,8 @@
 
     private async Task HandleKeyAsync(KeyboardEventArgs e)
     {
+        // Enter is left to the focused button, which answers it itself. Handled here too, it confirmed while Cancel had the focus.
         if (e.Key == "Escape") await Cancel();
-        else if (e.Key == "Enter") await Confirm();
     }
 
     private Task Confirm() => OnConfirm.InvokeAsync();
