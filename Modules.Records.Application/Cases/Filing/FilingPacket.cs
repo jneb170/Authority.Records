@@ -61,6 +61,12 @@ public sealed record FilingPacket(
     public IReadOnlyList<FilingPacketAttachment>? Attachments { get; init; }
 
     /// <summary>
+    /// The arrests whose own files the packet says it leaves out (roadmap 1.8, D26), as <see cref="Notices"/> and the statement name
+    /// them, so an export's audit row can. Null when there are none.
+    /// </summary>
+    public IReadOnlyList<FilingPacketArrestFiles>? ArrestFiles { get; init; }
+
+    /// <summary>
     /// The records this packet sends out, for the export's audit row (roadmap 1.4 PR 4c): the case, its incident, the
     /// defendant, the arrest, and each narrative in the packet. Set by the export, never stored with the packet nor
     /// returned to a client: a stored packet is the record of what was disclosed, and stays as it was sent.
@@ -217,6 +223,9 @@ public sealed record FilingPacketAttachment(
         Title = why, Kind = null, Size = null, SizeBytes = null, Sha256 = null, AddedBy = null, FileName = null, IsWithheld = true,
     };
 }
+
+/// <summary>An arrest with files of its own, which the packet does not send.</summary>
+public sealed record FilingPacketArrestFiles(Guid ArrestId, string ArrestNumber, int Count);
 
 public sealed record FilingPacketChecklistItem(string Item, string Answer, string? Note);
 

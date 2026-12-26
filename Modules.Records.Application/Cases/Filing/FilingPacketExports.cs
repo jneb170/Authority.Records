@@ -23,7 +23,7 @@ internal static class FilingPacketExports
 
     /// <summary>
     /// The records the packet sends out, as it holds them: the case, its incident, the defendant and the arrest the filing
-    /// names, every other person on the report (victims, witnesses, juveniles), each by the name record number the packet
+    /// names, every other arrest it says has files, every other person on the report (victims, witnesses, juveniles), each by the name record number the packet
     /// prints for them, and each narrative (the report and its supplements). A stored packet holds no other id for its
     /// people. The places in it (the incident's, the arrest's, the people's addresses) are named through those records.
     /// </summary>
@@ -39,6 +39,9 @@ internal static class FilingPacketExports
         };
         if (filing.ArrestId is { } arrestId)
             records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
+        records.AddRange((packet.ArrestFiles ?? [])
+            .Where(a => a.ArrestId != filing.ArrestId)
+            .Select(a => AuditSubject.ById(AuditSubjects.Arrest, a.ArrestId)));
         records.AddRange(packet.Persons
             .Select(p => p.NameRecordNumber())
             .OfType<long>()

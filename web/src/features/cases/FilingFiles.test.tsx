@@ -21,6 +21,7 @@ const filing = {
   disclosures: [],
   undisclosed: [{ itemType: 'Attachment', itemId: 'a1', label: 'File INC-A1: Front door' }],
   arrestFileCount: 0,
+  hasUnreadFiles: false,
 } as unknown as CaseFiling;
 
 const mount = (kind: FilingFormKind, data: Partial<CaseFilings>, over: Partial<CaseFiling> = {}) =>
@@ -52,7 +53,8 @@ describe('the files of a filing', () => {
       mount(kind, { disclosableCount: 5, withheldFileCount: 2 });
       const said = screen.getByText('2 files on this case may name a protected victim').closest('[role=status]');
       expect(said).toHaveTextContent(
-        'They go to the prosecutor like the rest, and your copy of the packet leaves them out. ' +
+        (kind === 'file' ? 'They go to the prosecutor like the rest' : 'What the prosecutor has not had goes like the rest') +
+          ', and your copy of the packet leaves them out. ' +
           "Somebody who may see protected victims' names must download the packet the prosecutor is given.",
       );
     },
@@ -72,10 +74,19 @@ describe('the files of a filing', () => {
     },
   );
 
+  it('on a record the user cannot read are excepted too, without saying what record', () => {
+    mount('file', {}, { arrestFileCount: 1, hasUnreadFiles: true });
+    const said = screen.getByText('Files on a record you cannot read do not go with the packet').closest('[role=status]');
+    expect(said).toHaveTextContent('Its cover tells the prosecutor to ask the agency for them.');
+    expect(
+      screen.getByRole('checkbox', { name: /, except 1 file on the arrest and files on a record I cannot read\./ }),
+    ).toBeInTheDocument();
+  });
+
   it('on no arrest leave the certification whole', () => {
     mount('file', {});
     expect(screen.getByRole('checkbox', { name: /is being given to the prosecutor\./ })).toBeInTheDocument();
-    expect(screen.queryByText(/on the arrest/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/on the arrest|cannot read/)).not.toBeInTheDocument();
   });
 
   it('are not spoken of where nothing is sent', () => {

@@ -15,6 +15,7 @@ using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtecte
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
@@ -28,6 +29,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
@@ -291,6 +293,23 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, s.CaseId, late, Photo, "Side gate", null, DateTime.UtcNow.AddDays(-2)));
         await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
         Assert.Contains("were discovered, acquired or changed by ", (await Send(new ExportFilingPacketCommand(filingId, 4))).Statement!.Text);
+    }
+
+    [Theory]
+    [InlineData(AttachmentOwnerTypes.Incident)]
+    [InlineData(AttachmentOwnerTypes.Arrest)]
+    public async Task A_file_removed_and_added_again_since_the_filing_was_held_when_it_was_made(string heldOn)
+    {
+        var s = await CaseAsync();
+        var held = await AddAsync(heldOn, heldOn == AttachmentOwnerTypes.Arrest ? s.ArrestId : s.IncidentId, "Front door");
+        var filingId = await FileAsync(s);
+        await Send(new RemoveAttachmentCommand(held.Id, "Belongs on the case."));
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Front door");
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 2));
+        Assert.Equal(["New"], packet.Attachments!.Select(a => a.Status));
+        Assert.Contains(", or were not in an earlier disclosure, and are being disclosed to ", packet.Statement!.Text);
     }
 
     [Fact]
@@ -600,6 +619,71 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         Assert.Contains("Arrest AR-26-CFA2 has 2 files of its own, which are not in this packet. Ask the agency for them.", packet.Notices);
         Assert.EndsWith(", except 1 file of arrest AR-26-CFA1 and 2 files of arrest AR-26-CFA2, which are not in this packet.", packet.Statement!.Text);
         Assert.DoesNotContain("AR-26-CFA3", packet.Serialize());
+
+        // The rows of both downloads name the arrests the packet names, though the filing names none.
+        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 8_000);
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+        _audit.Clear();
+        await Send(new ExportFilingPacketCommand(filingId, 1));
+        await DownloadAsync(filingId, 2);
+        Assert.Equal(2, _audit.Entries.Count);
+        Assert.All(_audit.Entries, row => Assert.Equal(new Guid?[] { s.ArrestId, second }.Order(), Ids(row, AuditSubjects.Arrest).Order()));
+    }
+
+    [Theory]
+    [InlineData("arrest.read")]
+    [InlineData("restricted")]
+    public async Task Files_on_an_arrest_the_officer_cannot_read_are_excepted_without_saying_what_they_are_on(string why)
+    {
+        var s = await CaseAsync();
+        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
+        if (why == "restricted")
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, s.ArrestId, RestrictionCategories.Sensitive, "Informant."));
+        // A supervisor who neither marked the arrest nor may see marked ones, and one who reads no arrests.
+        string[] lacks = why == "restricted" ? [Permissions.RestrictedSensitive, Permissions.RecordRestrict] : [Permissions.ArrestRead];
+        ActAs(UserB, AgencyA);
+        ActWith(Without(lacks));
+
+        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
+        var shown = Assert.Single((await FilingsAsync(s)).Filings);
+        Assert.Equal((0, true), (shown.ArrestFileCount, shown.HasUnreadFiles));
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.EndsWith(" with this filing, except files on a record that I cannot read, which are not in this packet.", packet.Statement!.Text);
+        Assert.Contains("Files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.", packet.Notices);
+        Assert.DoesNotContain("AR-26-CFA1", packet.Serialize());
+        Assert.DoesNotContain("arrest", packet.Statement.Text, StringComparison.OrdinalIgnoreCase);
+
+        // Whoever may not work cases certifies nothing, and is not told.
+        ActWith(Without([.. lacks, Permissions.CaseWork]));
+        Assert.False(Assert.Single((await FilingsAsync(s)).Filings).HasUnreadFiles);
+    }
+
+    [Fact]
+    public async Task A_sealed_arrests_files_are_told_of_to_nobody_and_nor_are_those_of_an_arrest_that_was_unlinked()
+    {
+        var s = await CaseAsync();
+        await using var db = CreateDb();
+        var recordNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new CreateArrestCommand(s.SuspectId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], "AR-26-CFA2"));
+        var second = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA2").Select(a => a.Id).SingleAsync();
+        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
+        var discarded = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, second, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
+        await Send(new DiscardCaseFilingCommand(discarded));
+        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
+        async Task<(int, bool)> ToldAsync() => (await FilingsAsync(s)).Filings.Where(f => f.Id == filingId).Select(f => (f.ArrestFileCount, f.HasUnreadFiles)).Single();
+        Assert.Equal((1, false), await ToldAsync());
+
+        await SealAsync(RestrictableRecordTypes.Arrest, second);
+        Assert.Equal((0, false), await ToldAsync());
+        await SealAsync(RestrictableRecordTypes.Arrest, second, sealedNow: false);
+
+        // Off the report, it bears on the filing that names it, not on the defendant's others.
+        await db.IncidentArrestLinks.Where(l => l.ArrestId == second).ExecuteDeleteAsync();
+        Assert.Equal((0, false), await ToldAsync());
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+        Assert.EndsWith(" have been disclosed to the District Attorney with this filing.", (await Send(new ExportFilingPacketCommand(filingId, 1))).Statement!.Text);
     }
 
     [Fact]

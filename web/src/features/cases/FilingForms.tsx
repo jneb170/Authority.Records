@@ -60,12 +60,21 @@ export type FilingFormKind = 'start' | 'edit' | 'refile' | 'file' | 'disclose' |
 /**
  * The certification each filing and disclosure carries. It cites no statute: which law requires the statement, and
  * which defines the disclosure duty, depend on the agency's state, and the screen does not know them yet (API gap 2).
- * The packet the server prints carries the statement with the state's citations, and the same exception for the files on an
- * arrest, which do not go with it.
+ * The packet the server prints carries the statement with the state's citations, and the same exceptions: the files on an
+ * arrest, and those on a record of the defendant's that this user cannot read, do not go with it.
  */
-export const certificationText = (arrestFileCount: number) =>
-  "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor" +
-  (arrestFileCount > 0 ? `, except ${filesText(arrestFileCount)} on the arrest.` : '.');
+export const certificationText = ({ arrestFileCount, hasUnreadFiles }: FilesLeftOut) => {
+  const except = [
+    ...(arrestFileCount > 0 ? [`${filesText(arrestFileCount)} on the arrest`] : []),
+    ...(hasUnreadFiles ? ['files on a record I cannot read'] : []),
+  ];
+  return (
+    "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor" +
+    (except.length > 0 ? `, except ${except.join(' and ')}.` : '.')
+  );
+};
+
+type FilesLeftOut = Pick<CaseFiling, 'arrestFileCount' | 'hasUnreadFiles'>;
 
 /** The offense's date in the agency's calendar, for the charges in effect then (as the classic form converts it). */
 export function offenseDate(detail: CaseDetail, zone: string): string | undefined {
@@ -684,8 +693,10 @@ function ActFormBody({
           kind="warning"
           title={`${filesText(data.withheldFileCount)} on this case may name a protected victim`}
         >
-          {data.withheldFileCount === 1 ? 'It goes' : 'They go'} to the prosecutor like the rest, and your copy of the
-          packet leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
+          {kind === 'file'
+            ? `${data.withheldFileCount === 1 ? 'It goes' : 'They go'} to the prosecutor like the rest`
+            : 'What the prosecutor has not had goes like the rest'}
+          , and your copy of the packet leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
         </StatusMessage>
       )}
       {(kind === 'file' || kind === 'disclose') && filing.arrestFileCount > 0 && (
@@ -696,6 +707,11 @@ function ActFormBody({
           A packet holds the files of the case and its report. Its cover tells the prosecutor to ask for{' '}
           {filing.arrestFileCount === 1 ? 'this one' : 'these'}, or you can send {filing.arrestFileCount === 1 ? 'it' : 'them'}{' '}
           yourself.
+        </StatusMessage>
+      )}
+      {(kind === 'file' || kind === 'disclose') && filing.hasUnreadFiles && (
+        <StatusMessage kind="warning" title="Files on a record you cannot read do not go with the packet">
+          The packet does not say what record. Its cover tells the prosecutor to ask the agency for them.
         </StatusMessage>
       )}
       <Form id={`${formId}-form`} label={title} onSubmit={(e) => void submit(e)} className={styles.stepForm}>
@@ -773,7 +789,7 @@ function ActFormBody({
           </>
         )}
         {(kind === 'file' || kind === 'disclose') && (
-          <Certification formId={formId} control={control} arrestFileCount={filing.arrestFileCount} />
+          <Certification formId={formId} control={control} leftOut={filing} />
         )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
@@ -875,11 +891,11 @@ function Choice<T extends Record<string, unknown>>({
 function Certification({
   formId,
   control,
-  arrestFileCount,
+  leftOut,
 }: {
   formId: string;
   control: Control<ActValues>;
-  arrestFileCount: number;
+  leftOut: FilesLeftOut;
 }) {
   const { field, fieldState } = useController({ name: 'certified', control });
   return (
@@ -890,7 +906,7 @@ function Certification({
         onChange={field.onChange}
         isRequired
         error={fieldState.error?.message}
-        label={certificationText(arrestFileCount)}
+        label={certificationText(leftOut)}
       />
     </div>
   );

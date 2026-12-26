@@ -124,6 +124,33 @@ public sealed class CaseDisclosableItemsTests
             changed => Assert.NotEqual(sent, CaseDisclosableItems.AttachmentFingerprint(changed)));
     }
 
+    [Theory]
+    [InlineData(1, null, null, true)] // a supplement written since
+    [InlineData(-1, null, null, false)] // a narrative the filing had, changed since
+    [InlineData(null, 1, 2, true)] // work done and logged since
+    [InlineData(null, -2, 1, false)] // work done before the filing and logged after it
+    [InlineData(null, -2, -1, false)] // an entry the filing had, struck since
+    [InlineData(1, -2, 1, false)] // one that was not is enough
+    public void ASupplement_IsOfWhatWasAcquiredSince_OnlyWhenAllOfItWas(int? writtenHours, int? performedHours, int? loggedHours, bool allSince)
+    {
+        var filed = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Utc);
+        var narratives = writtenHours is { } written
+            ? new[] { new DisclosableNarrative(Guid.NewGuid(), 1, "Supplement", "Text.", filed.AddHours(written), Detective, null, "f") }
+            : [];
+        var activities = performedHours is { } performed
+            ? new[] { new DisclosableActivity(OpenCase(filed.AddDays(-3)).LogActivity(
+                "Canvass", filed.AddHours(performed), "Spoke to the neighbours.", null, Detective, filed.AddHours(loggedHours!.Value)), "f") }
+            : [];
+
+        var said = new CaseDisclosableSet(narratives, activities, []).SinceFiling(filed, new HashSet<string>(), "Agency", "filing 1 of case 26-000001");
+
+        Assert.Equal(
+            allSince
+                ? "discovered or acquired by Agency after filing 1 of case 26-000001"
+                : "discovered, acquired or changed by Agency after filing 1 of case 26-000001, or were not in an earlier disclosure",
+            said);
+    }
+
     // CaseDisclosableItems.Hash, written out again on purpose: the stored fingerprints are data now.
     private static string HashAsFilingsDo(params string[] parts)
     {

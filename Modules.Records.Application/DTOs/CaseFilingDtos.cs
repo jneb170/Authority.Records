@@ -77,6 +77,10 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// The files on the arrest it names, and on the defendant's other arrests on the report, which do not go with it (roadmap 1.8, D26):
 /// its packet says so. Those of an arrest the reader may not see are not counted.
 /// </param>
+/// <param name="HasUnreadFiles">
+/// A record of the defendant's that the reader cannot read has files, which do not go either: the packet and its statement say so
+/// without saying what record. False for a reader who may not work cases or not see the report.
+/// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are
 /// left out, and the reader cannot change, discard, refile, file or disclose it.
@@ -116,6 +120,7 @@ public sealed record CaseFilingDto(
     IReadOnlyList<CaseFilingDisclosureDto> Disclosures,
     IReadOnlyList<UndisclosedItemDto> Undisclosed,
     int ArrestFileCount,
+    bool HasUnreadFiles,
     bool NamesHiddenArrest = false)
 {
     /// <summary>The defendant's pseudonym on the case's incident, when they are a victim who has one (roadmap 1.27).</summary>

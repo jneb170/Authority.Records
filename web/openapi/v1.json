@@ -6301,6 +6301,9 @@
               "string"
             ]
           },
+          "hasUnreadFiles": {
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -6421,7 +6424,8 @@
           "checklist",
           "disclosures",
           "undisclosed",
-          "arrestFileCount"
+          "arrestFileCount",
+          "hasUnreadFiles"
         ],
         "type": "object"
       },
@@ -19804,6 +19808,15 @@
               }
             ]
           },
+          "arrestFiles": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketArrestFiles"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "attachments": {
             "items": {
               "$ref": "#/components/schemas/FilingPacketAttachment"
@@ -20045,6 +20058,27 @@
           "arrestedAt",
           "location",
           "arrestingOfficer"
+        ],
+        "type": "object"
+      },
+      "FilingPacketArrestFiles": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestNumber": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "arrestId",
+          "arrestNumber",
+          "count"
         ],
         "type": "object"
       },

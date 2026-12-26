@@ -214,8 +214,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
         // The arrests' own files stay behind (D26): whoever files or discloses is told before they certify that everything goes.
         var arrestFiles = readsFiles && filings.Count > 0
-            ? await FilingArrestFiles.ReadAsync(db, caseRecord.IncidentId, filings.Select(f => f.ArrestId), cancellationToken)
-            : [];
+            ? await IncidentArrestFiles.ReadAsync(db, caseRecord.IncidentId, filings.Select(f => f.ArrestId), cancellationToken)
+            : null;
+        // That there are some on a record the reader may not open is told only to somebody who could file: who works cases and sees the report.
+        var mayFile = !incidentHidden && currentUser.HasPermission(Permissions.CaseWork);
 
         var nowUtc = DateTime.UtcNow;
         var filingDtos = filings.Select(f =>
@@ -226,6 +228,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 : null;
             var undisclosed = pending.TryGetValue(f.Id, out var items) ? Undisclosed(items, f, titles, screen, FileShown) : [];
             var defendant = Protected(f.DefendantNameId);
+            var onArrests = arrestFiles?.For(f);
             // Withheld from a reader who cannot read arrests, or this arrest (restricted, or outside their arrest scope, PR 5).
             var hiddenArrest = f.ArrestId is { } named && (!access.CanReadArrests || hiddenArrests.Contains(named));
 
@@ -265,7 +268,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                         countsFiles ? d.Files : 0))
                     .ToList(),
                 undisclosed,
-                arrestFiles.Where(a => a.BearOn(f)).Sum(a => a.Count),
+                onArrests?.Count ?? 0,
+                mayFile && onArrests is { HasUnread: true },
                 hiddenArrest)
             {
                 Pseudonym = defendant?.PseudonymShown,
