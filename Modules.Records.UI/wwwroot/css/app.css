@@ -260,6 +260,61 @@ html, body {
     text-transform: uppercase;
 }
 
+/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across both panels. */
+.ar-auth-logon-notice {
+    margin-bottom: 1.1rem;
+    padding: 0.7rem 0.9rem;
+    border-left: 3px solid var(--ar-gold);
+    border-radius: 0.5rem;
+    background: #eef1f6;
+    color: #1f3047;
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.ar-auth-logon-notice p {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.ar-auth-logon-notice p + p {
+    margin-top: 0.45rem;
+}
+
+.ar-auth-logon-notice-wide {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    background: rgba(255,255,255,.08);
+    color: #e8edf5;
+}
+
+.ar-auth-notice-tick {
+    margin-bottom: 0.9rem;
+    font-size: 0.9rem;
+}
+
+.ar-auth-notice-tick .form-check-input:not(:checked) {
+    border-color: #5d6b7b;
+}
+
+.ar-auth-about-cta .ar-auth-notice-tick {
+    flex-basis: 100%;
+    margin-bottom: 0;
+}
+
+.ar-auth-notice-acknowledged {
+    margin: 0.5rem 0 0;
+    color: #5d6b7b;
+    font-size: 0.8rem;
+}
+
+.ar-auth-about-cta .ar-auth-notice-acknowledged {
+    flex-basis: 100%;
+    margin: 0;
+    color: #c5d0de;
+}
+
 .ar-auth-form .form-label {
     font-size: 0.8rem;
     font-weight: 700;
@@ -290,6 +345,12 @@ html, body {
     background: rgba(185,28,28,.05);
     color: #9d1b1b;
     font-size: 0.88rem;
+}
+
+.ar-auth-validation-wide {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    background: #fdf3f3;
 }
 
 .ar-auth-validation ul {
@@ -330,7 +391,7 @@ html, body {
     max-width: 72rem;
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 3rem;
+    gap: 1.75rem 3rem;
     align-items: center;
 }
 
@@ -387,7 +448,7 @@ html, body {
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
-    margin-bottom: 1.75rem;
+    margin-top: 1.75rem;
 }
 
 .ar-auth-about-stack span {

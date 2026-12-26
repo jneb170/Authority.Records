@@ -1,17 +1,26 @@
 // Signing in with the web app's accounts and second factor (POST /api/v1/auth/sign-in, /sign-in/mfa), and the public
-// demo's visitor sign-in through the existing Razor handler (Documents/specs/frontend-shell.md, "Sign-in").
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+// demo's visitor sign-in through the existing Razor handler (Documents/specs/frontend-shell.md, "Sign-in"). The server's
+// notice about using the system comes before any field (roadmap 1.5 PR 4, CJIS AC-8).
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogIn, PlayCircle } from 'lucide-react';
 import { antiforgeryToken } from '../../api/client';
 import { ApiProblem } from '../../api/problems';
 import { signInTarget } from '../../auth/returnPath';
-import { mustEnrol, mustSetPassword, signIn, signInOptionsQuery, submitSecondFactor } from '../../auth/session';
+import {
+  mustEnrol,
+  mustSetPassword,
+  noticeChanged,
+  signIn,
+  signInOptionsQuery,
+  submitSecondFactor,
+  type SignInOptions,
+} from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { TextField } from '../../components/fields';
+import { CheckboxField, TextField } from '../../components/fields';
 import styles from './SignInScreen.module.css';
 
 type Step = 'password' | 'second-factor' | 'must-enrol' | 'must-set-password';
@@ -27,7 +36,13 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const { data: options, error: optionsError, refetch: readOptions } = useQuery(signInOptionsQuery);
+  // The version ticked, not a yes or no: a tick never carries over to a notice that has changed.
+  const [ticked, setTicked] = useState<string>();
+  const needsTick = options?.noticeAcknowledgement === 'checkbox';
+  const acknowledged = options !== undefined && (!needsTick || ticked === options.noticeVersion);
   const heading = useRef<HTMLHeadingElement>(null);
+  const acknowledgesId = useId();
 
   useEffect(() => {
     document.title = 'Sign in — Authority Records';
@@ -38,17 +53,22 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
 
   async function submitPassword(event: FormEvent) {
     event.preventDefault();
+    if (!options || !acknowledged) return;
     setBusy(true);
     setError(undefined);
     try {
-      const result = await signIn(queryClient, email, password);
+      const result = await signIn(queryClient, email, password, options.noticeVersion);
       setPassword('');
       if (result.status === 'signed-in') finish();
       else setStep('second-factor');
     } catch (e) {
       if (mustSetPassword(e)) setStep('must-set-password');
       else if (mustEnrol(e)) setStep('must-enrol');
-      else setError(e);
+      else {
+        // The server's notice is another by now: show that one before the user signs in again.
+        if (noticeChanged(e)) await readOptions();
+        setError(e);
+      }
     } finally {
       setBusy(false);
     }
@@ -92,29 +112,63 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
               Sign in
             </h1>
             {error !== undefined && <SignInError error={error} />}
-            <form onSubmit={submitPassword} className={styles.form} noValidate>
-              <TextField
-                label="Email"
-                type="email"
-                autoComplete="username"
-                value={email}
-                onChange={setEmail}
-                isRequired
+            {options ? (
+              <>
+                <LogonNotice notice={options.notice} />
+                {needsTick && (
+                  <CheckboxField
+                    label="I have read the notice above and acknowledge it"
+                    isSelected={acknowledged}
+                    onChange={(on) => setTicked(on ? options.noticeVersion : undefined)}
+                    className={styles.tick}
+                  />
+                )}
+                <form onSubmit={submitPassword} className={styles.form} noValidate>
+                  <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="username"
+                    value={email}
+                    onChange={setEmail}
+                    isRequired
+                  />
+                  <TextField
+                    label="Password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={setPassword}
+                    isRequired
+                  />
+                  <Button
+                    variant="primary"
+                    type="submit"
+                    isDisabled={busy || !email || !password || !acknowledged}
+                    aria-describedby={needsTick ? undefined : acknowledgesId}
+                  >
+                    <LogIn aria-hidden="true" />
+                    {busy ? 'Signing in…' : 'Sign in'}
+                  </Button>
+                  {!needsTick && (
+                    <p id={acknowledgesId} className={styles.acknowledges}>
+                      Selecting Sign in acknowledges the notice above.
+                    </p>
+                  )}
+                </form>
+                {options.demoSignIn && (
+                  <DemoSignIn returnTo={target} options={options} needsTick={needsTick} acknowledged={acknowledged} />
+                )}
+              </>
+            ) : optionsError ? (
+              // No notice, no sign-in: it is shown before any field.
+              <ProblemMessage
+                error={optionsError}
+                action="Could not open the sign-in form"
+                actions={<Button onPress={() => void readOptions()}>Try again</Button>}
               />
-              <TextField
-                label="Password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={setPassword}
-                isRequired
-              />
-              <Button variant="primary" type="submit" isDisabled={busy || !email || !password}>
-                <LogIn aria-hidden="true" />
-                {busy ? 'Signing in…' : 'Sign in'}
-              </Button>
-            </form>
-            <DemoSignIn returnTo={target} />
+            ) : (
+              <p role="status">Loading…</p>
+            )}
           </>
         )}
 
@@ -181,7 +235,24 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   );
 }
 
+/** The server's notice, a paragraph at a time, as the Razor sign-in page shows it. */
+function LogonNotice({ notice }: { notice: string }) {
+  return (
+    <section className={styles.notice} aria-label="Notice before you sign in">
+      {notice.split('\n\n').map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+    </section>
+  );
+}
+
 function SignInError({ error }: { error: unknown }) {
+  if (noticeChanged(error))
+    return (
+      <StatusMessage kind="error" title="Read the notice first">
+        The notice about using this system has changed since this page was opened. Read it below, then sign in.
+      </StatusMessage>
+    );
   if (error instanceof ApiProblem && error.status === 401)
     return (
       <StatusMessage kind="error" title={error.problem.title ?? 'Sign-in failed'}>
@@ -193,19 +264,28 @@ function SignInError({ error }: { error: unknown }) {
 
 /**
  * The public demo's visitor sign-in: a plain form post to the Razor sign-in page's demo handler, which creates the
- * visitor account and redirects back here. Shown only when the server offers it (GET /api/v1/auth/options).
+ * visitor account and redirects back here. Shown only when the server offers it (GET /api/v1/auth/options). It sends the
+ * notice shown here, and its tick where one is asked for, as that page's own form does.
  */
-function DemoSignIn({ returnTo }: { returnTo: string }) {
-  const { data: options } = useQuery(signInOptionsQuery);
+function DemoSignIn({
+  returnTo,
+  options,
+  needsTick,
+  acknowledged,
+}: {
+  returnTo: string;
+  options: SignInOptions;
+  needsTick: boolean;
+  acknowledged: boolean;
+}) {
   const [token, setToken] = useState<string>();
+  const acknowledgesId = useId();
   useEffect(() => {
-    if (!options?.demoSignIn) return;
     antiforgeryToken()
       .then((t) => setToken(t.token))
       .catch(() => setToken(undefined));
-  }, [options?.demoSignIn]);
+  }, []);
 
-  if (!options?.demoSignIn) return null;
   return (
     <form
       method="post"
@@ -213,11 +293,22 @@ function DemoSignIn({ returnTo }: { returnTo: string }) {
       className={styles.demo}
     >
       <input type="hidden" name="__RequestVerificationToken" value={token ?? ''} />
+      <input type="hidden" name="NoticeVersion" value={options.noticeVersion} />
+      {needsTick && acknowledged && <input type="hidden" name="NoticeAcknowledged" value="true" />}
       <p className={styles.demoText}>No account? Explore the demo as a supervisor at a fictional agency.</p>
-      <Button type="submit" isDisabled={!token}>
+      <Button
+        type="submit"
+        isDisabled={!token || !acknowledged}
+        aria-describedby={needsTick ? undefined : acknowledgesId}
+      >
         <PlayCircle aria-hidden="true" />
         Explore the live demo
       </Button>
+      {!needsTick && (
+        <p id={acknowledgesId} className={styles.acknowledges}>
+          Selecting Explore the live demo acknowledges the notice above.
+        </p>
+      )}
       <Link className={styles.aboutLink} to="/about">
         What this demo shows
       </Link>
