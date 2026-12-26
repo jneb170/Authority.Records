@@ -100,7 +100,7 @@
   overflow-y: auto;
 }
 
-@media (max-width: 48rem) {
+@media (max-width: 52rem) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
