@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Shared.Infrastructure.Audit.Integrity;
 using AgencyEntity = Shared.Infrastructure.Identity.Agency;
 using JurisdictionEntity = Shared.Infrastructure.Identity.Jurisdiction;
@@ -54,7 +55,16 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
 
         // Roadmap 1.5 PR 6b (D14): the forced change's reason. Nullable, no default, so the previous image runs on the new schema.
         builder.Entity<Identity.ApplicationUser>(e =>
-            e.Property(u => u.PasswordChangeRequired).HasMaxLength(Identity.PasswordChangeReasons.MaxLength));
+        {
+            e.Property(u => u.PasswordChangeRequired).HasMaxLength(Identity.PasswordChangeReasons.MaxLength);
+
+            // Roadmap 1.5 PR 5a (D12): the last authenticator code used. Left out of every save: Identity saves an account with
+            // all its columns as it read them, so one read before a code was used would put the old step back and let the code
+            // be used again. RecordsAuthenticatorTokenProvider alone writes it, by a conditional update.
+            var lastStep = e.Property(u => u.LastAuthenticatorStep).Metadata;
+            lastStep.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+            lastStep.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        });
 
         builder.Entity<JurisdictionEntity>(e =>
         {

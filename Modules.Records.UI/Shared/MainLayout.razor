@@ -138,6 +138,11 @@
                     }
                 </Authorized>
             </AuthorizeView>
+            <AuthorizeView Context="signInSettings">
+                <Authorized>
+                    <SignInSettingsBanner />
+                </Authorized>
+            </AuthorizeView>
         }
         @if (!_suppressBody)
         {

@@ -86,7 +86,7 @@
                         <li>Enter the 6-digit code the app shows.</li>
                     </ol>
 
-                    <form method="post" asp-page-handler="Enable" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                    <form method="post" asp-page-handler="Enable" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form" data-submit-once>
                         <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
                         <div class="mb-3">
                             <label asp-for="Input.Code" class="form-label">Verification code</label>
@@ -110,5 +110,6 @@
         </section>
     </div>
     <script src="/js/confirmSubmit.js"></script>
+    <script src="/js/submitOnce.js"></script>
 </body>
 </html>
