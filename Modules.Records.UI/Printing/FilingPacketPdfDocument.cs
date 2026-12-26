@@ -212,7 +212,7 @@ public sealed class FilingPacketPdfDocument : IDocument
                 cd.RelativeColumn(1.7f);
                 cd.RelativeColumn(2.6f);
             });
-            HeaderRow(t, "Record", "Person", "Date", "Place", "Arresting officer", "Charges");
+            HeaderRow(t, "Record", "Person", "Date", "Place", "Officer", "Charges");
             foreach (var record in records)
                 Cells(t,
                     FilingRecordKinds.Title(record.Kind, record.Number), record.Person, record.Date, record.Place ?? "—", record.Officer ?? "—",
