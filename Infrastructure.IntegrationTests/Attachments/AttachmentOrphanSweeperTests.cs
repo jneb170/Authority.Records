@@ -77,10 +77,18 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         Assert.Equal(LogLevel.Critical, line.Level);
         Assert.Contains("no attachment at all", line.Message, StringComparison.Ordinal);
 
+        // The line says how many there are, those not yet a day old too: a person judges a restore by it.
+        var uploading = await FileAsync();
+        _new.Add(uploading);
+        Assert.Equal(new AttachmentOrphanSweep(2, 0, 0, StoodDown: true), await SweepAsync());
+        Assert.StartsWith("The file store has 2 attachment files", _log.Lines[^1].Message, StringComparison.Ordinal);
+        await _store.DeleteAsync(uploading, CancellationToken.None);
+        _log.Lines.Clear();
+
         // A new agency's first upload, still under way, is no sign of anything.
         _new.Add(file);
         Assert.Equal(new AttachmentOrphanSweep(0, 0, 0, StoodDown: false), await SweepAsync());
-        Assert.Single(_log.Lines);
+        Assert.Empty(_log.Lines);
     }
 
     [Fact]
@@ -98,6 +106,13 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         Assert.Equal(LogLevel.Critical, line.Level);
         Assert.StartsWith("11 attachment files have no attachment", line.Message, StringComparison.Ordinal);
 
+        // One that is not a day old makes no difference to that, but it is in the count.
+        var uploading = await FileAsync();
+        _new.Add(uploading);
+        Assert.Equal(new AttachmentOrphanSweep(12, 0, 0, StoodDown: true), await SweepAsync());
+        Assert.StartsWith("12 attachment files have no attachment", _log.Lines[^1].Message, StringComparison.Ordinal);
+
+        await _store.DeleteAsync(uploading, CancellationToken.None);
         await _store.DeleteAsync(files[0], CancellationToken.None);
         Assert.Equal(new AttachmentOrphanSweep(10, 10, 0, StoodDown: false), await SweepAsync());
         Assert.All(files.Skip(1), key => Assert.Contains(SetAside(key), _store.Files.Keys));
@@ -118,6 +133,22 @@ public sealed class AttachmentOrphanSweeperTests : MasterIndexHarness
         await _store.DeleteAsync(_new.First(), CancellationToken.None);
         Assert.Equal(new AttachmentOrphanSweep(1, 1, 0, StoodDown: false), await SweepAsync());
         Assert.Equal([SetAside(old)], _store.Files.Keys.Where(k => k.StartsWith(RecordFileQuarantine.Leftovers, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_sweep_that_stands_down_still_says_that_files_wait_for_a_person()
+    {
+        await AttachmentAsync(AgencyA);
+        await FileAsync();
+        Assert.Equal(new AttachmentOrphanSweep(1, 1, 0, StoodDown: false), await SweepAsync());
+        for (var i = 0; i < 11; i++)
+            await FileAsync();
+        _log.Lines.Clear();
+
+        Assert.Equal(new AttachmentOrphanSweep(11, 0, 0, StoodDown: true), await SweepAsync());
+
+        Assert.Equal([LogLevel.Critical, LogLevel.Warning], _log.Lines.Select(l => l.Level));
+        Assert.StartsWith("1 attachment files that no attachment names are set aside", _log.Lines[1].Message, StringComparison.Ordinal);
     }
 
     [Fact]

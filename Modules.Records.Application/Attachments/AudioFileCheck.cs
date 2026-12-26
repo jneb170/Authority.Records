@@ -35,7 +35,7 @@ internal static class AudioFileCheck
     /// <summary>More boxes than a recording has at any one level: a long one cut in fragments has two for each few seconds.</summary>
     private const int MaxBoxes = 50_000;
 
-    /// <summary>How far past its tag an MP3's first frame may be: some programs leave padding the tag does not count.</summary>
+    /// <summary>How far past a tag an MP3's next tag or its first frame may be: some programs leave padding the tag does not count.</summary>
     private const int Mp3SearchBytes = 64 * 1024;
 
     /// <summary>More ID3 tags one after another than programs leave.</summary>
@@ -55,39 +55,38 @@ internal static class AudioFileCheck
 
     /// <summary>
     /// Two MP3 frames in a row, each where the one before it ends: at the start of the file, or after its ID3 tags. One frame's
-    /// marker alone is eleven bits, which many files hold by chance. Between a tag and the first frame there may be zeros and nothing
-    /// else: a player that skips the tag takes what follows it for what it is, which could be a video.
+    /// marker alone is eleven bits, which many files hold by chance. After a tag there may be zeros, and nothing else, before the next tag or the first frame: a player that skips the tag takes what follows it for what it is, which could be a video.
     /// </summary>
     private static async Task<bool> IsMp3Async(Stream content, ReadOnlyMemory<byte> head, CancellationToken cancellationToken)
     {
-        long start = 0;
-        var tags = 0;
-        var tagStart = new byte[Id3HeaderBytes];
-        // A program that does not know the tag a file has puts its own before it.
-        for (var next = Id3TagLength(head.Span); next is { } tag; tags++)
-        {
-            start += tag;
-            if (start >= content.Length || tags == MaxId3Tags)
-                return false;
-            content.Position = start;
-            var got = await content.ReadAtLeastAsync(tagStart, tagStart.Length, throwOnEndOfStream: false, cancellationToken);
-            next = Id3TagLength(tagStart.AsSpan(0, got));
-        }
-
-        if (tags == 0 && FrameLength(head.Span) is null)
+        if (Id3TagLength(head.Span) is null && FrameLength(head.Span) is null)
             return false;
         // The first frame may start at the end of the search and is at most 1,441 bytes, with the next one's header.
-        var search = tags == 0 ? 1 : Mp3SearchBytes;
-        var bytes = new byte[search + 1441 + 4];
-        content.Position = start;
-        var read = await content.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
-        var i = bytes.AsSpan(0, read).IndexOfAnyExcept((byte)0);
-        if (i < 0 || i >= search || FrameLength(bytes.AsSpan(i, read - i)) is not { } length)
-            return false;
-        var second = i + length;
-        // The two share a version, a layer and a sampling rate.
-        return second + 4 <= read && FrameLength(bytes.AsSpan(second, read - second)) is not null
-            && (bytes[second + 1] & 0xFE) == (bytes[i + 1] & 0xFE) && (bytes[second + 2] & 0x0C) == (bytes[i + 2] & 0x0C);
+        var bytes = new byte[Mp3SearchBytes + 1441 + 4];
+        long start = 0;
+        // A program that does not know the tag a file has puts its own before it.
+        for (var tags = 0; tags <= MaxId3Tags && start < content.Length; tags++)
+        {
+            content.Position = start;
+            var read = await content.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
+            var i = bytes.AsSpan(0, read).IndexOfAnyExcept((byte)0);
+            if (i < 0 || i >= Mp3SearchBytes)
+                return false;
+            if (Id3TagLength(bytes.AsSpan(i, read - i)) is { } tag)
+            {
+                start += i + tag;
+                continue;
+            }
+
+            if (FrameLength(bytes.AsSpan(i, read - i)) is not { } length)
+                return false;
+            var second = i + length;
+            // The two share a version, a layer and a sampling rate.
+            return second + 4 <= read && FrameLength(bytes.AsSpan(second, read - second)) is not null
+                && (bytes[second + 1] & 0xFE) == (bytes[i + 1] & 0xFE) && (bytes[second + 2] & 0x0C) == (bytes[i + 2] & 0x0C);
+        }
+
+        return false;
     }
 
     /// <summary>The length of the ID3v2 tag that starts here, header and footer included, or null without a well-formed one.</summary>

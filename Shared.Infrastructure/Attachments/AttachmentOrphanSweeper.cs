@@ -46,7 +46,7 @@ public static class AttachmentOrphanSweeperRegistration
 }
 
 /// <summary>What one sweep did.</summary>
-/// <param name="Leftover">Files a day old or more that nothing in the database names; where they were too many, newer ones too.</param>
+/// <param name="Leftover">Files a day old or more that nothing in the database names; where the sweep stood down, newer ones too.</param>
 /// <param name="SetAside">How many of them were set aside.</param>
 /// <param name="PutBack">Files set aside before that the database names again, put back in their place.</param>
 /// <param name="StoodDown">No leftover was set aside, since what the sweep found is not what a crash leaves.</param>
@@ -136,30 +136,34 @@ public sealed class AttachmentOrphanSweeper(
 
         // Every file is looked at before the first is moved: how many there are says whether any may be.
         var (leftover, toSetAside) = await NotInUseAsync(db, MinimumAge, cancellationToken);
+        // After a restore the newest files are what lacks a row, and the first of them turn a day old before the others do. So those count too.
+        if (leftover > 0)
+            (leftover, _) = await NotInUseAsync(db, TimeSpan.Zero, cancellationToken);
+
+        var setAside = 0;
+        var stoodDown = true;
         if (leftover > 0 && !await db.Attachments.IgnoreQueryFilters().AnyAsync(cancellationToken))
         {
             logger.LogCritical(
                 "The file store has {Count} attachment files, and the database has no attachment at all: it was restored, reset or is the "
                 + "wrong one. None was set aside. See the runbook, \"Leftover attachment files\".", leftover);
-            return new AttachmentOrphanSweep(leftover, 0, putBack, StoodDown: true);
         }
-        // After a restore the newest files are what lacks a row, and the first of them turn a day old before the others do. So those count too.
-        if (leftover is > 0 and <= MostAtOnce)
-            (leftover, _) = await NotInUseAsync(db, TimeSpan.Zero, cancellationToken);
-        if (leftover > MostAtOnce)
+        else if (leftover > MostAtOnce)
         {
             logger.LogCritical(
                 "{Count} attachment files have no attachment in the database, more than crashes leave ({Most}): the database was restored, or is "
                 + "the wrong one. None was set aside. See the runbook, \"Leftover attachment files\".", leftover, MostAtOnce);
-            return new AttachmentOrphanSweep(leftover, 0, putBack, StoodDown: true);
         }
-
-        var setAside = 0;
-        foreach (var key in toSetAside)
-            // Asked again at the last moment, since this file's row may have come while the others were looked at.
-            if (await MovedAsync(key, RecordFileQuarantine.LeftoverKeyOf(key),
-                    async () => (await InUseAsync(db, [key], cancellationToken)).Count == 0, cancellationToken))
-                setAside++;
+        else
+        {
+            stoodDown = false;
+            leftover = toSetAside.Count;
+            foreach (var key in toSetAside)
+                // Asked again at the last moment, since this file's row may have come while the others were looked at.
+                if (await MovedAsync(key, RecordFileQuarantine.LeftoverKeyOf(key),
+                        async () => (await InUseAsync(db, [key], cancellationToken)).Count == 0, cancellationToken))
+                    setAside++;
+        }
         waiting += setAside;
 
         if (setAside > 0)
@@ -167,9 +171,10 @@ public sealed class AttachmentOrphanSweeper(
                 "Set aside {Count} attachment files that no attachment in the database names; {Waiting} are set aside in all. None was deleted: a person "
                 + "decides. See the runbook, \"Leftover attachment files\".", setAside, waiting);
         else if (waiting > 0)
-            // A warning each day too: production logs nothing less, and only the log says that a person has something to do.
+            // A warning each day too, also when the sweep stands down: production logs nothing less, and only the log says that a person has
+            // something to do.
             logger.LogWarning("{Waiting} attachment files that no attachment names are set aside, waiting for a person.", waiting);
-        return new AttachmentOrphanSweep(toSetAside.Count, setAside, putBack, StoodDown: false);
+        return new AttachmentOrphanSweep(leftover, setAside, putBack, stoodDown);
     }
 
     /// <summary>How many files of this age or more nothing in the database names, and the first <see cref="MostAtOnce"/> of them.</summary>

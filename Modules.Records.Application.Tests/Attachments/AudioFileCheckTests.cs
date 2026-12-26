@@ -30,6 +30,8 @@ public sealed class AudioFileCheckTests
         await TakenAsync("audio/mpeg", "mp3", [.. Id3(150_000), .. sound]);
         // A second tag, which a program put before the first.
         await TakenAsync("audio/mpeg", "mp3", [.. Id3(0), .. Id3(150_000), .. new byte[10], .. sound]);
+        await TakenAsync("audio/mpeg", "mp3", [.. Id3(300), .. new byte[2_000], .. Id3(300), .. new byte[2_000], .. sound]);
+        await TakenAsync("audio/mpeg", "mp3", [.. Enumerable.Repeat(Id3(0), 8).SelectMany(t => t), .. sound]);
     }
 
     [Fact]
@@ -44,6 +46,8 @@ public sealed class AudioFileCheckTests
         // Something else after the tag, with frames somewhere in it: a player skips the tag and plays the video.
         await RefusedAsync([.. Id3(0), .. FileType("isom"), .. Box("free", Mp3()), .. Box("moov", Track("vide"))]);
         await RefusedAsync([.. Id3(0), .. new byte[8], .. "RIFF"u8, .. Mp3()]);
+        await RefusedAsync([.. Id3(0), .. "RIFF"u8, .. Id3(0), .. Mp3()]);
+        await RefusedAsync([.. Id3(0), .. new byte[100_000], .. Id3(0), .. Mp3()]);
         await RefusedAsync([.. Enumerable.Repeat(Id3(0), 9).SelectMany(t => t), .. Mp3()]);
         // Layers I and II (an MP2), and the AAC stream whose marker is nearly the same.
         await RefusedAsync(Mp3(0xFFFD9064, 417));

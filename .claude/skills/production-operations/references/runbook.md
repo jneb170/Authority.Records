@@ -636,7 +636,7 @@ older version leaves alone. (Tried on the demo's data on 25 December 2026, the v
 | `… attachment files that no attachment names are set aside, waiting for a person.` (warning, once a day) | Files set aside on an earlier day are still there. It stops when a person has dealt with each: "Leftover attachment files" |
 | `The attachment file … could not be moved to …` (error) | A file is there under both names, or the folder cannot be written to. See "Leftover attachment files" |
 | `The sweep for leftover attachment files did not finish …` (error) | The database did not answer, or a folder under `/data/uploads/attachments` cannot be read: the error below the line says which. The next sweep starts afresh; the same line each day means that none finishes until it is put right |
-| `The stored file of attachment … is missing from the file store …` (critical) | Somebody opened an attachment whose file is not in its place. Look for its name under `/data/uploads/attachments/quarantine/leftover/` first: after a restore a file can be set aside there, and the next sweep puts it back by itself. Restore it from a backup only when it is not there |
+| `The stored file of attachment … is missing from the file store …` (critical) | Somebody opened an attachment whose file is not in its place. Look for it under `/data/uploads/attachments/quarantine/leftover/` first (its name is the id in the line **without the hyphens**): after a restore a file can be set aside there, and the next sweep puts it back by itself. Restore it from a backup only when it is not there |
 | `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
 | `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
@@ -810,8 +810,21 @@ attachment's id, which no record has. A name that starts with `.put-` is part of
    on the Actions tab since that day show those (`deploy-deploy.log` and `deploy-rollback.log` on the host hold the last run only); ask whoever keeps the host about one done by hand. Then stop here and read "After a restore": whoever uploaded the file saw that succeed.
 2. Ask the agency who uploaded a file at that time. An upload that failed with an error is in its audit trail (`AddAttachmentCommand`, not
    successful) at about that time; one the app went down during is not, and the app's log shows the start after it. Whoever it was saw
-   the upload fail, and has normally added the file again: the record then has it, with a size of the same number of bytes.
-3. Delete that one file when somebody at the agency has **opened the attachment on its record** and it has the same number of bytes, or when the agency says in writing that the file is not needed. Keep a note of its name,
+   the upload fail, and has normally added the file again: the record then has it.
+3. Find out whether a record has the same file. The size on the screen is rounded and proves nothing; this compares the content. It prints the kind of record, the id in its page's address
+   and the attachment's number for each attachment of that agency that is the same file, and nothing under the file's own hash when there is none.
+   Part of a file (`.put-…`) matches nothing, so it needs the agency's word (step 4):
+
+   ```bash
+   f=att/<jurisdiction>/<agency>/<yyyy>/<MM>/<name>
+   sum=$(docker compose exec -T app sha256sum "/data/uploads/attachments/quarantine/leftover/$f" | cut -c1-64); echo "$sum"
+   docker compose exec -T db psql -U postgres -d authority_app -At -v sum="$sum" -v key="$f" <<'SQL'
+   SELECT "OwnerType", "OwnerId", "Sequence" FROM "Attachments"
+   WHERE "Sha256" = :'sum' AND NOT "IsDeleted" AND split_part("StorageKey", '/', 3) = split_part(:'key', '/', 3);
+   SQL
+   ```
+
+4. Delete that one file when the query names an attachment **and** somebody at the agency has opened it on its record, or when the agency says in writing that the file is not needed. Keep a note of its name,
    the day and who decided. Whoever handles the files is cleared for criminal justice information, and does not copy them off the host to look at them:
 
    ```bash
@@ -864,7 +877,7 @@ had been set aside before, so do not rename or move files in this folder.
 
 `app.env` can change `AttachmentOrphanSweeper__Enabled` (`true`), `AttachmentOrphanSweeper__InitialDelay` (`01:00:00`, at most 7 days) and
 `AttachmentOrphanSweeper__Interval` (`1.00:00:00`, from a minute to 7 days). Write days before the point (`2.00:00:00`): `48:00:00` is read as 48 days, and the app does not start with a time out of
-its range. Turn it off while somebody works on a restored database or its files. The 24 hours and the
+its range. Turn it off while somebody works on a restored database or its files, and bring the app back with `docker compose up -d --no-deps app`: a `start` or a `restart` keeps the settings it had. The 24 hours and the
 10 files are fixed.
 
 ### Refresh the banned password list
