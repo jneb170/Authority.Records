@@ -12,6 +12,7 @@ namespace Modules.Records.Application.Roles.Commands.CancelRoleAssignment;
 /// </summary>
 /// <param name="ExpectedVersion">The version the change is based on; another is refused, since somebody changed it meanwhile.</param>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.RoleAssignment, SubjectKey = nameof(AssignmentId))]
 public sealed record CancelRoleAssignmentCommand(Guid AssignmentId, long ExpectedVersion) : IRequest;
 

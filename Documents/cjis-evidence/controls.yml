@@ -1407,10 +1407,14 @@ controls:
     stops_at: >-
       A session ends after 12 hours and when a person changes the account's roles or credentials. A role given for
       dates that starts or ends by its date changes what the session may do at once but waits for the 12 hours before
-      it asks for a sign-in; whether that is enough is a question for Texas DPS. Privileged functions do not ask
-      for the password again.
-    closed_by: [1.5 PR 7b]
+      it asks for a sign-in; whether that is enough is a question for Texas DPS. A change of accounts, roles, agencies,
+      units, or the sign-in or audit settings asks for the password again when it was given more than 15 minutes ago,
+      or sooner where an agency says so. The agency's other settings do not ask, among them which roles may see
+      restricted juvenile records.
+    closed_by: [unplanned]
     evidence:
+      - test: PrivilegedFunctionCoverageTests.Every_change_under_a_privileged_permission_asks_for_the_password_again
+      - test: ReauthenticationApiTests.A_change_after_the_window_does_nothing_until_the_password_is_given_and_then_works_as_sent
       - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
       - test: UserAdministrationApiTests.A_change_of_roles_or_agencies_ends_the_users_sessions_and_a_rename_does_not
       - test: RoleAssignmentTests.Changing_what_somebody_holds_today_ends_their_sessions_and_a_date_does_not
@@ -1538,9 +1542,10 @@ controls:
     status: partly
     stops_at: >-
       One authenticator app is bound to an account, and binding and removing it are audited. A signed-in user can
-      replace the app without giving the password again. After an administrator's reset the password alone is enough
-      to bind a new one, and proving identity before that reset is the agency's procedure.
-    closed_by: [1.5 PR 7b, O15]
+      replace the app without giving the password again, which then does not count as having given it. After an
+      administrator's reset the password alone is enough to bind a new one, and proving identity before that reset is
+      the agency's procedure.
+    closed_by: [unplanned, O15]
     evidence:
       - test: UserSessionTests.Enrolling_an_authenticator_keeps_the_session_and_records_the_factor
       - test: SignInHardeningTests.ResettingTheAuthenticator_EndsExistingSessions_AndTurnsOffTheSecondFactor

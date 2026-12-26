@@ -186,6 +186,15 @@ public sealed record SettingDefinition
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
     /// <summary>
+    /// Whether changing it is a privileged function, which asks for the password again (roadmap 1.5 PR 7b, D19): the sign-in and
+    /// session limits, the audit trail's settings, and any other that takes the permission of a privileged function to change, or
+    /// takes a second permission for some of its moves (<see cref="AlsoNeedsToChange"/>), as a grant to a role does.
+    /// </summary>
+    public bool IsPrivileged =>
+        Area == SettingAreas.SignInAndSessions || Scope == SettingScope.Audit || AlsoNeedsToChange is not null
+        || PrivilegedPermissions.All.Contains(Permission);
+
+    /// <summary>
     /// The layers that may hold a value (roadmap 3.11, D4): the agency alone unless the setting says otherwise. Which
     /// settings may never take the region is <see cref="SettingLayerRules"/>'s, held by a catalog test (D5).
     /// </summary>

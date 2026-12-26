@@ -109,14 +109,37 @@ test('a new location is created from the typed text when none matches', async ({
   await page.getByRole('option', { name: /New location from/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'New location' });
-  await expect(dialog.getByRole('textbox', { name: 'Street number' })).toHaveValue('77');
-  await expect(dialog.getByRole('textbox', { name: /^Street/ }).nth(1)).toHaveValue(street);
+  await expect(dialog.getByRole('textbox', { name: /^Street #/ })).toHaveValue('77');
+  await expect(dialog.getByRole('textbox', { name: /^Street name/ })).toHaveValue(street);
   await dialog.getByRole('button', { name: 'Create location' }).click();
-  await expect(dialog.getByText('Enter the city.')).toBeVisible();
+  await expect(dialog.getByText('Enter the city.').first()).toBeVisible();
   await dialog.getByRole('textbox', { name: /City/ }).fill('Plano');
   await dialog.getByRole('button', { name: 'Create location' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText(street)).toBeVisible();
+  noErrors();
+});
+
+test('a location the picker did not find is offered from the index in the window, and used instead of entered twice', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  const box = page.getByRole('combobox', { name: 'Location' });
+  await box.focus();
+  await page.keyboard.type('1200 East 15th Street');
+  await page.getByRole('option', { name: /New location from/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'New location' });
+  await dialog.getByRole('textbox', { name: /^City/ }).fill('Plano');
+  await dialog.getByRole('textbox', { name: /^ZIP/ }).focus();
+  await dialog
+    .getByRole('button', { name: /^Use this one: 1200 E 15th St/ })
+    .first()
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/1200 E 15th St/).first()).toBeVisible();
   noErrors();
 });
 

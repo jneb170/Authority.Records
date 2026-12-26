@@ -53,6 +53,9 @@ namespace Modules.Records.UI.Api;
 /// <item><term>401</term><description>A session locked for inactivity (<c>session-locked</c>, roadmap 1.5 PR 3a): every route
 /// but the session status, re-authentication, the antiforgery token and sign-out, answered before anything else
 /// (<c>agency-changed</c> included). The client unlocks it; it is never "signed out".</description></item>
+/// <item><term>401</term><description>An administrator's change (a privileged function) whose session has not given its password
+/// recently enough (<c>reauthentication-required</c>, roadmap 1.5 PR 7b): nothing was done. The client asks for the password,
+/// sends it to <c>POST auth/reauthenticate</c>, and sends the request again. Never "signed out" either.</description></item>
 /// <item><term>403</term><description><see cref="ModuleSwitchedOffException"/> from <c>AuthorizationBehavior</c> when the
 /// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
@@ -153,6 +156,13 @@ public static class ApiProblems
     /// interim clients: <c>/account/unlock</c>), never treats it as signed out, and replays nothing until it is unlocked.
     /// </summary>
     public const string SessionLockedCode = "session-locked";
+
+    /// <summary>
+    /// 401 for a privileged function asked for more than <c>PrivilegedReauthenticationMinutes</c> after the latest password check
+    /// (roadmap 1.5 PR 7b, D19). Nothing was done, so the same request may be sent again once <c>POST auth/reauthenticate</c>
+    /// has succeeded. A caller without the permission gets 403 instead and is never asked.
+    /// </summary>
+    public const string ReauthenticationRequiredCode = "reauthentication-required";
     public const string ForbiddenCode = "forbidden";
 
     /// <summary>
@@ -334,6 +344,11 @@ public static class ApiProblems
         $"{SessionLockedException.DefaultMessage} Send your password (and your code, when GET {ApiRoutes.Auth}/session says so) to " +
         $"POST {ApiRoutes.Auth}/reauthenticate, or sign out.");
 
+    /// <summary>The answer to a privileged function whose password check is too old (D19).</summary>
+    /// <remarks>The last sentence is for a page loaded before the server asked: it shows the words and has no way to ask.</remarks>
+    public static IResult ReauthenticationRequired() => Problem(StatusCodes.Status401Unauthorized, ReauthenticationRequiredCode,
+        "Password needed", $"{ReauthenticationRequiredException.DefaultMessage} If this page does not ask for it, reload the page and try again.");
+
     /// <summary>The systems routes' one answer for a key that does not work, whatever the reason (roadmap 1G.0, D28).</summary>
     public static IResult KeyInvalid() => Problem(StatusCodes.Status401Unauthorized, KeyInvalidCode, "The key is not valid",
         "Send the connection's key in the Authorization header, as Bearer and the key. If it was working before, ask the agency "
@@ -398,6 +413,8 @@ public static class ApiProblems
 
         // SessionGateBehavior's, for a session locked between the middleware's check and the request's (D5).
         SessionLockedException => SessionLocked(),
+        // ReauthenticationBehavior's (D19): the client asks for the password and sends the request again.
+        ReauthenticationRequiredException => ReauthenticationRequired(),
         // The gate's, for a session that ended between the middleware's check and the request's: as for its cookie.
         SessionEndedException => ForStatus(StatusCodes.Status401Unauthorized),
 

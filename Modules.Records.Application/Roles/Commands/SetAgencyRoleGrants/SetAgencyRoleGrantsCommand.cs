@@ -17,6 +17,7 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 /// <paramref name="ConfirmRestrictedAccess"/> (R10).
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyRoleGrantsCommand(
     string RoleName,

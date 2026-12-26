@@ -74,7 +74,7 @@ Under `Modules.Records.Application/Organization/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `UserOrganizationResolver.cs` | 16-205 | `For` (29), `TodayIn` (56), `NondisclosureByPermissionOnly` (64), `Load` (74), `SubtreeOf` (141), `AgencyOrganizationCache` (175) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
-| `Commands/OrgUnitCommands.cs` | 14-344 | `UpdateOrgUnitCommand` (28), `OrgUnitRules` (77), `NewlyReachingAsync` (133), `Defaults` (314) | Units; a move must not widen the mover's own reach, and one that opens a limited module is confirmed (R10). |
+| `Commands/OrgUnitCommands.cs` | 14-349 | `UpdateOrgUnitCommand` (30), `OrgUnitRules` (82), `NewlyReachingAsync` (138), `Defaults` (319) | Units; a move must not widen the mover's own reach, and one that opens a limited module is confirmed (R10). |
 | `Commands/AssignmentCommands.cs` | 22-318 | `AssignUserCommand` (22), `EndAssignmentCommand` (39), `CancelAssignmentCommand` (45), `FindToChangeAsync` (74), `OpenedAsync` (103), `EnsureNotSelf` (130) | Unit assignments; one that opens a limited module, or a later last day, is confirmed (R10); ending and cancelling refuse a stale version (1.3R PR 5b). |
 | `Queries/OrganizationQueries.cs` | 16-256 | `UnitAssignmentDto` (35), `PersonnelDto` (58), `GetPersonnelQuery` (86), `ShownName` (215) | Reads; emails, roles and when a role ends only with `admin.users`. |
 | `Commands/ShiftCommands.cs`, `Commands/RecordOwningUnitCommands.cs`, `OrganizationScopeChangedHandler.cs` | Shifts; a record's owning unit; the setting's cache drop. |

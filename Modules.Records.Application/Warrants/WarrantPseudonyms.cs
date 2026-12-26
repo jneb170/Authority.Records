@@ -170,21 +170,19 @@ internal sealed class WarrantPseudonyms
     private static IReadOnlyList<WarrantChargeInput> Charges(Shown shown, Warrant warrant, IReadOnlyList<WarrantChargeInput> sent)
     {
         var saved = sent.ToList();
-        var left = Enumerable.Range(0, saved.Count).ToList();
-        foreach (var charge in warrant.Charges.OrderBy(c => c.Sequence))
+        var replaced = warrant.Charges.OrderBy(c => c.Sequence)
+            .Select(c => (Charge: c, Offense: shown.Text(c.OffenseText), Number: shown.Number(c.OriginalCaseNumber)))
+            .Where(c => c.Offense != c.Charge.OffenseText || c.Number != c.Charge.OriginalCaseNumber);
+        foreach (var alike in replaced.GroupBy(c => (ScreenPseudonyms.Plain(c.Offense), ScreenPseudonyms.Plain(c.Number)), c => c.Charge))
         {
-            var (offense, number) = (shown.Text(charge.OffenseText), shown.Number(charge.OriginalCaseNumber));
-            if (offense == charge.OffenseText && number == charge.OriginalCaseNumber)
-                continue;
-            bool IsBack(int i) => ScreenPseudonyms.IsSentBack(offense, saved[i].OffenseText) && ScreenPseudonyms.IsSentBack(number, saved[i].OriginalCaseNumber);
-            // Two can be shown alike: the one with the same codes is taken first.
-            var found = left.FindIndex(i => IsBack(i) && (saved[i].ChargeId, saved[i].Counts, saved[i].NcicOffenseCode) == (charge.ChargeId, charge.Counts, charge.NcicOffenseCode));
-            if (found < 0)
-                found = left.FindIndex(IsBack);
-            if (found < 0)
+            var charges = alike.ToList();
+            var back = Enumerable.Range(0, sent.Count)
+                .Where(i => (ScreenPseudonyms.Plain(sent[i].OffenseText), ScreenPseudonyms.Plain(sent[i].OriginalCaseNumber)) == alike.Key).ToList();
+            if (back.Count < charges.Count)
                 throw Refused(ChargeMessage);
-            saved[left[found]] = saved[left[found]] with { OffenseText = charge.OffenseText, OriginalCaseNumber = charge.OriginalCaseNumber };
-            left.RemoveAt(found);
+            // Several can be shown alike. Sent in another order, their codes tell which is which; once those of one are changed, only the order does, which a form keeps.
+            foreach (var (charge, place) in charges.Zip(ByCodes(charges, back) ?? back))
+                saved[place] = saved[place] with { OffenseText = charge.OffenseText, OriginalCaseNumber = charge.OriginalCaseNumber };
         }
         // Something was replaced when the form was opened and is not now, as ScreenPseudonyms.TextToSave has it for any other text.
         if (WithheldIn(saved.SelectMany(c => new[] { c.OffenseText, c.OriginalCaseNumber }))
@@ -192,6 +190,20 @@ internal sealed class WarrantPseudonyms
             throw Refused(PseudonymScreens.TextOutdatedMessage);
         return saved;
 
+        // Where each charge was sent, told by its codes, or null when one of them came back with its own on none.
+        List<int>? ByCodes(List<WarrantCharge> charges, List<int> back)
+        {
+            var (left, places) = (back.ToList(), new List<int>());
+            foreach (var charge in charges)
+            {
+                var found = left.FindIndex(i => (sent[i].ChargeId, sent[i].Counts, sent[i].NcicOffenseCode) == (charge.ChargeId, charge.Counts, charge.NcicOffenseCode));
+                if (found < 0)
+                    return null;
+                places.Add(left[found]);
+                left.RemoveAt(found);
+            }
+            return places;
+        }
         static int WithheldIn(IEnumerable<string?> texts) => texts.Sum(ScreenPseudonyms.WithheldIn);
         static ValidationException Refused(string message) => new([new ValidationFailure($"{nameof(UpdateWarrantCommand.Details)}.{nameof(WarrantDetails.Charges)}", message)
         {

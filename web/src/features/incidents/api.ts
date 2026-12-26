@@ -15,7 +15,7 @@ export type OfficerOfRecord = components['schemas']['OfficerOfRecordDto'];
 export type OfficerOfRecordRequest = components['schemas']['OfficerOfRecordRequest'];
 export type OfficerChoice = components['schemas']['OfficerChoiceDto'];
 // The shared lookups the incident screens use (locations, charges, picklists) live in api/lookups.ts.
-export type { Charge, Location, LocationRequest, PicklistItem } from '../../api/lookups';
+export type { Charge, Location, PicklistItem } from '../../api/lookups';
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
 export interface IncidentListParams {
