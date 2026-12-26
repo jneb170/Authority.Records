@@ -67,6 +67,7 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var page = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         Assert.Contains("Each code works once", page);
+        Assert.DoesNotContain($"value=\"{code}\"", page);
         // Pressed twice, the button must not send the code twice: the second would be refused.
         Assert.Matches("<form[^>]* data-submit-once[ >]", page);
         Assert.Contains("<script src=\"/js/submitOnce.js\"></script>", page);

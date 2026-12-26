@@ -101,6 +101,8 @@ public class UnlockModel(
                 ModelState.AddModelError(CodeField, "Enter the code from your authenticator app, or a recovery code.");
                 break;
             case ReauthenticationOutcome.Refused:
+                // The box is empty for the next code: a field shows what was posted while ModelState holds it.
+                ModelState.Remove(CodeField);
                 ModelState.AddModelError(string.Empty, SecondFactorCodes.ReauthenticationRefused(Input.Code));
                 break;
             case ReauthenticationOutcome.CannotUnlock:

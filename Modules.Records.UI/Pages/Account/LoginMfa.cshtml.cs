@@ -89,6 +89,8 @@ public class LoginMfaModel : PageModel
             return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
         }
 
+        // The box is empty for the next code: a field shows what was posted while ModelState holds it.
+        ModelState.Remove($"{nameof(Input)}.{nameof(Input.Code)}");
         ModelState.AddModelError(string.Empty, UseRecoveryCode ? "That recovery code is not valid." : SecondFactorCodes.AuthenticatorRefused);
         Input.Code = string.Empty;
         return Page();

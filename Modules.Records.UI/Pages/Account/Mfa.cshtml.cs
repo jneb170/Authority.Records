@@ -96,6 +96,8 @@ public class MfaModel : PageModel
             user, _userManager.Options.Tokens.AuthenticatorTokenProvider, code);
         if (!valid)
         {
+            // The box is empty for the next code: a field shows what was posted while ModelState holds it.
+            ModelState.Remove($"{nameof(Input)}.{nameof(Input.Code)}");
             ModelState.AddModelError($"{nameof(Input)}.{nameof(Input.Code)}", SecondFactorCodes.AuthenticatorRefused);
             Input.Code = string.Empty;
             await LoadAsync(user);
