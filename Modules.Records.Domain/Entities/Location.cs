@@ -217,11 +217,12 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// <param name="context">Who saves it.</param>
     /// <param name="expectedVersion">The version it was read at: a save over a newer one is refused, once the lock has been
     /// checked. Checked here because a change to the names alone moves the version itself (their rows are not the location's).</param>
-    public void Save(LocationContent content, IModificationContext context, Guid? expectedVersion = null)
+    /// <param name="dismissUnreadCoordinates">Takes away the text that nobody could read as a point (D11), where the save gives no point.</param>
+    public void Save(LocationContent content, IModificationContext context, Guid? expectedVersion = null, bool dismissUnreadCoordinates = false)
     {
         EnsureCanModify(context);
         EnsureVersion(expectedVersion, "location");
-        var next = WithPointOf(Checked(content));
+        var next = WithPointOf(Checked(content), dismissUnreadCoordinates);
 
         if (MovesTo(next))
             ClearVerification();
@@ -387,10 +388,10 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// A full save's point. The source is what the save says; left out, the same point keeps its own, and another's is unspecified. Only
     /// the point that was read from old text stays <see cref="CoordinateSources.Legacy"/>.
     /// </summary>
-    private LocationContent WithPointOf(LocationContent next)
+    private LocationContent WithPointOf(LocationContent next, bool dismissUnread)
     {
         if (next.Latitude is null)
-            return next with { Coordinates = Latitude is null ? Coordinates : null };
+            return next with { Coordinates = Latitude is null && !dismissUnread ? Coordinates : null };
 
         var same = IsAt(next.Latitude.Value, next.Longitude!.Value);
         if (next.CoordinateSource == CoordinateSources.Legacy && !(same && CoordinateSource == CoordinateSources.Legacy))

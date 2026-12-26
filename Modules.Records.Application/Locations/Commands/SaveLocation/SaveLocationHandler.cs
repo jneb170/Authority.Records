@@ -30,6 +30,7 @@ public sealed class SaveLocationHandler(
             && !(location.Kind == LocationKinds.NamedPlace && kept.ShowsNoName))
             throw new ValidationException([new ValidationFailure(nameless.Field, nameless.Message)]);
         var namesSent = content.PlaceNames;
+        var dismisses = request.DismissUnreadCoordinates && content.Latitude is null && location.Latitude is null;
         content = content with
         {
             PlaceNames = kept.Names(content.PlaceNames),
@@ -38,7 +39,9 @@ public sealed class SaveLocationHandler(
             // An intersection's line is the server's (LocationContents.OfAsync), whatever stood there.
             Address = content.Kind == LocationKinds.Intersection ? content.Address : kept.Address(content.Address),
             // With neither a point nor a text, a full save keeps the text that nobody could read as it is.
-            Coordinates = content is { Latitude: null, Coordinates: { } sent } ? kept.Coordinates(sent)?.Trim() : content.Coordinates,
+            // Asked to take it away, the save is refused for a caller who was not shown all of it.
+            Coordinates = dismisses ? kept.Coordinates(null)
+                : content is { Latitude: null, Coordinates: { } sent } ? kept.Coordinates(sent)?.Trim() : content.Coordinates,
         };
         var addressChanges = location.ChangesAddress(content);
         var asks = request.CheckMatches
@@ -49,7 +52,7 @@ public sealed class SaveLocationHandler(
         var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
 
         // The lock and the version first, so a caller who does not hold the location is told that and nothing else.
-        location.Save(content, modificationContext, kept.Version(request.ExpectedVersion));
+        location.Save(content, modificationContext, kept.Version(request.ExpectedVersion), dismisses);
         kept.EnsureNoneRefused();
         if (content is { Latitude: null, Coordinates: { } text } && text != unreadText)
             throw new ValidationException([new ValidationFailure(nameof(request.Coordinates),

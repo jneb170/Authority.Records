@@ -217,6 +217,20 @@ public sealed class LocationCoordinatesTests
         Assert.False(location.CoordinatesUnreadable);
     }
 
+    [Fact]
+    public void Text_nobody_can_read_is_taken_away_when_asked_and_a_point_never_is()
+    {
+        var location = Stored(Address, "past the 2nd gate", unreadable: true);
+
+        location.Save(Address, Context, dismissUnreadCoordinates: true);
+        Assert.Equal((null, null, null, null), Point(location));
+        Assert.False(location.CoordinatesUnreadable);
+
+        location = Stored(Address, "past the 2nd gate", unreadable: true);
+        location.Save(WithPoint, Context, dismissUnreadCoordinates: true);
+        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
+    }
+
     // ---- The old form's save (the text, D10) ----
 
     [Theory]
