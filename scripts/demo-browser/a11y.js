@@ -533,17 +533,31 @@ function loadBaseline() {
   return entries.map((e) => ({ ...e, routeRe: globToRegex(e.route || '*'), hits: 0 }));
 }
 
-// RFC 6238 TOTP (HMAC-SHA1, 30 s, 6 digits) from a base32 key, for the admin's two-step sign-in.
-function totp(base32) {
+// RFC 6238 TOTP (HMAC-SHA1, 30 s, 6 digits) from a base32 key, for the admin's two-step sign-in, for one 30-second step.
+function totp(base32, step) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  counter.writeBigUInt64BE(BigInt(step));
   const h = crypto.createHmac('sha1', key).update(counter).digest();
   const o = h[h.length - 1] & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+// A code of the key in keyFile that was not given before: the server accepts each code once (roadmap 1.5 PR 5a). The last
+// step given is kept beside the key, as web/e2e/helpers.ts keeps it. The server takes the step ahead as well as the current
+// one, so only a third sign-in within half a minute waits for the clock.
+async function nextTwoStepCode(keyFile) {
+  const stepMs = 30000;
+  const lastStepFile = `${keyFile}.last-step`;
+  const last = fs.existsSync(lastStepFile) ? Number(fs.readFileSync(lastStepFile, 'utf8')) : 0;
+  const step = Math.max(Math.floor(Date.now() / stepMs), last + 1);
+  const wait = (step - 1) * stepMs - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait + 250));
+  fs.writeFileSync(lastStepFile, String(step));
+  return totp(fs.readFileSync(keyFile, 'utf8').trim(), step);
 }
 
 async function signInAdmin(viewport) {
@@ -553,7 +567,7 @@ async function signInAdmin(viewport) {
   if (at().startsWith('/account/mfa')) {
     const key = (await t.page.textContent('code[aria-label="Setup key"]')).trim();
     fs.writeFileSync(keyFile, key);
-    await t.page.fill('input[name="Input.Code"]', totp(key));
+    await t.page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await t.page.click('button:has-text("Turn on two-step sign-in")');
     await t.page.waitForLoadState('load');
     await Promise.all([
@@ -563,7 +577,7 @@ async function signInAdmin(viewport) {
     await t.page.waitForLoadState('load');
   } else if (at().startsWith('/account/login-mfa')) {
     if (!fs.existsSync(keyFile)) throw new Error(`admin needs a two-step code and ${keyFile} is missing (start the demo with --fresh)`);
-    await t.page.fill('input[name="Input.Code"]', totp(fs.readFileSync(keyFile, 'utf8').trim()));
+    await t.page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await Promise.all([
       t.page.waitForURL((u) => !u.pathname.toLowerCase().startsWith('/account/'), { timeout: 10000 }),
       t.page.click('button:has-text("Verify")'),

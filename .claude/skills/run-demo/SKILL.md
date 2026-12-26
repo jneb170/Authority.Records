@@ -109,8 +109,12 @@ default true). After the admin's password, a fresh database sends you to `/accou
 from `code[aria-label="Setup key"]`, compute the RFC 6238 code yourself (HMAC-SHA1, 30 s step, base32
 key; 15 lines of Node `crypto`), submit it, then click "I've saved my codes". Later sign-ins go to
 `/account/login-mfa` for a code. To skip all this for unrelated QA, start the app with
-`Authentication__RequireMfa=false` exported. Five wrong passwords lock the admin until another admin
-unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
+`Authentication__RequireMfa=false` exported (it holds for a browser on the same machine only, at `127.0.0.1` or
+`localhost`). Five wrong passwords lock the admin until another admin
+unlocks it (or `--fresh`); the shared `demo@…` account has lockout off. Ten wrong tries in a minute for one account, or 60
+in all, get 429 until the minute is over; right ones never count. Started with this script, the app shows
+administrators a banner about the server's sign-in settings on every page, because of the settings for plain HTTP; the public
+demo has none for its own administrator.
 
 **Password rules (roadmap 1.5 PR 6a).** A new or changed password needs at least 12 characters (the agency's
 `PasswordMinimumLength`), no composition rules, and is refused when it is on the bundled banned list or contains the

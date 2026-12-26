@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
@@ -107,35 +107,90 @@ const keyFileOf = (email: string) =>
     `${email.replace(/[^a-z0-9.-]/gi, '_')}-totp-key.txt`,
   );
 
-/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, at `at` (now by default). */
-function totp(base32: string, at = Date.now()): string {
+/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, for one 30-second step. */
+function totp(base32: string, step: number): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  counter.writeBigUInt64BE(BigInt(step));
   const h = createHmac('sha1', key).update(counter).digest();
   const o = (h[h.length - 1] ?? 0) & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
-/** The local administrator's two-step code at `at` (now by default), once `signInAsAdmin` has enrolled it. */
-export function adminTwoStepCode(at = Date.now()): string {
-  return totp(readFileSync(adminKeyFile, 'utf8').trim(), at);
+/**
+ * A two-step code of the key in `keyFile` that was not given before: the server accepts each code once (roadmap 1.5 PR 5a).
+ * The last step given is kept beside the key, where a11y.js keeps it too. The server takes the step ahead as well as the
+ * current one, so a second sign-in within half a minute does not wait; a third waits for the clock, and the test's time
+ * limit grows by as much.
+ */
+async function nextTwoStepCode(keyFile: string): Promise<string> {
+  const stepMs = 30_000;
+  const lastStepFile = `${keyFile}.last-step`;
+  const last = existsSync(lastStepFile) ? Number(readFileSync(lastStepFile, 'utf8')) : 0;
+  const step = Math.max(Math.floor(Date.now() / stepMs), last + 1);
+  const wait = (step - 1) * stepMs - Date.now();
+  if (wait > 0) {
+    test.setTimeout(test.info().timeout + wait + 250);
+    await new Promise((resolve) => setTimeout(resolve, wait + 250));
+  }
+  writeFileSync(lastStepFile, String(step));
+  return totp(readFileSync(keyFile, 'utf8').trim(), step);
+}
+
+/** A two-step code of the local administrator's that was not used yet, once `signInAsAdmin` has enrolled it. */
+export function adminTwoStepCode(): Promise<string> {
+  return nextTwoStepCode(adminKeyFile);
+}
+
+// The administrator's last sign-in, for the tests after it. Many tests sign the administrator in, and each code works once,
+// so a sign-in for every test would wait up to half a minute for its code. Kept for five minutes only, so a page still
+// meets a session as fresh as a test expects.
+const adminSessionFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'e2e', 'admin-session.json');
+const adminSessionMs = 5 * 60_000;
+
+/** The administrator's next sign-in is a new one, for a test that leaves the session's times other than a sign-in does. */
+export function forgetAdminSession() {
+  rmSync(adminSessionFile, { force: true });
+}
+
+/** Carries on the administrator's last sign-in in this browser, on the page a sign-in lands on; false when it can't. */
+async function resumeAdminSession(page: Page): Promise<boolean> {
+  if (!existsSync(adminSessionFile)) return false;
+  const saved = JSON.parse(readFileSync(adminSessionFile, 'utf8')) as {
+    signedInAt: number;
+    cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
+  };
+  if (Date.now() - saved.signedInAt > adminSessionMs) return false;
+  await page.context().addCookies(saved.cookies);
+  // A test may have signed it out or moved the server's clock, and a fresh database knows nothing of it.
+  const session = await page.request.get('/api/v1/auth/session');
+  if (session.ok() && ((await session.json()) as { state: string }).state === 'active') {
+    await page.goto('/');
+    await expect(page).not.toHaveURL(/\/account\//i);
+    return true;
+  }
+  await page.context().clearCookies();
+  return false;
 }
 
 /**
  * Signs in as the local demo's administrator (admin@demo.authorityrecords.dev, DEMO_ADMIN_PASSWORD) on the Razor
- * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does.
+ * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does. Within
+ * five minutes of the last one, that session is carried on instead.
  */
 export async function signInAsAdmin(page: Page) {
+  if (await resumeAdminSession(page)) return;
   await signInWithPassword(
     page,
     'admin@demo.authorityrecords.dev',
     process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3',
     adminKeyFile,
   );
+  mkdirSync(dirname(adminSessionFile), { recursive: true });
+  writeFileSync(adminSessionFile, JSON.stringify({ signedInAt: Date.now(), cookies: await page.context().cookies() }));
 }
 
 /**
@@ -161,11 +216,11 @@ export async function signInAsSuper(page: Page) {
   await signInWithPassword(page, superAccount.email, superAccount.bootstrapPassword, keyFile, superAccount.password);
 }
 
-/** The two-step code at `at` (now by default) of an account `signInWithPassword` has enrolled, such as the Super user. */
-export function twoStepCodeOf(email: string, at = Date.now()): string {
+/** A two-step code, not used yet, of an account `signInWithPassword` has enrolled, such as the Super user. */
+export async function twoStepCodeOf(email: string): Promise<string> {
   const keyFile = keyFileOf(email);
   if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
-  return totp(readFileSync(keyFile, 'utf8').trim(), at);
+  return nextTwoStepCode(keyFile);
 }
 
 /**
@@ -213,12 +268,12 @@ async function finishSignIn(page: Page, email: string, password: string, keyFile
     const key = (await page.locator('code[aria-label="Setup key"]').innerText()).trim();
     mkdirSync(dirname(keyFile), { recursive: true });
     writeFileSync(keyFile, key);
-    await page.fill('input[name="Input.Code"]', totp(key));
+    await page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
     await page.getByRole('link', { name: /I've saved my codes/ }).click();
   } else if (at().startsWith('/account/login-mfa')) {
     if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
-    await page.fill('input[name="Input.Code"]', totp(readFileSync(keyFile, 'utf8').trim()));
+    await page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await page.getByRole('button', { name: 'Verify' }).click();
   }
   await page.waitForLoadState('load');

@@ -15,16 +15,21 @@ public sealed class SignInSecurityOptions
 
     /// <summary>
     /// When true (the default), a session that was not established with a second factor can only
-    /// reach the sign-in and MFA enrollment pages. Demo accounts, whose credentials are public, are exempt.
+    /// reach the sign-in and MFA enrollment pages. Demo accounts, whose credentials are public, are exempt while the demo is on.
+    /// False holds only for a browser on this machine (<see cref="SignInHostSettings.RequiresSecondFactor"/>, D18).
     /// </summary>
     public bool RequireMfa { get; set; } = true;
 
-    /// <summary>Consecutive failed password or code attempts before the account locks. CJIS AC-7 allows at most 5.</summary>
+    /// <summary>
+    /// Consecutive failed password or code attempts before the account locks. CJIS AC-7 allows at most 5: more is taken as 5
+    /// outside Development (<see cref="SignInHostSettings"/>, D18).
+    /// </summary>
     public int MaxFailedAccessAttempts { get; set; } = 5;
 
     /// <summary>
     /// How long a lockout lasts. 0 (the default) keeps the account locked until an administrator
-    /// unlocks it in Admin, Users, as CJIS AC-7 requires. A positive value unlocks automatically.
+    /// unlocks it in Admin, Users, as CJIS AC-7 requires. A positive value unlocks automatically, in Development only
+    /// (<see cref="SignInHostSettings"/>, D18).
     /// </summary>
     public int LockoutMinutes { get; set; }
 

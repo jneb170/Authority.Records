@@ -44,5 +44,5 @@ public static class PasswordChangeReasons
     /// With the demo off a demo account is an ordinary one.
     /// </summary>
     public static string? Applying(ClaimsPrincipal? principal, bool demoEnabled, string demoEmail) =>
-        Of(principal) is { } reason && !(demoEnabled && DemoUserMatching.IsDemoPrincipal(principal, demoEmail)) ? reason : null;
+        Of(principal) is { } reason && !DemoUserMatching.IsExemptAsDemo(principal, demoEnabled, demoEmail) ? reason : null;
 }

@@ -231,7 +231,7 @@ test('a Super user lands on the jurisdictions page from either sign-in and from 
   await fresh.getByRole('textbox', { name: /Email/ }).fill(superAccount.email);
   await fresh.getByLabel(/Password/).fill(superAccount.password);
   await fresh.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await fresh.getByRole('textbox', { name: /Authentication code/ }).fill(twoStepCodeOf(superAccount.email));
+  await fresh.getByRole('textbox', { name: /Authentication code/ }).fill(await twoStepCodeOf(superAccount.email));
   await fresh.getByRole('button', { name: 'Continue' }).click();
   await expect(fresh).toHaveURL(/\/super\/jurisdictions$/);
   await expect(fresh.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();

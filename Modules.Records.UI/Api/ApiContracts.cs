@@ -132,6 +132,10 @@ public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, strin
 /// The agencies the session may switch to (<c>PUT /api/v1/auth/active-agency</c>), the active one included: those the
 /// account belongs to that are active and in its jurisdiction. Empty for a Super user.
 /// </param>
+/// <param name="SignInSettingsBelowPolicy">
+/// This server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo (no news to the demo's own
+/// administrator), and the user is an administrator who should know. False for everybody else, whatever the server's settings.
+/// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
     string? Email,
@@ -145,7 +149,8 @@ public sealed record CurrentUserResponse(
     IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules,
     string? AgencyName,
     Guid? HomeAgencyId,
-    IReadOnlyList<AgencyChoiceResponse> Agencies);
+    IReadOnlyList<AgencyChoiceResponse> Agencies,
+    bool SignInSettingsBelowPolicy);
 
 /// <summary>An agency the session may work in: its id, name and code, and whether it is the account's own.</summary>
 public sealed record AgencyChoiceResponse(Guid Id, string Name, string Code, bool IsHome);

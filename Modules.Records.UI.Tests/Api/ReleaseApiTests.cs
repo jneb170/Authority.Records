@@ -588,7 +588,7 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     [Fact]
     public async Task A_demo_visitor_logging_requests_meets_the_demo_create_quota()
     {
-        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, demoVisitor: true);
         using var client = await host.SignedInAsync(visitor);
 
         for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)
@@ -636,7 +636,7 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var incident = await CreateCompleteIncidentAsync(clerk);
         var involvement = await PersonOnIncidentAsync(clerk, incident, victimRole, $"Quota{Unique()}", "1980-01-01");
         var requestId = await LogAsync(clerk, incident);
-        using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency, enrolMfa: false, demoVisitor: true));
+        using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency, demoVisitor: true));
 
         // One copy and one pseudonym use up the visitor's quota of two.
         Assert.Equal(2, ApiTestHost.DemoCreatesPerWindow);

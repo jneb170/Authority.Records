@@ -827,13 +827,17 @@ describe('the report status', () => {
     show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
     await openAnswer(block, /Record acceptance/);
-    view = emptyNibrs({ reportStatus: status({ currentFingerprint: 'fp-2' }) });
+    // The report as the refused send reads it again. Its status differs too, so the test can see that read arrive.
+    view = emptyNibrs({
+      reportStatus: status({ status: 'ChangedSinceAcceptance', acceptedOn: '2026-11-20', currentFingerprint: 'fp-2' }),
+    });
     calls.recordNibrsAcceptance.mockRejectedValueOnce(
       new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
     );
-    const record = () =>
+    // A form opened before the refused send is over says Saving… and sends nothing.
+    const record = async () =>
       userEvent.click(
-        within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('button', {
+        await within(screen.getByRole('region', { name: "Record the state's acceptance" })).findByRole('button', {
           name: 'Record acceptance',
         }),
       );
@@ -842,6 +846,8 @@ describe('the report status', () => {
       await within(block).findByText(/The report changed since you opened it, so it has been read again/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: "Record the state's acceptance" })).not.toBeInTheDocument();
+    // The refusal shows before the report has been read again, and a form keeps the report it opened on.
+    expect(await within(block).findByText('Changed since acceptance')).toBeInTheDocument();
     await openAnswer(block, /Record acceptance/);
     await record();
     await waitFor(() =>
