@@ -206,11 +206,20 @@ internal static class WarrantRules
     public static async Task EnsureLinkableAsync(
         IApplicationDbContext db, Guid? incidentId, Guid? citationId, Guid? caseId, CancellationToken cancellationToken)
     {
-        if (incidentId is { } incident && !await db.Incidents.WhereVisibleTo(db.Access).AnyAsync(i => i.Id == incident, cancellationToken))
+        if (incidentId is { } incident && !await IsLinkableAsync(db, InvolvementOwnerTypes.Incident, incident, cancellationToken))
             throw new InvalidOperationException("Incident not found.");
-        if (citationId is { } citation && !await db.Citations.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == citation, cancellationToken))
+        if (citationId is { } citation && !await IsLinkableAsync(db, InvolvementOwnerTypes.Citation, citation, cancellationToken))
             throw new InvalidOperationException("Citation not found.");
-        if (caseId is { } @case && !await db.CaseReadModels.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == @case, cancellationToken))
+        if (caseId is { } @case && !await IsLinkableAsync(db, AttachmentOwnerTypes.Case, @case, cancellationToken))
             throw new InvalidOperationException("Case not found.");
     }
+
+    /// <summary>The incident, citation or case is one the caller can read.</summary>
+    public static Task<bool> IsLinkableAsync(IApplicationDbContext db, string recordType, Guid id, CancellationToken cancellationToken) => recordType switch
+    {
+        InvolvementOwnerTypes.Incident => db.Incidents.WhereVisibleTo(db.Access).AnyAsync(i => i.Id == id, cancellationToken),
+        InvolvementOwnerTypes.Citation => db.Citations.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == id, cancellationToken),
+        AttachmentOwnerTypes.Case => db.CaseReadModels.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == id, cancellationToken),
+        _ => throw new ArgumentOutOfRangeException(nameof(recordType), recordType, "A warrant is linked to no such record."),
+    };
 }

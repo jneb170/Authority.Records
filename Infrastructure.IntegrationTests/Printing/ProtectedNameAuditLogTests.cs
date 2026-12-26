@@ -8,6 +8,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
+using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
@@ -62,11 +64,17 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
+using Modules.Records.Application.Warrants.Queries;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Domain.Warrants;
 using Shared.Infrastructure.Attachments;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -96,6 +104,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
         services.AddSingleton<IAuditIdentifierTokenLookup, OneToken>();
+        services.AddScoped<ILifecyclePolicy<Arrest>>(_ => new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
     }
 
     /// <summary>Every identifier looked up has this token: a test writes it into the rows a lookup should or should not find.</summary>
@@ -959,14 +968,9 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         }
     }
 
-    [Fact]
-    public async Task A_protection_orders_number_finds_its_own_rows_and_not_the_person_it_protects()
+    /// <summary>An order that protects <paramref name="entered"/> from <paramref name="restrained"/>.</summary>
+    private async Task<Guid> OrderAsync(Guid restrained, Guid entered)
     {
-        // The order's own row says that a victim on its report has a pseudonym, and the person it protects is that victim.
-        var (victim, protectedReport, _) = await VictimAsync();
-        var restrained = await CreateNameAsync("Restrainedman", "Rob", Adult);
-        // The order names a second record of theirs, merged into theirs below.
-        var entered = await CreateNameAsync(Surname, "Alma", Adult);
         var options = await Send(new GetProtectionOrderOptionsQuery());
         // A day back: for some hours after UTC midnight the agency is still on the day before, and a received date after its today is refused.
         var received = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
@@ -982,7 +986,94 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             Conditions = [new(options.Conditions.Single(c => c.Value == NcicProtectionOrderConditions.StayAway).Id, ConditionAppliesTo.RestrainedPerson, "500 feet")],
             Places = [],
         };
-        var order = (await Send(new CreateProtectionOrderCommand(details, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))))).Id;
+        return (await Send(new CreateProtectionOrderCommand(details, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))))).Id;
+    }
+
+    /// <summary>
+    /// An order names whom it protects to whoever reads it, and a warrant its person, and neither says which report hides them. So nothing in the log says it of one:
+    /// each row of theirs reads as the same row of another that goes with a report that hides nobody.
+    /// </summary>
+    [Fact]
+    public async Task No_row_of_a_warrant_or_an_order_says_that_its_report_protects_whom_it_names()
+    {
+        var (victim, protectedReport, _) = await VictimAsync();
+        var bystander = await CreateNameAsync("Bystanderson", "Lee", Adult);
+        var plainReport = await CreateIncidentAsync(number: NextIncidentNumber("26-PNA"));
+        var restrained = await CreateNameAsync("Restrainedman", "Rob", Adult);
+        var types = (await Send(new GetWarrantOptionsQuery())).Types;
+        async Task<(Guid Order, Guid Warrant)> PapersAsync(Guid person, Guid report)
+        {
+            ActAs(UserA, AgencyA);
+            ActWith(Holder);
+            var issued = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3));
+            var order = await OrderAsync(restrained, person);
+            var warrant = (await Send(new CreateWarrantCommand(new WarrantDetails
+            {
+                TypeId = types.Single(t => t.Value == TexasWarrantTypes.CapiasProFine).Id, WarrantNumber = NextIncidentNumber("MC"),
+                IssuingCourtName = "Springfield Municipal Court", IssuedOn = issued, ReceivedOn = issued, SubjectNameId = person, SubjectNameAsOnWarrant = "AS WRITTEN",
+                Level = WarrantLevel.Misdemeanor, Charges = [new(null, "Failure to appear")], BondKind = WarrantBondKind.NoBond,
+                Extradition = ExtraditionLimit.InStatePickupOnly, ExtraditionLimits = "Within the county only",
+            }))).Id;
+            await Send(new LinkProtectionOrderRecordsCommand(order, report, null));
+            await Send(new LinkWarrantRecordsCommand(warrant, report, null, null));
+            // Refused for another reason, neither row says which report was sent.
+            await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkProtectionOrderRecordsCommand(order, report, Guid.NewGuid())));
+            await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkWarrantRecordsCommand(warrant, report, null, Guid.NewGuid())));
+            Assert.NotNull((await Send(new GetProtectionOrderByIdQuery(order)))!.LinkedIncident);
+            Assert.NotNull((await Send(new GetWarrantByIdQuery(warrant)))!.LinkedIncident);
+            await Send(new AcquireProtectionOrderLockCommand(order));
+            await Send(new AcquireWarrantLockCommand(warrant));
+            ActAs(UserB, AgencyA);
+            ActInRole(RoleNames.Supervisor, Holder);
+            await Send(new TakeOverProtectionOrderLockCommand(order, "They are on the phone about it"));
+            await Send(new TakeOverWarrantLockCommand(warrant, "They are on the phone about it"));
+            // The arrest that serves it is on the report too.
+            long number;
+            await using (var db = CreateDb())
+                number = await db.Incidents.Where(i => i.Id == report).Select(i => i.RecordNumber).SingleAsync();
+            await Send(new CreateArrestCommand(person, DateTime.UtcNow.Date.AddDays(-2).AddHours(9), [number], NextIncidentNumber("AR-PNA")));
+            Guid arrest;
+            await using (var db = CreateDb())
+                arrest = await db.Arrests.Where(a => a.NameId == person).Select(a => a.Id).SingleAsync();
+            await Send(new OpenArrestCommand(arrest));
+            await Send(new FinalizeArrestCommand(arrest));
+            await Send(new RecordWarrantServiceCommand(warrant, new(WarrantServiceMethod.Arrested, DateTime.UtcNow.AddHours(-2), ArrestId: arrest, ByText: "Ofc. Sample")));
+            return (order, warrant);
+        }
+        var theirs = await PapersAsync(victim, protectedReport);
+        var others = await PapersAsync(bystander, plainReport);
+
+        AsCommand();
+        var rows = (await RowsAsync()).Values;
+        IReadOnlyList<string> Of(Guid id) => rows.Where(r => r.AggregateId == id)
+            .Select(r => $"{r.EventType}|{r.Outcome}|{r.VictimPseudonymWithheld}|{r.RecordRestricted}|{r.NameDetailsWithheld}|{r.Payload.Length == 0}").Order().ToList();
+        foreach (var (hiding, other) in new[] { (theirs.Order, others.Order), (theirs.Warrant, others.Warrant) })
+        {
+            Assert.NotEmpty(Of(hiding));
+            Assert.Equal(Of(other), Of(hiding));
+        }
+        // What was typed, and which record either goes with, is withheld of every one alike, and nothing else of theirs is.
+        foreach (var id in new[] { theirs.Order, theirs.Warrant, others.Order, others.Warrant })
+        {
+            var own = rows.Where(r => r.AggregateId == id).ToList();
+            Assert.All(own, r => Assert.Equal(r.ActionType == "LockOverridden" || r.EventType is "ProtectionOrderHistoryRecorded" or "WarrantHistoryRecorded",
+                r.NameDetailsWithheld));
+            Assert.Equal(2, own.Count(r => r.NameDetailsWithheld));
+        }
+        Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("on the phone", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows.Where(r => r.AggregateId == theirs.Order || r.AggregateId == theirs.Warrant),
+            r => r.Payload.Contains(protectedReport.ToString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task A_protection_orders_number_finds_its_own_rows_and_not_the_person_it_protects()
+    {
+        // The person whom the order protects is a victim whom its report hides, so the log treats every order alike.
+        var (victim, protectedReport, _) = await VictimAsync();
+        var restrained = await CreateNameAsync("Restrainedman", "Rob", Adult);
+        // The order names a second record of theirs, merged into theirs below.
+        var entered = await CreateNameAsync(Surname, "Alma", Adult);
+        var order = await OrderAsync(restrained, entered);
         await Send(new LinkProtectionOrderRecordsCommand(order, protectedReport, null));
         await Send(new MergeNamesCommand(victim, entered, [], "Same person: fingerprints match"));
         foreach (var nameId in new[] { victim, restrained })
@@ -1001,7 +1092,8 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         foreach (var type in new[] { AuditSubjects.ProtectionOrder, null })
             foreach (var found in await FoundByCommandAndSuperAsync(number, type))
             {
-                Assert.Contains(found, r => r.VictimPseudonymWithheld);
+                Assert.DoesNotContain(found, r => r.VictimPseudonymWithheld);
+                Assert.True(Assert.Single(found, r => r.EventType == "ProtectionOrderHistoryRecorded").NameDetailsWithheld);
                 Assert.All(found, r => Assert.Equal((AuditSubjects.ProtectionOrder, order), (r.RecordType, r.AggregateId)));
                 AssertOnlyTheListByAPersonIsWithheld(found, nameof(GetProtectionOrdersPageQuery), victim);
                 Assert.True(Assert.Single(found, r => r.ActionType == "PartyNameMoved").NameDetailsWithheld);
