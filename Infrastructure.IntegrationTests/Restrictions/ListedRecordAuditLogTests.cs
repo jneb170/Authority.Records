@@ -213,29 +213,62 @@ public sealed class ListedRecordAuditLogTests : AuditLogOfRecordsHarness
         Assert.DoesNotContain((await Send(new GetSuperAuditLogsQuery(Asked(byPerson)))).Items, r => r.EventType == nameof(GetNameMergePreviewQuery));
     }
 
-    /// <summary>A name can be hidden by another agency's record alone, which closes nothing of the reader's own.</summary>
-    [Fact]
-    public async Task A_number_finds_no_row_of_a_name_that_only_another_agencys_held_report_hides()
+    /// <summary>
+    /// What closes a row need not be a mark of the reader's own agency: it can be a report that only another agency holds, which somebody here asked for by its id;
+    /// a name that such a report hides, or one that the other agency sealed, from a custodian too; and a name on nothing but an arrest sealed here, for a custodian who reads no arrests.
+    /// </summary>
+    [Theory]
+    [InlineData("another agency's held report", Permissions.CourtOrderCarryOut)]
+    [InlineData("a name on another agency's held report", Permissions.CourtOrderCarryOut)]
+    [InlineData("a name on another agency's sealed report", null)]
+    [InlineData("a name on an arrest sealed here", Permissions.ArrestRead)]
+    public async Task A_row_withheld_from_who_holds_nearly_every_permission_is_found_by_no_number_and_no_text(string of, string? without)
     {
         ActAs(UserB, AgencyB);
         ActWith(Permissions.All.ToHashSet());
         var (report, hidden) = (await CreateIncidentAsync(), await CreateNameAsync("MARLOW", "IRIS"));
-        await LinkAsync(report, hidden, "Suspect");
         ActAs(UserA, AgencyA);
         var person = await CreateNameAsync("MARLOW", "JUNE");
-        var row = Logged(AuditKind.Change, nameof(AuditKind.Change), "Asked", AuditSubject.ById(AuditSubjects.Name, hidden), AuditSubject.ById(AuditSubjects.Name, person));
+        if (of == "a name on an arrest sealed here")
+        {
+            var arrest = (await OfOneNumberAsync())[AuditSubjects.Arrest].Id;
+            await SealAsync(AuditSubjects.Arrest, arrest);
+            await using var arrests = CreateDb();
+            hidden = await arrests.Arrests.Where(a => a.Id == arrest).Select(a => a.NameId!.Value).SingleAsync();
+        }
+        else
+        {
+            ActAs(UserB, AgencyB);
+            if (of != "another agency's held report")
+                await LinkAsync(report, hidden, "Suspect");
+            await using var marks = CreateDb();
+            marks.Set<RestrictedRecord>().Add(of == "a name on another agency's sealed report"
+                ? new RestrictedRecord(report, JurisdictionId, AgencyB, AuditSubjects.Incident, RecordRestrictions.Sealed, DateTime.UtcNow)
+                : RestrictedRecord.HeldForCourtOrder(report, JurisdictionId, AgencyB, AuditSubjects.Incident, DateTime.UtcNow));
+            await marks.SaveChangesAsync();
+        }
+        var row = Logged(AuditKind.Change, nameof(AuditKind.Change), "Asked",
+            of == "another agency's held report" ? AuditSubject.ById(AuditSubjects.Incident, report) : AuditSubject.ById(AuditSubjects.Name, hidden),
+            AuditSubject.ById(AuditSubjects.Name, person));
         await using (var db = CreateDb())
         {
-            db.Set<RestrictedRecord>().Add(RestrictedRecord.HeldForCourtOrder(report, JurisdictionId, AgencyB, AuditSubjects.Incident, DateTime.UtcNow));
             db.AuditLogReadModels.Add(row);
             await db.SaveChangesAsync();
         }
-        var asked = new AuditLogSearchRequest(RecordNumber: await NumberOfAsync(person), SubjectRecordType: AuditSubjects.Name, UserId: Custodian);
-        AsCustodian();
-        Assert.Contains((await ReadAsync(asked)).Items, r => r.Id == row.Id);
-        AsReaderWithout(Permissions.CourtOrderCarryOut);
-        Assert.True(Assert.Single((await ReadAsync(new(UserId: Custodian))).Items, r => r.Id == row.Id).RecordRestricted);
-        Assert.DoesNotContain((await ReadAsync(asked)).Items, r => r.Id == row.Id);
+        AuditLogSearchRequest[] searches =
+            [new(RecordNumber: await NumberOfAsync(person), SubjectRecordType: AuditSubjects.Name, UserId: Custodian), new(SearchText: row.Message, UserId: Custodian)];
+
+        if (without is not null)
+        {
+            AsCustodian();
+            foreach (var asked in searches)
+                Assert.Contains((await ReadAsync(asked)).Items, r => r.Id == row.Id);
+        }
+        AsReaderWithout(without is null ? [] : [without]);
+        var shown = Assert.Single((await ReadAsync(new(UserId: Custodian))).Items, r => r.Id == row.Id);
+        Assert.Equal((true, string.Empty), (shown.RecordRestricted, shown.Payload));
+        foreach (var asked in searches)
+            Assert.DoesNotContain((await ReadAsync(asked)).Items, r => r.Id == row.Id);
     }
 
     /// <summary>However many rows list it: each is asked about, not the newest alone.</summary>

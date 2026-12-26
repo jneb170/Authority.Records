@@ -514,12 +514,13 @@ internal static class AuditLogQueryExecutor
             Expression<Func<AuditLogReadModel, bool>> listing = x => !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id);
             // Nor does it find a row that only lists it and whose text the page withholds: being found would say that the restricted report, or the hidden
             // name, that the row is about has to do with this record. A row about the record itself is found, withheld or not: it says whose it is.
-            if (seen.Count > 0 && await MayWithholdTextAsync(db, reader, pseudonyms, cancellationToken))
+            // Asked for every reader, those who hold everything among them: which rows are withheld is the page's to say alone.
+            if (seen.Count > 0)
             {
                 var inFull = await ShownInFullAsync(db, query.Where(Both(Not(about), listing)), access, reader, pseudonyms, cancellationToken);
-                listing = x => inFull.Contains(x.Id);
+                about = Either(about, x => inFull.Contains(x.Id));
             }
-            query = query.Where(seen.Count > 0 ? Either(about, listing) : about);
+            query = query.Where(about);
         }
 
         // The identifier lookup (roadmap 1.4 PR 6b2): the rows holding the identifier's token under any readable key, in their
@@ -578,8 +579,8 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// Whether the page may withhold the text of any row from <paramref name="reader"/>: there is nothing to check where it withholds none. A new reason
-    /// for <see cref="ShownAsync"/> to withhold a text is one here too.
+    /// Whether the page may withhold the text of any row from <paramref name="reader"/>: where it withholds none, a search of the text need not stop at the
+    /// newest. A new reason for <see cref="ShownAsync"/> to withhold a text is one here too. The page judges by the marks of every agency, and so does this.
     /// </summary>
     private static async Task<bool> MayWithholdTextAsync(
         IApplicationDbContext db, RecordAccess reader, AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
@@ -594,11 +595,9 @@ internal static class AuditLogQueryExecutor
         var seals = db.RestrictedRecords.SealsClosedTo(reader);
         if (!reader.SeesEverySeal
             && (!reader.QualifiesForEveryCategory || await db.RestrictedRecords.AsNoTracking()
-                .AnyAsync(r => seals.Contains(r.RecordId)
-                               || ((r.Restrictions & closedToThem) != 0
-                                   && (agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord)), cancellationToken)))
+                .AnyAsync(r => seals.Contains(r.RecordId) || (r.Restrictions & closedToThem) != 0, cancellationToken)))
             return true;
-        // A name can be hidden by the records it is on, of any agency, where none of those is closed to the reader as one of their own.
+        // A name can be hidden where no mark above closes a record: one on nothing but a report that the reader is the custodian of, sealed, and deleted or of a type they do not read.
         if (!reader.SeesEveryName && reader.RestrictedRecords is { } marks)
         {
             var closing = reader.NameClosingRestrictions;
@@ -990,10 +989,11 @@ internal static class AuditLogQueryExecutor
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
     {
-        if (access.SeesEveryRestriction)
+        // Who opens every marked record is still not shown every name: one that is on another agency's sealed record alone is closed to a custodian too (3.3 D18).
+        if (access.SeesEveryRestriction && access.SeesEveryName)
             return [];
         // A row naming a record that cannot be worked out is withheld (closed).
-        var withheld = new HashSet<Guid>(named.Undecided);
+        var withheld = access.SeesEveryRestriction ? new HashSet<Guid>() : new HashSet<Guid>(named.Undecided);
         var recordOf = named.Of;
         var caseOfRow = named.CaseOf;
         var ids = recordOf.Values.SelectMany(v => v).Distinct().ToList();
@@ -1007,6 +1007,8 @@ internal static class AuditLogQueryExecutor
             foreach (var (rowId, recordIds) in recordOf)
                 if (recordIds.Overlaps(hiddenNames))
                     withheld.Add(rowId);
+        if (access.SeesEveryRestriction)
+            return withheld;
 
         var unqualified = access.UnqualifiedRestrictions;
         var restricted = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
