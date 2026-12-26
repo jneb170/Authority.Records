@@ -8,7 +8,7 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home or the starting screen the demo gives visitors, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, the simulated dispatch system's calls have arrived and the review queue opens, a Blazor page renders on the server with Blazor's script, and the hub the
+// number in the heading, the simulated dispatch system's calls have arrived and the review queue opens, a Blazor page renders on the server with Blazor's script, and the hub the
 // classic pages' circuits use answers a connection and a WebSocket handshake. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
@@ -65,7 +65,7 @@ async function settleReact(page) {
 async function reactProblem(page) {
   const crash = page.getByText('Something went wrong!');
   if (await crash.count()) return ': the React error screen ("Something went wrong!") is showing';
-  const h1 = (await page.getByRole('heading', { level: 1 }).first().innerText({ timeout: 1000 }).catch(() => '')).trim();
+  const h1 = (await page.getByRole('heading', { level: 1 }).first().innerText({ timeout: 1000 }).catch(() => '')).replace(/\s+/g, ' ').trim();
   return h1 ? `: the page shows "${h1}"` : ' (no heading: is the front end built?)';
 }
 
@@ -127,13 +127,16 @@ async function checkVisitorFlow() {
 
     await step(`React incident ${row.title || row.recordNumber}`, async () => {
       await t.page.goto(BASE + row.href, { waitUntil: 'load' });
-      // The screen's heading is the incident number, or "Incident {ID}" for a report without one
-      // (which the list shows as "ID {ID}"). Either is accepted: a visitor may type "ID 12" as a number.
-      const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // The screen's heading names the report by its incident number, or "Incident {ID}" for one without a number
+      // (which the list shows as "ID {ID}"); either is accepted, as a visitor may type "ID 12" as a number. Since
+      // roadmap 4.13 the h1 is "Incident {number} {headline}": the name must come first and be whole. A version from
+      // before that (a check run from a newer master than the one deployed) has the name alone. The list's text is
+      // read with runs of blanks collapsed and the heading's is not, so a blank in the name matches any run.
+      const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
       const names = [row.title, `Incident ${row.recordNumber}`].filter(Boolean).map(escape);
       await t.page
         .getByRole('heading', { level: 1 })
-        .filter({ hasText: new RegExp(`^\\s*(${names.join('|')})\\s*$`) })
+        .filter({ hasText: new RegExp(`^\\s*(Incident\\s+)?(${names.join('|')})(\\s|$)`) })
         .waitFor({ timeout: 20000 })
         .catch(async () => {
           throw new Error(`the incident did not open${await reactProblem(t.page)}`);
