@@ -124,7 +124,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 8 (PRs 2 to 7 are built), 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 9 (PRs 2 to 8 are built), 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
@@ -143,7 +143,7 @@ No unbuilt dependency at `b3c335b`:
 - **1.17 PR 6b after 1.20 PR 9** (built): 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December), and wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
-  screen (1.12 PR 8 against 1.13 PR 5; 5b is built, so 1.12 PR 8 keeps the location's "Organizations here" card,
+  screen (1.12 PR 8 and 1.13 PR 5b, both built, share it; the "Organizations here" card is
   `OrganizationsHere.tsx`). One item at a time is cheapest. 1.13 PR 3b's strong match compares
   location ids, so it is worth most once 1.12 PR 4b checks a new location for duplicates.
 - **1.13 PR 2 (2a)** makes the picklist commands refuse a retired list; 1.25 PR 14 (built) already puts them under
@@ -455,13 +455,12 @@ all closed as recommended on 24 December (three answered by the owner, three def
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
-Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 7 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 8 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr8](1.12-pr8.md) | the React location screens (8a, the form by kind, built; 8b left) | L | Opus `high` | proposed | 1.12 PRs 4 to 7, built |
 | [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PRs 5 and 6, built |
-| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9 |
+| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 8, built, and 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 
 Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.

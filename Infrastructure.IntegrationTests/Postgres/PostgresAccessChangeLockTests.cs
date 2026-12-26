@@ -27,6 +27,10 @@ public sealed class PostgresAccessChangeLockTests
     /// <summary>Longer than anything here takes: a guard against a test that hangs, not a time to wait.</summary>
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
+    /// <summary>How many this test's own database has: the server lists those of every database, and other tests run beside this one.</summary>
+    private const string AdvisoryLocks =
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+
     [PostgresFact]
     public async Task Of_the_last_two_administrators_ended_at_once_from_two_instances_one_is_refused()
     {
@@ -98,7 +102,7 @@ public sealed class PostgresAccessChangeLockTests
         await WaitedForAsync(database);
         await held!.DisposeAsync();
         await (await next.WaitAsync(Guard))!.DisposeAsync();
-        Assert.Equal(["0"], database.Query("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"));
+        Assert.Equal(["0"], database.Query(AdvisoryLocks));
 
         // Nothing named, no turn to wait for; the people of no agency share one.
         Assert.Null(await ours.TakeAsync([]));
@@ -137,7 +141,7 @@ public sealed class PostgresAccessChangeLockTests
     private static async Task WaitedForAsync(PostgresTestDatabase database)
     {
         using var guard = new CancellationTokenSource(Guard);
-        while (database.Query("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") is ["0"])
+        while (database.Query($"{AdvisoryLocks} AND NOT granted") is ["0"])
             await Task.Delay(25, guard.Token);
     }
 

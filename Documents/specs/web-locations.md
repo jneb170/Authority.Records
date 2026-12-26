@@ -95,18 +95,19 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 
 - **Search parameters** (Zod in `listSearch.ts`, every one optional, a bad value falls back
   to its default): `q` (address contains), `city`, `state` (picklist item id), `zip`,
-  `place`, `sort` (`num`, `address`, `city`, `zip`, `place`), `desc`, `page`, `size`.
+  `place`, `kind`, `layer` with `area`, `from`, `to`, `cross`, `near` with `within`, `sort` (`num`, `address`, `city`, `zip`, `place`, and
+  `distance` from the point), `desc`, `page`, `size`. What is typed is kept in the history entry, never the URL (`locationTypedKeys`).
   Defaults: record number, descending, page 1, 50 a page, as on the Blazor list.
-- **Filters are visible**, not collapsed: "Address or place" first (the server's
+- **The common filters are visible** (address or place, city, ZIP, area); the others are behind "More filters", which stays open while
+  one of them filters (`LocationFilters.tsx`, roadmap 1.12 PR 8b; what each does is in [1.12, "PR 8b"](1.12-location-index.md#pr-8b-hazard-notes-areas-verify-filters-and-the-review-queue)): "Address or place" first (the server's
   `addressContains` already matches the street, "number street" and the common place name,
-  so a dispatcher types "walmart" or "4521 maple" in one box), then city, state, ZIP,
-  common place name. They apply on Search or Enter, never per keystroke (weak connections).
+  so a dispatcher types "walmart" or "4521 maple" in one box), then city, ZIP and area. They apply on Search or Enter, never per keystroke (weak connections).
   Clear appears only when a filter is applied. Lengths as `GetLocationsPageQueryValidator`
   (200, 100, 10, 200).
 - **The state filter** offers the user's agency's states and filters by that item's id, so
   it misses a sibling agency's locations in the same state. The Blazor list has the same
   limit; filtering by state code is a gap.
-- **Columns**: Address (the street line, the row header and the phone-card title; the row
+- **Columns**: Address (the street line, with a mark where a person has verified it, the row header and the phone-card title; the row
   links to the record), Record # (mono), City, ZIP, Common place, Lock. Sortable as on the
   server (Address sorts by street name, then number); Lock is not.
 - **Count** in the header meta ("1,204 locations"); the empty state says whether filters
@@ -123,6 +124,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   title the street line, meta the apt/suite, city, state and ZIP, the common place name and
   the lock badge. Action: "Related records", the React Relationships screen by record number
   (classic retirement B3); the "Open in the classic view" link went with the classic page in A4.
+- **Hazard notes, then the areas and Verify** (roadmap 1.12 PR 8b), above the lock and the form: see
+  [1.12, "PR 8b"](1.12-location-index.md#pr-8b-hazard-notes-areas-verify-filters-and-the-review-queue).
 - **The form is by kind** (roadmap 1.12 PR 8a; the rules and what each choice settled are in
   [1.12, "PR 8a"](1.12-location-index.md#pr-8a-the-location-form-by-kind)). A street address, intersection, named place,
   described place or coordinates only: chosen first while editing; while reading, the header's meta line says it for every kind but a street address. Then, each part only
@@ -218,6 +221,17 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   the entered values stay.
 - A 201 that carries only `{ recordNumber }` (a role that may create but not read) shows
   "Location #n created" without a link.
+
+### New, from another screen
+
+The picker on a report, arrest or citation opens the same form in a window, with "Use this one" on each match (`NewLocationDialog.tsx`,
+roadmap 1.12 PR 8b). Its save never submits the report under it, and a location created there stays in the index if the report is not saved.
+
+### Review: `/app/locations/review`
+
+`location.write` only. Tabs All, Hazard notes, Not verified, Address or point, and No area (`show` in the URL), each row with why it is there and what
+settles it, and Verify where that is all it takes (`LocationReviewScreen.tsx`, `reviewReasons.ts`; roadmap 1.12 PR 8b). A verified row goes at once and the
+focus moves to the next Verify.
 
 ### Form rules (Zod)
 
