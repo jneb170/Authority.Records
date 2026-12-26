@@ -55,6 +55,12 @@ public sealed class SignInSecurityOptions
     /// <summary>The value of <see cref="PasswordRangeCheck"/> that turns the range check on.</summary>
     public const string PwnedPasswordsRangeCheckName = "PwnedPasswords";
 
+    /// <summary>
+    /// The installation's part of the notice shown before every sign-in (roadmap 1.5 PR 4, D11; CJIS AC-8): environment variables
+    /// <c>Authentication__LogonNotice__Text</c> and <c>Authentication__LogonNotice__Acknowledgement</c>.
+    /// </summary>
+    public LogonNoticeOptions LogonNotice { get; set; } = new();
+
     public TimeSpan LockoutDuration =>
         LockoutMinutes > 0 ? TimeSpan.FromMinutes(LockoutMinutes) : AdministratorReleaseLockout;
 

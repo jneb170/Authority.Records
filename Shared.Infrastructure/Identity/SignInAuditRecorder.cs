@@ -47,18 +47,25 @@ public sealed partial class SignInAuditRecorder(
     public static string NewSessionId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>Records a row about <paramref name="user"/>, attributed to the account's own agency.</summary>
+    /// <param name="noticeVersion">The logon notice this step acknowledged (roadmap 1.5 PR 4, <see cref="LogonNotice.Version"/>), kept in the row's payload.</param>
     public async Task RecordAsync(
-        string action, string step, ApplicationUser user, string message, string? sessionId = null, bool issuesSession = false)
+        string action, string step, ApplicationUser user, string message, string? sessionId = null, bool issuesSession = false,
+        string? noticeVersion = null)
     {
         var attribution = await AttributionAsync(user);
-        await RecordAsync(action, step, user, attribution, message, sessionId, issuesSession);
+        await RecordAsync(action, step, user, attribution, message, sessionId, issuesSession, noticeVersion);
     }
 
     /// <summary>Records a row about <paramref name="user"/>, with the attribution <see cref="AttributionAsync"/> already gave.</summary>
     public Task RecordAsync(
         string action, string step, ApplicationUser user, (Guid Jurisdiction, Guid Agency)? attribution, string message,
-        string? sessionId, bool issuesSession) =>
-        WriteAsync(Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId), issuesSession);
+        string? sessionId, bool issuesSession, string? noticeVersion = null)
+    {
+        var entry = Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId);
+        if (noticeVersion is not null)
+            entry = entry with { Payload = JsonSerializer.Serialize(new { noticeVersion }) };
+        return WriteAsync(entry, issuesSession);
+    }
 
     /// <summary>
     /// Records a row about a session, from its server-side row: the session's user's, with its <c>sid</c>, in the agency chain
@@ -185,7 +192,7 @@ public sealed partial class SignInAuditRecorder(
         var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
             or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
             or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused
-            or AuthenticationActions.PasswordChangeRequired;
+            or AuthenticationActions.PasswordChangeRequired or AuthenticationActions.NoticeNotAcknowledged;
         var failed = action is AuthenticationActions.ActiveAgencyNotChanged or AuthenticationActions.ReauthenticationNotApplied;
         return new AuditAccessEntry
         {
