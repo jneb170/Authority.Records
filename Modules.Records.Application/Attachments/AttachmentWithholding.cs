@@ -164,7 +164,13 @@ internal sealed class AttachmentWithholding
     }
 
     /// <summary>The file is withheld from the caller: listed by its sequence, type and date only, and refused otherwise.</summary>
-    public bool Withholds(Attachment attachment) => _undecided || ProtectionOf(attachment) is { CallerSees: false };
+    /// <param name="attachment">The file.</param>
+    /// <param name="clearanceCounts">
+    /// False for what the file was called before (a stored filing packet's row, D26): a clearance (D13) was given to the file as it is
+    /// called now, so it says nothing of an earlier title.
+    /// </param>
+    public bool Withholds(Attachment attachment, bool clearanceCounts = true) =>
+        _undecided || ProtectionOf(attachment, clearanceCounts) is { CallerSees: false };
 
     /// <summary>
     /// A file the caller adds to this record now would be withheld from them at once (A1): a pseudonym is in force on its
@@ -205,9 +211,11 @@ internal sealed class AttachmentWithholding
     /// The file, which would be withheld from a user without <c>records.pseudonym</c>, was shown to this caller, who holds it:
     /// each pseudonym in force on its incidents is named on the request's audit row (1.27). Nothing for any other file.
     /// </summary>
-    public void RecordShown(Attachment attachment)
+    /// <param name="attachment">The file.</param>
+    /// <param name="clearanceCounts">False for what the file was called before, as for <see cref="Withholds"/>.</param>
+    public void RecordShown(Attachment attachment, bool clearanceCounts = true)
     {
-        if (_undecided || ProtectionOf(attachment) is not { CallerSees: true } protection)
+        if (_undecided || ProtectionOf(attachment, clearanceCounts) is not { CallerSees: true } protection)
             return;
         foreach (var id in protection.PseudonymIds)
             AuditScope.Current?.RecordProtectedShown(AuditSubject.ById(AuditSubjects.VictimPseudonym, id));
@@ -235,13 +243,13 @@ internal sealed class AttachmentWithholding
         _undecided || _protected.ContainsKey((attachment.OwnerType, attachment.OwnerId));
 
     /// <summary>The protection a file is under: its owner's, unless a holder cleared it after the last pseudonym (D13).</summary>
-    private Protection? ProtectionOf(Attachment attachment)
+    private Protection? ProtectionOf(Attachment attachment, bool clearanceCounts = true)
     {
         if (!_protected.TryGetValue((attachment.OwnerType, attachment.OwnerId), out var protection))
             return null;
         // Only an incident's and a case's files are cleared (an arrest can gain a report after its clearance, and a name is the
         // victim): a clearance on any other, which nothing writes, is not read.
-        return AttachmentOwnerTypes.Clearable.Contains(attachment.OwnerType)
+        return clearanceCounts && AttachmentOwnerTypes.Clearable.Contains(attachment.OwnerType)
                && attachment.ClearedOfProtectedNamesAtUtc is { } cleared && protection.LatestRecordedAtUtc <= cleared
             ? null
             : protection;

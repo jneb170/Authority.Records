@@ -51,6 +51,8 @@ let detail: CaseDetail | Error = caseDetail();
 let theFilings: CaseFilings = filings();
 // Which packet each button would print: (filing, disclosure), recorded as the buttons are drawn.
 let packetCalls: [string, number | undefined][] = [];
+// The same of each ZIP button.
+let bundleCalls: [string, number][] = [];
 // False for a reader who sees the case only through the unit it is assigned to: the incident is not found for them.
 let incidentFound = true;
 // How many times the page asked for the incident (each ask of a hidden one is a refused attempt in the access trail).
@@ -61,6 +63,10 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   printFilingPacket: (filingId: string, disclosureNumber?: number) => {
     packetCalls.push([filingId, disclosureNumber]);
+    return () => new Promise(() => {});
+  },
+  downloadFilingBundle: (filingId: string, disclosureNumber: number) => {
+    bundleCalls.push([filingId, disclosureNumber]);
     return () => new Promise(() => {});
   },
   caseQuery: (id: string) => ({
@@ -453,6 +459,8 @@ describe('the case page', () => {
       checklist: [],
       disclosures: [],
       undisclosed: [],
+      arrestFileCount: 0,
+      hasUnreadFiles: false,
     } as unknown as CaseFilings['filings'][number];
     const filed = {
       ...draft,
@@ -466,6 +474,15 @@ describe('the case page', () => {
           isSupplemental: false,
           disclosedAtUtc: '2026-11-23T10:00:00',
           itemCount: 3,
+          fileCount: 0,
+          certifiedByName: 'Dana Whitfield',
+        },
+        {
+          number: 2,
+          isSupplemental: true,
+          disclosedAtUtc: '2026-11-24T10:00:00',
+          itemCount: 2,
+          fileCount: 2,
           certifiedByName: 'Dana Whitfield',
         },
       ],
@@ -483,17 +500,33 @@ describe('the case page', () => {
     permissions = [...reader, 'case.work', 'name.read', 'location.read'];
     const second = mount();
     await screen.findByText('Filing 1');
-    expect(screen.queryByRole('button', { name: /packet/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /packet|ZIP/i })).not.toBeInTheDocument();
     second.unmount();
 
     // The case's investigator: the draft's preview and the disclosure sent, each its own packet.
     detail = caseDetail({}, { primaryInvestigatorUserId: 'me' });
-    packetCalls = [];
-    mount();
+    [packetCalls, bundleCalls] = [[], []];
+    const third = mount();
     expect(await screen.findByRole('button', { name: 'Preview packet (PDF)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filing packet (PDF)' })).toBeInTheDocument();
     expect(packetCalls).toContainEqual(['f1', undefined]);
     expect(packetCalls).toContainEqual(['f2', 1]);
+
+    // The files a disclosure sent come with its packet; one that sent none has only the packet (roadmap 1.8, D26).
+    expect(screen.getByRole('button', { name: 'Disclosure 2 with 2 files (ZIP)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Filing packet with/ })).not.toBeInTheDocument();
+    expect(new Set(bundleCalls.map(([, number]) => number))).toEqual(new Set([2]));
+    expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
+    third.unmount();
+
+    // A user who may not see a protected victim's name is told whose copy the prosecutor needs.
+    theFilings = filings({ filings: [filed], withheldFileCount: 1 });
+    mount();
+    expect(
+      await screen.findByText(
+        /1 file on this case may name a protected victim, so your copy leaves it out\. Somebody who may see/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('is "Page not found" for a case the user cannot see', async () => {

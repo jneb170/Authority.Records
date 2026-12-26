@@ -18,6 +18,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     /// <summary>Run before a put stores its file (with its key); a test's way to race the upload.</summary>
     public Func<string, Task>? BeforePut { get; set; }
 
+    /// <summary>Run before a file is opened (with its key); a test's way to change something while files are being read.</summary>
+    public Func<string, Task>? BeforeOpen { get; set; }
+
     /// <summary>Run before a move (with the key it moves to); a test's way to race the upload's second try.</summary>
     public Func<string, Task>? BeforeMove { get; set; }
 
@@ -62,19 +65,21 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
             _files[key] = copy.ToArray();
     }
 
-    public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
+    public async Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
     {
+        if (BeforeOpen is { } hook)
+            await hook(key);
         if (FailOpen?.Invoke(key) is { } exception)
             throw exception;
         lock (_gate)
         {
             if (!_files.TryGetValue(key, out var bytes))
-                return Task.FromResult<Stream?>(null);
+                return null;
             Stream stream = FailReads ? new FailingReadStream(bytes)
                 : ForwardOnly ? new ForwardOnlyStream(bytes)
                 : new MemoryStream(bytes, writable: false);
             _opened.Add(stream);
-            return Task.FromResult<Stream?>(stream);
+            return stream;
         }
     }
 

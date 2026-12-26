@@ -9,8 +9,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Attachments;
 
 /// <summary>
-/// One file of a record's attachment index (roadmap 1.8, D25): what the incident, arrest and case prints list of it, and what
-/// the filing packet's index will (PR 7b). Never the file itself. A file withheld from the reader (D12) carries its reference,
+/// One file of a record's attachment index (roadmap 1.8, D25): what the incident, arrest and case prints list of it. The filing
+/// packet's index is its own (<c>FilingPacketFiles</c>, D26). Never the file itself. A file withheld from the reader (D12) carries its reference,
 /// type and the time it was added only, as the list shows it.
 /// </summary>
 /// <param name="Reference">"INC-A3", "CASE-A1": the owner's prefix keeps a case's files apart from its incident's.</param>
@@ -113,7 +113,7 @@ internal static class AttachmentIndex
     /// The agency's label for each type code: its <c>AttachmentType</c> item (a retired one too, since a file keeps the code
     /// it was added with), else the list's default label (the list is seeded on demand, A11), else the code itself.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, string>> TypeLabelsAsync(
+    public static async Task<IReadOnlyDictionary<string, string>> TypeLabelsAsync(
         IApplicationDbContext db, Guid agencyId, IEnumerable<string?> typeCodes, CancellationToken cancellationToken)
     {
         var codes = typeCodes.OfType<string>().Distinct(StringComparer.Ordinal).ToList();

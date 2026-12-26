@@ -149,6 +149,17 @@ export const printFilingPacket = (filingId: string, disclosureNumber?: number) =
     parseAs: 'blob',
   });
 
+/**
+ * A disclosure's packet with the files it sent, as one ZIP (roadmap 1.8, D26; ExportFilingPacketBundleCommand, logged on the
+ * filing): the files this user could download one by one, and a manifest that says of any other why it is not there.
+ */
+export const downloadFilingBundle = (filingId: string, disclosureNumber: number) => () =>
+  api.POST('/api/v1/filings/{filingId}/packet/bundle', {
+    params: { path: { filingId } },
+    body: { disclosureNumber },
+    parseAs: 'blob',
+  });
+
 /** Opens the case on an incident (case.supervise): 201 with the case, or `{ id }` only for a role that cannot read it. */
 export const openCase = (incidentId: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/case', { params: { path: { id: incidentId } } }));
