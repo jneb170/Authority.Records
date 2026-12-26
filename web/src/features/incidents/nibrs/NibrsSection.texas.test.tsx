@@ -831,9 +831,10 @@ describe('the report status', () => {
     calls.recordNibrsAcceptance.mockRejectedValueOnce(
       new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
     );
-    const record = () =>
+    // Until a refused send has read the report again, a form opened meanwhile says Saving… and sends nothing.
+    const record = async () =>
       userEvent.click(
-        within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('button', {
+        await within(screen.getByRole('region', { name: "Record the state's acceptance" })).findByRole('button', {
           name: 'Record acceptance',
         }),
       );
