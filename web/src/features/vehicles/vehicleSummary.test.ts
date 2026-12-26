@@ -57,10 +57,16 @@ const stop = {
   isVoided: false,
 };
 
-const say = (of = vehicle(), status: VehicleWords['status'] = entries(), reports = onReports(null)) =>
+const say = (
+  of = vehicle(),
+  status: VehicleWords['status'] = entries(),
+  reports = onReports(null),
+  canReadProperty = true,
+) =>
   vehicleSummary(of, {
     status,
     reports,
+    canReadProperty,
     switchedOffModules: ['citations'],
     when: (utc) => `at ${utc.slice(0, 10)}`,
   });
@@ -161,6 +167,11 @@ describe('a vehicle’s header', () => {
       'Citations are switched off for this agency.',
     ]);
     expect(cell('When', vehicle(), entries(stolen), { status: 'loading' })).toEqual({ label: 'When', loading: true });
+    // A stolen vehicle is on its report as property, which this role does not read.
+    const withoutProperty = say(vehicle(), entries(), onReports(null), false).cells.find((c) => c.label === 'When');
+    expect(withoutProperty).toMatchObject({
+      notes: ['Entered in the index', 'No report listed', 'Your role cannot read property on reports'],
+    });
   });
 
   it('says that a status is loading or could not be read', () => {

@@ -83797,7 +83797,7 @@
     },
     "/api/v1/names/{id}/last-report": {
       "get": {
-        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued). lastReport is null when no report you may open names them, and never says whether another does. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
+        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there is no other (isVoided). lastReport is null when no report you may open names them, and never says whether another does. Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
         "parameters": [
           {
             "in": "path",
@@ -87110,7 +87110,7 @@
     },
     "/api/v1/property/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. lastReport is the newest report in the list, by its own date (occurred, arrested, issued), and null when it holds none.",
+        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. lastReport is the newest report in the list, by its own date (occurred, arrested, issued), a voided incident only when there is no other (isVoided), and null when the list holds none.",
         "parameters": [
           {
             "in": "path",
@@ -93511,7 +93511,7 @@
     },
     "/api/v1/vehicles/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without citation.read. lastReport is the newest report in these lists, by its own date (occurred, arrested, issued), and null when they hold none.",
+        "description": "Another agency's reports are never listed. A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without citation.read. lastReport is the newest report in these lists, by its own date (occurred, arrested, issued), a voided incident only when there is no other (isVoided), and null when they hold none.",
         "parameters": [
           {
             "in": "path",

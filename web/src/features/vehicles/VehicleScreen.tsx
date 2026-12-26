@@ -401,6 +401,7 @@ function VehicleEditor({
         summary={vehicleSummary(vehicle, {
           status: sourceOf(status),
           reports: sourceOf(reports),
+          canReadProperty: hasPermission(user, Permissions.propertyRead),
           switchedOffModules: user.switchedOffModules?.map((m) => m.key),
           when,
         })}

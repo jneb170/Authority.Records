@@ -60,8 +60,10 @@ public static class NameApiEndpoints
             .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
         names.MapGet("/{id:guid}/last-report", GetLastReportAsync).Produces<NameLastReportDto>()
             .WithSummary("The newest report of your agency, among those you may open, that names the person or organization")
-            .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued). lastReport is null when no "
-                + "report you may open names them, and never says whether another does. Needs records.read as well as name.read (403 "
+            .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there "
+                + "is no other (isVoided). lastReport is null when no report you may open names them, and never says whether another does. "
+                + "Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner "
+                + "of a vehicle, is left out. Needs records.read as well as name.read (403 "
                 + "without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your "
                 + "roles do not or the agency switched its module off.");
         names.MapPost("/matches", FindMatchesAsync)

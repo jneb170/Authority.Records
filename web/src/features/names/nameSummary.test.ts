@@ -54,6 +54,8 @@ const say = (name = person(), over: Partial<NameWords> = {}) =>
     when: (utc) => `at ${utc.slice(0, 10)}`,
     photo: undefined,
     reports: onReports(null),
+    canReadProperty: true,
+    canReadVehicles: true,
     switchedOffModules: ['citations'],
     address: home,
     ...over,
@@ -173,6 +175,21 @@ describe('a name’s header', () => {
     expect(notes(onReports(null, ['Incident', 'Arrest', 'Citation']))).toEqual([
       'Incidents and arrests are withheld: your roles cannot read them. Citations are switched off for this agency.',
     ]);
+  });
+
+  it('says that the role cannot read a part of a report that can name them, only where there is no report to name', () => {
+    const reader = (canReadProperty: boolean, canReadVehicles: boolean, reports = onReports(null)) => {
+      const when = cell('When', person({ updatedAtUtc: '2026-01-01T12:00:00' }), {
+        canReadProperty,
+        canReadVehicles,
+        reports,
+      });
+      return when && 'notes' in when ? when.notes?.slice(1) : undefined;
+    };
+    expect(reader(false, true)).toEqual(['No report listed', 'Your role cannot read property on reports']);
+    expect(reader(false, false)).toEqual(['No report listed', 'Your role cannot read property or vehicles on reports']);
+    expect(reader(false, false, onReports(report))).toEqual(['First recorded in the index at 2026-01-01']);
+    expect(reader(false, false, onReports(null, ['Incident', 'Arrest', 'Citation']))).toHaveLength(1);
   });
 
   it('says where, or why it cannot', () => {

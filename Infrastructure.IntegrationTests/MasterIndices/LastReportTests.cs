@@ -12,6 +12,7 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Names.Queries.GetNameLastReport;
@@ -497,27 +498,30 @@ public sealed class LastReportTests : FieldContactHarness
         Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(11)), await NewestAsync(victim));
     }
 
-    [Fact]
-    public async Task A_citation_that_lists_the_victim_and_leads_to_the_protected_incident_is_not_told_either()
+    /// <summary>
+    /// A citation's own screens keep the true name of everybody on it (the owner's ruling of 6 December 2026): left out here once it is
+    /// linked to the protected incident, it would tell of that incident, also to a reader the incident is closed to.
+    /// </summary>
+    [Theory]
+    [InlineData(RecordRestrictions.None)]
+    [InlineData(RecordRestrictions.Sealed)]
+    [InlineData(RecordRestrictions.Sensitive)]
+    public async Task A_citation_that_lists_the_victim_is_told_of_alike_before_and_after_it_leads_to_the_protected_incident(RecordRestrictions incidentIs)
     {
-        var (victim, incident, pseudonym) = await ProtectedAsync();
+        var (victim, incident, _) = await ProtectedAsync();
         var citation = await CitationAsync(await CreateNameAsync("Driverson", "Dale", Adult), 22);
         await ListAsync(citation, victim, type: InvolvementOwnerTypes.Citation);
-        Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(22)), await NewestAsync(victim));
         AsReader();
+        var before = JsonSerializer.Serialize(await OfNameAsync(victim));
         Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(22)), await NewestAsync(victim));
 
         AsEditor();
         await Send(new LinkCitationToIncidentCommand(citation, incident));
-        Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(22)), await NewestAsync(victim));
-        Assert.True(Recorded(pseudonym));
+        if (incidentIs != RecordRestrictions.None)
+            await MarkAsync(InvolvementOwnerTypes.Incident, incident, incidentIs);
         AsReader();
-        Assert.Equal(await SaidOfNobodyAsync(), JsonSerializer.Serialize(await OfNameAsync(victim)));
-
-        // Once the incident is sealed to them, nothing on the citation tells of it, and the citation left out here would.
-        await SealAsync(RestrictableRecordTypes.Incident, incident);
-        Assert.Equal((InvolvementOwnerTypes.Citation, citation, March(22)), await NewestAsync(victim));
-        Assert.False(Recorded(pseudonym));
+        Assert.Equal(before, JsonSerializer.Serialize(await OfNameAsync(victim)));
+        Assert.Contains((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Citation, citation))).People, p => p.NameId == victim);
     }
 
     [Fact]

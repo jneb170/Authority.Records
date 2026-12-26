@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
@@ -62,11 +63,11 @@ internal static class LastReports
     /// Victim pseudonyms (roadmap 1.27): a report on which the person is shown to this caller by a pseudonym is passed over without a word,
     /// in whichever part it names them, since its date and number beside the name would say who the pseudonym stands for. The person is
     /// looked for as the report's own people are: by the record, and by the name and date of birth, both as the record has them now and
-    /// as the report copied them, which finds a duplicate of the victim's record too. An arrest or a citation
-    /// hides whom the incidents it is linked to protect, but not its own arrestee or defendant: its screens keep their true name (the
-    /// owner's rulings of 6 and 7 December 2026), and passing over one that Related records lists would tell that it is tied to a
-    /// protected victim. Nor does a citation hide whom an incident sealed to the caller protects, for the same reason
-    /// (<see cref="ScreenPseudonyms.IncidentsLedToAsync"/>). For a caller who may see the name, naming the report is recorded.
+    /// as the report copied them, which finds a duplicate of the victim's record too. An arrest
+    /// hides whom the incidents it is linked to protect, but not its own arrestee. A citation hides nobody, whoever it names: its screens
+    /// keep the true name, as an arrest's do its arrestee's (the owner's rulings of 6 and 7 December 2026), and passing over a report that
+    /// shows the person elsewhere would tell that it is tied to a protected victim, on an incident the caller may not even open.
+    /// For a caller who may see the name, naming the report is recorded.
     /// </para>
     /// </summary>
     /// <param name="printedName">The name as the record has it now (<see cref="ScreenSubstitution.PrintedName"/>).</param>
@@ -99,10 +100,8 @@ internal static class LastReports
         if (access.CanReadCitations)
         {
             var ids = ReportsWithEntriesNaming(db, access, jurisdictionId, nameId, InvolvementOwnerTypes.Citation);
-            var citations = db.CitationReadModels.WhereVisibleTo(access).Where(c => ids.Contains(c.Id));
-            found.AddRange(await NewestShowingAsync((skip, take) => NewestAsync(citations, skip, take, cancellationToken)));
-            var asDefendant = db.CitationReadModels.WhereVisibleTo(access).Where(c => c.DefendantNameId == nameId);
-            found.AddRange((await NewestAsync(asDefendant, 0, 1, cancellationToken)).Select(Plain));
+            var citations = db.CitationReadModels.WhereVisibleTo(access).Where(c => c.DefendantNameId == nameId || ids.Contains(c.Id));
+            found.AddRange((await NewestAsync(citations, 0, 1, cancellationToken)).Select(Plain));
         }
 
         if (InOrder(found, s => s.Report).FirstOrDefault() is not { } newest)
@@ -119,14 +118,14 @@ internal static class LastReports
             for (var skip = 0; ; skip += PageSize)
             {
                 var page = await readAsync(skip, PageSize);
-                var incidentsOf = await ScreenPseudonyms.IncidentsLedToAsync(db, page.Select(r => (r.Type, r.Id)).ToList(), cancellationToken);
-                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)), cancellationToken);
+                var incidentsOf = await PrintPseudonyms.IncidentsOfLinksAsync(db, page.Select(r => (r.Type, r.Id)).ToList(), cancellationToken);
+                var screens = await ScreenPseudonyms.LoadAsync(db, user, page.SelectMany(r => incidentsOf(r.Type, r.Id)).Cast<Guid?>(), cancellationToken);
                 if (screens.IsEmpty)
                     return page.Take(1).Select(Plain).ToList();
                 var copies = await CopiesAsync(page.Select(r => r.Id).ToList());
                 foreach (var report in page)
                 {
-                    var screen = screens.For(incidentsOf(report.Type, report.Id));
+                    var screen = screens.For(incidentsOf(report.Type, report.Id).Cast<Guid?>());
                     IReadOnlyList<(string? Name, DateTime? Born)> person = [(printedName, dateOfBirth), .. copies[report.Id]];
                     if (!person.Any(p => screen.PersonWithoutReveal(nameId, p.Name, p.Born) is { Hide: true }))
                         return [new Shown(report, screen, person)];

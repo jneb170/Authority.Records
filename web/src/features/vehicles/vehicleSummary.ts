@@ -14,6 +14,8 @@ export interface VehicleWords {
   status: Source<{ entries: VehicleStatusEntry[] }>;
   /** The reports of the user's agency the vehicle is on, as the reports part reads them. */
   reports: Source<ReportsRead>;
+  /** Whether the user reads the property on a report, where a stolen or recovered vehicle is listed. */
+  canReadProperty: boolean;
   /** The modules the agency switched off, whose reports are withheld for that reason. */
   switchedOffModules: readonly string[] | undefined;
   /** An instant on the agency's clock. */
@@ -80,12 +82,13 @@ function enteredCell(vehicle: Vehicle, when: VehicleWords['when'], notes: string
  * The newest status, and the newest report the vehicle is on, each among those listed for this user; without a status, the
  * report's date, and without either, when the vehicle was entered.
  */
-function whenCell(vehicle: Vehicle, { status, reports, switchedOffModules, when }: VehicleWords): SummaryCell {
+function whenCell(vehicle: Vehicle, words: VehicleWords): SummaryCell {
+  const { status, reports, switchedOffModules, when } = words;
   if (status.status === 'loading' || reports.status === 'loading') return { label: 'When', loading: true };
   // The server's order: the newest date first.
   const latest = status.status === 'read' ? status.data.entries.find((e) => !e.isRemoved) : undefined;
   const report = lastReportOf(reports);
-  const reportNotes = noReportNotes(reports, switchedOffModules);
+  const reportNotes = noReportNotes(reports, switchedOffModules, words.canReadProperty ? [] : ['property']);
   if (latest)
     return {
       label: 'When',

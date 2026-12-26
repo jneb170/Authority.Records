@@ -587,6 +587,8 @@ function NameProfile({
           when,
           photo: photo && { src: photo.publicUrl, isPrimary: photo.isPrimary },
           reports: sourceOf(lastReport, canReadNames),
+          canReadProperty: hasPermission(user, Permissions.propertyRead),
+          canReadVehicles: hasPermission(user, Permissions.vehicleRead),
           switchedOffModules: user.switchedOffModules?.map((m) => m.key),
           address: name.primaryLocationId ? sourceOf(address, canReadLocations) : undefined,
         })}

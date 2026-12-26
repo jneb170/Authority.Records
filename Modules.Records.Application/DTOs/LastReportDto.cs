@@ -19,7 +19,10 @@ public sealed record LastReportDto(
     DateOnly Date,
     bool IsVoided);
 
-/// <param name="LastReport">Null when no report the caller may open names the person; it does not say whether another does.</param>
+/// <param name="LastReport">
+/// Null when no report the caller may open names the person in a part they may read (its property needs <c>property.read</c> and its
+/// vehicles <c>vehicle.read</c>); it does not say whether another does.
+/// </param>
 /// <param name="WithheldReportTypes">
 /// The report types left out because the caller cannot read them (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>), in that order,
 /// whoever the person is; empty when nothing is withheld.

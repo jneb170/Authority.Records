@@ -69,25 +69,15 @@ internal sealed partial class ScreenPseudonyms
         var asked = reports.Distinct().ToList();
         if (asked.Count == 0)
             return new HashSet<(string, Guid)>();
-        var incidentsOf = await IncidentsLedToAsync(db, asked, cancellationToken);
-        var screens = await LoadAsync(db, user, asked.SelectMany(r => incidentsOf(r.OwnerType, r.OwnerId)), cancellationToken);
-        return asked.Where(r => screens.For(incidentsOf(r.OwnerType, r.OwnerId)) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
-    }
-
-    /// <summary>
-    /// The incidents each of <paramref name="reports"/> leads this caller to: an incident itself, and those an arrest or a citation is linked to,
-    /// whatever the caller can see (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>), but for a citation's whose seal is closed to them: nothing
-    /// on the citation tells of that one, so keeping the citation back would (3.3 D25). An arrest's own screens show its people under it.
-    /// </summary>
-    internal static async Task<Func<string, Guid, IReadOnlyList<Guid?>>> IncidentsLedToAsync(
-        IApplicationDbContext db, IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)
-    {
-        var linked = await PrintPseudonyms.IncidentsOfLinksAsync(db, reports, cancellationToken);
-        var cited = reports.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).SelectMany(r => linked(r.OwnerType, r.OwnerId)).Distinct().ToList();
+        var linked = await PrintPseudonyms.IncidentsOfLinksAsync(db, asked, cancellationToken);
+        var cited = asked.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).SelectMany(r => linked(r.OwnerType, r.OwnerId)).Distinct().ToList();
         var closed = cited.Count == 0
             ? []
             : await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => cited.Contains(id)).ToHashSetAsync(cancellationToken);
-        return (type, id) => linked(type, id).Where(i => type != InvolvementOwnerTypes.Citation || !closed.Contains(i)).Cast<Guid?>().ToList();
+        var incidentsOf = asked.ToDictionary(r => r, r => linked(r.OwnerType, r.OwnerId)
+            .Where(id => r.OwnerType != InvolvementOwnerTypes.Citation || !closed.Contains(id)).Cast<Guid?>().ToList());
+        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i), cancellationToken);
+        return asked.Where(r => screens.For(incidentsOf[r]) is { IsNothing: false, SeesTrueName: false }).ToHashSet();
     }
 
     /// <summary>Each of <paramref name="reports"/> that hides a victim's name from this caller, with what it is shown under.</summary>

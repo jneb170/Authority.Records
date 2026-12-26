@@ -31,6 +31,9 @@ export interface NameWords {
   photo: { src: string; isPrimary: boolean } | undefined;
   /** The newest report of the user's agency that names them, among those the user may open. */
   reports: Source<ReportsRead>;
+  /** Whether the user reads the property and the vehicles on a report, which can name the person as their owner or driver. */
+  canReadProperty: boolean;
+  canReadVehicles: boolean;
   /** The modules the agency switched off, whose reports are withheld for that reason. */
   switchedOffModules: readonly string[] | undefined;
   /** Undefined when the name has no primary address. */
@@ -103,7 +106,8 @@ function phoneCell(name: Name): SummaryCell {
  * When they were last on a report this user may open, and when the name was first recorded. Without such a report, the record's
  * own times, and nothing that tells whether another report is hidden.
  */
-function whenCell(name: Name, { reports, switchedOffModules, when }: NameWords): SummaryCell {
+function whenCell(name: Name, words: NameWords): SummaryCell {
+  const { reports, switchedOffModules, when } = words;
   if (reports.status === 'loading') return { label: 'When', loading: true };
   const first = when(name.createdAtUtc);
   const report = lastReportOf(reports);
@@ -114,13 +118,14 @@ function whenCell(name: Name, { reports, switchedOffModules, when }: NameWords):
       notes: [lastReportText(report), `First recorded in the index ${first}`],
     };
   const last = when(name.updatedAtUtc);
+  const notRead = [...(words.canReadProperty ? [] : ['property']), ...(words.canReadVehicles ? [] : ['vehicles'])];
   return {
     label: 'When',
     lines: [first],
     notes: [
       'First recorded in the index',
       ...(last === first ? [] : [`Last changed ${last}`]),
-      ...noReportNotes(reports, switchedOffModules),
+      ...noReportNotes(reports, switchedOffModules, notRead),
     ],
   };
 }

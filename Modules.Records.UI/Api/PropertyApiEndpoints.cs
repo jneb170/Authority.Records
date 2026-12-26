@@ -67,7 +67,8 @@ public static class PropertyApiEndpoints
                 + "either). A report type you cannot read, because your roles do not or the agency switched its module off, is "
                 + "withheld rather than returned empty: involvements is null when you can read no report type, and "
                 + "withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason. "
-                + "lastReport is the newest report in the list, by its own date (occurred, arrested, issued), and null when it holds none.");
+                + "lastReport is the newest report in the list, by its own date (occurred, arrested, issued), a voided incident only when "
+                + "there is no other (isVoided), and null when the list holds none.");
         property.MapPost("/matches", FindMatchesAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("Search before create: existing items that may be the item described, best first, with the evidence")
             .WithDescription("A POST so that a serial or owner-applied number never travels in a URL. Needs a serial or owner-applied number "

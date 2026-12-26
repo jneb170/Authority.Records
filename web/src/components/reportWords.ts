@@ -67,10 +67,14 @@ export function lastReportText(last: LastReport, { withDate = false } = {}): str
  * A header's lines when it has no report to name, in the same words whether or not one is hidden: "listed", never "on no
  * report". The types left out are said as the lists of reports say them, and alone when they are all there are, since
  * nothing was looked at.
+ *
+ * `partsNotRead`: the parts of a report ("property", "vehicles") that can name the record and this user's roles do not read,
+ * so that a report naming it only there was left out. That says something of the roles and nothing of the record.
  */
 export function noReportNotes(
   reports: Source<ReportsRead>,
   switchedOffModules: readonly string[] | undefined,
+  partsNotRead: readonly string[] = [],
 ): string[] {
   switch (reports.status) {
     case 'notAllowed':
@@ -81,7 +85,12 @@ export function noReportNotes(
       const types = reports.data.withheldReportTypes;
       const withheld = withheldReportsText(types, switchedOffModules);
       const nothingRead = Object.keys(reportTypeModules).every((type) => types.includes(type));
-      return [...(nothingRead ? [] : ['No report listed']), ...(withheld ? [withheld] : [])];
+      const parts = !nothingRead && partsNotRead.length > 0;
+      return [
+        ...(nothingRead ? [] : ['No report listed']),
+        ...(withheld ? [withheld] : []),
+        ...(parts ? [`Your role cannot read ${partsNotRead.join(' or ')} on reports`] : []),
+      ];
     }
     default:
       return [];
