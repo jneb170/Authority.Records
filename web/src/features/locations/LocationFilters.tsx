@@ -4,10 +4,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { areaLayersQuery, layerAreasQuery } from '../../api/areaLayers';
+import { areaKey, areaOfKey, areaOptions } from '../../api/areaText';
 import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
-import { LocationPicklists, areaLayersQuery, layerAreasQuery, picklistQuery, type LocationListParams } from './api';
-import { areaKey, areaOfKey, areaOptions } from './areas';
+import { LocationPicklists, picklistQuery, type LocationListParams } from './api';
 import { inactiveItemLabel } from './PicklistField';
 import { locationKinds } from './sections/kind';
 import { pastedPair } from './sections/point';

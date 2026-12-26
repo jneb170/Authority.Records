@@ -111,5 +111,13 @@ describe('the citation’s header', () => {
     expect(cell('Where', citation(), { location: undefined })).toMatchObject({ lines: ['No location yet'] });
     expect(cell('Where', citation(), { location: failed })).toMatchObject({ lines: ['Could not be read'] });
     expect(cell('Where', citation(), { location: loading })).toEqual({ label: 'Where', loading: true });
+    // Its beat stands with the address, and only where that is shown (roadmap 1.12, D20).
+    const placed = citation({
+      areas: [
+        { layerId: 'b', layerKind: 'Beat', layerName: 'Beats', method: 'Coordinates', areaCode: '11', areaName: '11' },
+      ],
+    });
+    expect(JSON.stringify(cell('Where', placed))).toContain('Beat 11');
+    expect(JSON.stringify(cell('Where', placed, { location: notAllowed }))).not.toContain('Beat 11');
   });
 });
