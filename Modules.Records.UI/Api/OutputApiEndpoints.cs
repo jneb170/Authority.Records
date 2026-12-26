@@ -1,7 +1,11 @@
+using System.Security.Claims;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using MediatR;
+using Microsoft.AspNetCore.RateLimiting;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
@@ -25,7 +29,8 @@ namespace Modules.Records.UI.Api;
 /// server's: for a report or a list, <c>records.print</c> or <c>records.export</c>, the record's or list's own read
 /// permission, each section's permission, the juvenile rules and the agency's row cap, with every file first recorded
 /// in the output log under its output number; for a packet, <c>case.work</c> as the case's investigator or a
-/// supervisor, with every export recorded on the filing (<c>CaseFilingExport</c>), as the classic page does.
+/// supervisor, with every export recorded on the filing (<c>CaseFilingExport</c>), as the classic page does, alone or in a ZIP
+/// with the files its disclosure sent (roadmap 1.8, D26).
 /// </summary>
 /// <remarks>
 /// Every route is a <c>POST</c> with the antiforgery token: each one writes a log row, so a link from another site
@@ -41,6 +46,22 @@ public static class OutputApiEndpoints
     // byte array would be described as base64 text). Nothing is uploaded.
     private const string Pdf = "application/pdf";
     private const string Csv = "text/csv; charset=utf-8";
+    private const string Zip = "application/zip";
+
+    /// <summary>
+    /// The rate limiter policy of a packet with its files (roadmap 1.8, D26): each one is a second copy of the files on the uploads volume
+    /// until it is sent, so one user has one at a time and the host <see cref="FilingBundlesAtOnce"/>.
+    /// </summary>
+    public const string FilingBundleConcurrencyPolicy = "api-filing-bundle";
+
+    /// <summary>How many packets with their files the host puts together and sends at once.</summary>
+    public const int FilingBundlesAtOnce = 3;
+
+    /// <summary>
+    /// How long one may take to be sent: it holds one of the host's places, and its room on the disk, until it is, so a client that reads
+    /// slowly must not hold them for days (as for an upload, <c>Attachments:UploadTimeoutSeconds</c>).
+    /// </summary>
+    private static readonly TimeSpan FilingBundleSendTime = TimeSpan.FromHours(1);
 
     private const string NameReportNotes =
         "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional " +
@@ -97,7 +118,26 @@ public static class OutputApiEndpoints
             .WithDescription("Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when " +
                 "sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as " +
                 "the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, " +
-                "locations, records). Each print is logged on the filing, as the JSON export is.");
+                "locations, records). It lists the files on the report and the case, and holds none of them (packet/bundle sends them). " +
+                "Each print is logged on the filing, as the JSON export is.");
+
+        // The same packet with the files its disclosure sent (roadmap 1.8, D26).
+        api.MapPost("/filings/{filingId:guid}/packet/bundle", (Guid filingId, FilingPacketBundleRequest body, ISender sender, HttpContext http, CancellationToken ct) =>
+                FilingPacketBundleAsync(sender, new ExportFilingPacketBundleCommand(filingId, body.DisclosureNumber), http, ct))
+            .RequireRateLimiting(FilingBundleConcurrencyPolicy)
+            .WithTags(tag)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Zip)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .WithSummary("Download the filing packet with its files (ZIP): what a disclosure sent the prosecutor")
+            .WithDescription("Body: `disclosureNumber`, the disclosure. The ZIP holds the packet's PDF, each file that disclosure sent (new, or " +
+                "changed since it was sent) named by its reference (INC-A3.pdf, CASE-A1.docx), and manifest.csv with each file's reference, " +
+                "type, title, size and SHA-256. Needs what printing the packet needs, and records.read. It holds the files you could " +
+                "download one by one: one that may name a protected victim is listed as withheld and left out unless you hold " +
+                "records.pseudonym over the report, one removed since unless you hold records.delete, and the manifest says why. Every file " +
+                "is checked against its SHA-256 first: one that fails refuses the whole download (500 attachment-integrity). A draft has " +
+                "sent nothing (422). One download at a time for each user, and a few for the server (429 download-busy). Each is " +
+                "logged on the filing, as a print is.");
 
         Export(api.MapPost("/incidents/export", (IncidentListParameters? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportIncidentListCommand(ToQuery(body ?? new IncidentListParameters())), ct)), tag)
@@ -193,6 +233,43 @@ public static class OutputApiEndpoints
         return TypedResults.File(pdf, Pdf, FilingPacketPdfDocument.FileNameOf(packet));
     }
 
+    /// <summary>The ZIP, with the headers a served attachment has (roadmap 1.8, D17). Its temporary file is gone once it is sent, or the client is.</summary>
+    private static async Task<IResult> FilingPacketBundleAsync(
+        ISender sender, ExportFilingPacketBundleCommand command, HttpContext http, CancellationToken ct)
+    {
+        await using var bundle = await sender.Send(command, ct);
+        AttachmentApiEndpoints.SetFileHeaders(http.Response, Zip, bundle.Length, bundle.FileName);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(FilingBundleSendTime);
+        try
+        {
+            await bundle.Content.CopyToAsync(http.Response.Body, limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Cut off, so the client is left with a failed download, never part of a ZIP that looks whole.
+            http.Abort();
+        }
+        return Results.Empty;
+    }
+
+    /// <summary>
+    /// The rate limiter policy <see cref="FilingBundleConcurrencyPolicy"/>: a second of one user's, or one past
+    /// <see cref="FilingBundlesAtOnce"/> of everyone's, is refused at once (no queue) with <c>download-busy</c>.
+    /// </summary>
+    internal sealed class FilingBundleLimiterPolicy : IRateLimiterPolicy<string>
+    {
+        private readonly ConcurrencyLimiter _host = new(new ConcurrencyLimiterOptions { PermitLimit = FilingBundlesAtOnce, QueueLimit = 0 });
+
+        /// <summary>The options' answer (<see cref="RecordsApi.RateLimitRefusal"/>), by the policy's name.</summary>
+        public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => null;
+
+        public RateLimitPartition<string> GetPartition(HttpContext httpContext) =>
+            RateLimitPartition.Get(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+                _ => RateLimiter.CreateChained(
+                    new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 }), _host));
+    }
+
     private static async Task<IResult> CsvAsync(ISender sender, IRequest<CsvExport> command, CancellationToken ct)
     {
         var export = await sender.Send(command, ct);
@@ -209,6 +286,10 @@ public static class OutputApiEndpoints
 
     internal static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
+
+/// <summary>Which packet to download with its files (roadmap 1.8, D26).</summary>
+/// <param name="DisclosureNumber">The disclosure: 1 went with the filing, 2 and up are supplemental.</param>
+public sealed record FilingPacketBundleRequest([property: JsonRequired] int DisclosureNumber);
 
 /// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32; 1.28).</summary>
 /// <param name="Report">The report: a standard report's key (<c>standardKey</c>) or <c>daily-activity</c>, a saved report (<c>savedReportId</c>), or a custom report's <c>definition</c>.</param>

@@ -35,5 +35,7 @@ export function incidentAttachmentOwner(
     offersModify,
     onActivity,
     enabled,
+    // The report's files go to the prosecutor with its case's filings (roadmap 1.8, D26): the case page says which are still to go.
+    alsoInvalidates: [['cases', 'detail']],
   };
 }

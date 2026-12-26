@@ -77,11 +77,6 @@ public class FilingPacketPdfDocumentTests
     {
         // Post-MVP item 2. A disclosure is rendered again from its stored packet at each download, so one stored before
         // the two fields existed must not gain a row that reads as "no report time recorded".
-        static string Text(FilingPacket packet)
-        {
-            using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());
-            return string.Join("\n", document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))));
-        }
         var packet = Packet(preview: false);
         // Stored as a packet from before the fields existed is: with no key for either (nulls are not written).
         var olderJson = (packet with { Offense = packet.Offense with { OccurredTo = null, ReportedOn = null } }).Serialize();
@@ -97,6 +92,62 @@ public class FilingPacketPdfDocumentTests
         Assert.Contains("11/16/2026 02:47", old);
         Assert.DoesNotContain("02:58", old);
         Assert.DoesNotContain("Reported on", old);
+    }
+
+    private static string Text(FilingPacket packet)
+    {
+        using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());
+        return string.Join("\n", document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))));
+    }
+
+    private static FilingPacketAttachment File(string reference, string title, string status, bool isSent, string? type = "Consent form") => new(
+        Guid.NewGuid(), AttachmentOwnerTypes.Incident, reference, type, title, "PDF document", "1.2 MB", 1_234_567, new string('a', 60) + reference[..3].ToLowerInvariant() + "1",
+        "Dana Whitfield", "11/18/2026 10:00", status, isSent, $"{reference}.pdf");
+
+    [Fact]
+    public void The_files_are_listed_with_their_hashes_and_a_withheld_one_only_by_its_reference()
+    {
+        var withheld = File("INC-A2", "Statement of the heron man", "New", isSent: true).Without("Withheld: may name a protected victim");
+        var packet = Packet(preview: false, supplemental: true) with
+        {
+            Attachments = [File("INC-A1", "Consent to search", "Sent with disclosure 1", isSent: false), withheld, File("CASE-A1", "Lab report", "Changed since disclosure 1", isSent: true)],
+        };
+
+        var text = Text(FilingPacket.Deserialize(packet.Serialize()));
+
+        Assert.Contains("3. Files", text);
+        Assert.Contains("4. ", text);
+        // Word by word: a cell wraps, and the text of a page is read across its columns.
+        foreach (var word in "INC-A1.pdf Consent search Sent with disclosure CASE-A1.pdf Lab report Changed since INC-A2 Withheld: may name protected victim".Split(' '))
+            Assert.Contains(word, text);
+        Assert.DoesNotContain("heron", text);
+        Assert.Contains(new string('a', 20), text); // the hash of the ones shown
+        Assert.Equal((null, null, null), (withheld.Sha256, withheld.SizeBytes, withheld.FileName));
+    }
+
+    [Fact]
+    public void A_packet_with_no_files_says_so_and_one_from_before_files_reads_as_it_did()
+    {
+        Assert.Contains("3. Files", Text(Packet(preview: false) with { Attachments = [] }));
+
+        var old = Packet(preview: false);
+        Assert.DoesNotContain("attachments", old.Serialize());
+        var text = Text(FilingPacket.Deserialize(old.Serialize()));
+        Assert.DoesNotContain("Files", text);
+        Assert.Contains("3. ", text);
+    }
+
+    [Theory]
+    [InlineData("26-000123", "26-000123-filing-1-disclosure-1")]
+    [InlineData("../..\\x:\n26 é", "x__26-filing-1-disclosure-1")]
+    [InlineData("..", "case-filing-1-disclosure-1")]
+    public void A_typed_case_number_is_no_path_in_the_name_of_what_is_downloaded(string caseNumber, string expected)
+    {
+        // The PDF's name is a path inside the ZIP with the files (roadmap 1.8, D26).
+        var packet = Packet(preview: false) with { CaseNumber = caseNumber };
+        Assert.Equal(expected, packet.FileNameStem());
+        Assert.Equal($"{expected}.pdf", FilingPacketPdfDocument.FileNameOf(packet));
+        Assert.True((packet with { CaseNumber = new string('9', 450) }).FileNameStem().Length < 140);
     }
 
     [Fact]

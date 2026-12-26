@@ -259,6 +259,22 @@ public sealed class LocalRecordFileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task StartUp_DeletesAnOutputLeftHalfMade_HoweverNew()
+    {
+        // A filing packet's ZIP (D26) holds a copy of a case's files, which must not outlive the process that made it.
+        Directory.CreateDirectory(_paths.Incoming);
+        var output = Path.Combine(_paths.Incoming, "output-left");
+        var upload = Path.Combine(_paths.Incoming, "upload-current");
+        await File.WriteAllBytesAsync(output, Bytes(10));
+        await File.WriteAllBytesAsync(upload, Bytes(10));
+
+        await new AttachmentIncomingCleanup(_paths, NullLogger<AttachmentIncomingCleanup>.Instance).StartAsync(CancellationToken.None);
+
+        Assert.False(File.Exists(output));
+        Assert.True(File.Exists(upload));
+    }
+
+    [Fact]
     public async Task StartUp_WithNoBufferYet_DoesNothing()
     {
         await new AttachmentIncomingCleanup(_paths, NullLogger<AttachmentIncomingCleanup>.Instance).StartAsync(CancellationToken.None);

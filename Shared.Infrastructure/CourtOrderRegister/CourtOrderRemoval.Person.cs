@@ -626,22 +626,60 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// The files on the cleared reports and cases (the specification, <c>Attachments</c>): somebody opens each and says whether it goes, and the
-    /// order waits for it as for a text. A file that goes takes its title and its description with it.
+    /// order waits for it as for a text. A file that goes takes its title and its description with it, and, where it was sent to a prosecutor
+    /// (roadmap 1.8, D26), what the filing says of it and the packets that list it.
     /// </summary>
     private async Task DecideFilesAsync(CancellationToken cancellationToken)
     {
         if (order.Again)
             return; // the journal names those that went
         var decided = await ReviewsAsync(cancellationToken);
+        var going = new Dictionary<Guid, Guid>();
         foreach (var file in await FilesOnClearedAsync(hold: !order.OnlyLook, cancellationToken))
         {
             var review = decided.GetValueOrDefault(CourtOrderTextReview.IdOf(order.OrderId, AttachmentStore, file.Id, FileField));
             var reviewed = review is { Decision: CourtOrderTexts.KeepFile or CourtOrderTexts.DeleteFile } && review.Answers(order.ScopeVersion, file.Digest);
             if (reviewed && review!.Decision == CourtOrderTexts.DeleteFile)
-                _taken.Add(AttachmentStore, file.Id, file.Line);
+                going[file.Id] = file.Line;
             _fileDecisions.Add(new CourtOrderText(
                 file.Line, AttachmentStore, file.Id, FileField, file.Name, file.Digest, MaxLength: null, CanRedact: false, CanDeleteRequest: false,
                 [file.Owner], AlsoOn: [], reviewed, IsFile: true, file.IsRemoved));
+        }
+        await TakePacketsAsync(await PacketsListingAsync(going, cancellationToken), cancellationToken);
+        await _walk.FollowAsync(_taken, going.Select(f => (AttachmentStore, f.Key, f.Value)), null, Follows, cancellationToken);
+    }
+
+    /// <summary>
+    /// The packets, as they were sent, that list one of <paramref name="files"/> (each with the line it goes with): a packet holds what the file
+    /// was called. One that cannot be read may list it. A file is listed only by the packets of a filing that sent it.
+    /// </summary>
+    private async Task<List<(Guid Id, Guid Line)>> PacketsListingAsync(IReadOnlyDictionary<Guid, Guid> files, CancellationToken cancellationToken)
+    {
+        if (files.Count == 0)
+            return [];
+        var ids = files.Keys.ToList();
+        var filings = (await db.CaseFilings.IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(f => f.DisclosedItems)
+                .Where(i => i.ItemType == CaseFilings.AttachmentItem && ids.Contains(i.ItemId))
+                .Select(i => new { i.FilingId, i.ItemId }).ToListAsync(cancellationToken))
+            .GroupBy(i => i.FilingId).ToDictionary(g => g.Key, g => files[g.First().ItemId]);
+        var filingIds = filings.Keys.ToList();
+        return (await db.CaseFilingPackets.IgnoreQueryFilters().AsNoTracking().Where(p => filingIds.Contains(p.FilingId))
+                .Select(p => new { p.Id, p.FilingId, p.Content }).ToListAsync(cancellationToken))
+            .Where(p => ReadPacket(p.Content) is not { } packet || packet.Attachments?.Any(a => files.ContainsKey(a.Id)) == true)
+            .Select(p => (p.Id, filings[p.FilingId])).ToList();
+    }
+
+    /// <summary>A stored packet; null for one that cannot be read, which may then hold anything.</summary>
+    private static FilingPacket? ReadPacket(string content)
+    {
+        try
+        {
+            return FilingPacket.Deserialize(content);
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -714,6 +752,10 @@ internal sealed partial class CourtOrderRemoval
         var filings = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking().Where(f => cases.Contains(f.CaseId))
             .Select(f => new { f.CaseId, f.DefendantNameId }).ToListAsync(cancellationToken);
         if (filings.Exists(f => _casesCleared[f.CaseId].People.Contains(f.DefendantNameId)) || (await PacketsNamingAsync(cancellationToken)).Count > 0)
+            return true;
+        // Nor was one of the files that went sent to a prosecutor meanwhile.
+        var went = _fileDecisions.Where(f => _taken.Has(AttachmentStore, f.RowId)).ToDictionary(f => f.RowId, f => f.LineId);
+        if ((await PacketsListingAsync(went, cancellationToken)).Exists(p => !_taken.Has("CaseFilingPackets", p.Id)))
             return true;
         var kept = _fileDecisions.Where(f => !_taken.Has(AttachmentStore, f.RowId)).ToDictionary(f => f.RowId, f => f.Digest);
         return (await FilesOnClearedAsync(hold: false, cancellationToken)).Exists(f => kept.GetValueOrDefault(f.Id) != f.Digest);

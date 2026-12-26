@@ -94,6 +94,7 @@ export function filings(over: Partial<CaseFilings> = {}): CaseFilings {
     checklistBlocks: false,
     inCustodyDays: 0,
     disclosableCount: 0,
+    withheldFileCount: 0,
     filings: [],
     defendants: [],
     arrests: [],

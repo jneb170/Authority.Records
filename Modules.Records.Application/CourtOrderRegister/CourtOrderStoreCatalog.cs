@@ -249,8 +249,9 @@ public static class CourtOrderStoreCatalog
         Row("CaseFilingCharges", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
         Row("CaseFilingChecklistAnswers", CourtOrderStoreClass.PartOf, Cases, "Note").GoesWith("FilingId", "CaseFilings"),
         Row("CaseFilingDisclosures", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings"),
+        // A file (1.8, D26) is deleted under a filing that stays when somebody decided that it goes; the packets that list it go with it.
         Row("CaseFilingDisclosedItems", CourtOrderStoreClass.PartOf, Cases).GoesWith("FilingId", "CaseFilings")
-            .Stops("ItemId", "Narratives", "CaseActivities"),
+            .Stops("ItemId", "Narratives", "CaseActivities").GoesWith("ItemId", "Attachments"),
 
         // ---- Part of a name record ----
         Row("NameMerges", CourtOrderStoreClass.PartOf, Names, "Reason", "UnmergeReason").GoesWith("SurvivorNameId").GoesWith("RetiredNameId"),

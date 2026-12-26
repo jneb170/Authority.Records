@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Cases.Filing;
 
 /// <summary>
 /// A prosecutor's filing packet: the cover sheet, the charges, the people in the report, the report
-/// and supplements, the activity log, the agency's checklist and the disclosure statement. Built
+/// and supplements, the list of files, the activity log, the agency's checklist and the disclosure statement. Built
 /// from the record, never typed by hand. When a case is filed (and at each later disclosure) the
 /// packet is stored exactly as built (<see cref="Domain.Entities.CaseFilingPacket"/>) and every PDF
 /// of it is drawn from that copy, so what the prosecutor received can always be shown.
@@ -54,6 +54,19 @@ public sealed record FilingPacket(
     public const int CurrentSchemaVersion = 1;
 
     /// <summary>
+    /// The files on the case and its incident, listed and not included (roadmap 1.8, D25 and D26): all of them, each with whether this
+    /// disclosure sends it. The files themselves go along in the packet's ZIP. Null in a packet stored before files were
+    /// part of one, whose PDF reads as it did.
+    /// </summary>
+    public IReadOnlyList<FilingPacketAttachment>? Attachments { get; init; }
+
+    /// <summary>
+    /// The arrests whose own files the packet says it leaves out (roadmap 1.8, D26), as <see cref="Notices"/> and the statement name
+    /// them, so an export's audit row can. Null when there are none.
+    /// </summary>
+    public IReadOnlyList<FilingPacketArrestFiles>? ArrestFiles { get; init; }
+
+    /// <summary>
     /// The records this packet sends out, for the export's audit row (roadmap 1.4 PR 4c): the case, its incident, the
     /// defendant, the arrest, and each narrative in the packet. Set by the export, never stored with the packet nor
     /// returned to a client: a stored packet is the record of what was disclosed, and stays as it was sent.
@@ -68,6 +81,21 @@ public sealed record FilingPacket(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = false,
     };
+
+    /// <summary>
+    /// What the packet's files are named: the case number, the filing, and the disclosure or "draft-preview", without an extension.
+    /// An agency types its case numbers, and the name is a path inside the prosecutor's ZIP too, so only letters, digits, dots,
+    /// hyphens and underscores are kept of it.
+    /// </summary>
+    public string FileNameStem()
+    {
+        var suffix = DisclosureNumber is { } n ? $"-disclosure-{n}" : "-draft-preview";
+        var kept = CaseNumber.Trim().Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_').Take(MaxCaseNumberInFileName);
+        var cleaned = string.Concat(kept).Trim('.', '_');
+        return $"{(cleaned.Length == 0 ? "case" : cleaned)}-filing-{FilingNumber}{suffix}";
+    }
+
+    private const int MaxCaseNumberInFileName = 100;
 
     public string Serialize() => JsonSerializer.Serialize(this, Json);
 
@@ -155,6 +183,49 @@ public sealed record FilingPacketActivity(
     string Summary,
     string? Struck,
     string? ChangeNote);
+
+/// <summary>
+/// A file on the case or its incident, as the packet lists it (roadmap 1.8, D26). A stored packet holds every value, whoever sent
+/// it; a copy for a reader the file is withheld from holds its reference, type, date and status only
+/// (<c>FilingPacketFiles.ForReaderAsync</c>).
+/// </summary>
+/// <param name="OwnerType">"Incident" or "Case": the record it is on.</param>
+/// <param name="Reference">"INC-A3" or "CASE-A1": the prefix keeps the incident's files apart from the case's own.</param>
+/// <param name="Type">The agency's label for its type.</param>
+/// <param name="Title">Its title; for a file withheld from the reader, why it is not said.</param>
+/// <param name="Kind">What the file is, from its bytes ("PDF"); null when withheld.</param>
+/// <param name="Size">Its size as printed ("2.4 MB"); null when withheld.</param>
+/// <param name="Sha256">Its SHA-256, taken when it was added; null when withheld.</param>
+/// <param name="Status">"New", "Changed since disclosure 1" or "Sent with disclosure 1".</param>
+/// <param name="IsSent">This disclosure sends it: it is new, or changed since it was sent. Its file is in the packet's ZIP.</param>
+/// <param name="FileName">What it is named in the ZIP ("INC-A3.pdf"); null when withheld.</param>
+/// <param name="IsWithheld">The reader of this copy may not see the file, or the agency no longer holds it.</param>
+public sealed record FilingPacketAttachment(
+    Guid Id,
+    string OwnerType,
+    string Reference,
+    string Type,
+    string Title,
+    string? Kind,
+    string? Size,
+    long? SizeBytes,
+    string? Sha256,
+    string? AddedBy,
+    string AddedAt,
+    string Status,
+    bool IsSent,
+    string? FileName,
+    bool IsWithheld = false)
+{
+    /// <summary>The row for a reader who may not see the file: <paramref name="why"/> in place of its title, and nothing else of it.</summary>
+    public FilingPacketAttachment Without(string why) => this with
+    {
+        Title = why, Kind = null, Size = null, SizeBytes = null, Sha256 = null, AddedBy = null, FileName = null, IsWithheld = true,
+    };
+}
+
+/// <summary>An arrest with files of its own, which the packet does not send.</summary>
+public sealed record FilingPacketArrestFiles(Guid ArrestId, string ArrestNumber, int Count);
 
 public sealed record FilingPacketChecklistItem(string Item, string Answer, string? Note);
 

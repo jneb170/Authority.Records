@@ -674,6 +674,87 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Equal(kept, await db.CaseFilingPackets.Select(p => p.FilingId).ToListAsync());
     }
 
+    /// <summary>
+    /// A file sent to the prosecutor (roadmap 1.8, D26) that somebody decides should go takes what the filing says of it and every packet that
+    /// lists it. One that stays with its title redacted takes the packets, which hold it as it was.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_that_was_sent_to_the_prosecutor_goes_with_the_packets_that_list_it(bool deleted)
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var (theirs, door) = (await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId), await AddFileAsync(AttachmentOwnerTypes.Case, caseId));
+        await using (var titled = CreateDb())
+        {
+            await titled.Attachments.Where(a => a.Id == theirs).ExecuteUpdateAsync(a => a.SetProperty(x => x.Title, "The heron man at the till"));
+        }
+        var filingId = await FileAsync(caseId, r.OtherId, r.OtherArrestId);
+        await DeliverOutboxAsync();
+        await using (var before = CreateDb())
+        {
+            var sent = await before.CaseFilingPackets.AsNoTracking().SingleAsync();
+            var packet = FilingPacket.Deserialize(sent.Content);
+            Assert.Equal([theirs, door], packet.Attachments!.Select(a => a.Id));
+            // As one that was sent before they were on the report, so that only the file can take it.
+            var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
+            var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+            await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
+        }
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.PersonId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, deleted ? [] : ["heron man"]);
+        await DecideFilesAsync(orderId, deleted ? [theirs] : []);
+
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync(["heron man"]));
+        await using var db = CreateDb();
+        Assert.Equal(0, await db.CaseFilingPackets.CountAsync());
+        var filing = await db.CaseFilings.Include(f => f.DisclosedItems).AsNoTracking().SingleAsync(f => f.Id == filingId);
+        Guid[] kept = deleted ? [door] : [theirs, door];
+        Assert.Equal(kept.Order(), filing.DisclosedItems.Where(i => i.ItemType == CaseFilings.AttachmentItem).Select(i => i.ItemId).Order());
+        Assert.Equal(kept.Order(), await db.Attachments.IgnoreQueryFilters().Select(a => a.Id).Order().ToListAsync());
+    }
+
+    /// <summary>A packet stays where the file that goes was never on it.</summary>
+    [Fact]
+    public async Task A_packet_that_does_not_list_the_file_that_goes_stays()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var filingId = await FileAsync(caseId, r.OtherId, r.OtherArrestId);
+        var later = await AddFileAsync(AttachmentOwnerTypes.Case, caseId);
+        await DeliverOutboxAsync();
+        await using (var before = CreateDb())
+        {
+            var sent = await before.CaseFilingPackets.AsNoTracking().SingleAsync();
+            var packet = FilingPacket.Deserialize(sent.Content);
+            var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
+            var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+            await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
+        }
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.PersonId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await DecideFilesAsync(orderId, later);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal(filingId, await db.CaseFilingPackets.Select(p => p.FilingId).SingleAsync());
+        Assert.Empty(await db.Attachments.IgnoreQueryFilters().ToListAsync());
+    }
+
     [Fact]
     public async Task A_case_somebody_set_aside_from_the_order_and_that_has_their_filing_is_put_on_it_first()
     {

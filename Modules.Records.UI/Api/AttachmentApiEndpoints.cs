@@ -293,20 +293,7 @@ public static class AttachmentApiEndpoints
         HttpContext http, AttachmentContent file, string requestName, AttachmentIntegrityAlarm alarm, CancellationToken ct)
     {
         var response = http.Response;
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = file.ContentType;
-        response.ContentLength = file.Length;
-        var headers = response.Headers;
-        headers.CacheControl = "no-store";
-        headers.XContentTypeOptions = "nosniff";
-        headers.ContentSecurityPolicy = FileContentSecurityPolicy;
-        headers["Cross-Origin-Resource-Policy"] = "same-origin";
-        if (file.FileName is { } name)
-        {
-            var disposition = new ContentDispositionHeaderValue("attachment");
-            disposition.SetHttpFileName(name);
-            headers.ContentDisposition = disposition.ToString();
-        }
+        SetFileHeaders(response, file.ContentType, file.Length, file.FileName);
 
         try
         {
@@ -325,6 +312,28 @@ public static class AttachmentApiEndpoints
 
             http.Abort();
             return Results.Empty;
+        }
+    }
+
+    /// <summary>
+    /// What a response says of a file it sends (D17): its type and length, never stored, never sniffed, sandboxed if a browser opens it
+    /// as a page, and, where it has a name, a download saved under it.
+    /// </summary>
+    internal static void SetFileHeaders(HttpResponse response, string contentType, long length, string? fileName)
+    {
+        response.StatusCode = StatusCodes.Status200OK;
+        response.ContentType = contentType;
+        response.ContentLength = length;
+        var headers = response.Headers;
+        headers.CacheControl = "no-store";
+        headers.XContentTypeOptions = "nosniff";
+        headers.ContentSecurityPolicy = FileContentSecurityPolicy;
+        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        if (fileName is not null)
+        {
+            var disposition = new ContentDispositionHeaderValue("attachment");
+            disposition.SetHttpFileName(fileName);
+            headers.ContentDisposition = disposition.ToString();
         }
     }
 

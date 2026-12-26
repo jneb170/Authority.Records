@@ -7,9 +7,13 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="CanStartFiling">The case is assigned and open, so a filing can be started or sent.</param>
 /// <param name="ChecklistBlocks">The agency's checklist mode is "Block": every item must be answered before filing.</param>
 /// <param name="InCustodyDays">The agency's in-custody filing deadline in days; 0 when not set.</param>
-/// <param name="DisclosableCount">Narratives and activity-log entries on the case, all of which go with a filing.</param>
+/// <param name="DisclosableCount">Narratives, activity-log entries and files on the case and its report, all of which go with a filing.</param>
 /// <param name="Defendants">The people a filing can name; null for a reader who cannot read names.</param>
 /// <param name="Arrests">The arrests linked to the incident; null for a reader who cannot read arrests.</param>
+/// <param name="WithheldFileCount">
+/// The files on the case and its report withheld from the reader because they may name a protected victim (roadmap 1.8, D12). They are sent
+/// like the rest, but a packet this reader downloads lists them as withheld and leaves them out.
+/// </param>
 public sealed record CaseFilingsDto(
     Guid CaseId,
     bool CanStartFiling,
@@ -20,7 +24,8 @@ public sealed record CaseFilingsDto(
     IReadOnlyList<FilingDefendantOptionDto>? Defendants,
     IReadOnlyList<FilingArrestOptionDto>? Arrests,
     IReadOnlyList<FilingOptionDto> Offices,
-    IReadOnlyList<FilingOptionDto> ChecklistItems);
+    IReadOnlyList<FilingOptionDto> ChecklistItems,
+    int WithheldFileCount);
 
 /// <summary>A value offered by a filing form: a picklist item, or a code with its label.</summary>
 public sealed record FilingOptionDto(Guid Id, string Code, string Label);
@@ -68,6 +73,14 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// <param name="IsInCustodyOverdue">Those days are past the agency's in-custody filing deadline.</param>
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
 /// <param name="Undisclosed">For a filing the prosecutor has: what they have not received in its present form.</param>
+/// <param name="ArrestFileCount">
+/// The files on the arrest it names, and on the defendant's other arrests on the report, which do not go with it (roadmap 1.8, D26):
+/// its packet says so. Those of an arrest the reader may not see are not counted.
+/// </param>
+/// <param name="HasUnreadFiles">
+/// A record of the defendant's that the reader cannot read has files, which do not go either: the packet and its statement say so
+/// without saying what record. False for a reader who may not work cases or not see the report.
+/// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are
 /// left out, and the reader cannot change, discard, refile, file or disclose it.
@@ -106,6 +119,8 @@ public sealed record CaseFilingDto(
     IReadOnlyList<CaseFilingChecklistDto> Checklist,
     IReadOnlyList<CaseFilingDisclosureDto> Disclosures,
     IReadOnlyList<UndisclosedItemDto> Undisclosed,
+    int ArrestFileCount,
+    bool HasUnreadFiles,
     bool NamesHiddenArrest = false)
 {
     /// <summary>The defendant's pseudonym on the case's incident, when they are a victim who has one (roadmap 1.27).</summary>
@@ -128,9 +143,13 @@ public sealed record CaseFilingChargeDto(int Sequence, Guid ChargeId, string Off
 
 public sealed record CaseFilingChecklistDto(string ItemCode, string Label, string Answer, string AnswerLabel, string? Note);
 
-public sealed record CaseFilingDisclosureDto(int Number, DateTime DisclosedAtUtc, string? CertifiedByName, int ItemCount, bool IsSupplemental);
+/// <param name="FileCount">
+/// How many files it sent (roadmap 1.8, D26), which its packet can be downloaded with; 0 for a reader who may not open them
+/// (no <c>records.read</c>, or an incident restricted from them).
+/// </param>
+public sealed record CaseFilingDisclosureDto(int Number, DateTime DisclosedAtUtc, string? CertifiedByName, int ItemCount, bool IsSupplemental, int FileCount);
 
-/// <param name="ItemType">"Narrative" or "Activity".</param>
+/// <param name="ItemType">"Narrative", "Activity" or "Attachment".</param>
 /// <param name="LastDisclosureNumber">When it changed since it was sent: the disclosure it went in.</param>
 public sealed record UndisclosedItemDto(string ItemType, Guid ItemId, string Label, DateTime AtUtc, int? LastDisclosureNumber)
 {

@@ -191,7 +191,7 @@ public sealed class AuditRequestRule
 
     /// <summary>
     /// The size of a file a print or export returned: a byte array, or a <c>Content</c> or <c>Bytes</c> property; or a stored
-    /// file handed out as a stream (roadmap 1.8), its recorded size.
+    /// file handed out as a stream (roadmap 1.8), its recorded size; or a filing packet with its files, the ZIP's.
     /// </summary>
     public static long? ResponseBytes(object? response)
     {
@@ -200,6 +200,9 @@ public sealed class AuditRequestRule
 
         if (response is Attachments.AttachmentContent file)
             return file.Length;
+
+        if (response is Cases.Commands.ExportFilingPacketBundle.FilingPacketBundle bundle)
+            return bundle.Length;
 
         if (response is null)
             return null;

@@ -1537,9 +1537,9 @@ internal static partial class AuditLogEntryFactory
                         : $"Prosecutor's decision recorded: {CaseFilings.StatusLabel(decided.Decision).ToLowerInvariant()}.");
             case CaseFilingPacketExportedDomainEvent exported:
                 return new AuditLogMetadata("Information", "Case", "FilingPacketExported",
-                    exported.DisclosureNumber is { } n
-                        ? $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n})."
-                        : $"Draft filing packet previewed (filing {exported.FilingNumber}).");
+                    exported.DisclosureNumber is not { } n ? $"Draft filing packet previewed (filing {exported.FilingNumber})."
+                    : exported.FileCount is { } files ? $"Filing packet downloaded with {files} file(s) (filing {exported.FilingNumber}, disclosure {n})."
+                    : $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n}).");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",

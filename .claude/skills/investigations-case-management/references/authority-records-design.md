@@ -150,14 +150,15 @@ turning a slice of it into a feature.
   filing is refiled as a new filing that points to it. Suspending or closing refuses while a filing is
   a draft or waiting for a decision (`case.open-filings`). Who: the primary investigator, or a
   supervisor or admin.
-- Disclosure tracking: the disclosable items are every narrative on the incident and every activity
-  entry, struck ones included (`CaseDisclosableItems`). Each disclosed item stores a content
+- Disclosure tracking: the disclosable items are every narrative on the incident, every activity
+  entry, struck ones included, and every file on the case and on its incident (`CaseDisclosableItems`; files
+  since roadmap 1.8 PR 7b). Each disclosed item stores a content
   fingerprint (not the aggregate version, which locks also bump), so an edit or strike after sending
   shows as "changed since disclosure N". A supplemental disclosure sends everything not yet received;
   there is no picking.
 - The packet (`FilingPacket`) is built from the record (`FilingPacketBuilder`): cover sheet, defendant,
   custody, arrest, charges, offense, officers, the people on the report (victims marked protected,
-  under-17s marked juvenile), the narratives, the activity log, the checklist and the disclosure
+  under-17s marked juvenile), the narratives, the activity log, the files, the checklist and the disclosure
   statement citing CCP art. 2A.209 and 39.14. It is stored as JSON with each disclosure
   (`CaseFilingPackets`) and the PDF (`FilingPacketPdfDocument`, `/cases/filings/{id}/packet`) is drawn
   from the stored copy; a draft's preview is built live and stamped. Every export writes a
@@ -168,8 +169,11 @@ turning a slice of it into a feature.
   setting `CaseFilingInCustodyDays` (0 off) flags drafts past the prosecutor's intake deadline;
   `CaseFilingChecklistMode` (`Warn` default, `Block`) decides whether unanswered checklist items stop
   filing.
-- Not built for filing: a per-offense checklist, attachments and a document store (the checklist says
-  what goes separately), a structured (NIEM) export, court dispositions, co-defendant cross-references,
+- The packet lists the files with their SHA-256 and says which this disclosure sent; one ZIP holds the packet and
+  those files (`ExportFilingPacketBundleCommand`). What a reader may not see is withheld from their copy each time
+  it is made (`FilingPacketFiles.ForReaderAsync`). Detail: `Documents/specs/1.8-attachments.md`, "As built: PR 7b".
+- Not built for filing: a per-offense checklist, the arrest's own narratives and files (the cover counts the
+  files), a structured (NIEM) export, court dispositions, co-defendant cross-references,
   the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
 - Exceptional clearance is built (roadmap 1.2): closing as "Cleared by exceptional means" clears the
   incident, and a holder of `incident.clear` sets or removes it directly only while the case is

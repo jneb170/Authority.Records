@@ -700,7 +700,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             "/api/v1/cases/{caseId}/request-closure", "/api/v1/cases/{caseId}/activity", "/api/v1/cases/{caseId}/tasks",
             "/api/v1/cases/{caseId}/filings", "/api/v1/case-tasks/{taskId}", "/api/v1/case-tasks/{taskId}/complete",
             "/api/v1/case-activities/{activityId}/strike", "/api/v1/filings/{filingId}", "/api/v1/filings/{filingId}/packet",
-            "/api/v1/filings/{filingId}/packet/pdf",
+            "/api/v1/filings/{filingId}/packet/pdf", "/api/v1/filings/{filingId}/packet/bundle",
             "/api/v1/incidents/by-number/{recordNumber}/case", "/api/v1/incidents/{id}/case",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);
