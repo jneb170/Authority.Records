@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { CaseFiling, CaseFilings } from './api';
+import type { CaseFiling } from './api';
 import type { FilingFormKind } from './FilingForms';
 import { caseDetail, filings } from './fixtures';
 
@@ -20,18 +20,19 @@ const filing = {
   checklist: [],
   disclosures: [],
   undisclosed: [{ itemType: 'Attachment', itemId: 'a1', label: 'File INC-A1: Front door' }],
-  arrestFileCount: 0,
-  hasUnreadFiles: false,
+  disclosableCount: 5,
+  withheldFileCount: 0,
+  notSent: [],
 } as unknown as CaseFiling;
 
-const mount = (kind: FilingFormKind, data: Partial<CaseFilings>, over: Partial<CaseFiling> = {}) =>
+const mount = (kind: FilingFormKind, over: Partial<CaseFiling> = {}) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FilingForm
         kind={kind}
         caseId="c1"
         detail={caseDetail()}
-        data={filings({ filings: [{ ...filing, ...over }], ...data })}
+        data={filings({ filings: [{ ...filing, ...over }] })}
         filing={{ ...filing, ...over }}
         ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
         onCancel={() => undefined}
@@ -40,20 +41,29 @@ const mount = (kind: FilingFormKind, data: Partial<CaseFilings>, over: Partial<C
     </QueryClientProvider>,
   );
 
+const never =
+  'other details of the report, the case and the arrests, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
+
 describe('the files of a filing', () => {
   it('are counted with the narratives and log entries that go', () => {
-    mount('file', { disclosableCount: 5 });
-    expect(screen.getByText(/5 narratives, log entries and files \(struck entries included\)/)).toBeInTheDocument();
+    mount('file');
+    expect(
+      screen.getByText(
+        /5 narratives, log entries and files \(struck entries, and the narratives and files of the defendant's arrests, included\)/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
   });
 
   it.each(['file', 'disclose'] as const)(
     'go along though the user may not see them, and the %s form says whose copy the prosecutor needs',
     (kind) => {
-      mount(kind, { disclosableCount: 5, withheldFileCount: 2 });
+      mount(kind, { withheldFileCount: 2 });
       const said = screen.getByText('2 files on this case may name a protected victim').closest('[role=status]');
       expect(said).toHaveTextContent(
-        (kind === 'file' ? 'They go to the prosecutor like the rest' : 'What the prosecutor has not had goes like the rest') +
+        (kind === 'file'
+          ? 'They go to the prosecutor like the rest'
+          : 'What the prosecutor has not had goes like the rest') +
           ', and your copy of the packet leaves them out. ' +
           "Somebody who may see protected victims' names must download the packet the prosecutor is given.",
       );
@@ -61,36 +71,42 @@ describe('the files of a filing', () => {
   );
 
   it.each(['file', 'disclose'] as const)(
-    'on the arrest do not go, and the %s form says so before the officer certifies that everything does',
+    'and what the packet never holds are said on the %s form before the officer certifies',
     (kind) => {
-      mount(kind, {}, { arrestFileCount: 2 });
-      const said = screen.getByText('2 files on the arrest do not go with the packet').closest('[role=status]');
+      mount(kind);
+      const said = screen.getByText('What the packet does not hold').closest('[role=status]');
       expect(said).toHaveTextContent(
-        'Its cover tells the prosecutor to ask for these, or you can send them yourself.',
+        `O${never.slice(1)}. The cover tells the prosecutor to ask for it, and you do not certify that it was given. If any of it must be disclosed, arrange it with the records office.`,
       );
       expect(
-        screen.getByRole('checkbox', { name: /is being given to the prosecutor, except 2 files on the arrest\./ }),
+        screen.getByRole('checkbox', {
+          name: new RegExp(
+            kind === 'file'
+              ? `is being given to the prosecutor, except the following, which is not in this packet: ${never}\\.`
+              : 'what is sent with this disclosure was discovered, acquired or changed by the agency after filing 1, or was not in an earlier disclosure, and is being given to the prosecutor\\.$',
+          ),
+        }),
       ).toBeInTheDocument();
     },
   );
 
-  it('on a record the user cannot read are excepted too, without saying what record', () => {
-    mount('file', {}, { arrestFileCount: 1, hasUnreadFiles: true });
-    const said = screen.getByText('Files on a record you cannot read do not go with the packet').closest('[role=status]');
-    expect(said).toHaveTextContent('Its cover tells the prosecutor to ask the agency for them.');
+  it("on the defendant's arrests that stay behind are named in the server's words, and one nobody named stays unnamed", () => {
+    mount('file', { notSent: ['2 files of arrest 26-000123', 'narratives and files on a record that I cannot read'] });
+    const said = screen.getByText('Not everything goes with the packet').closest('[role=status]');
+    expect(said).toHaveTextContent(
+      `2 files of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
+    );
     expect(
-      screen.getByRole('checkbox', { name: /, except 1 file on the arrest and files on a record I cannot read\./ }),
+      screen.getByRole('checkbox', {
+        name: new RegExp(
+          `${never}; 2 files of arrest 26-000123; narratives and files on a record that I cannot read\\.`,
+        ),
+      }),
     ).toBeInTheDocument();
   });
 
-  it('on no arrest leave the certification whole', () => {
-    mount('file', {});
-    expect(screen.getByRole('checkbox', { name: /is being given to the prosecutor\./ })).toBeInTheDocument();
-    expect(screen.queryByText(/on the arrest|cannot read/)).not.toBeInTheDocument();
-  });
-
   it('are not spoken of where nothing is sent', () => {
-    mount('caseNumber', { withheldFileCount: 2 });
-    expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
+    mount('caseNumber', { withheldFileCount: 2, notSent: ['1 file of arrest 26-000123'] });
+    expect(screen.queryByText(/may name a protected victim|26-000123|does not hold/)).not.toBeInTheDocument();
   });
 });

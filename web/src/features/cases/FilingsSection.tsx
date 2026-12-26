@@ -29,7 +29,7 @@ import { useDoneMessage } from './CaseWorkItems';
 import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
 import { shownName } from './filingDefendants';
 import { ageText } from './caseCodes';
-import { filesText, someoneElseDownloads } from './filingFiles';
+import { arrangeLeftOut, filesText, leftOutFor, sentence, someoneElseDownloads } from './filingFiles';
 import { formatInstantDate } from './caseTime';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { Section } from './CaseSections';
@@ -161,7 +161,7 @@ export function FilingsSection({
     <Section
       id="filing"
       title="Prosecutor filing"
-      lead="Everything on the case goes to the prosecutor with a filing; what is written or struck later is disclosed from here."
+      lead="A filing sends the prosecutor the report, the case and the defendant's arrests, but for what its form lists as not in the packet. What is written or struck later is disclosed from here."
     >
       {doneView}
       {discardProblem !== undefined && (
@@ -318,12 +318,12 @@ export function FilingsSection({
                       );
                     })}
                   </ul>
-                  {mayOpenPacket && data.withheldFileCount > 0 && f.disclosures.some((d) => d.fileCount > 0) && (
+                  {mayOpenPacket && f.withheldFileCount > 0 && f.disclosures.some((d) => d.fileCount > 0) && (
                     <p>
-                      {data.withheldFileCount === 1
+                      {f.withheldFileCount === 1
                         ? '1 file on this case may name a protected victim'
-                        : `${data.withheldFileCount} files on this case may name a protected victim`}
-                      , so your copy leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
+                        : `${f.withheldFileCount} files on this case may name a protected victim`}
+                      , so your copy leaves {f.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
                     </p>
                   )}
                 </div>
@@ -341,6 +341,17 @@ export function FilingsSection({
                       </li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {(f.status === 'Filed' || f.status === 'Accepted') && f.notSent.length > 0 && (
+                <div className={styles.undisclosed}>
+                  <p className={styles.strong}>Held back from this filing</p>
+                  <ul className={styles.charges}>
+                    {leftOutFor(f.notSent).map((left) => (
+                      <li key={left}>{sentence(left)}</li>
+                    ))}
+                  </ul>
+                  <p className={styles.muted}>A disclosure from here leaves it out. {arrangeLeftOut}</p>
                 </div>
               )}
               {canWork && open?.filingId !== f.id && (

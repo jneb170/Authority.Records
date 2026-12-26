@@ -7,7 +7,10 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Cases.Filing;
 
-/// <summary>A narrative on the case's incident (the report or a supplement), as it is now.</summary>
+/// <summary>An arrest whose narratives and files a filing sends (the owner's ruling of 26 December 2026).</summary>
+public sealed record DisclosableArrest(Guid Id, string Number, long RecordNumber);
+
+/// <summary>A narrative on the case's incident (the report or a supplement) or on an arrest a filing sends, as it is now.</summary>
 public sealed record DisclosableNarrative(
     Guid Id,
     long RecordNumber,
@@ -16,18 +19,51 @@ public sealed record DisclosableNarrative(
     DateTime WrittenAtUtc,
     Guid AuthorUserId,
     DateTime? LastChangedAtUtc,
-    string Fingerprint);
+    string Fingerprint)
+{
+    /// <summary>The arrest it is on; null for the report's.</summary>
+    public DisclosableArrest? Arrest { get; init; }
+
+    /// <summary>
+    /// The fingerprint of the text as recorded, where <see cref="Title"/> or <see cref="Content"/> has details of somebody protected on another
+    /// report replaced (<c>FilingArrests</c>); null where it goes as recorded. A prosecutor who was sent the whole text before has nothing new to
+    /// receive, and one who was sent it with details replaced is offered it again once they no longer are.
+    /// </summary>
+    public string? WholeFingerprint { get; init; }
+
+    /// <summary>
+    /// The prosecutor on the filing this was read for was last sent the same text with fewer details replaced (<c>FilingArrests</c>): somebody was
+    /// protected since.
+    /// </summary>
+    internal bool SaysNothingNew { get; init; }
+
+    /// <summary>The title a packet gives it.</summary>
+    internal string PacketTitle => string.IsNullOrWhiteSpace(Title) ? "Narrative" : Title;
+
+    /// <summary>Whether the prosecutor on <paramref name="filing"/> has all that it says.</summary>
+    internal bool IsSentOn(CaseFiling filing) => SaysNothingNew
+        || new[] { Fingerprint, WholeFingerprint }.OfType<string>()
+            .Any(f => filing.LastDisclosureOf(CaseFilings.NarrativeItem, Id, f) is { Unchanged: true });
+}
 
 /// <summary>An activity-log entry on the case, struck or not, as it is now.</summary>
 public sealed record DisclosableActivity(CaseActivity Entry, string Fingerprint);
 
-/// <summary>A file on the case or its incident, not removed, as it is now (roadmap 1.8, D26).</summary>
-public sealed record DisclosableAttachment(Attachment File, string Fingerprint);
+/// <summary>A file on the case, its incident or an arrest a filing sends, not removed, as it is now (roadmap 1.8, D26).</summary>
+public sealed record DisclosableAttachment(Attachment File, string Fingerprint)
+{
+    /// <summary>The arrest it is on; null for the case's and the report's.</summary>
+    public DisclosableArrest? Arrest { get; init; }
+
+    /// <summary>Whether the prosecutor on <paramref name="filing"/> has it as it is now.</summary>
+    internal bool IsSentOn(CaseFiling filing) => filing.LastDisclosureOf(CaseFilings.AttachmentItem, File.Id, Fingerprint) is { Unchanged: true };
+}
 
 /// <summary>
 /// What on a case falls under the duty to disclose and the RMS holds: the narratives on the incident,
 /// every activity-log entry, struck ones included (there is no private stash), and the files on the case
-/// and on its incident (roadmap 1.8, D26). Each carries a fingerprint of its content so a later edit or
+/// and on its incident (roadmap 1.8, D26). A filing sends its defendant's arrests' narratives and files besides
+/// (<see cref="With"/>). Each carries a fingerprint of its content so a later edit or
 /// strike, or a file's new title or type, shows the item as changed since it was sent.
 /// </summary>
 /// <remarks>
@@ -39,6 +75,23 @@ public sealed record CaseDisclosableSet(
 {
     public int Count => Narratives.Count + Activities.Count + Files.Count;
 
+    /// <summary>What the filing this was read for leaves out; nothing for a case's own items, which are no filing's.</summary>
+    internal FilingLeftOut LeftOut { get; init; } = FilingLeftOut.Nothing;
+
+    /// <summary>The arrests' files that its prosecutor was sent and that would stay behind now, somebody having been protected since.</summary>
+    internal IReadOnlyList<DisclosableAttachment> SentBefore { get; init; } = [];
+
+    /// <summary>With what <paramref name="filing"/> sends of its arrests: the report's items first, then the arrests', by arrest number.</summary>
+    internal CaseDisclosableSet With(FilingArrests arrests, CaseFiling filing)
+    {
+        var (narratives, files, leftOut, sentBefore) = arrests.For(filing);
+        return this with { Narratives = [.. Narratives, .. narratives], Files = [.. Files, .. files], LeftOut = leftOut, SentBefore = sentBefore };
+    }
+
+    /// <summary>The arrests that have a narrative here with details of somebody protected on another report replaced, by number.</summary>
+    internal IReadOnlyList<string> ArrestsWithDetailsReplaced =>
+        Narratives.Where(n => n.WholeFingerprint is not null).Select(n => n.Arrest?.Number).OfType<string>().Distinct().ToList();
+
     public IReadOnlyList<CaseDisclosedItemRef> Refs =>
         Narratives.Select(n => new CaseDisclosedItemRef(CaseFilings.NarrativeItem, n.Id, n.Fingerprint))
             .Concat(Activities.Select(a => new CaseDisclosedItemRef(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint)))
@@ -46,10 +99,12 @@ public sealed record CaseDisclosableSet(
             .ToList();
 
     /// <summary>The items the prosecutor on <paramref name="filing"/> has not received in their present form: new, or changed since sent.</summary>
-    public CaseDisclosableSet NotYetDisclosedTo(CaseFiling filing) => new(
-        Narratives.Where(n => filing.LastDisclosureOf(CaseFilings.NarrativeItem, n.Id, n.Fingerprint) is not { Unchanged: true }).ToList(),
-        Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList(),
-        Files.Where(f => filing.LastDisclosureOf(CaseFilings.AttachmentItem, f.File.Id, f.Fingerprint) is not { Unchanged: true }).ToList());
+    public CaseDisclosableSet NotYetDisclosedTo(CaseFiling filing) => this with
+    {
+        Narratives = Narratives.Where(n => !n.IsSentOn(filing)).ToList(),
+        Activities = Activities.Where(a => filing.LastDisclosureOf(CaseFilings.ActivityItem, a.Entry.Id, a.Fingerprint) is not { Unchanged: true }).ToList(),
+        Files = Files.Where(f => !f.IsSentOn(filing)).ToList(),
+    };
 
     /// <summary>
     /// What an officer can truthfully certify of a supplemental disclosure of this set. "Discovered or acquired after" the filing
@@ -73,14 +128,18 @@ public sealed record CaseDisclosableSet(
 
 public static class CaseDisclosableItems
 {
+    /// <summary>What <paramref name="filing"/> sends: everything on the case and its incident, and its defendant's arrests' narratives and files.</summary>
+    public static async Task<CaseDisclosableSet> ReadForAsync(
+        IApplicationDbContext db, Case caseRecord, CaseFiling filing, CancellationToken cancellationToken) =>
+        (await ReadAsync(db, caseRecord, cancellationToken))
+            .With(await FilingArrests.ReadAsync(db, caseRecord.IncidentId, [filing], cancellationToken), filing);
+
+    /// <summary>What is on the case and its incident, whoever a filing on it is against.</summary>
     public static async Task<CaseDisclosableSet> ReadAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
     {
-        var narratives = await (
-                from link in db.NarrativeLinks.AsNoTracking()
-                where link.OwnerType == NarrativeOwnerTypes.Incident && link.OwnerId == caseRecord.IncidentId
-                join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
-                select new { narrative.Id, narrative.RecordNumber, narrative.Title, narrative.Content, narrative.CreatedAt, narrative.CreatedBy, narrative.ModifiedAt })
-            .ToListAsync(cancellationToken);
+        var onIncident = db.NarrativeLinks
+            .Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == caseRecord.IncidentId).Select(l => l.NarrativeId);
+        var narratives = await NarrativesAsync(db.Narratives.Where(n => onIncident.Contains(n.Id)), cancellationToken);
 
         var activities = await db.CaseActivities.AsNoTracking()
             .Where(a => a.CaseId == caseRecord.Id)
@@ -94,15 +153,7 @@ public static class CaseDisclosableItems
             .ToListAsync(cancellationToken);
 
         return new CaseDisclosableSet(
-            narratives
-                .DistinctBy(n => n.Id)
-                .OrderBy(n => n.CreatedAt)
-                .ThenBy(n => n.RecordNumber)
-                .Select(n => new DisclosableNarrative(
-                    n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy,
-                    n.ModifiedAt is { } changed && changed > n.CreatedAt.AddMinutes(1) ? changed : null,
-                    NarrativeFingerprint(n.Title, n.Content)))
-                .ToList(),
+            narratives,
             activities
                 .OrderBy(a => a.PerformedOnUtc)
                 .ThenBy(a => a.LoggedOnUtc)
@@ -116,8 +167,21 @@ public static class CaseDisclosableItems
                 .ToList());
     }
 
+    /// <summary>The narratives as a packet sends them, oldest first. No owner check here either: the caller has decided whose they are.</summary>
+    internal static async Task<IReadOnlyList<DisclosableNarrative>> NarrativesAsync(IQueryable<Narrative> narratives, CancellationToken cancellationToken) =>
+        (await narratives.AsNoTracking()
+            .Select(n => new { n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy, n.ModifiedAt })
+            .ToListAsync(cancellationToken))
+        .OrderBy(n => n.CreatedAt)
+        .ThenBy(n => n.RecordNumber)
+        .Select(n => new DisclosableNarrative(
+            n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy,
+            n.ModifiedAt is { } changed && changed > n.CreatedAt.AddMinutes(1) ? changed : null,
+            NarrativeFingerprint(n.Title, n.Content)))
+        .ToList();
+
     /// <summary>
-    /// Which of <paramref name="files"/> the agency held when it filed, by hash: on the case, its incident or an arrest on the incident,
+    /// Which of <paramref name="files"/> the agency held when it filed, by hash: on the case, its incident, an arrest on the incident or one they are on,
     /// removed ones included. A file moves from one record to another only by being removed and added again, with a new id and date.
     /// </summary>
     internal static async Task<HashSet<string>> HeldAtFilingAsync(
@@ -126,8 +190,9 @@ public static class CaseDisclosableItems
         if (files.Count == 0 || filedAtUtc is not { } filedAt)
             return [];
         var hashes = files.Select(f => f.File.Sha256).Distinct().ToList();
-        var arrests = await db.IncidentArrestLinks.AsNoTracking()
-            .Where(l => l.IncidentId == caseRecord.IncidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken);
+        var arrests = (await db.IncidentArrestLinks.AsNoTracking()
+                .Where(l => l.IncidentId == caseRecord.IncidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
+            .Union(files.Select(f => f.Arrest?.Id).OfType<Guid>()).ToList();
         return (await db.Attachments.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(a => (a.OwnerType == AttachmentOwnerTypes.Incident && a.OwnerId == caseRecord.IncidentId)

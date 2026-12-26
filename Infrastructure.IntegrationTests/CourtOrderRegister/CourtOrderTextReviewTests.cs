@@ -2,6 +2,7 @@ using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
@@ -871,6 +872,39 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using var after = CreateDb();
         Assert.Equal(("Shared", "[redacted] ran."), await after.Narratives.Select(n => ValueTuple.Create(n.Title, n.Content)).SingleAsync());
         Assert.Equal("[redacted] ran.", await after.NarrativeReadModels.Select(n => n.Content).SingleAsync());
+    }
+
+    /// <summary>
+    /// A filing sends its defendant's arrests' narratives (roadmap 1.8; the owner's ruling of 26 December 2026), so one that is redacted because
+    /// the arrest the order removes shares it takes the packet that another case was sent with it. The filing stays, with what it says it sent.
+    /// </summary>
+    [Fact]
+    public async Task A_packet_another_case_was_sent_goes_once_a_narrative_in_it_is_redacted()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Shared", "Quillfeather ran."));
+        var other = await CreateIncidentAsync();
+        await WithoutTextAsync(other);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, other, "Report", "Taken from the till."));
+        var partner = await CreateNameAsync("Partner", "Pat", new DateTime(1988, 8, 8));
+        Guid shared, theirs;
+        await using (var db = CreateDb())
+        {
+            var number = await db.Incidents.Where(i => i.Id == other).Select(i => i.RecordNumber).SingleAsync();
+            var arrest = await Send(new CreateArrestCommand(partner, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [number], "AR-26-CO9"));
+            theirs = await db.Arrests.Where(a => a.RecordNumber == arrest).Select(a => a.Id).SingleAsync();
+            shared = await db.Narratives.Where(n => n.Title == "Shared").Select(n => n.Id).SingleAsync();
+        }
+        await PlantAsync("NarrativeLinks", ("NarrativeId", shared), ("OwnerType", NarrativeOwnerTypes.Arrest), ("OwnerId", theirs));
+        var filingId = await FileAsync(await OpenCaseAsync(other), partner, theirs);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        Assert.Equal(0, await after.CaseFilingPackets.CountAsync());
+        Assert.Contains(shared, (await after.CaseFilings.Include(f => f.DisclosedItems).SingleAsync(f => f.Id == filingId)).DisclosedItems.Select(i => i.ItemId));
     }
 
     /// <summary>1.27: a narrative is shown under the pseudonyms of every report it is on, and the one the order removes is among them until it is gone.</summary>

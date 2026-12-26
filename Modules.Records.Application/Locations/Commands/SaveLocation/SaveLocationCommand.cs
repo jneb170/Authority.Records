@@ -49,4 +49,6 @@ public sealed record SaveLocationCommand(
     int? CoordinateAccuracyMeters = null,
     string? GeocodeQuality = null,
     bool CheckMatches = false,
-    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null) : IRequest, ILocationContentFields, IChecksForDuplicateLocations;
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null,
+    // Takes away the recorded coordinate text that nobody could read as a point (D11). Nothing where the save gives a point, which replaces it.
+    bool DismissUnreadCoordinates = false) : IRequest, ILocationContentFields, IChecksForDuplicateLocations;

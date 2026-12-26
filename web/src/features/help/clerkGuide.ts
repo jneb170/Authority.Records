@@ -40,9 +40,10 @@ export const clerkGuide: Guide = {
       intro: 'Look for the address first, so that one place does not get two records.',
       steps: [
         'Choose **Locations** in the menu, then **New location**.',
-        'Enter the street number, street name and city.',
-        'Check **Already in the index**. If one of the places is this one, open it instead.',
-        'Otherwise fill in what else you know and choose **Save**.',
+        'Choose the **Kind of location**: a street address, or an intersection, a named place, a described place or coordinates.',
+        'Enter the street number, street name and city, or what the form asks for that kind.',
+        'Check **May already be in the index**. If one of the places is this one, open it instead.',
+        'Otherwise fill in what else you know and choose **Save**. If you are asked **Is it one of these?**, tick that you have checked and choose **Create anyway**.',
       ],
     },
     {

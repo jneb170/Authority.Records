@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// Hands out a filing packet: the stored copy sent with a disclosure, or, for a draft, a preview built
 /// from the record now and stamped as not sent. The packet carries criminal justice information, so
 /// every export is recorded (who, when, which filing and disclosure) in the audit trail. For the
-/// case's primary investigator, or a supervisor or admin. It lists the case's files and holds none of them (roadmap 1.8, D26):
+/// case's primary investigator, or a supervisor or admin. It lists the files and holds none of them (roadmap 1.8, D26):
 /// <see cref="ExportFilingPacketBundle.ExportFilingPacketBundleCommand"/> sends them with it.
 /// </summary>
 /// <remarks>
@@ -67,11 +67,11 @@ public sealed class ExportFilingPacketHandler(
         }
         else
         {
-            var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+            var items = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
             packet = await FilingPacketBuilder.BuildAsync(
                 db, directory, users, currentUser, caseRecord, filing, disclosure: null, items, items, userId, now, cancellationToken);
         }
-        (packet, _) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, packet, cancellationToken);
+        (packet, _) = await FilingPacketFiles.ForReaderAsync(db, currentUser, caseRecord, filing, packet, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
         return packet with { ExportedRecords = FilingPacketExports.RecordsIn(caseRecord, filing, packet) };
