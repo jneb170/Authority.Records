@@ -34,11 +34,12 @@ test('Escape closes the delete window, and is the Release shortcut again once it
   await expect(rows.nth(1)).toBeVisible();
   const count = await rows.count();
   const window_ = page.getByRole('dialog', { name: 'Delete Jurisdiction' });
-  // Both buttons: the window opens with the focus on Confirm.
-  for (const focused of ['Confirm', 'Cancel']) {
+  // Both buttons (the window opens with the focus on Confirm), and the focus gone from the window, as Tab can take it.
+  for (const focused of ['Confirm', 'Cancel', null]) {
     await rows.nth(1).getByRole('button', { name: '🗑' }).click();
     await expect(window_.getByRole('button', { name: 'Confirm' })).toBeFocused();
-    await window_.getByRole('button', { name: focused }).focus();
+    if (focused) await window_.getByRole('button', { name: focused }).focus();
+    else await window_.getByRole('button', { name: 'Confirm' }).blur();
     await page.keyboard.press('Escape');
     await expect(window_).toHaveCount(0);
     await expect(rows).toHaveCount(count);

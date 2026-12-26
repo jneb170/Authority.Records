@@ -29,7 +29,12 @@ function handleKeyDown(e) {
     // While the menu is open as a drawer over the page, the keys are its own: Escape closes it, and releases no record.
     if (document.querySelector('.sidebar-open')) return;
     // While a window is open (a confirmation, an audit entry), Escape is its own: it closes it, and releases no record.
-    if (e.key === 'Escape' && document.querySelector('[aria-modal="true"]')) return;
+    const openWindow = e.key === 'Escape' ? document.querySelector('[aria-modal="true"]') : null;
+    if (openWindow) {
+        // The window hears only keys pressed inside it, and the focus can be tabbed out: hand it this one.
+        if (!openWindow.contains(e.target)) openWindow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return;
+    }
 
     for (const [action, parsed] of Object.entries(_parsedBindings)) {
         if (!parsed) continue;
