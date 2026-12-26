@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Tests.Api;
 
 namespace Modules.Records.UI.Tests.Account;
@@ -198,6 +199,44 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Equal(landing, response.Headers.Location?.OriginalString);
     }
 
+    [Theory]
+    [InlineData("/Account/Login?handler=Demo", "/")]
+    [InlineData("/Account/Login?handler=Demo&returnUrl=%2Fincidents", "/incidents")]
+    public async Task After_a_refused_demo_button_the_password_form_signs_in_to_the_account_typed(string demo, string landing)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+
+        // A page left open since before the notice (roadmap 1.5 PR 4) names none, so its demo button is refused once. The page
+        // that comes back is at the demo form's address.
+        var refused = await SignInPageAuditTests.PostFormAsync(client, demo, ("NoticeVersion", ""));
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+        var response = await SubmitPasswordFormAsync(client, await refused.Content.ReadAsStringAsync(), demo, officer.Email, ApiTestHost.Password);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(landing, response.Headers.Location?.OriginalString);
+        Assert.Equal(AuthenticationActions.SignIn, Assert.Single(await LogonNoticeTests.SignInRowsAsync(host, officer.UserId)).Action);
+    }
+
+    /// <summary>
+    /// Submits the password form in <paramref name="html"/> as a browser would: to its action, or to the page's own
+    /// <paramref name="address"/> when it has none.
+    /// </summary>
+    private static async Task<HttpResponseMessage> SubmitPasswordFormAsync(
+        ApiClient client, string html, string address, string email, string password)
+    {
+        var form = Assert.Single(Forms().Matches(html), f => f.Value.Contains("name=\"Input.Password\"", StringComparison.Ordinal));
+        var action = form.Groups["action"] is { Success: true } own ? WebUtility.HtmlDecode(own.Value) : address;
+
+        return await client.Http.PostAsync(action, new FormUrlEncodedContent(
+        [
+            new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(Antiforgery().Match(form.Value).Groups[1].Value)),
+            new KeyValuePair<string, string>("NoticeVersion", SignInPageAuditTests.NoticeVersionField().Match(form.Value).Groups[1].Value),
+            new KeyValuePair<string, string>("Input.Email", email),
+            new KeyValuePair<string, string>("Input.Password", password),
+        ]));
+    }
+
     /// <summary>Opens the sign-in page at <paramref name="page"/> and submits its "Explore the live demo" form as rendered.</summary>
     private static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
         => await SubmitDemoFormAsync(client, await client.Http.GetStringAsync(page), page);
@@ -223,6 +262,9 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
 
     [GeneratedRegex("<form[^>]*action=\"(?<action>[^\"]*handler=Demo[^\"]*)\"[^>]*>(?<body>.*?)</form>", RegexOptions.Singleline)]
     internal static partial Regex DemoForm();
+
+    [GeneratedRegex("<form(?:[^>]*?\\saction=\"(?<action>[^\"]*)\")?[^>]*>.*?</form>", RegexOptions.Singleline)]
+    private static partial Regex Forms();
 
     [GeneratedRegex("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"")]
     private static partial Regex Antiforgery();
@@ -257,6 +299,8 @@ public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestH
         var form = DemoLandingTests.DemoForm().Match(html);
         Assert.True(form.Success, $"{page} rendered no demo form.");
         Assert.Contains("Try the demo", form.Groups["body"].Value);
+        // Without the notice it shows, the server refuses the button (roadmap 1.5 PR 4).
+        Assert.Matches(SignInPageAuditTests.NoticeVersionField(), form.Groups["body"].Value);
         var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
         Assert.Equal("/Account/Login", action.AbsolutePath);
         var query = System.Web.HttpUtility.ParseQueryString(action.Query);

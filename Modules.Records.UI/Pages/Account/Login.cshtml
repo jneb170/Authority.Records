@@ -136,7 +136,8 @@
                     LogonNotice();
                 }
 
-                <form method="post" class="ar-auth-form">
+                @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
+                <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
                     <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
 
                     <div class="mb-3">

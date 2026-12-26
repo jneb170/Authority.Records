@@ -78,8 +78,8 @@ public class LoginModel : PageModel
     public LogonNotice Notice { get; private set; } = default!;
 
     /// <summary>
-    /// The <c>returnUrl</c> the page was asked with, if any: the page a signed-out visitor followed a link to. The
-    /// password form posts to the page's own address and so keeps it; the demo forms carry it in their action.
+    /// The <c>returnUrl</c> the page was asked with, if any: the page a signed-out visitor followed a link to. Every
+    /// form carries it in its action.
     /// </summary>
     public string? ReturnUrl { get; set; }
 
