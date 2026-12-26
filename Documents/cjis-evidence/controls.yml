@@ -1469,8 +1469,9 @@ controls:
     stops_at: >-
       An outside system's key ends after at most 365 days, whatever the agency sets, and the Interfaces pages say so
       from a month before a live one does. The secret that a connection signs what it sends with ends in the same way.
-      A sign-in asks for a new password after at most 365 days, and as soon as the one used is on the banned list. The
-      secret of a person's authenticator app does not end by itself.
+      A sign-in asks for a new password after at most 365 days, counted from the first sign-in that kept a date for a
+      password older than that, and as soon as the one used is on the banned list. The secret of a person's authenticator
+      app does not end by itself.
     closed_by: [unplanned]
     evidence:
       - test: PasswordRecheckTests.A_password_older_than_the_agency_allows_must_be_changed_and_one_a_second_younger_need_not

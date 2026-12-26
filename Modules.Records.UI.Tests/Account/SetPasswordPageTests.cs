@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+using Modules.Records.UI.Pages.Account;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Identity;
 
@@ -130,6 +135,63 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         var account = await AccountAsync(officer);
         Assert.Null(account.PasswordChangeRequired);
         Assert.InRange(account.PasswordChangedUtc!.Value, DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task The_page_says_the_agencys_own_longest_age()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var password = await PutPasswordAsync(officer, PasswordChangeReasons.Expired);
+        using var client = host.NewClient();
+        await SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", officer.Email), ("Input.Password", password));
+        var session = Assert.Single(await host.SessionsOfAsync(officer.UserId));
+
+        using var scope = host.Services.CreateScope();
+        var principal = await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>()
+            .CreateUserPrincipalAsync((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(officer.UserId.ToString()))!);
+        principal.Identities.First().AddClaim(new Claim(AuditClaims.SessionId, session.Id));
+        var page = ActivatorUtilities.CreateInstance<SetPasswordModel>(scope.ServiceProvider, new NinetyDays());
+        page.PageContext = new PageContext { HttpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider, User = principal } };
+
+        await page.OnGetAsync();
+
+        Assert.Equal((PasswordChangeReasons.Expired, 90), (page.Reason, page.MaxAgeDays));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_code_that_comes_after_the_account_was_reset_is_refused_and_recorded_of_the_account(bool api)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        var code = await host.NextCodeAsync(officer);
+        // The page as it was open before the reset: loaded again it leads back to the password.
+        var form = await SignInPageAuditTests.FormAsync(client, "/account/login-mfa", ("Input.Code", code));
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.UpdateSecurityStampAsync((await users.FindByIdAsync(officer.UserId.ToString()))!)).Succeeded);
+        }
+
+        if (api)
+        {
+            await client.RefreshAntiforgeryTokenAsync();
+            Assert.Equal("Sign in again", (await Problem.ReadAsync(
+                await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code }), HttpStatusCode.Unauthorized)).GetProperty("title").GetString());
+        }
+        else
+        {
+            var refused = await client.Http.PostAsync("/account/login-mfa", form);
+            Assert.StartsWith("/account/login?", refused.Headers.Location?.OriginalString, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+        var row = (await host.AuditRowsForAsync(officer.UserId)).Last(r => r.Category == AuditCategories.Authentication);
+        Assert.Equal((AuthenticationActions.SecondFactorFailed, AuditOutcomes.Denied,
+                "Sign-in refused: the account's password, sign-in or access changed after the password step, which has to be done again."),
+            (row.ActionType, row.Outcome, row.Message));
     }
 
     [Fact]
@@ -279,4 +341,13 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];
+
+    /// <summary>An agency whose passwords last ninety days.</summary>
+    private sealed class NinetyDays : IAccountRules
+    {
+        public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ConfigurationKeys.DefaultPasswordMinimumLength);
+
+        public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(90);
+    }
 }

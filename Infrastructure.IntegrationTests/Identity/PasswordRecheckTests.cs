@@ -38,6 +38,8 @@ public sealed class PasswordRecheckTests : IDisposable
     /// <summary>On the list whatever its version (<see cref="BannedPasswordList.PublishedHere"/>), so no rule lets it be set.</summary>
     private const string Listed = "Change-Me-1!";
     private const string DemoEmail = "demo@example.test";
+    private const string FirstStepOutdated =
+        "Sign-in refused: the account's password, sign-in or access changed after the password step, which has to be done again.";
     private static readonly DateTimeOffset Start = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
 
     private readonly SqliteConnection _connection;
@@ -152,6 +154,9 @@ public sealed class PasswordRecheckTests : IDisposable
         Assert.Same(SignInResult.Failed, await CodeAsync(code));
         Assert.Null(Session());
         Assert.Null(await WithRequestAsync(s => s.GetTwoFactorAuthenticationUserAsync()));
+        // Of the account, not of nobody: somebody tried its old password.
+        Assert.Equal((AuthenticationActions.SecondFactorFailed, Guid.Parse(user.Id), FirstStepOutdated),
+            (_audit.Entries[^1].ActionType, _audit.Entries[^1].UserId, _audit.Entries[^1].Message));
 
         Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
         Assert.True((await CodeAsync(code)).Succeeded);
@@ -211,6 +216,31 @@ public sealed class PasswordRecheckTests : IDisposable
 
         Assert.Equal(PasswordChangeReasons.Listed, (await host.FindAsync(user.Id)).PasswordChangeRequired);
         Assert.Equal([new Uri(PwnedPasswordsRangeCheck.Endpoint, hash[..5])], host._api.Asked);
+    }
+
+    [Fact]
+    public async Task A_new_password_is_looked_up_though_the_one_before_it_was_a_day_ago()
+    {
+        using var host = new PasswordRecheckTests(demo: false, SignInSecurityOptions.PwnedPasswordsRangeCheckName);
+        host._api.Body = $"{new string('A', 35)}:7";
+        var user = await host.CreateUserAsync(Officer, Password);
+        await host.PasswordSignInAsync(Officer, Password);
+        Assert.Equal(BannedPasswordList.Instance.Version + PasswordRecheck.WithRangeCheck, (await host.FindAsync(user.Id)).PasswordListVersion);
+
+        // Set while the range API could not be reached, so nobody has asked about this one.
+        host._clock.Now += TimeSpan.FromDays(1);
+        host._api.Body = null;
+        using (var scope = host.CreateRequestScope(host.Session()))
+        {
+            Assert.Equal(OwnPasswordChangeOutcome.Changed,
+                (await scope.ServiceProvider.GetRequiredService<OwnPasswordChange>().ChangeAsync(host.Session()!, Password, NewPassword)).Outcome);
+        }
+        var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(NewPassword)));
+        host._api.Body = $"{hash[5..]}:42";
+        host._clock.Now += TimeSpan.FromDays(1);
+        await host.PasswordSignInAsync(Officer, NewPassword);
+
+        Assert.Equal(PasswordChangeReasons.Listed, (await host.FindAsync(user.Id)).PasswordChangeRequired);
     }
 
     // ---- The age ----
@@ -332,6 +362,24 @@ public sealed class PasswordRecheckTests : IDisposable
         await PasswordSignInAsync(Officer, Listed);
         Assert.True((await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(recovery[0]))).Succeeded);
         Assert.Equal(PasswordChangeReasons.Listed, PasswordChangeReasons.Of(Session()));
+    }
+
+    [Fact]
+    public async Task A_sign_in_whose_agencys_longest_age_cannot_be_read_is_refused_and_its_recovery_code_is_given_back()
+    {
+        var user = await CreateUserAsync(Officer, Password);
+        await EnrolAsync(user.Id);
+        var recovery = await RecoveryCodesAsync(user.Id);
+        Assert.True((await PasswordSignInAsync(Officer, Password)).RequiresTwoFactor);
+
+        _ages.Fail = true;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(recovery[0])));
+        Assert.Null(Session());
+        await WithAccountsAsync(async db => Assert.Empty(await db.UserSessions.ToListAsync()));
+
+        _ages.Fail = false;
+        await PasswordSignInAsync(Officer, Password);
+        Assert.True((await WithRequestAsync(s => s.TwoFactorRecoveryCodeSignInAsync(recovery[0]))).Succeeded);
     }
 
     [Fact]
@@ -511,11 +559,16 @@ public sealed class PasswordRecheckTests : IDisposable
     {
         public Dictionary<Guid, int> Days { get; } = [];
 
+        /// <summary>The records database, where the agencies' settings are, does not answer.</summary>
+        public bool Fail { get; set; }
+
         public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(ConfigurationKeys.DefaultPasswordMinimumLength);
 
         public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Days.GetValueOrDefault(agencyId, ConfigurationKeys.DefaultPasswordMaxAgeDays));
+            Fail
+                ? throw new InvalidOperationException("The records database does not answer.")
+                : Task.FromResult(Days.GetValueOrDefault(agencyId, ConfigurationKeys.DefaultPasswordMaxAgeDays));
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider

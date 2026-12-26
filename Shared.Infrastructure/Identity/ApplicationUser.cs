@@ -37,9 +37,9 @@ public sealed class ApplicationUser : IdentityUser
 
     /// <summary>
     /// When a sign-in last found the password not on the banned list (roadmap 1.5, D14; CJIS IA-5(1)(a)(1)), and in
-    /// <see cref="PasswordListVersion"/> which list that was: the next look comes with another list or after
-    /// <see cref="PasswordRecheck.RecheckAfter"/>. Null when none has looked yet. Stored only by <see cref="PasswordRecheck"/>'s
-    /// conditional update, never by a save of the account.
+    /// <see cref="PasswordListVersion"/> which list that was: the next look comes with another list, with another password (a later
+    /// <see cref="PasswordChangedUtc"/>) or after <see cref="PasswordRecheck.RecheckAfter"/>. Null when none has looked yet.
+    /// Stored only by <see cref="PasswordRecheck"/>'s conditional update, never by a save of the account.
     /// </summary>
     public DateTime? PasswordListCheckedUtc { get; private set; }
 

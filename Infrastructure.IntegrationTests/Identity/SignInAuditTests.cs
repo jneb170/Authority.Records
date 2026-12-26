@@ -330,7 +330,7 @@ public sealed class SignInAuditTests : IDisposable
         var row = Assert.Single(_audit.Entries);
         Assert.Equal(AuthenticationActions.SecondFactorFailed, row.ActionType);
         Assert.Null(row.UserId);
-        Assert.Equal("Sign-in refused: the second step came after the first had expired.", row.Message);
+        Assert.Equal("Sign-in refused: the second step came without the first, or after it had expired.", row.Message);
     }
 
     [Fact]

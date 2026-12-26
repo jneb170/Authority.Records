@@ -463,7 +463,7 @@ public sealed class AuditingSignInManager(
         {
             // Before the session, so its cookie carries the reason and confines it from the first request.
             if (CredentialStep.Value is not null && !demo
-                && await rechecks.RequireAsync(user, _listed) is { } reason && NoConfinedSession.Value)
+                && await RequireNewPasswordAsync(user) is { } reason && NoConfinedSession.Value)
             {
                 _newPasswordFirst = reason;
                 return;
@@ -493,6 +493,24 @@ public sealed class AuditingSignInManager(
 
         var claims = additionalClaims.Where(c => c.Type != AuditClaims.SessionId).Append(new Claim(AuditClaims.SessionId, sessionId));
         await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
+    }
+
+    /// <summary>
+    /// Why the account signing in must set a new password first (<see cref="PasswordRecheck.RequireAsync"/>), or null. An answer
+    /// that cannot be had (the agency's setting is in the records database) refuses the sign-in as a session's row that cannot
+    /// be written does, so a recovery code used for it is given back.
+    /// </summary>
+    private async Task<string?> RequireNewPasswordAsync(ApplicationUser user)
+    {
+        try
+        {
+            return await rechecks.RequireAsync(user, _listed);
+        }
+        catch (Exception exception) when (exception is not AuditUnavailableException)
+        {
+            Logger.LogError(exception, "Whether user {UserId} must set a new password could not be decided, so no session was issued.", user.Id);
+            throw new AuditUnavailableException("Your account could not be checked, so you were not signed in. Try again in a moment.");
+        }
     }
 
     /// <summary>
@@ -832,13 +850,28 @@ public sealed class AuditingSignInManager(
         return user is not null && await PasswordRecheck.WasListedAsync(Context, user) is null ? null : user;
     }
 
+    /// <summary>
+    /// Records a code refused because <see cref="GetTwoFactorAuthenticationUserAsync"/> gives nobody: of the account whose password
+    /// step this browser did, when that no longer holds, so its trail shows somebody trying the old password; else of nobody.
+    /// </summary>
+    public async Task RecordNoFirstStepAsync(string step)
+    {
+        if (await base.GetTwoFactorAuthenticationUserAsync() is { } user)
+            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user, FirstStepOutdated);
+        else
+            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
+                "Sign-in refused: the second step came without the first, or after it had expired.");
+    }
+
+    private const string FirstStepOutdated =
+        "Sign-in refused: the account's password, sign-in or access changed after the password step, which has to be done again.";
+
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)
     {
         var user = await GetTwoFactorAuthenticationUserAsync();
         if (user is null)
         {
-            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
-                "Sign-in refused: the second step came after the first had expired.");
+            await RecordNoFirstStepAsync(step);
             return SignInResult.Failed;
         }
 
@@ -846,8 +879,7 @@ public sealed class AuditingSignInManager(
         // Once more, of the account as it is now that it is this sign-in's turn.
         if (await PasswordRecheck.WasListedAsync(Context, user) is not { } listed)
         {
-            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user,
-                "Sign-in refused: the account's password changed after the first step.");
+            await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, step, user, FirstStepOutdated);
             return SignInResult.Failed;
         }
 

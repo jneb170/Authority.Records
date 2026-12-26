@@ -73,8 +73,8 @@ public sealed class PasswordRecheck(
     /// <summary>
     /// Whether <paramref name="password"/>, which has just proved right for <paramref name="user"/>, is on the banned list, or,
     /// where the host turned it on, in the Pwned Passwords range API's. Looked up only when the list is another version than the
-    /// last time, the range API is to be asked and has not answered yet, or the last look was <see cref="RecheckAfter"/> ago;
-    /// false otherwise. A password that is not listed has that recorded, so the next look waits; one that is listed is found
+    /// last time, the range API is to be asked and has not answered yet, the password is newer than the last look (which was of the
+    /// one before it), or that look was <see cref="RecheckAfter"/> ago; false otherwise. A password that is not listed has that recorded, so the next look waits; one that is listed is found
     /// again at each sign-in until it is changed.
     /// </summary>
     public async Task<bool> IsListedAsync(ApplicationUser user, string password)
@@ -82,7 +82,7 @@ public sealed class PasswordRecheck(
         var now = clock.GetUtcNow().UtcDateTime;
         var whole = rangeCheck.Enabled ? bannedList.Version + WithRangeCheck : bannedList.Version;
         var due = !string.Equals(user.PasswordListVersion, whole, StringComparison.Ordinal)
-            || user.PasswordListCheckedUtc is not { } last || now - last >= RecheckAfter;
+            || user.PasswordListCheckedUtc is not { } last || now - last >= RecheckAfter || user.PasswordChangedUtc > last;
         if (!due || await IsExemptAsync(user))
             return false;
 

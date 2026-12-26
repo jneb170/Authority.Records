@@ -285,8 +285,7 @@ public static class AuthApiEndpoints
 
         if (user is null)
         {
-            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn",
-                "Sign-in refused: the second step came without the first, or after it had expired.");
+            await ((AuditingSignInManager)signInManager).RecordNoFirstStepAsync("ApiSignIn");
             return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Sign in again",
                 "Send your email and password first. The second step must follow within a few minutes.");
         }
