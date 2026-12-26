@@ -212,6 +212,11 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         if (!request.AsRecorded)
             titles = await ScreenPseudonyms.TitlesAsync(db, currentUser, titles, cancellationToken);
 
+        // The arrests' own files stay behind (D26): whoever files or discloses is told before they certify that everything goes.
+        var arrestFiles = readsFiles && filings.Count > 0
+            ? await FilingArrestFiles.ReadAsync(db, caseRecord.IncidentId, filings.Select(f => f.ArrestId), cancellationToken)
+            : [];
+
         var nowUtc = DateTime.UtcNow;
         var filingDtos = filings.Select(f =>
         {
@@ -260,6 +265,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                         countsFiles ? d.Files : 0))
                     .ToList(),
                 undisclosed,
+                arrestFiles.Where(a => a.BearOn(f)).Sum(a => a.Count),
                 hiddenArrest)
             {
                 Pseudonym = defendant?.PseudonymShown,

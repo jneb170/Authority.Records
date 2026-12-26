@@ -55,14 +55,15 @@ public sealed record CaseDisclosableSet(
     /// What an officer can truthfully certify of a supplemental disclosure of this set. "Discovered or acquired after" the filing
     /// (the law's words, CCP art. 2A.209) holds only when the agency came by every item since; one it held already goes because it
     /// was changed, or because no disclosure had it: a file from before files were disclosed (roadmap 1.8, D26), or one that was
-    /// removed when the case was filed and restored since.
+    /// removed when the case was filed and restored since. So does what was put on the case late: a photo taken, or work done, before
+    /// the filing.
     /// </summary>
     /// <param name="filing">The filing as the statement names it: "filing 1 of case 26-000123".</param>
     internal string SinceFiling(DateTime? filedAtUtc, string agencyName, string filing)
     {
         var allSince = Narratives.All(n => n.WrittenAtUtc > filedAtUtc)
-            && Activities.All(a => a.Entry.LoggedOnUtc > filedAtUtc)
-            && Files.All(f => f.File.CreatedAt > filedAtUtc);
+            && Activities.All(a => a.Entry.LoggedOnUtc > filedAtUtc && a.Entry.PerformedOnUtc > filedAtUtc)
+            && Files.All(f => f.File.CreatedAt > filedAtUtc && !(f.File.TakenAtUtc <= filedAtUtc));
         return allSince
             ? $"discovered or acquired by {agencyName} after {filing}"
             : $"discovered, acquired or changed by {agencyName} after {filing}, or were not in an earlier disclosure";

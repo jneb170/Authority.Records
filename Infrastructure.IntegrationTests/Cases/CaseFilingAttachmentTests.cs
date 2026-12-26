@@ -273,8 +273,10 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Lab report", 5_000);
         await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
         var acquired = (await Send(new ExportFilingPacketCommand(filingId, 2))).Statement!.Text;
-        Assert.Contains("listed in this supplemental disclosure were discovered or acquired by Agency after filing 1 of case ", acquired);
+        Assert.Contains("sent with this supplemental disclosure were discovered or acquired by Agency after filing 1 of case ", acquired);
         Assert.DoesNotContain("earlier disclosure", acquired);
+        // The packet lists the photo too, which it does not send: the statement is of what it sends.
+        Assert.Equal(["Sent with disclosure 1", "New"], (await Send(new ExportFilingPacketCommand(filingId, 2))).Attachments!.Select(a => a.Status));
 
         // A case filed before files were disclosed: the agency held the photo then, and no disclosure had it.
         await using (var db = CreateDb())
@@ -283,6 +285,12 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         var third = await Send(new ExportFilingPacketCommand(filingId, 3));
         Assert.Equal(["New", "Sent with disclosure 2"], third.Attachments!.Select(a => a.Status));
         Assert.Contains(", or were not in an earlier disclosure, and are being disclosed to the District Attorney.", third.Statement!.Text);
+
+        // Nor of a photo taken before the filing and put on the case after it.
+        var late = await _uploads.BufferAsync(TestUploads.Jpeg(6_000));
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, s.CaseId, late, Photo, "Side gate", null, DateTime.UtcNow.AddDays(-2)));
+        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
+        Assert.Contains("were discovered, acquired or changed by ", (await Send(new ExportFilingPacketCommand(filingId, 4))).Statement!.Text);
     }
 
     [Fact]
@@ -560,6 +568,38 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         Assert.Equal(["CASE-A1"], zip.Packet.Attachments!.Select(a => a.Reference));
         Assert.DoesNotContain("Booking sheet", zip.Packet.Serialize());
         Assert.Contains("Arrest AR-26-CFA1 has 1 file of its own, which is not in this packet. Ask the agency for it.", zip.Packet.Notices);
+        // The officer does not certify what the cover denies.
+        Assert.EndsWith(" have been disclosed to the District Attorney with this filing, except 1 file of arrest AR-26-CFA1, which is not in this packet.",
+            zip.Packet.Statement!.Text);
+    }
+
+    [Fact]
+    public async Task A_filing_that_names_no_arrest_speaks_of_the_files_on_its_defendants_arrests_and_of_nobody_elses()
+    {
+        var s = await CaseAsync();
+        var other = await CreateNameAsync("Bystander", "Lee", new DateTime(1991, 3, 4));
+        await using var db = CreateDb();
+        var recordNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new CreateArrestCommand(s.SuspectId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], "AR-26-CFA2"));
+        await Send(new CreateArrestCommand(other, DateTime.UtcNow.Date.AddDays(-2).AddHours(11), [recordNumber], "AR-26-CFA3"));
+        var second = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA2").Select(a => a.Id).SingleAsync();
+        var somebodyElses = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA3").Select(a => a.Id).SingleAsync();
+        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
+        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
+        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Waiver", 6_000);
+        await AddAsync(AttachmentOwnerTypes.Arrest, somebodyElses, "Mug sheet", 7_000);
+
+        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
+        Assert.Equal(3, Assert.Single((await FilingsAsync(s)).Filings).ArrestFileCount);
+        ActWith(Without(Permissions.RecordsRead));
+        Assert.Equal(0, Assert.Single((await FilingsAsync(s)).Filings).ArrestFileCount);
+        ActWith(Holder);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.Contains("Arrest AR-26-CFA2 has 2 files of its own, which are not in this packet. Ask the agency for them.", packet.Notices);
+        Assert.EndsWith(", except 1 file of arrest AR-26-CFA1 and 2 files of arrest AR-26-CFA2, which are not in this packet.", packet.Statement!.Text);
+        Assert.DoesNotContain("AR-26-CFA3", packet.Serialize());
     }
 
     [Fact]

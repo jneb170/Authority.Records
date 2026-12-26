@@ -459,6 +459,7 @@ describe('the case page', () => {
       checklist: [],
       disclosures: [],
       undisclosed: [],
+      arrestFileCount: 0,
     } as unknown as CaseFilings['filings'][number];
     const filed = {
       ...draft,

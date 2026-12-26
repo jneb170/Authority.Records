@@ -60,10 +60,12 @@ export type FilingFormKind = 'start' | 'edit' | 'refile' | 'file' | 'disclose' |
 /**
  * The certification each filing and disclosure carries. It cites no statute: which law requires the statement, and
  * which defines the disclosure duty, depend on the agency's state, and the screen does not know them yet (API gap 2).
- * The packet the server prints carries the statement with the state's citations.
+ * The packet the server prints carries the statement with the state's citations, and the same exception for the files on an
+ * arrest, which do not go with it.
  */
-export const certificationText =
-  "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor.";
+export const certificationText = (arrestFileCount: number) =>
+  "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor" +
+  (arrestFileCount > 0 ? `, except ${filesText(arrestFileCount)} on the arrest.` : '.');
 
 /** The offense's date in the agency's calendar, for the charges in effect then (as the classic form converts it). */
 export function offenseDate(detail: CaseDetail, zone: string): string | undefined {
@@ -639,7 +641,7 @@ function ActFormBody({
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
   const lead = {
     file: `Sends the packet: the cover sheet, the charges, the people on the report, ${data.disclosableCount} ${data.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
-    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything not yet disclosed goes; nothing is held back.`,
+    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything on the case and its report not yet disclosed goes; nothing there is held back.`,
     decide: 'What the prosecutor decided. A return can become a task for the investigator.',
     caseNumber: "The prosecutor's own case or cause number for this filing. Leave it empty to clear it.",
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
@@ -684,6 +686,16 @@ function ActFormBody({
         >
           {data.withheldFileCount === 1 ? 'It goes' : 'They go'} to the prosecutor like the rest, and your copy of the
           packet leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
+        </StatusMessage>
+      )}
+      {(kind === 'file' || kind === 'disclose') && filing.arrestFileCount > 0 && (
+        <StatusMessage
+          kind="warning"
+          title={`${filesText(filing.arrestFileCount)} on the arrest ${filing.arrestFileCount === 1 ? 'does' : 'do'} not go with the packet`}
+        >
+          A packet holds the files of the case and its report. Its cover tells the prosecutor to ask for{' '}
+          {filing.arrestFileCount === 1 ? 'this one' : 'these'}, or you can send {filing.arrestFileCount === 1 ? 'it' : 'them'}{' '}
+          yourself.
         </StatusMessage>
       )}
       <Form id={`${formId}-form`} label={title} onSubmit={(e) => void submit(e)} className={styles.stepForm}>
@@ -760,7 +772,9 @@ function ActFormBody({
             )}
           </>
         )}
-        {(kind === 'file' || kind === 'disclose') && <Certification formId={formId} control={control} />}
+        {(kind === 'file' || kind === 'disclose') && (
+          <Certification formId={formId} control={control} arrestFileCount={filing.arrestFileCount} />
+        )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
           <Button id={`${formId}-submit`} type="submit" variant="primary" isPending={sending} isDisabled={blocked}>
@@ -858,7 +872,15 @@ function Choice<T extends Record<string, unknown>>({
   );
 }
 
-function Certification({ formId, control }: { formId: string; control: Control<ActValues> }) {
+function Certification({
+  formId,
+  control,
+  arrestFileCount,
+}: {
+  formId: string;
+  control: Control<ActValues>;
+  arrestFileCount: number;
+}) {
   const { field, fieldState } = useController({ name: 'certified', control });
   return (
     <div className={styles.certification}>
@@ -868,7 +890,7 @@ function Certification({ formId, control }: { formId: string; control: Control<A
         onChange={field.onChange}
         isRequired
         error={fieldState.error?.message}
-        label={certificationText}
+        label={certificationText(arrestFileCount)}
       />
     </div>
   );

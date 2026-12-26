@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 
 /// <summary>
 /// Sends the prosecutor what the RMS holds on the case that they have not received in its present
-/// form: supplements and log entries written since, and items changed or struck since they were
+/// form: supplements and log entries written and files added since, and items changed or struck since they were
 /// sent. All of it goes: the duty to disclose covers everything, so there is no picking. The packet
 /// is stored as sent, with a new certification. For a filing the prosecutor has (filed or accepted);
 /// for the case's primary investigator, or a supervisor or admin. Returns the disclosure number.

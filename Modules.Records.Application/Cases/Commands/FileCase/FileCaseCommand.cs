@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.FileCase;
 
 /// <summary>
 /// Sends a draft filing to the prosecutor. Everything the RMS holds on the case goes with it (the
-/// narratives on the incident and every activity-log entry, struck ones included), the packet is
+/// narratives on the incident, every activity-log entry, struck ones included, and the files on the case and its incident), the packet is
 /// built and stored exactly as sent, and the case moves to "Pending: prosecution".
 /// <paramref name="Certified"/> is the filing officer's statement that everything required to be
 /// disclosed has been given to the prosecutor (Texas CCP art. 2A.209). For the case's primary

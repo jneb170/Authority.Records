@@ -238,11 +238,9 @@ public static class FilingPacketBuilder
         if (unanswered.Count > 0)
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
 
-        // The arrest's own files are not sent (roadmap 1.8, D26: the case's and its incident's), and the prosecutor is told there are some.
-        var arrestFiles = arrest is null ? 0
-            : await db.Attachments.CountAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrest.Id, cancellationToken);
-        if (arrestFiles > 0)
-            notices.Add($"Arrest {arrest!.ArrestNum} has {(arrestFiles == 1 ? "1 file of its own, which is" : $"{arrestFiles} files of its own, which are")} not in this packet. Ask the agency for {(arrestFiles == 1 ? "it" : "them")}.");
+        // An arrest's own files are not sent (roadmap 1.8, D26: the case's and its incident's), and the prosecutor is told there are some.
+        var arrestFiles = (await FilingArrestFiles.ReadAsync(db, incident.Id, [filing.ArrestId], cancellationToken)).Where(a => a.BearOn(filing)).ToList();
+        notices.AddRange(arrestFiles.Select(a => a.Notice()));
 
         var charges = filing.FiledCharges
             .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts,
@@ -300,8 +298,8 @@ public static class FilingPacketBuilder
         {
             var officer = UserName(disclosure.CertifiedByUserId);
             var text = disclosure.IsSupplemental
-                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information listed in this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
-                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing.";
+                ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{FilingArrestFiles.Except(arrestFiles)}.";
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 

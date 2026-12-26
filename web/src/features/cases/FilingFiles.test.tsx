@@ -20,17 +20,18 @@ const filing = {
   checklist: [],
   disclosures: [],
   undisclosed: [{ itemType: 'Attachment', itemId: 'a1', label: 'File INC-A1: Front door' }],
+  arrestFileCount: 0,
 } as unknown as CaseFiling;
 
-const mount = (kind: FilingFormKind, data: Partial<CaseFilings>) =>
+const mount = (kind: FilingFormKind, data: Partial<CaseFilings>, over: Partial<CaseFiling> = {}) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FilingForm
         kind={kind}
         caseId="c1"
         detail={caseDetail()}
-        data={filings({ filings: [filing], ...data })}
-        filing={filing}
+        data={filings({ filings: [{ ...filing, ...over }], ...data })}
+        filing={{ ...filing, ...over }}
         ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
         onCancel={() => undefined}
         onDone={() => undefined}
@@ -56,6 +57,26 @@ describe('the files of a filing', () => {
       );
     },
   );
+
+  it.each(['file', 'disclose'] as const)(
+    'on the arrest do not go, and the %s form says so before the officer certifies that everything does',
+    (kind) => {
+      mount(kind, {}, { arrestFileCount: 2 });
+      const said = screen.getByText('2 files on the arrest do not go with the packet').closest('[role=status]');
+      expect(said).toHaveTextContent(
+        'Its cover tells the prosecutor to ask for these, or you can send them yourself.',
+      );
+      expect(
+        screen.getByRole('checkbox', { name: /is being given to the prosecutor, except 2 files on the arrest\./ }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('on no arrest leave the certification whole', () => {
+    mount('file', {});
+    expect(screen.getByRole('checkbox', { name: /is being given to the prosecutor\./ })).toBeInTheDocument();
+    expect(screen.queryByText(/on the arrest/)).not.toBeInTheDocument();
+  });
 
   it('are not spoken of where nothing is sent', () => {
     mount('caseNumber', { withheldFileCount: 2 });

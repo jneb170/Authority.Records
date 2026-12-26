@@ -6179,6 +6179,10 @@
             },
             "type": "array"
           },
+          "arrestFileCount": {
+            "format": "int32",
+            "type": "integer"
+          },
           "arrestId": {
             "format": "uuid",
             "type": [
@@ -6416,7 +6420,8 @@
           "acceptedCharges",
           "checklist",
           "disclosures",
-          "undisclosed"
+          "undisclosed",
+          "arrestFileCount"
         ],
         "type": "object"
       },

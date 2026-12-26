@@ -40,7 +40,7 @@ public sealed record CaseFilingDetails(
     IReadOnlyList<CaseFilingChargeDetails> Charges);
 
 /// <summary>
-/// One item sent to the prosecutor: a narrative or an activity-log entry, with a fingerprint of
+/// One item sent to the prosecutor: a narrative, an activity-log entry or a file, with a fingerprint of
 /// its content when it was sent, so a later edit or strike shows it as changed since disclosure.
 /// </summary>
 public sealed record CaseDisclosedItemRef(string ItemType, Guid ItemId, string Fingerprint);

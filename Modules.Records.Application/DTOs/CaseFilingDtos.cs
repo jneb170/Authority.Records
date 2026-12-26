@@ -73,6 +73,10 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// <param name="IsInCustodyOverdue">Those days are past the agency's in-custody filing deadline.</param>
 /// <param name="RefiledByNumber">A later filing refiles this returned one.</param>
 /// <param name="Undisclosed">For a filing the prosecutor has: what they have not received in its present form.</param>
+/// <param name="ArrestFileCount">
+/// The files on the arrest it names, and on the defendant's other arrests on the report, which do not go with it (roadmap 1.8, D26):
+/// its packet says so. Those of an arrest the reader may not see are not counted.
+/// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are
 /// left out, and the reader cannot change, discard, refile, file or disclose it.
@@ -111,6 +115,7 @@ public sealed record CaseFilingDto(
     IReadOnlyList<CaseFilingChecklistDto> Checklist,
     IReadOnlyList<CaseFilingDisclosureDto> Disclosures,
     IReadOnlyList<UndisclosedItemDto> Undisclosed,
+    int ArrestFileCount,
     bool NamesHiddenArrest = false)
 {
     /// <summary>The defendant's pseudonym on the case's incident, when they are a victim who has one (roadmap 1.27).</summary>
