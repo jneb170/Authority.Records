@@ -346,11 +346,12 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      Five wrong passwords or codes lock the account until an administrator releases it. Wrong recovery codes are not
-      counted, and a host setting can loosen the limit.
-    closed_by: [1.5 PR 5, 1.5 PR 7a]
+      Five wrong passwords, authenticator codes or recovery codes lock the account until an administrator releases it. A
+      host setting can loosen the limit.
+    closed_by: [1.5 PR 7a]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
+      - test: SecondFactorHardeningTests.Five_wrong_recovery_codes_lock_the_account_and_then_the_right_one_is_refused_and_kept
 
   - id: "AC-8"
     title: System use notification before sign-in
@@ -1302,9 +1303,11 @@ controls:
     title: Sign-in resists replay
     cloud: both
     hands: [application]
-    status: not-met
-    stops_at: An authenticator code works again until its time passes, about two minutes.
-    closed_by: [1.5 PR 5]
+    status: met
+    evidence:
+      - test: SecondFactorHardeningTests.A_code_signs_in_once
+      - test: PostgresSecondFactorTests.Of_ten_requests_with_one_authenticator_code_at_once_one_is_accepted
+      - test: PostgresSecondFactorTests.Of_ten_requests_with_one_recovery_code_at_once_one_redeems_it
 
   - id: "IA-2(12)"
     title: PIV credentials are accepted
@@ -1375,13 +1378,10 @@ controls:
     title: Feedback is obscured while signing in
     cloud: both
     hands: [application]
-    status: partly
-    stops_at: >-
-      Passwords are masked. The authenticator code and the recovery code are shown as they are typed, which gives
-      nothing away once a code works a single time. An authenticator code still works again for about two minutes.
-    closed_by: [1.5 PR 5]
+    status: met
     evidence:
       - code: Modules.Records.UI/Pages/Account/Login.cshtml#type="password"
+      - test: SecondFactorHardeningTests.A_code_signs_in_once
 
   - id: "IA-7"
     title: Authentication to a cryptographic module
@@ -1427,7 +1427,7 @@ controls:
       jurisdiction's administrator the Super user types it, and it is changed at first use too.) An outside system's key
       is shown once, kept as a hash, and revoked at once. Authenticator keys and recovery codes of people are stored in
       clear in the accounts database, and checking who the person is before a reset is the agency's procedure.
-    closed_by: [1.5 PR 5, classic B13, O15]
+    closed_by: [1.5 PR 5b, classic B13, O15]
     evidence:
       - test: UserAdministrationApiTests.A_new_account_gets_a_temporary_password_shown_once_never_in_a_later_read_the_list_or_the_audit_trail
       - test: UserAdministrationApiTests.No_route_takes_a_password_an_administrator_chose
@@ -1474,10 +1474,11 @@ controls:
     hands: [application, hosting]
     status: partly
     stops_at: >-
-      Sign-in uses a password and an authenticator app. A code can be replayed for about two minutes, and the last hop
-      inside the host is plain HTTP.
-    closed_by: [1.5 PR 5, 1.6 PR 4c]
+      Sign-in uses a password and an authenticator app, whose codes work once. The last hop inside the host is plain
+      HTTP.
+    closed_by: [1.6 PR 4c]
     evidence:
+      - test: SecondFactorHardeningTests.A_code_signs_in_once
       - test: SignInHardeningTests.EnrolledUser_NeedsAuthenticatorCode_AndTheSessionIsMarkedMultiFactor
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected
 
@@ -1514,11 +1515,12 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      Guessing a password or a code is limited, and an administrator's reset revokes an authenticator at once. Wrong
-      recovery codes are not counted. Instructing users and reporting a lost phone are the agency's procedure.
-    closed_by: [1.5 PR 5, O15]
+      Guessing a password, a code or a recovery code is limited, and an administrator's reset revokes an authenticator
+      at once. Instructing users and reporting a lost phone are the agency's procedure.
+    closed_by: [O15]
     evidence:
       - test: SignInHardeningTests.FiveWrongAuthenticatorCodes_LockTheAccount
+      - test: SecondFactorHardeningTests.Five_wrong_recovery_codes_lock_the_account_and_then_the_right_one_is_refused_and_kept
       - test: UserAdministrationApiTests.An_authenticator_reset_turns_off_the_app_replaces_its_key_and_ends_the_users_sessions
     verify: >-
       Item (5) is garbled in the extraction: the 112-bit figure is printed, the publication it refers to is not (the
@@ -1656,11 +1658,12 @@ controls:
     cloud: both
     hands: [application]
     status: partly
-    stops_at: A host setting can raise the limit, and wrong recovery codes are not counted.
-    closed_by: [1.5 PR 5, 1.5 PR 7a]
+    stops_at: A host setting can raise the limit.
+    closed_by: [1.5 PR 7a]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
       - test: ForcedPasswordChangeTests.Five_wrong_current_passwords_lock_the_account_and_end_the_session
+      - test: SecondFactorHardeningTests.Five_wrong_recovery_codes_lock_the_account_and_then_the_right_one_is_refused_and_kept
 
   - id: "IA-5(1)(a)(15)"
     title: A password is changed when there is evidence it was compromised
@@ -1710,10 +1713,12 @@ controls:
     cloud: both
     hands: [application]
     status: partly
-    stops_at: A recovery code works once. The codes are stored in clear and wrong ones are not counted.
-    closed_by: [1.5 PR 5]
+    stops_at: >-
+      A recovery code works once and wrong ones count toward the lockout. The codes are stored in clear.
+    closed_by: [1.5 PR 5b]
     evidence:
       - test: SignInHardeningTests.RecoveryCode_SignsIn_Once
+      - test: SecondFactorHardeningTests.Five_wrong_recovery_codes_lock_the_account_and_then_the_right_one_is_refused_and_kept
 
   - id: "IA-5(1)(c)"
     title: Out-of-band authenticators
@@ -1728,10 +1733,11 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      Codes have six digits and change every 30 seconds, and wrong ones are counted. A code can be used again within
-      its window, and the keys are stored in clear.
-    closed_by: [1.5 PR 5]
+      Codes have six digits and change every 30 seconds, each is accepted once, and wrong ones are counted. The keys are
+      stored in clear.
+    closed_by: [1.5 PR 5b]
     evidence:
+      - test: SecondFactorHardeningTests.A_code_signs_in_once
       - test: SignInHardeningTests.FiveWrongAuthenticatorCodes_LockTheAccount
 
   - id: "IA-5(1)(e)"

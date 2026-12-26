@@ -13,6 +13,10 @@ Extends `IdentityUser` with `JurisdictionId` (Guid) and `AgencyId` (Guid) — th
 
 Overrides `UserClaimsPrincipalFactory<ApplicationUser>` to add `jurisdiction` and `agency` claims to the identity cookie when a user signs in.
 
+### `RecordsAuthenticatorTokenProvider`
+
+Checks every authenticator code in place of Identity's own provider (roadmap 1.5 PR 5a; CJIS IA-2(8)): the current 30-second step or one either side, and only a step later than the last one the account used (`ApplicationUser.LastAuthenticatorStep`), decided by one conditional update. A code it accepts is used up, so a code is checked once per try. Detail: "PR 5a" under "As built" in `Documents/specs/1.5-session-and-password-hardening.md`.
+
 ### `HttpTenantProvider`
 
 Implements `ITenantProvider` by reading the `jurisdiction` and `NameIdentifier` claims from `IHttpContextAccessor.HttpContext.User`, and the agency the request works in from the request itself (`ActiveAgencyFeature`, below), never the `agency` claim, which since classic B0 is the home agency only. A request with no agency (anonymous, Super, background work) makes `GetAgencyId` throw. Also supports `SetJurisdictionId` for use by the `OutboxProcessor` when processing background messages (no HTTP context available).
