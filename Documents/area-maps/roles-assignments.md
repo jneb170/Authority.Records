@@ -107,7 +107,7 @@ Under `Modules.Records.UI/`:
 | `Services/UserManagementService.cs` | 108-857 | `GetCallerAgencyIdsAsync` (108), `GetCallerReachAsync` (129), `EnterAsSuperAsync` (146), `LastAdministratorRefusalAsync` (167), `RoleGrantRefusalAsync` (201), `WithdrawFromAgenciesAsync` (264), `AccountTakeoverRefusalAsync` (279), `CreateAsync`, `UpdateAsync`, `ResetMfaAsync`, `DeleteAsync` | **The user-admin path for the account** (`IUserManagementService.cs`): the agencies within reach (Q1), an agency added (D37), takeover, Super-only users; roles only for a Super user (an agency administrator's go through the role writer, refused here), never a demo account's while the demo runs (1.3 PR 7b-2). |
 | `Services/UserAccountAdministration.cs` | 17-110 | `UpdateAsync` (60), `IsProtectedDemoAccountAsync` (89) | The port `IUserAccountAdministration` over the service, for the requests under `Modules.Records.Application/Users/` (classic B1a). |
 | `Api/SeparationApiEndpoints.cs` | 16-86 | `MapSeparationApi` (18) | `/api/v1/separation-rules` and `/api/v1/permission-conflicts` (1.3 PR 7c). |
-| `Api/AuthApiEndpoints.cs` | 357-440 | `SwitchAgencyAsync` (357), `DescribeAsync` (389), `Describe` (407) | `GET /api/v1/auth/me`: the roles held in the active agency (`roles` keys, `roleNames`) and the permissions there; `PUT /api/v1/auth/active-agency` (classic B0). |
+| `Api/AuthApiEndpoints.cs` | 379-462 | `SwitchAgencyAsync` (379), `DescribeAsync` (411), `Describe` (429) | `GET /api/v1/auth/me`: the roles held in the active agency (`roles` keys, `roleNames`) and the permissions there; `PUT /api/v1/auth/active-agency` (classic B0). |
 | `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | The caller on pages; page policies. |
 
 ## Entry points

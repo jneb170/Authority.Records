@@ -420,6 +420,20 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   sending only the first five hex characters of its SHA-1. Off by default: an agency turns it
   on once its CJIS Systems Agency allows the call. If the API cannot be reached, the bundled
   list alone decides and a warning is logged.
+- **The notice before sign-in:** every sign-in page shows the four statements CJIS AC-8 requires; no setting changes or
+  removes them. If your CJIS Systems Agency asks for wording of its own, put it in
+  `Authentication__LogonNotice__Text` (one line of plain text in single quotes, up to 2,000 characters); it follows the
+  four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
+  selecting the sign-in button acknowledges the notice, and the page says so. Nobody is signed out by a change of either.
+  The log at start names a setting that needs correcting.
+- **Keep each wording.** The audit log's row of a sign-in names the version of the notice the user acknowledged, not its
+  words. The version is the first 16 digits of the text's SHA-256, so it can always be worked out again from a kept copy.
+  After setting or changing the wording, or turning the demo on or off, save what is shown and its version:
+
+  ```bash
+  curl -s https://your.domain/api/v1/auth/options | jq -j .notice > notice-$(date +%F).txt
+  sha256sum notice-$(date +%F).txt | cut -c1-16    # the version, as noticeVersion in the audit log
+  ```
 - **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
   and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
