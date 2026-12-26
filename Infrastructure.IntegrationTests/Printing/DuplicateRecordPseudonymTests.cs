@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -16,14 +17,17 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.Involvements.Queries.GetReportVehicles;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Queries.GetNameLastReport;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
@@ -31,6 +35,7 @@ using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -61,11 +66,16 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
     /// An incident with the victim Alma Pseudovictim, whose pseudonym is "A.B.", and a suspect; and a second record of the victim in the
     /// name index, that nothing ties to the incident yet.
     /// </summary>
-    private async Task<Report> ReportAsync()
+    private async Task<Report> ReportAsync(string? victimsMiddle = null, string? duplicatesMiddle = null)
     {
         var incident = await CreateIncidentAsync(number: NextIncidentNumber("26-DUP"));
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Born);
         var duplicate = await CreateNameAsync("Pseudovictim", "Alma", Born);
+        await using (var names = CreateDb())
+        {
+            await names.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, victimsMiddle));
+            await names.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, duplicatesMiddle));
+        }
         var suspect = await CreateNameAsync("Suspectson", "Dale", new DateTime(1985, 1, 1));
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
@@ -235,6 +245,71 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
         ActWith(NonHolder);
         var vehicle = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
         Assert.Equal((true, "A.B.", true, (Guid?)null), (vehicle.DriverWithheld, vehicle.DriverPseudonym, vehicle.VehicleWithheld, vehicle.VehicleId));
+    }
+
+    /// <summary>
+    /// A middle name that one of the two records does not give, or gives as an initial, does not tell them apart; another middle name does. Every part of the
+    /// report answers alike, on screen and on paper: those that keep a copy of the person, those that do not, and the vehicle beside them.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "Jane", true)]
+    [InlineData("Jane", null, true)]
+    [InlineData("J.", "Jane", true)]
+    [InlineData("Jane", "J", true)]
+    [InlineData("Jane Marie", "Jane", true)]
+    [InlineData("Rose", "Jane", false)]
+    [InlineData("R", "Jane", false)]
+    public async Task A_middle_name_that_only_one_record_gives_does_not_tell_them_apart(string? victims, string? duplicates, bool isVictim)
+    {
+        var report = await ReportAsync(victims, duplicates);
+        await OwnsAsync(report, report.Duplicate);
+        await VehicleAsync(report, report.Duplicate, null);
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, report.Duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        ActWith(NonHolder);
+        Assert.Equal((isVictim, isVictim ? null : report.Duplicate), await OwnerAsync(report));
+        Assert.Equal(isVictim, Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles).DriverWithheld);
+        Assert.Equal(isVictim, (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).People.Single(p => p.InvolvementId == entry).NameWithheld);
+        Assert.Equal(isVictim ? (0, 3) : (3, 0), await PointingAsync(report.Duplicate));
+        var paper = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(report.IncidentId))));
+        Assert.Contains("A.B. (pseudonym)", paper);
+        Assert.Equal(!isVictim, paper.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Nor does it where the record gives no date of birth, while one that shows somebody else still does.</summary>
+    [Fact]
+    public async Task A_record_with_another_middle_name_or_date_of_birth_is_somebody_else()
+    {
+        var report = await ReportAsync(victimsMiddle: null, duplicatesMiddle: "Jane");
+        await OwnsAsync(report, report.Duplicate);
+        await CorrectAsync(report.Duplicate, born: null);
+        ActWith(NonHolder);
+        Assert.Equal((true, null), await OwnerAsync(report));
+
+        await CorrectAsync(report.Duplicate, born: new DateTime(1991, 2, 3));
+        Assert.Equal((false, report.Duplicate), await OwnerAsync(report));
+    }
+
+    /// <summary>The state report's link to them keeps the record a person; the refusal does not name the report, which would say who "A.B." is.</summary>
+    [Fact]
+    public async Task Making_the_duplicate_an_organization_is_refused_without_naming_the_report()
+    {
+        var report = await ReportAsync();
+        await StateReportAsync(report, report.Duplicate, report.Suspect);
+        await using var db = CreateDb();
+        var number = await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.IncidentNum).SingleAsync();
+        async Task<string> RefusedAsync()
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateNameDetailsCommand(report.Duplicate, NameTypes.Business, "Pseudovictim Holdings",
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null))));
+            Assert.Equal(NibrsNameLinkKinds.TypeChangeRefusedCode, refused.Code);
+            return refused.Message;
+        }
+
+        Assert.Contains(number, await RefusedAsync());
+        ActWith(NonHolder);
+        Assert.DoesNotContain(number, await RefusedAsync());
     }
 
     [Fact]

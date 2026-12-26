@@ -733,8 +733,13 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
     }
 
     /// <summary>1.3, D22 and 1.27: who is on a report is on what closes with it, so the trail says of the report what opening it says, and nothing of an order.</summary>
-    [Fact]
-    public async Task A_restricted_report_whose_people_were_shown_with_what_closes_is_in_the_trail_as_opened()
+    /// <param name="byDuplicate">
+    /// Whom the report shows beside the order's subject is a second name record of the victim, one nobody has merged into theirs, which the victim's own entry was taken off for.
+    /// </param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restricted_report_whose_people_were_shown_with_what_closes_is_in_the_trail_as_opened(bool byDuplicate)
     {
         var subject = await CreateNameAsync("Quillfeather", "Marlowe", JuvenileBirth);
         var victim = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
@@ -743,6 +748,13 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         var entry = await Send(new LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, report, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         var pseudonym = await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        if (byDuplicate)
+        {
+            await using (var db = CreateDb())
+                Assert.Equal(1, await db.NameInvolvements.Where(x => x.Id == entry).ExecuteUpdateAsync(s => s.SetProperty(x => x.UnlinkedAtUtc, DateTime.UtcNow)));
+            victim = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+            await InvolveAsync(report, victim, "Witness");
+        }
         await SealAsync(RestrictableRecordTypes.Incident, report);
         var order = await LogAsync();
         AsCustodian();

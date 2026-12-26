@@ -185,8 +185,8 @@ internal static class LastReports
     }
 
     /// <summary>
-    /// The newest of these arrests by the date and time they are shown with. The arrest list sorts by the instant, which can differ only
-    /// between two within an hour or so of each other, entered on either side of a clock change or in two zones.
+    /// The newest of these arrests by the date and time they are shown with. The arrest list sorts by the instant, which can order two the other way only
+    /// where they are closer together than their clocks were apart: entered on either side of a clock change, or in two time zones.
     /// </summary>
     private static async Task<List<Report>> NewestAsync(
         IQueryable<ArrestReadModel> arrests, int skip, int take, CancellationToken cancellationToken) =>
