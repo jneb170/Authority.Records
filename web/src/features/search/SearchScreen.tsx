@@ -230,6 +230,7 @@ function AllKindsView({ result, onMore }: { result: SearchResult; onMore: (kind:
         </GroupSection>
       ))}
       {missed.length > 0 && <p className={styles.hint}>Nothing found in {kindList(missed)}.</p>}
+      <ContactSearchHint missed={missed} />
     </div>
   );
 }
@@ -322,7 +323,22 @@ function NothingFound({ kinds }: { kinds: readonly string[] }) {
       <p className={styles.hint}>
         {kinds.length > 0 ? `Searched ${kindList(kinds)}.` : 'You cannot open any record of this kind.'}
       </p>
+      <ContactSearchHint missed={kinds} />
     </div>
+  );
+}
+
+/**
+ * The box finds a field contact by its number alone (1.17, D22), so "nothing found" of a name would read as none on file. The
+ * server searches that kind only for a reader of contacts, who may open their own search.
+ */
+function ContactSearchHint({ missed }: { missed: readonly string[] }) {
+  if (!missed.includes('FieldContact')) return null;
+  return (
+    <p className={styles.hint}>
+      Field contacts are found here by their number only.{' '}
+      <Link href="/app/field-contacts/search">Find one by person, plate or place</Link>.
+    </p>
   );
 }
 

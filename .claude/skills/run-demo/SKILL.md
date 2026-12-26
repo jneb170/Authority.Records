@@ -137,8 +137,9 @@ served warrant is linked to arrest `10000`. Every arrest has a custody record: `
 waits for a review, `70002` an unidentified teenager (restricted), `70003` the motor vehicle stop linked to citation `10003`, with
 its Texas stop data. The other seeded citations are marked as not from a stop; on a seeded arrest nobody has said, so "Record stop
 data" is offered there. A visitor may review any contact, and change only their own until it is reviewed. Two of more than three years
-ago are past the default retention period: `70004` expired (only `GET /api/v1/field-contacts/retention-queue` has it, for an administrator or the records
-roles) and `70005` on hold, so it is listed as any other.
+ago are past the default retention period: `70004` expired (only the retention queue has it, `/app/field-contacts/retention`) and `70005` on hold, so
+it is listed as any other. The seed gives the Supervisor role `fieldcontact.manage`, so a visitor may open the queue, place and release holds and propose
+a disposal; no visitor may confirm one.
 
 **Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `10015` (`26-004597`, `CFS-26-019377`; an assault at @15th Apartments yesterday
 evening, Lena and Derek Corbin), has its family violence section answered Yes and still owes the victim's written notice and the photographs, so it can't

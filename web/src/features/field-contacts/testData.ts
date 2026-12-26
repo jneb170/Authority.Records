@@ -64,6 +64,7 @@ export const contact = (change: Partial<FieldContact> = {}): FieldContact =>
     reason: 'Suspicious person',
     contactedAt: '2026-11-20T14:05:00-06:00',
     endedAt: null,
+    createdAtUtc: '2026-11-20T20:30:00',
     timeZoneId: 'America/Chicago',
     locationId: 'l1',
     locationHidden: false,

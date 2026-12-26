@@ -213,3 +213,103 @@ test('the list keeps its filters in the address, and a contact opens by its numb
   await expect(page.getByRole('heading', { level: 1, name: `Field contact #${number}` })).toBeVisible();
   noErrors();
 });
+
+test('find a contact by a person, a plate or a place, and from the person’s own profile', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/field-contacts');
+  await page.getByRole('link', { name: 'Find', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Find a field contact' })).toBeVisible();
+  const form = page.getByRole('search', { name: 'Find a field contact' });
+  await form.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText(/Enter a person, a plate or a place/)).toBeVisible();
+
+  // The seeded encounter with Priya Patel: typed as an officer would, found by her, and nowhere in the address.
+  await form.getByRole('textbox', { name: 'Person' }).fill('patel, priya');
+  await form.getByRole('button', { name: 'Search', exact: true }).click();
+  const row = page.locator('[role="row"][data-href]').filter({ hasText: '1501 18th St' }).first();
+  await expect(row).toContainText('Patel');
+  expect(page.url()).toMatch(/\/app\/field-contacts\/search$/);
+  const number = /\d+/.exec(await row.innerText())?.[0] ?? '';
+  await row.click();
+  await expect(page.getByRole('heading', { level: 1, name: `Field contact #${number}` })).toBeVisible();
+
+  // Her profile has the contact, with her part in it, and leads back to it.
+  await page.getByRole('region', { name: 'People' }).getByRole('link', { name: /Patel/ }).click();
+  const contacts = page.getByRole('region', { name: /^Field contacts/ });
+  await expect(contacts.getByRole('listitem').filter({ hasText: `#${number}` })).toContainText('Person contacted');
+  await contacts.getByRole('link', { name: `Field contact ${number}` }).click();
+  await expect(page.getByRole('heading', { level: 1, name: `Field contact #${number}` })).toBeVisible();
+
+  // Back to the search: its words and what it found are still there.
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await expect(form.getByRole('textbox', { name: 'Person' })).toHaveValue('patel, priya');
+  await expect(row).toBeVisible();
+  noErrors();
+});
+
+test('keep a contact on hold and release it, and propose an expired one for disposal', async ({ page }) => {
+  test.slow();
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The seeded contact of more than three years ago, on hold for the records clerk: said with its reason on its tab.
+  await page.goto('/app/field-contacts/retention?tab=held');
+  const held = page.locator('[role="row"][data-href]').first();
+  await expect(held).toBeVisible();
+
+  // A hold on a contact of this test's own.
+  await page.goto('/app/field-contacts/new');
+  await answer(page, 'Kind of contact', 'Observation');
+  await page.getByRole('button', { name: /Reason \(required\)$/ }).click();
+  await page.getByRole('option', { name: 'Suspicious person', exact: true }).click();
+  await choosePlace(page, 'Location');
+  await page.getByRole('button', { name: 'Add a person not identified' }).click();
+  await page
+    .getByRole('group', { name: 'Person 1' })
+    .getByRole('textbox', { name: 'Description at the time' })
+    .fill('Adult, red cap');
+  await page.getByRole('button', { name: 'Save and submit' }).click();
+  const retention = page.getByRole('region', { name: 'Retention' });
+  await expect(retention).toContainText('Kept until');
+  await retention.getByRole('button', { name: 'Place a hold…' }).click();
+  const place = page.getByRole('dialog', { name: 'Place a hold' });
+  await place.getByRole('textbox', { name: 'Why it is held' }).fill('A civil claim names the shelter.');
+  const review = new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  await place.getByLabel('Decide again by').fill(review);
+  await place.getByRole('button', { name: 'Place the hold' }).click();
+  await expect(retention).toContainText('On hold until');
+  await expect(retention).toContainText('A civil claim names the shelter.');
+  await retention.getByRole('button', { name: /^Release the hold/ }).click();
+  const release = page.getByRole('alertdialog', { name: 'Release this hold?' });
+  await release.getByRole('textbox').fill('The claim was withdrawn.');
+  await release.getByRole('button', { name: 'Release' }).click();
+  await expect(retention).toContainText('1 released hold');
+
+  // The seeded expired contact. A proposal left by an earlier try is withdrawn first, as this one is at the end.
+  const withdraw = async () => {
+    const button = page.getByRole('button', { name: 'Withdraw…' }).first();
+    await button.click();
+    await page.getByRole('button', { name: 'Withdraw the proposal' }).click();
+    await expect(page.getByText(/The proposal is withdrawn/)).toBeVisible();
+  };
+  await page.goto('/app/field-contacts/retention');
+  await expect(page.locator('[role="row"][data-href]').first()).toBeVisible();
+  const all = page.getByRole('button', { name: 'Choose all on this page' });
+  if (!(await all.isVisible())) {
+    await page.getByRole('tab', { name: 'Proposed for disposal' }).click();
+    await withdraw();
+    await page.getByRole('tab', { name: 'Past their period' }).click();
+  }
+  await all.click();
+  await page.getByRole('button', { name: /^Propose disposal of 1/ }).click();
+  const propose = page.getByRole('dialog', { name: /^Propose disposal of 1/ });
+  await propose.getByRole('textbox', { name: /schedule item/ }).fill('PS4125-05b');
+  await propose.getByRole('textbox', { name: /^Reason/ }).fill('The period is over and nothing keeps it.');
+  await propose.getByRole('button', { name: 'Propose disposal', exact: true }).click();
+  await expect(page.getByText(/1 field contact proposed for disposal/)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Proposals' })).toContainText('schedule item PS4125-05b');
+  await withdraw();
+  noErrors();
+});

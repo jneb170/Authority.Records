@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.CourtOrderRegister;
@@ -23,7 +24,7 @@ namespace Modules.Records.Application.FieldContacts.Commands;
 public sealed record ProposeFieldContactDisposalCommand(
     IReadOnlyList<Guid> FieldContactIds,
     [property: AuditRedact(AuditMask.Omit)] string ScheduleItem,
-    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest<FieldContactDisposalSavedDto>, ITargetsRecords, IAuditSubjectSource
+    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest<FieldContactDisposalSavedDto>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
     public IEnumerable<RecordTarget> Targets => (FieldContactIds ?? []).Distinct().Select(RecordTarget.FieldContact);
     public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.FieldContact, FieldContactIds);

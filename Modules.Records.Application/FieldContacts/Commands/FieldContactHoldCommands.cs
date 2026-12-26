@@ -20,7 +20,7 @@ namespace Modules.Records.Application.FieldContacts.Commands;
 public sealed record PlaceFieldContactHoldCommand(
     Guid FieldContactId,
     [property: AuditRedact(AuditMask.Omit)] string Reason,
-    DateOnly ReviewOn) : IRequest<FieldContactHoldSavedDto>, ITargetsRecords
+    DateOnly ReviewOn) : IRequest<FieldContactHoldSavedDto>, IRateLimitedCommand, ITargetsRecords
 {
     public IEnumerable<RecordTarget> Targets => [RecordTarget.FieldContact(FieldContactId)];
     public override string ToString() => $"{nameof(PlaceFieldContactHoldCommand)} {{ FieldContactId = {FieldContactId}, ReviewOn = {ReviewOn:O} }}";

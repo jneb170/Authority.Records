@@ -548,6 +548,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(contacts.OrderBy(c => c.RecordNumber).TakeLast(2).Select(c => c.Id), past.Select(c => c.Id));
         var hold = Assert.Single(await db.FieldContactHolds.IgnoreQueryFilters().AsNoTracking().ToListAsync());
         Assert.Equal((past[1].Id, true), (hold.FieldContactId, hold.IsInForce(cutoffs.Today)));
+
+        // A visitor (a Supervisor) may open the retention queue they are on, which the role's defaults do not let it (PR 8b).
+        Assert.DoesNotContain(Permissions.FieldContactManage, RolePermissions.For(RoleNames.Supervisor));
+        var supervisor = await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(r => r.AgencyId == past[0].AgencyId && r.RoleName == RoleNames.Supervisor);
+        Assert.Contains(Permissions.FieldContactManage, supervisor.EffectivePermissions(RolePermissions.For(RoleNames.Supervisor).ToArray()));
     }
 
     /// <summary>

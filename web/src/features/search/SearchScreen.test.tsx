@@ -523,4 +523,17 @@ describe('the search screen', () => {
     expect(await screen.findByText('Press Search to run it again.')).toBeInTheDocument();
     expect(sent).toEqual([]);
   });
+
+  it('says that field contacts are found by number only, to those it searched them for', async () => {
+    answer = () => ({ data: result([], ['Person', 'FieldContact']) });
+    mount();
+    await searchFor('venn');
+    expect(await screen.findByRole('link', { name: 'Find one by person, plate or place' })).toHaveAttribute(
+      'href',
+      '/app/field-contacts/search',
+    );
+    answer = () => ({ data: result([]) });
+    await searchFor('vennn');
+    await waitFor(() => expect(screen.queryByText(/found here by their number only/)).toBeNull());
+  });
 });
