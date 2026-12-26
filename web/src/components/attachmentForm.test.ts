@@ -75,6 +75,8 @@ describe('the file hint', () => {
 
   it('offers the enabled kinds in the picker, without HEIC so an iPhone hands over a JPEG (A12)', () => {
     expect(pickerTypes(['Pdf'])).toEqual(['application/pdf']);
+    // A file window that greys out what is not offered would hide a list kept as CSV.
+    expect(pickerTypes(['Text'])).toEqual(['text/plain', 'text/csv']);
     const images = pickerTypes(['Image']);
     expect(images).toContain('image/jpeg');
     expect(images).not.toContain('image/heic');

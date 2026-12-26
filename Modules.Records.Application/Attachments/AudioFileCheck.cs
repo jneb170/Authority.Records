@@ -119,13 +119,27 @@ internal static class AudioFileCheck
 
     /// <summary>
     /// Whether the container's tracks are all sound, with at least one: the kind each track's handler names. Every box must
-    /// fit the one it is in, so that no other reading of the file finds a track this one missed.
+    /// fit the one it is in, and a track or a movie in the places players also look for one is refused: beside the movie, in
+    /// space marked free, compressed, or in another file the movie refers to.
     /// </summary>
     private static async Task<bool> HoldsOnlySoundAsync(Stream content, CancellationToken cancellationToken)
     {
-        if (await OnlyBoxAsync(content, new Box(string.Empty, 0, content.Length), "moov", cancellationToken) is not { } movie
-            || await BoxesAsync(content, movie, "trak", cancellationToken) is not { } tracks)
+        if (await BoxesAsync(content, new Box(string.Empty, 0, content.Length), null, cancellationToken) is not { } boxes
+            || boxes.FindAll(b => b.Type == "moov") is not [var movie]
+            || boxes.Exists(b => b.Type == "trak")
+            || await BoxesAsync(content, movie, null, cancellationToken) is not { } parts
+            || parts.Exists(p => p.Type is "cmov" or "rmra" or "rmda"))
             return false;
+        foreach (var free in boxes.Where(b => b.Type is "free" or "skip" or "wide" or "hoov" && b.End - b.Start >= 8))
+        {
+            var inside = new byte[8];
+            content.Position = free.Start;
+            await content.ReadExactlyAsync(inside, cancellationToken);
+            if (Letters(inside.AsSpan(4)) == "moov")
+                return false;
+        }
+
+        var tracks = parts.FindAll(p => p.Type == "trak");
         var hasSound = false;
         var start = new byte[12];
         foreach (var track in tracks)

@@ -72,7 +72,8 @@ internal sealed class FormulaCheck
                     JudgeMacro(xml.Value);
                     break;
                 // A shape's text and a control's cells, and the threshold of a colour scale.
-                case "textlink" or "fmlaLink" or "fmlaRange" or "fmlaGroup" or "fmlaTxbx" or "fmlaPict":
+                case "textlink" or "fmlaLink" or "fmlaRange" or "fmlaGroup" or "fmlaTxbx" or "fmlaPict"
+                    or "linkedCell" or "listFillRange":
                 case "val" when isThreshold:
                     Judge(xml.Value);
                     break;
@@ -116,23 +117,35 @@ internal sealed class FormulaCheck
                     break;
                 case '\'':
                     var end = End(formula, i);
-                    // No sheet can have a slash in its name, so this is a file's.
-                    if (!namesAreColumns && formula.AsSpan(i, end - i).IndexOfAny('\\', '/') >= 0)
+                    // No sheet can have a slash or a bracket in its name, so this is a file's.
+                    if (!namesAreColumns && formula.AsSpan(i, end - i).IndexOfAny('\\', '/', '[') >= 0)
                         throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
                     i = end;
                     break;
                 case '[':
-                    i = ColumnEnd(formula, i);
+                    var last = ColumnEnd(formula, i);
+                    // With no table's name in front and a sheet's or a name's behind, it is a file: [Book2.xlsx]Sheet1!A1. Excel gives
+                    // files a number, and refers to this one as [0]; the part a number stands for is refused by its relationship.
+                    if ((i == 0 || !IsNameCharacter(formula[i - 1])) && last + 1 < formula.Length && (IsNameCharacter(formula[last + 1]) || formula[last + 1] == '!')
+                        && formula.AsSpan(i + 1, last - i - 1).IndexOfAnyExceptInRange('0', '9') >= 0)
+                        throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
+                    i = last;
                     break;
                 // Not an operator: only a DDE link has one, between the program and what it is asked for.
                 case '|':
                     throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
                 case '(':
-                    JudgeFunction(NameBefore(formula, i));
+                    var name = i;
+                    while (name > 0 && char.IsWhiteSpace(formula[name - 1]))
+                        name--;
+                    JudgeFunction(formula, name);
                     break;
                 // A function handed to another by its name alone, which Excel marks so: MAP(A1, _xleta.WEBSERVICE).
                 case '.' when formula.AsSpan(0, i).EndsWith("_xleta", StringComparison.OrdinalIgnoreCase):
-                    JudgeFunction(NameAfter(formula, i));
+                    // Read past, so that a formula made of nothing else is read once.
+                    while (i + 1 < formula.Length && IsNameCharacter(formula[i + 1]))
+                        i++;
+                    JudgeFunction(formula, i + 1);
                     break;
             }
         }
@@ -184,40 +197,25 @@ internal sealed class FormulaCheck
         ["DDE"] = RecordFileRefusal.OfficeActiveContent,
     };
 
+    /// <summary>The names of <see cref="Functions"/> are no longer than this.</summary>
+    private static readonly int LongestFunction = Functions.Keys.Max(f => f.Length);
+
+    private static readonly Dictionary<string, RecordFileRefusal>.AlternateLookup<ReadOnlySpan<char>> FunctionsByText =
+        Functions.GetAlternateLookup<ReadOnlySpan<char>>();
+
     /// <summary>
-    /// Refuses a function of <see cref="Functions"/> by its name, with or without the prefixes programs write before the newer
-    /// ones (<c>_xlfn.WEBSERVICE</c>).
+    /// Refuses a function of <see cref="Functions"/> whose name ends at <paramref name="end"/>, with or without the prefixes programs
+    /// write before the newer ones (<c>_xlfn.WEBSERVICE</c>).
     /// </summary>
-    private static void JudgeFunction(string name)
+    private static void JudgeFunction(string formula, int end)
     {
-        for (var start = 0; start >= 0 && start < name.Length; start = name.IndexOf('.', start) is >= 0 and var dot ? dot + 1 : -1)
+        for (var start = end - 1; start >= 0 && end - start <= LongestFunction && IsNameCharacter(formula[start]); start--)
         {
-            if (Functions.TryGetValue(name[start..], out var refusal))
+            var isNameStart = start == 0 || formula[start - 1] == '.' || !IsNameCharacter(formula[start - 1]);
+            if (isNameStart && FunctionsByText.TryGetValue(formula.AsSpan(start, end - start), out var refusal))
                 throw new OfficeRefusedException(refusal);
         }
     }
-
-    private static string NameBefore(string formula, int parenthesis)
-    {
-        var end = parenthesis;
-        while (end > 0 && char.IsWhiteSpace(formula[end - 1]))
-            end--;
-        var start = end;
-        while (start > 0 && IsNameCharacter(formula[start - 1]) && end - start < LongestName)
-            start--;
-        return formula[start..end];
-    }
-
-    private static string NameAfter(string formula, int dot)
-    {
-        var end = dot + 1;
-        while (end < formula.Length && IsNameCharacter(formula[end]) && end - dot <= LongestName)
-            end++;
-        return formula[(dot + 1)..end];
-    }
-
-    /// <summary>Longer than any function's name with its prefixes.</summary>
-    private const int LongestName = 64;
 
     private static bool IsNameCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or '_';
 }

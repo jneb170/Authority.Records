@@ -19,7 +19,8 @@ namespace Modules.Records.Application.Attachments;
 /// document was made from when it is on the computer's own drive, which Word writes into every document made from one.</item>
 /// <item><b>The parts' XML</b>, for what needs no relationship: Word's fields (<see cref="WordFieldCheck"/>) and Excel's
 /// formulas (<see cref="FormulaCheck"/>), in every part and not only the main one, since a header or a sheet holds them too; an
-/// add-in named in the document's properties; another document held as text.</item>
+/// add-in named in the document's properties; an address a drawing or an SVG picture gives by itself; another document held as
+/// text; and the package an older drawing carries for newer programs, which is read as the document is.</item>
 /// </list>
 /// The first thing found is the answer.
 /// </summary>
@@ -62,6 +63,8 @@ internal static class OfficeDocumentCheck
         "application/x-font-ttf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.printersettings",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.printersettings",
+        // What an add-in keeps with a sheet, for itself.
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.customproperty",
         "application/vnd.openxmlformats-package.digital-signature-origin",
         "application/vnd.openxmlformats-package.digital-signature-certificate",
     };
@@ -135,7 +138,37 @@ internal static class OfficeDocumentCheck
             throw new OfficeRefusedException(RecordFileRefusal.NotARecordFile);
         var types = ReadContentTypes(package, list, cancellationToken);
         var isWord = MainPart(package, relationships, types, cancellationToken);
+        CheckParts(new Reading(package, byName, isWord, new Drawings(), cancellationToken), list, types);
+        return isWord ? WordContentType : ExcelContentType;
+    }
 
+    /// <summary>What the reading of one package's parts needs throughout.</summary>
+    /// <param name="Package">The package.</param>
+    /// <param name="ByName">Its parts.</param>
+    /// <param name="IsWord">Whether the document is Word's, and not Excel's.</param>
+    /// <param name="Drawings">The packages drawings carry, or null while one of those is read.</param>
+    /// <param name="CancellationToken">Stops the reading.</param>
+    private sealed record Reading(
+        ZipPackage Package, Dictionary<string, ZipPackage.Entry> ByName, bool IsWord, Drawings? Drawings, CancellationToken CancellationToken);
+
+    /// <summary>What is left of the limits on the packages a document's drawings carry, all of them together.</summary>
+    private sealed class Drawings
+    {
+        private const long MaxInflated = 100L * 1024 * 1024;
+        private long _inflated;
+        private int _count;
+
+        public void Add(ZipPackage package)
+        {
+            _inflated += package.Entries.Sum(e => e.Size);
+            if (++_count > ZipPackage.MaxEntries || _inflated > MaxInflated)
+                throw new InvalidDataException("The document's drawings carry too much.");
+        }
+    }
+
+    private static void CheckParts(Reading reading, ZipPackage.Entry list, ContentTypes types)
+    {
+        var (package, byName, _, _, cancellationToken) = reading;
         foreach (var entry in package.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -161,15 +194,15 @@ internal static class OfficeDocumentCheck
                 || type is "application/xml" or "text/xml" or "application/vnd.openxmlformats-officedocument.vmldrawing")
             {
                 var links = byName.TryGetValue(RelationshipsOf(entry.Name), out var own) ? CheckRelationships(package, own, cancellationToken) : new Links();
-                CheckXml(package, entry, isWord, links, cancellationToken);
+                CheckXml(reading, entry, IsImage(type), links);
             }
-            else if (type.StartsWith("image/", StringComparison.Ordinal) || DataContentTypes.Contains(type))
-                CheckData(package, entry, cancellationToken);
+            else if (IsImage(type) || DataContentTypes.Contains(type))
+                CheckData(package, entry, IsImage(type), cancellationToken);
             else
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
         }
 
-        return isWord ? WordContentType : ExcelContentType;
+        static bool IsImage(string type) => type.StartsWith("image/", StringComparison.Ordinal);
     }
 
     /// <summary>Where a part's relationships are kept: <c>word/_rels/document.xml.rels</c> for <c>word/document.xml</c>.</summary>
@@ -298,35 +331,76 @@ internal static class OfficeDocumentCheck
     }
 
     /// <summary>
-    /// A path on a lettered drive (<c>file:///C:\Users\jdoe\Templates\Report.dotx</c>): the reader's own computer, so opening
-    /// the document asks nothing of anyone else's.
+    /// A path on the reader's own computer, so opening the document asks nothing of anyone else's: on a lettered drive
+    /// (<c>file:///C:\Users\jdoe\Templates\Report.dotx</c>), or in one of a Mac's own folders, as Word writes it today and as it did
+    /// (<c>Macintosh%20HD:Users:jdoe:…</c>, whose first part no web address can begin with). A Mac's other folders may be a server's.
     /// </summary>
     private static bool IsOnOwnDrive(string address)
     {
         const string scheme = "file:///";
         var path = (address.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) ? address[scheme.Length..] : address).Replace('/', '\\');
-        return path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' && path[3] != '\\';
+        return path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' && path[3] != '\\'
+               || IsOnOwnMac(address);
+    }
+
+    private static readonly string[] OwnMacFolders = ["Users", "Applications", "Library"];
+
+    private static bool IsOnOwnMac(string address)
+    {
+        const string host = "file://localhost/", noHost = "file:///";
+        var path = address.StartsWith(host, StringComparison.OrdinalIgnoreCase) ? address[(host.Length - 1)..]
+            : address.StartsWith(noHost, StringComparison.OrdinalIgnoreCase) ? address[(noHost.Length - 1)..] : address;
+        // No "..", in any spelling, which would lead out of the folder.
+        if (new[] { "\\", "//", "..", "%2e", "%2f", "%5c" }.Any(s => path.Contains(s, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (path.StartsWith('/') && OwnMacFolders.Any(f => path.AsSpan(1).StartsWith(f + "/", StringComparison.Ordinal)))
+            return true;
+        var volume = path.TrimStart('/');
+        var colon = volume.IndexOf(':');
+        return colon > 0 && !volume.Contains('/') && (volume.AsSpan(0, colon).Contains(' ') || volume.AsSpan(0, colon).Contains("%20", StringComparison.Ordinal))
+               && OwnMacFolders.Any(f => volume.AsSpan(colon + 1).StartsWith(f + ":", StringComparison.Ordinal));
     }
 
     /// <summary>A picture, a font, a printer's settings: anything but a file of a kind that was hidden under that name.</summary>
-    private static void CheckData(ZipPackage package, ZipPackage.Entry part, CancellationToken cancellationToken)
+    /// <param name="package">The package.</param>
+    /// <param name="part">The part.</param>
+    /// <param name="isImage">Whether it says it is a picture, and so must be one.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    private static void CheckData(ZipPackage package, ZipPackage.Entry part, bool isImage, CancellationToken cancellationToken)
     {
         using var data = package.Open(part);
         var buffer = new byte[16 * 1024];
         var start = buffer.AsSpan(0, data.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
         if (IsFileOfAnotherKind(start))
             throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
-        if (LooksLikeXml(start))
-            throw new InvalidDataException("A part that says it is a picture or a font holds XML.");
+        if (LooksLikeXml(start) || isImage && !IsPicture(start))
+            throw new InvalidDataException("A part that says it is a picture or a font holds something else.");
         // To its end, so that its size is the one counted.
         while (data.Read(buffer) > 0)
             cancellationToken.ThrowIfCancellationRequested();
     }
 
-    /// <summary>An older Office file or an embedded object (OLE), a ZIP or a newer Office file, a PDF or RTF.</summary>
+    /// <summary>
+    /// An older Office file or an embedded object (OLE), a ZIP or a newer Office file, a PDF or RTF; a PostScript program, plain or
+    /// behind a preview, which LibreOffice hands to an interpreter; compressed data, which it opens to look for a picture.
+    /// </summary>
     private static bool IsFileOfAnotherKind(ReadOnlySpan<byte> start) =>
         start.StartsWith(RecordFileTypes.OleSignature) || start.StartsWith(RecordFileTypes.ZipSignature)
-        || start.StartsWith("%PDF-"u8) || start.StartsWith("{\\rt"u8);
+        || start.StartsWith("%PDF-"u8) || start.StartsWith("{\\rt"u8)
+        || start.StartsWith("%!"u8) || start.StartsWith((ReadOnlySpan<byte>)[0xC5, 0xD0, 0xD3, 0xC6]) || start.StartsWith((ReadOnlySpan<byte>)[0x1F, 0x8B]);
+
+    /// <summary>
+    /// The pictures office programs put in a document, by their first bytes. Programs go by these and not by the type, and hand
+    /// some of the rest to other programs. No bytes at all are no picture and no harm.
+    /// </summary>
+    private static bool IsPicture(ReadOnlySpan<byte> start) =>
+        start.IsEmpty || RecordFileTypes.ImageContentType(start) is not null || start.StartsWith("BM"u8)
+        // Windows' photo format (JPEG XR).
+        || start.StartsWith((ReadOnlySpan<byte>)[0x49, 0x49, 0xBC])
+        // Windows' own drawings: EMF, and WMF with and without a header in front. Then an icon.
+        || start.Length >= 44 && start.StartsWith((ReadOnlySpan<byte>)[1, 0, 0, 0]) && start[40..44].SequenceEqual(" EMF"u8)
+        || start.StartsWith((ReadOnlySpan<byte>)[0xD7, 0xCD, 0xC6, 0x9A]) || start.StartsWith((ReadOnlySpan<byte>)[1, 0, 9, 0])
+        || start.StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0]);
 
     /// <summary>
     /// Whether the data is XML by its first bytes, whatever its content type says. Some programs find a header or a sheet by its
@@ -354,26 +428,31 @@ internal static class OfficeDocumentCheck
         return true;
     }
 
+    /// <param name="reading">The package the part is in.</param>
+    /// <param name="part">The part.</param>
+    /// <param name="isImage">Whether the part says it is a picture.</param>
     /// <param name="links">What the part's relationships are, as <see cref="CheckRelationships"/> answers them.</param>
-    private static void CheckXml(
-        ZipPackage package, ZipPackage.Entry part, bool isWord, Links links, CancellationToken cancellationToken)
+    private static void CheckXml(Reading reading, ZipPackage.Entry part, bool isImage, Links links)
     {
         // The hidden document's check is given every text, and not what the other two leave: a field's or a formula's may be one.
         var hidden = new HiddenDocumentCheck();
-        using var reader = new BoundedXmlReader(package.Open(part), hidden.TakeText);
+        using var reader = new BoundedXmlReader(reading.Package.Open(part), hidden.TakeText);
         var xml = reader.Xml;
-        var fields = isWord ? new WordFieldCheck() : null;
-        var formulas = isWord ? null : new FormulaCheck();
+        var fields = reading.IsWord ? new WordFieldCheck() : null;
+        var formulas = reading.IsWord ? null : new FormulaCheck();
+        var isSvg = isImage;
         for (var nodes = 1; reader.Read(); nodes++)
         {
             if ((nodes & 0xFFF) == 0)
-                cancellationToken.ThrowIfCancellationRequested();
+                reading.CancellationToken.ThrowIfCancellationRequested();
             hidden.TakeNode(xml);
             if (xml.NodeType == XmlNodeType.Element)
             {
+                // LibreOffice knows an SVG picture by the names in it, whatever their namespace and the part's type.
+                isSvg |= xml.LocalName == "svg" || xml.NamespaceURI == SvgNamespace;
                 CheckElement(xml, links.FormControls);
-                if (links.Outside.Count > 0)
-                    CheckLinkUse(xml, links.Outside);
+                if (xml.HasAttributes)
+                    CheckAttributes(reading, xml, isSvg, links.Outside);
             }
 
             fields?.Take(reader);
@@ -404,19 +483,6 @@ internal static class OfficeDocumentCheck
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeActiveContent);
         }
 
-        // Older drawings (VML) may name a picture by its address rather than by a relationship, and so may an SVG picture.
-        var isOutside = xml.NamespaceURI switch
-        {
-            VmlNamespace => !string.IsNullOrWhiteSpace(xml.GetAttribute("src")) || !IsClickedLink(xml.GetAttribute("href") ?? string.Empty),
-            // The schemas and "expansion packs" an older Word loads with a document made from one.
-            SchemaLibraryNamespace => !string.IsNullOrWhiteSpace(xml.GetAttribute("manifestLocation", SchemaLibraryNamespace))
-                                      || !string.IsNullOrWhiteSpace(xml.GetAttribute("schemaLocation", SchemaLibraryNamespace)),
-            SvgNamespace => IsOutsideReference(xml, xml.GetAttribute("href")) || IsOutsideReference(xml, xml.GetAttribute("href", XlinkNamespace)),
-            _ => false,
-        };
-        if (isOutside)
-            throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
-
         // Compared whole: a file may declare a namespace of a million characters once and use it on every element.
         static bool IsOffice(string elementNamespace) =>
             WordFieldCheck.IsWord(elementNamespace) || elementNamespace is OfficeNamespace || IsExcel(elementNamespace);
@@ -430,35 +496,102 @@ internal static class OfficeDocumentCheck
             var identifiers = RelationshipAttributeNamespaces.Select(n => control.GetAttribute("id", n)).OfType<string>().ToList();
             return identifiers.Count > 0 && identifiers.TrueForAll(formControls.Contains);
         }
-
-        // A link in an SVG picture is clicked; any other reference is drawn, from the picture itself or from outside it.
-        static bool IsOutsideReference(XmlReader element, string? address) =>
-            address is not null && !(element.LocalName == "a" ? IsClickedLink(address)
-                : address.TrimStart() is var target && (target.Length == 0 || target[0] == '#' || target.StartsWith("data:", StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>
-    /// A relationship that leads outside the file is allowed for what it says it is, so nothing else may use it: a picture whose
-    /// relationship is called a hyperlink is fetched when the document opens.
-    /// </summary>
-    private static void CheckLinkUse(XmlReader xml, Dictionary<string, bool> links)
+    /// <summary>What an element's attributes bring in: an address, a relationship, another document or a drawing's package.</summary>
+    /// <param name="reading">The package the part is in.</param>
+    /// <param name="xml">The element, on which the reader stands again afterwards.</param>
+    /// <param name="isSvg">Whether the element is in an SVG picture.</param>
+    /// <param name="outside">The part's <see cref="Links.Outside"/>.</param>
+    private static void CheckAttributes(Reading reading, XmlReader xml, bool isSvg, Dictionary<string, bool> outside)
     {
         var element = xml.LocalName;
+        var isVml = xml.NamespaceURI == VmlNamespace;
         while (xml.MoveToNextAttribute())
         {
-            var namesOne = Array.IndexOf(RelationshipAttributeNamespaces, xml.NamespaceURI) >= 0
-                           || xml.LocalName == "relid" && xml.NamespaceURI == OfficeNamespace;
-            if (namesOne && links.TryGetValue(xml.Value, out var isLink) && !(isLink ? LinkElements.Contains(element) : element == AttachedTemplate))
+            var value = xml.Value;
+            HiddenDocumentCheck.CheckNames(value);
+            var isOutside = xml.LocalName switch
+            {
+                // An older drawing (VML) may name a picture by its address rather than by a relationship, and Office's own attributes
+                // keep the address one was linked from. A shape's "href" is a link a person clicks.
+                "src" when isVml => !string.IsNullOrWhiteSpace(value),
+                "href" or "althref" when isVml && xml.NamespaceURI == OfficeNamespace => !string.IsNullOrWhiteSpace(value),
+                "href" when isVml => !IsClickedLink(value),
+                // A link in an SVG picture is clicked; any other reference is drawn, from the picture itself or from outside it.
+                "href" when isSvg || element is "image" or "feImage" => !(element == "a" ? IsClickedLink(value) : IsWithinPicture(value)),
+                // The schemas and "expansion packs" an older Word loads with a document made from one, and the schema of a workbook's XML.
+                "manifestLocation" or "schemaLocation" when xml.NamespaceURI == SchemaLibraryNamespace => !string.IsNullOrWhiteSpace(value),
+                "SchemaRef" => !string.IsNullOrWhiteSpace(value),
+                // A web page Excel writes to an address each time the workbook is saved.
+                "autoRepublish" => value.Trim() is not ("0" or "false"),
+                _ => false,
+            };
+            // A relationship that leads outside the file is allowed for what it says it is, so nothing else may use it: a picture whose
+            // relationship is called a hyperlink is fetched when the document opens.
+            if (outside.Count > 0
+                && (Array.IndexOf(RelationshipAttributeNamespaces, xml.NamespaceURI) >= 0 || xml.LocalName == "relid" && xml.NamespaceURI == OfficeNamespace)
+                && outside.TryGetValue(value, out var isLink))
+                isOutside |= !(isLink ? LinkElements.Contains(element) : element == AttachedTemplate);
+            if (isOutside)
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
+            if (xml.LocalName == "gfxdata" && !string.IsNullOrWhiteSpace(value))
+                CheckDrawing(reading, value);
         }
 
         xml.MoveToElement();
     }
 
     /// <summary>
-    /// Reads every text and attribute for two things a part of any kind may bring in as text: a whole Word document in one piece
-    /// (<c>pkg:package</c>, escaped), which Word shows in a content control bound to the element or the attribute that holds it,
-    /// fields and all; and the address of an InfoPath form older editions open beside the document.
+    /// A place in the picture (<c>#a</c>), or a picture written out in it, which must be one by its bytes: another SVG picture
+    /// could name a file of its own.
+    /// </summary>
+    private static bool IsWithinPicture(string address)
+    {
+        address = address.Trim();
+        if (address.Length == 0 || address[0] == '#')
+            return true;
+        const string mark = ";base64,";
+        var data = address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? address.IndexOf(mark, StringComparison.OrdinalIgnoreCase) : -1;
+        if (data < 0)
+            return false;
+        // Enough for the longest signature there is (EMF's 44 bytes).
+        var start = string.Concat(address.Skip(data + mark.Length).Where(c => !char.IsWhiteSpace(c)).Take(64));
+        var bytes = new byte[48];
+        return Convert.TryFromBase64String(start.PadRight((start.Length + 3) / 4 * 4, '='), bytes, out var length)
+               && length > 0 && IsPicture(bytes.AsSpan(0, length));
+    }
+
+    /// <summary>
+    /// Reads the package an older drawing (VML) carries in its <c>gfxdata</c>, in Base64: the same drawing in the newer format, with
+    /// parts and relationships of its own. Word draws from it instead where the document's compatibility settings say so.
+    /// </summary>
+    private static void CheckDrawing(Reading reading, string data)
+    {
+        if (reading.Drawings is not { } drawings)
+            throw new InvalidDataException("A drawing's package holds a drawing with another.");
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(data);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidDataException("A drawing's package is not in Base64.", exception);
+        }
+
+        var package = ZipPackage.Read(new MemoryStream(bytes, writable: false), reading.CancellationToken);
+        drawings.Add(package);
+        var byName = package.Entries.ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
+        if (!byName.TryGetValue(ContentTypesName, out var list))
+            throw new InvalidDataException("A drawing's package has no content type list.");
+        CheckParts(new Reading(package, byName, reading.IsWord, null, reading.CancellationToken), list, ReadContentTypes(package, list, reading.CancellationToken));
+    }
+
+    /// <summary>
+    /// Reads every text for what a part of any kind may bring in as text: a whole Word document in one piece (<c>pkg:package</c>,
+    /// escaped), which Word shows in a content control bound to the element or the attribute that holds it, fields and all; the
+    /// address of an InfoPath form older editions open beside the document; and the address its links start from.
     /// </summary>
     private sealed class HiddenDocumentCheck
     {
@@ -469,6 +602,7 @@ internal static class OfficeDocumentCheck
         private readonly char[] _joined = new char[8 * 1024];
         private int _kept;
         private bool _isFormAddress;
+        private bool _isLinkBase;
 
         /// <summary>Takes the node the reader stands on, before anything reads its text.</summary>
         public void TakeNode(XmlReader xml)
@@ -476,18 +610,14 @@ internal static class OfficeDocumentCheck
             if (xml.NodeType is not (XmlNodeType.Element or XmlNodeType.EndElement))
                 return;
             _isFormAddress = xml.NodeType == XmlNodeType.Element && xml.LocalName == "xsnLocation";
+            _isLinkBase = xml.NodeType == XmlNodeType.Element && xml.LocalName == "HyperlinkBase";
             _kept = 0;
-            if (xml.NodeType != XmlNodeType.Element || !xml.HasAttributes)
-                return;
-            while (xml.MoveToNextAttribute())
-                CheckNames(xml.Value);
-            xml.MoveToElement();
         }
 
         /// <summary>Takes the next piece of text. The end of the one before is kept in front of it, so a name split between them (or by a comment) is found.</summary>
         public void TakeText(ReadOnlySpan<char> piece)
         {
-            if (_isFormAddress && !piece.IsWhiteSpace())
+            if (_isFormAddress && !piece.IsWhiteSpace() || _isLinkBase && !IsLinkBase(piece.ToString()))
                 throw new OfficeRefusedException(RecordFileRefusal.OfficeOutsideContent);
             piece.CopyTo(_joined.AsSpan(_kept));
             ReadOnlySpan<char> joined = _joined.AsSpan(0, _kept + piece.Length);
@@ -496,7 +626,12 @@ internal static class OfficeDocumentCheck
             joined[^_kept..].CopyTo(_joined);
         }
 
-        private static void CheckNames(ReadOnlySpan<char> text)
+        // What a link to a place in the document starts from too: the web, the reader's own drive, or a word that leads nowhere.
+        private static bool IsLinkBase(string address) =>
+            IsClickedLink(address) || IsOnOwnDrive(address.Trim()) || address.AsSpan().IndexOfAny(':', '\\', '/') < 0;
+
+        /// <summary>Refuses a text or an attribute's value that is a whole document.</summary>
+        public static void CheckNames(ReadOnlySpan<char> text)
         {
             foreach (var element in PartElements)
                 if (text.Contains(element, StringComparison.Ordinal))

@@ -146,7 +146,7 @@ export const attachmentKindTypes: Record<string, { label: string; types: readonl
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ],
   },
-  Text: { label: 'plain text files', types: ['text/plain'] },
+  Text: { label: 'plain text files', types: ['text/plain', 'text/csv'] },
   // Browsers and phones differ in what they call each.
   Audio: {
     label: 'sound recordings',

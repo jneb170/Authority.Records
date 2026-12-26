@@ -102,6 +102,19 @@ public sealed class AudioFileCheckTests
         await RefusedAsync([.. good, 0, 0, 0, 1, .. "mdat"u8, 0x80, 0, 0, 0, 0, 0, 0, 20, 1, 2, 3, 4]);
     }
 
+    [Fact]
+    public async Task A_track_or_a_movie_anywhere_a_player_looks_is_found()
+    {
+        var sound = Track("soun");
+        var file = FileType("M4A ");
+        await TakenAsync("audio/mp4", "m4a", [.. file, .. Box("free", new byte[32]), .. Box("free", []), .. Box("moov", sound)]);
+
+        await RefusedAsync([.. file, .. Box("moov", sound), .. Track("vide")]);
+        await RefusedAsync([.. file, .. Box("free", Box("moov", Track("vide"))), .. Box("moov", sound)]);
+        foreach (var other in new[] { "cmov", "rmra", "rmda" })
+            await RefusedAsync([.. file, .. Box("moov", [.. sound, .. Box(other, new byte[16])])]);
+    }
+
     /// <summary>A second of silence at 8 kHz.</summary>
     internal static byte[] Wav()
     {

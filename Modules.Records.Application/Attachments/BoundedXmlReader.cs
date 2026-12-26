@@ -29,6 +29,7 @@ internal sealed class BoundedXmlReader : IDisposable
     private readonly MeteredReader _source;
     private readonly TextSeen? _seen;
     private readonly char[] _text = new char[4096];
+    private bool _isAscii;
 
     /// <summary>Is given each piece of the part's text, in order.</summary>
     internal delegate void TextSeen(ReadOnlySpan<char> piece);
@@ -64,14 +65,22 @@ internal sealed class BoundedXmlReader : IDisposable
         }
 
         _source.Allow(MaxTagCharacters);
-        if (!Xml.Read())
+        var isNode = Xml.Read();
+        // Some libraries say US-ASCII, which UTF-8 reads the same as long as nothing else is in the part, from its first character on.
+        if (_isAscii && _source.IsMoreThanAscii)
+            throw new InvalidDataException("The XML is not in the encoding it says.");
+        if (!isNode)
             return false;
         if (Xml.Depth > MaxDepth)
             throw new InvalidDataException("The XML is nested too deeply.");
         // The part was decoded as UTF-8; one that says it is anything else would be read differently by an office program.
-        if (Xml.NodeType == XmlNodeType.XmlDeclaration && Xml.GetAttribute("encoding") is { } encoding
-            && !encoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) && !encoding.Equals("us-ascii", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The XML is not in UTF-8.");
+        if (Xml.NodeType == XmlNodeType.XmlDeclaration && Xml.GetAttribute("encoding") is { } encoding)
+        {
+            _isAscii = encoding.Equals("us-ascii", StringComparison.OrdinalIgnoreCase);
+            if (!_isAscii && !encoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The XML is not in UTF-8.");
+        }
+
         return true;
     }
 
@@ -97,6 +106,9 @@ internal sealed class BoundedXmlReader : IDisposable
         // Making the XML reader reads the start of the part.
         private int _allowed = MaxTagCharacters;
 
+        /// <summary>Whether a character that US-ASCII does not have was read.</summary>
+        public bool IsMoreThanAscii { get; private set; }
+
         public void Allow(int characters) => _allowed = characters;
 
         public override int Read(char[] buffer, int index, int count)
@@ -105,6 +117,7 @@ internal sealed class BoundedXmlReader : IDisposable
             // from its beginning. One character over what is allowed is enough to refuse.
             var read = inner.ReadBlock(buffer, index, Math.Min(count, _allowed + 1));
             _allowed -= read;
+            IsMoreThanAscii = IsMoreThanAscii || !Ascii.IsValid(buffer.AsSpan(index, read));
             if (_allowed < 0)
                 throw new InvalidDataException("The XML holds a tag that is too long.");
             return read;

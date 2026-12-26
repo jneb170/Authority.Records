@@ -77,6 +77,8 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("IMAGES(1)+MYCALL(2)")]
     [InlineData("_xlfn._xlws.FILTER(A1:A9,B1:B9>1)+_xlfn.BYROW(A1:B2,_xleta.SUM)")]
     [InlineData("Files!A1+IMAGE1+INDIRECT(\"Sheet2!A1\")")]
+    [InlineData("[0]!Total+SUM(Table1[In])")]
+    [InlineData("MY_CALL(1)+aEXEC(1)+EXECUTED(1)+_xleta.IMAGES")]
     public async Task An_ordinary_formula_is_taken(string formula) =>
         Assert.True((await CheckAsync(OfficeSamples.Excel(Cell(formula)))).IsAccepted);
 
@@ -223,16 +225,82 @@ public sealed class OfficeDocumentCheckTests
             .Data("word/media/image1.png", "MIME-Version: 1.0"u8.ToArray(), "image/png").Relationship("image", "media/image1.png"));
 
     [Theory]
-    [InlineData("<path d=\"M0 0\"/><use xlink:href=\"#a\"/><image href=\"data:image/png;base64,AAAA\"/><a href=\"https://example.com/\"/>", RecordFileRefusal.None)]
+    [InlineData("<path d=\"M0 0\"/><use xlink:href=\"#a\"/><image href=\"data:image/png;base64,iVBORw0KGgo=\"/><a href=\"https://example.com/\"/>", RecordFileRefusal.None)]
     [InlineData("<image xlink:href=\"https://example.com/pixel.png\"/>", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("<image href=\"\\\\server\\share\\a.png\"/>", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("<a href=\"file://server/share\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    // LibreOffice goes by the attribute's name alone, whatever its namespace.
+    [InlineData("<image y:href=\"file://server/share/a.png\" xmlns:y=\"urn:y\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    // Another SVG picture, written out in this one: "<svg ".
+    [InlineData("<image href=\"data:image/png;base64,PHN2ZyA=\"/>", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("<image href=\"data:image/svg+xml,&lt;svg/&gt;\"/>", RecordFileRefusal.OfficeOutsideContent)]
     public async Task An_svg_picture_that_draws_from_outside_is_refused(string drawing, RecordFileRefusal refusal)
     {
         var check = await CheckAsync(OfficeSamples.Word().Relationship("image", "media/image1.svg").Part("word/media/image1.svg",
             $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{drawing}</svg>", "image/svg+xml"));
 
         Assert.Equal(refusal, check.Refusal);
+    }
+
+    [Theory]
+    [InlineData("<svg xmlns=\"urn:x\"><image href=\"file://server/share/a.png\"/></svg>", "application/xml")]
+    [InlineData("<svg xmlns=\"urn:x\"><use href=\"file://server/share/a.svg\"/></svg>", "application/xml")]
+    [InlineData("<g xmlns=\"urn:x\"><use href=\"file://server/share/a.svg\"/></g>", "image/svg+xml")]
+    [InlineData("<!-- <svg --><image href=\"file://server/share/a.png\"/>", "application/xml")]
+    public async Task An_svg_picture_is_known_by_its_names_not_its_type(string picture, string type) =>
+        await RefusedAsync(RecordFileRefusal.OfficeOutsideContent,
+            OfficeSamples.Word().Relationship("image", "media/image1.svg").Part("word/media/image1.svg", picture, type));
+
+    [Fact]
+    public async Task A_picture_is_one_by_its_first_bytes()
+    {
+        static OfficeSamples With(byte[] start) =>
+            OfficeSamples.Word().Data("word/media/image1.png", [.. start, .. new byte[60]], "image/png").Relationship("image", "media/image1.png");
+        byte[] drawing = [1, 0, 0, 0, .. new byte[36], .. " EMF"u8];
+
+        foreach (var start in new byte[][]
+                 {
+                     [0xFF, 0xD8, 0xFF], [.. "GIF89a"u8], [.. "BM"u8], [.. "II*\0"u8], [0x49, 0x49, 0xBC, 1], [0xD7, 0xCD, 0xC6, 0x9A], [1, 0, 9, 0], [0, 0, 1, 0], drawing,
+                 })
+            Assert.True((await CheckAsync(With(start))).IsAccepted, Convert.ToHexString(start));
+        Assert.True((await CheckAsync(OfficeSamples.Word().Data("word/media/image1.png", [], "image/png"))).IsAccepted);
+
+        // A PostScript program, plain and behind a preview, and compressed data: LibreOffice opens all three.
+        foreach (var start in new byte[][] { [.. "%!PS-Adobe-3.0 EPSF-3.0"u8], [0xC5, 0xD0, 0xD3, 0xC6], [0x1F, 0x8B, 8] })
+        {
+            await RefusedAsync(RecordFileRefusal.OfficeActiveContent, With(start));
+            await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word().Data("word/fonts/a.odttf", start, "application/x-fontdata"));
+        }
+
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, With([.. "a program"u8]));
+    }
+
+    [Fact]
+    public async Task The_package_an_older_drawing_carries_is_read_too()
+    {
+        static string Drawing(OfficeSamples package) => Shape(Convert.ToBase64String(package.Build(), Base64FormattingOptions.InsertLineBreaks).Replace("\r\n", "&#xA;"));
+        static string Shape(string data) => $"<w:p><w:r><w:pict><v:shape xmlns:o=\"urn:schemas-microsoft-com:office:office\" o:gfxdata=\"{data}\"/></w:pict></w:r></w:p>";
+
+        Assert.True((await CheckAsync(OfficeSamples.Word(Drawing(OfficeSamples.Word())))).IsAccepted);
+        Assert.True((await CheckAsync(OfficeSamples.Word(Shape(" ")))).IsAccepted);
+        await RefusedAsync(RecordFileRefusal.OfficeOutsideContent,
+            OfficeSamples.Word(Drawing(OfficeSamples.Word().Relationship("image", @"\\server\share\a.png", isExternal: true))));
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word(Drawing(OfficeSamples.Word(OfficeSamples.Field("DDEAUTO c")))));
+        await RefusedAsync(RecordFileRefusal.OfficeActiveContent, OfficeSamples.Word(Drawing(OfficeSamples.Word().Relationship("oleObject", "a.bin"))));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(Drawing(OfficeSamples.Word(Drawing(OfficeSamples.Word())))));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(Shape("not Base64")));
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(Shape(Convert.ToBase64String(Png))));
+    }
+
+    [Fact]
+    public async Task Drawings_packages_together_have_a_limit()
+    {
+        // 60 of 2 MB each, of 3 KB as they are written.
+        var package = OfficeSamples.Word().Part("a.xml", $"<a>{new string(' ', 2 * 1024 * 1024)}</a>").Data("a.png", Noise(24 * 1024), "image/png").Build();
+        var shape = $"<v:shape gfxdata=\"{Convert.ToBase64String(package)}\"/>";
+
+        Assert.True((await CheckAsync(OfficeSamples.Word(shape))).IsAccepted);
+        await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word(string.Concat(Enumerable.Repeat(shape, 60))));
     }
 
     [Theory]
@@ -352,6 +420,51 @@ public sealed class OfficeDocumentCheckTests
             (await CheckAsync(OfficeSamples.Word().Part("customXml/item1.xml", xml))).Refusal);
 
     [Theory]
+    [InlineData("Macintosh%20HD:Users:jdoe:Library:Application%20Support:Microsoft:Office:User%20Templates:Report.dotx", true)]
+    [InlineData("file:///Macintosh%20HD:Applications:Microsoft%20Office%202011:Report.dotx", true)]
+    [InlineData("file://localhost/Users/jdoe/Library/Report.dotx", true)]
+    [InlineData("file:///Users/jdoe/Library/Group%20Containers/UBF8T346G9.Office/Report.dotx", true)]
+    [InlineData("/Applications/Microsoft%20Word.app/Report.dotx", true)]
+    // Another computer's, and folders of this one that may be: a Mac finds a server under /net and /Volumes.
+    [InlineData("file://server/Users/jdoe/a.dotx", false)]
+    [InlineData("file:////Users/jdoe/a.dotx", false)]
+    [InlineData("file:///net/server/a.dotx", false)]
+    [InlineData("file:///Users/../net/server/a.dotx", false)]
+    [InlineData("file:///Users/%2E%2E/net/server/a.dotx", false)]
+    [InlineData("file:///Volumes/share/a.dotx", false)]
+    [InlineData("http:Users:jdoe:a.dotx", false)]
+    [InlineData("ms word:Users:jdoe/a.dotx", false)]
+    public async Task A_template_on_a_macs_own_drive_is_allowed(string target, bool isAccepted) =>
+        Assert.Equal(isAccepted ? RecordFileRefusal.None : RecordFileRefusal.OfficeOutsideContent,
+            (await CheckAsync(OfficeSamples.Word().Relationship("attachedTemplate", target, isExternal: true))).Refusal);
+
+    [Theory]
+    [InlineData("https://example.com/", true)]
+    [InlineData(@"C:\Reports", true)]
+    [InlineData("x", true)]
+    [InlineData(@"\\server\share", false)]
+    [InlineData("//server/share", false)]
+    [InlineData("/<!-- a -->/server/share", false)]
+    [InlineData("file://server/share", false)]
+    public async Task The_address_a_documents_links_start_from_is_no_servers(string address, bool isAccepted) =>
+        Assert.Equal(isAccepted ? RecordFileRefusal.None : RecordFileRefusal.OfficeOutsideContent,
+            (await CheckAsync(OfficeSamples.Word().Part("docProps/app.xml", $"<Properties><HyperlinkBase>{address}</HyperlinkBase></Properties>"))).Refusal);
+
+    [Theory]
+    [InlineData("<webPublishItem destinationFile=\"a\" autoRepublish=\"1\"/>", false)]
+    [InlineData("<webPublishItem destinationFile=\"a\" autoRepublish=\"0\"/>", true)]
+    [InlineData("<Schema ID=\"a\" SchemaRef=\"https://example.com/a.xsd\"/>", false)]
+    [InlineData("<Schema ID=\"a\"/>", true)]
+    public async Task A_workbooks_other_addresses_are_refused(string xml, bool isAccepted) =>
+        Assert.Equal(isAccepted ? RecordFileRefusal.None : RecordFileRefusal.OfficeOutsideContent,
+            (await CheckAsync(OfficeSamples.Excel().Part("xl/a.xml", $"<a>{xml}</a>"))).Refusal);
+
+    [Fact]
+    public async Task What_an_add_in_keeps_with_a_sheet_is_taken() =>
+        Assert.True((await CheckAsync(OfficeSamples.Excel().Data("xl/customProperty1.bin", [65, 0, 66, 0],
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.customProperty").Relationship("customProperty", "customProperty1.bin"))).IsAccepted);
+
+    [Theory]
     [InlineData("image", "https://example.com/pixel.png")]
     [InlineData("image", @"file://\\server\share\a.png")]
     [InlineData("attachedTemplate", "https://example.com/a.dotm")]
@@ -400,6 +513,8 @@ public sealed class OfficeDocumentCheckTests
     [Theory]
     [InlineData("<v:imagedata src=\"https://example.com/a.png\"/>")]
     [InlineData("<v:shape href=\"\\\\server\\share\\a.docx\"/>")]
+    [InlineData("<v:imagedata o:href=\"https://example.com/a.png\" xmlns:o=\"urn:schemas-microsoft-com:office:office\"/>")]
+    [InlineData("<v:fill o:althref=\"https://example.com/a.png\" xmlns:o=\"urn:schemas-microsoft-com:office:office\"/>")]
     public async Task An_older_drawing_that_names_its_picture_by_address_is_refused(string drawing) =>
         await RefusedAsync(RecordFileRefusal.OfficeOutsideContent, OfficeSamples.Word($"<w:p><w:r><w:pict>{drawing}</w:pict></w:r></w:p>"));
 
@@ -483,6 +598,10 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("\"a\"&MSEXCEL|'\\..\\cmd.exe /c calc'!A0", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("'\\\\server\\share\\[Book.xlsx]Sheet1'!A1", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("'https://example.com/[Book.xlsx]Sheet1'!A1", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("'[Book.xlsx]Sheet1'!A1", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("1+[Book.xlsx]Sheet1!A1", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("_xleta._xleta._xlfn.WEBSERVICE", RecordFileRefusal.OfficeOutsideContent)]
+    [InlineData("_xlfn._xlws.WEBSERVICE(A1)", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("_xlfn.WEBSERVICE(\"https://example.com/?\"&A1)", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("_xlfn.IMAGE(\"https://example.com/a.png\")", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("webservice (A1)", RecordFileRefusal.OfficeOutsideContent)]
@@ -514,6 +633,8 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("<cacheField name=\"Rate\" formula=\"'Cleared/Closed'*2\"/>", RecordFileRefusal.None)]
     [InlineData("<cacheField name=\"Rate\" formula=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
     [InlineData("<formControlPr fmlaLink=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("<controlPr linkedCell=\"cmd|'/c calc'!A0\"/>", RecordFileRefusal.OfficeActiveContent)]
+    [InlineData("<controlPr listFillRange=\"'\\\\server\\share\\[b.xlsx]S'!A1\"/>", RecordFileRefusal.OfficeOutsideContent)]
     [InlineData("<cfRule><cfvo type=\"num\" val=\"0\"/><cfvo type=\"max\"/></cfRule><sp macro=\"[0]!Go\" textlink=\"$A$1\"/>", RecordFileRefusal.None)]
     // A newer rule keeps its formula one element further in.
     [InlineData("<formula1><f>Sheet1!$A$1</f></formula1>", RecordFileRefusal.None)]
@@ -567,6 +688,15 @@ public sealed class OfficeDocumentCheckTests
     [InlineData("not XML")]
     public async Task A_part_that_is_not_plain_well_formed_xml_in_utf8_is_unreadable(string xml) =>
         await RefusedAsync(RecordFileRefusal.OfficeUnreadable, OfficeSamples.Word().Data("word/a.xml", Encoding.UTF8.GetBytes(xml)));
+
+    [Theory]
+    [InlineData("<a>plain</a>", true)]
+    [InlineData("<a>caf\u00E9</a>", false)]
+    // A reader that drops the eighth bit would find markup in it.
+    [InlineData("<a/><!-- \u00BC -->", false)]
+    public async Task A_part_that_says_it_is_ascii_must_be(string xml, bool isAccepted) =>
+        Assert.Equal(isAccepted ? RecordFileRefusal.None : RecordFileRefusal.OfficeUnreadable,
+            (await CheckAsync(OfficeSamples.Word().Data("word/a.xml", Encoding.UTF8.GetBytes("<?xml version='1.0' encoding='us-ascii'?>" + xml)))).Refusal);
 
     [Fact]
     public async Task A_part_in_utf16_or_broken_utf8_is_unreadable()
