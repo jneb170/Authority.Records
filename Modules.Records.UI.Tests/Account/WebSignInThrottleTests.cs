@@ -1,0 +1,355 @@
+using System.Net;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Demo;
+using Modules.Records.UI.Tests.Api;
+using Modules.Records.UI.Tests.Api.Systems;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Account;
+
+/// <summary>
+/// Roadmap 1.5 PR 7a (D17, D18) through the real host: the sign-in, code, unlock and set-password pages and the API's
+/// re-authentication refuse a try past the limit before anything it holds is checked; a right password never uses one up; reading a
+/// page and the demo's button have no limit. <c>SignInThrottleTests</c> has the counting.
+/// </summary>
+public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost host) : IClassFixture<WebSignInThrottleTests.AddressHost>
+{
+    private const string Wrong = "Wrong-Pass-1!";
+
+    [Fact]
+    public async Task The_eleventh_wrong_password_for_a_name_is_refused_with_how_long_to_wait_and_one_row()
+    {
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        var before = (await host.AuthenticationRowsAsync()).Count;
+        for (var i = 0; i < SignInThrottle.TriesPerAccount; i++)
+            Assert.Equal(HttpStatusCode.OK, (await SignInAsync(client, "nobody@api-tests.example", Wrong)).StatusCode);
+
+        var refused = await SignInAsync(client, "nobody@api-tests.example", Wrong);
+        await SignInAsync(client, "nobody@api-tests.example", Wrong);
+
+        await RefusedAsync(refused);
+        // Ten rows for ten tries; the two refused are one row, once the minute is over or the host stops.
+        await host.RecordRefusalsAsync();
+        var rows = (await host.AuthenticationRowsAsync()).Where(r => r.ClientAddress == address).ToList();
+        Assert.Equal(SignInThrottle.TriesPerAccount, rows.Count(r => r.ActionType == AuthenticationActions.SignInFailed));
+        var row = Assert.Single(rows, r => r.ActionType == AuthenticationActions.SignInThrottled);
+        Assert.Equal((AuditOutcomes.Denied, "{\"refused\":2}", (Guid?)null, (Guid?)null, (Guid?)null),
+            (row.Outcome, row.Payload, row.UserId, row.AgencyId, row.JurisdictionId));
+        Assert.Equal(SignInThrottle.TriesPerAccount + 1, rows.Count);
+        Assert.True((await host.AuthenticationRowsAsync()).Count >= before + rows.Count);
+    }
+
+    [Fact]
+    public async Task A_station_signs_in_from_one_address_however_many_they_are()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var (_, address) = host.ClientSomewhere();
+        // One wrong try left there for the address, and for this account.
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+
+        for (var i = 0; i < SignInThrottle.TriesPerAccount + 5; i++)
+        {
+            using var client = host.ClientAt(address);
+            Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync(client, officer.Email, ApiTestHost.Password)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_stranger_s_tries_from_elsewhere_do_not_use_up_the_officer_s()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var (stranger, strangersAddress) = host.ClientSomewhere();
+        host.UseUp(strangersAddress, SignInTryKind.SignIn, SignInThrottle.TriesPerAccount, officer.Email);
+
+        await RefusedAsync(await SignInAsync(stranger, officer.Email, Wrong));
+        // Refused before the account was looked at, so nothing counts toward its lockout, however long it goes on.
+        Assert.Equal(0, await FailedAttemptsAsync(officer));
+
+        var (own, _) = host.ClientSomewhere();
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync(own, officer.Email, ApiTestHost.Password)).StatusCode);
+        stranger.Dispose();
+        own.Dispose();
+    }
+
+    [Fact]
+    public async Task A_code_past_the_limit_is_not_checked()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        await SignInAsync(client, officer.Email, ApiTestHost.Password);
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress);
+
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/account/login-mfa", ("Input.Code", Totp.Code(officer.AuthenticatorKey!)));
+
+        await RefusedAsync(refused);
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+        Assert.Equal(0, await FailedAttemptsAsync(officer));
+    }
+
+    [Fact]
+    public async Task An_unlock_and_a_confirmation_have_a_limit_of_their_own_that_the_sign_in_page_s_does_not_touch()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        Assert.Equal(HttpStatusCode.OK, (await client.SignInAsync(officer)).StatusCode);
+        var session = Assert.Single(await host.SessionsOfAsync(officer.UserId));
+        await host.IdleAsync(session.Id, TimeSpan.FromMinutes(29));
+
+        // A flood on the sign-in page from the same address: the person at work there unlocks all the same.
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress);
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(client, "/account/unlock",
+            ("Input.Password", ApiTestHost.Password))).StatusCode);
+
+        // Their own wrong tries: the page and the API are one count, and a refused one reaches no password check.
+        host.UseUp(address, SignInTryKind.Reauthentication, SignInThrottle.TriesPerAccount, officer.UserId.ToString());
+        await RefusedAsync(await SignInPageAuditTests.PostFormAsync(client, "/account/unlock", ("Input.Password", Wrong)));
+        var api = await client.PostAsync("/api/v1/auth/reauthenticate", new { password = Wrong });
+        Assert.NotNull(api.Headers.RetryAfter);
+        var problem = await Problem.ReadAsync(api, HttpStatusCode.TooManyRequests);
+        Assert.Equal(("rate-limited", "Too many tries"), (Problem.Code(problem), problem.GetProperty("title").GetString()));
+        Assert.Equal(0, await FailedAttemptsAsync(officer));
+        Assert.Null((await host.SessionsOfAsync(officer.UserId))[0].EndedUtc);
+    }
+
+    [Fact]
+    public async Task A_right_password_that_unlocks_is_never_used_up_nor_one_with_nothing_typed()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, _) = host.ClientSomewhere();
+        using var _client = client;
+        await client.SignInAsync(officer);
+
+        for (var i = 0; i < SignInThrottle.TriesPerAccount + 2; i++)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/auth/reauthenticate", new { password = "" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/v1/auth/reauthenticate", new { password = ApiTestHost.Password })).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_new_password_past_the_limit_is_not_set_and_one_the_rules_refuse_is_no_wrong_try()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        await client.SignInAsync(officer);
+        Task<HttpResponseMessage> SetAsync(string current, string password) => SignInPageAuditTests.PostFormAsync(client, "/account/set-password",
+            ("Input.CurrentPassword", current), ("Input.NewPassword", password), ("Input.ConfirmPassword", password));
+
+        for (var i = 0; i < SignInThrottle.TriesPerAccount + 1; i++)
+            Assert.Equal(HttpStatusCode.OK, (await SetAsync(ApiTestHost.Password, "password1234")).StatusCode);
+
+        host.UseUp(address, SignInTryKind.Reauthentication, SignInThrottle.TriesPerAccount, officer.UserId.ToString());
+        await RefusedAsync(await SetAsync(ApiTestHost.Password, "Quiet-Meadow-Copper-9"));
+
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True(await users.CheckPasswordAsync((await users.FindByIdAsync(officer.UserId.ToString()))!, ApiTestHost.Password));
+    }
+
+    [Fact]
+    public async Task Reading_the_pages_and_the_api_s_own_sign_in_are_not_limited_by_it()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/account/login")).StatusCode);
+        // The React sign-in screen's limit is the API's own (ApiOptions.SignIn).
+        Assert.Equal(HttpStatusCode.OK, (await client.SignInAsync(officer)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pressing_the_demo_button_of_a_server_without_the_demo_is_a_wrong_try()
+    {
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+
+        Assert.Equal(HttpStatusCode.OK, (await SignInPageAuditTests.PostFormAsync(client, "/account/login?handler=Demo")).StatusCode);
+        await RefusedAsync(await SignInPageAuditTests.PostFormAsync(client, "/account/login?handler=Demo"));
+
+        Assert.Single((await host.AuthenticationRowsAsync()).Where(r => r.ClientAddress == address));
+    }
+
+    /// <summary>D16: a demo account an earlier run of the demo left behind, at the start of a host that does not run it.</summary>
+    [Fact]
+    public async Task With_the_demo_off_its_shared_account_loses_its_published_password_and_can_lock()
+    {
+        async Task<T> WithAsync<T>(Func<UserManager<ApplicationUser>, Task<T>> read)
+        {
+            using var scope = host.Services.CreateScope();
+            return await read(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
+        }
+        Task RetireAsync() => DemoSeeder.RetireSharedAccountAsync(host.Services, NullLogger.Instance);
+
+        await RetireAsync(); // No such account: nothing to do, and none is made.
+        Assert.Null(await WithAsync(users => users.FindByEmailAsync(DemoUserDefaults.Email)));
+
+        await WithAsync(async users =>
+        {
+            var left = new ApplicationUser
+            {
+                UserName = DemoUserDefaults.Email, Email = DemoUserDefaults.Email, EmailConfirmed = true, FirstName = "Demo", LastName = "User",
+                IsActive = true, JurisdictionId = ApiTestHost.JurisdictionId, AgencyId = ApiTestHost.AgencyA,
+            };
+            left.PasswordHash = users.PasswordHasher.HashPassword(left, DemoUserDefaults.Password);
+            Assert.True((await users.CreateAsync(left)).Succeeded);
+            return await users.SetLockoutEnabledAsync(left, false);
+        });
+
+        await RetireAsync();
+
+        await WithAsync(async users =>
+        {
+            var account = (await users.FindByEmailAsync(DemoUserDefaults.Email))!;
+            Assert.True(await users.GetLockoutEnabledAsync(account));
+            Assert.False(await users.CheckPasswordAsync(account, DemoUserDefaults.Password));
+            return Assert.IsType<bool>(await users.HasPasswordAsync(account));
+        });
+    }
+
+    private static Task<HttpResponseMessage> SignInAsync(ApiClient client, string email, string password) =>
+        SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", email), ("Input.Password", password));
+
+    /// <summary>429, how long to wait in the header and in words, and nothing about the account.</summary>
+    internal static async Task RefusedAsync(HttpResponseMessage response)
+    {
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.True(HttpStatusCode.TooManyRequests == response.StatusCode, $"{(int)response.StatusCode}: {html}");
+        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), SignInThrottle.Window);
+        Assert.Contains("Too many wrong tries have come from this network in the last minute.", html);
+        Assert.Contains("it does not count toward locking an account", html);
+        Assert.DoesNotContain("Invalid email or password", html);
+    }
+
+    private async Task<int> FailedAttemptsAsync(TestAccount account)
+    {
+        using var scope = host.Services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.AsNoTracking()
+            .SingleAsync(u => u.Id == account.UserId.ToString())).AccessFailedCount;
+    }
+
+    /// <summary>The real host, with a client address each test chooses, so that no test meets another's count.</summary>
+    public class AddressHost : ApiTestHost
+    {
+        private int _addresses;
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, SystemsApiHost.ClientAddress>());
+        }
+
+        public ApiClient ClientAt(string address)
+        {
+            var client = NewClient();
+            client.Http.DefaultRequestHeaders.Add(SystemsApiHost.AddressHeader, address);
+            return client;
+        }
+
+        /// <summary>A client at an address nobody else of this host has.</summary>
+        public (ApiClient Client, string Address) ClientSomewhere()
+        {
+            var address = $"203.0.113.{Interlocked.Increment(ref _addresses)}";
+            return (ClientAt(address), address);
+        }
+
+        /// <summary>Uses up wrong tries at <paramref name="address"/>, as posts would: for one account, or for none in particular.</summary>
+        public void UseUp(string address, SignInTryKind kind, int tries, string? account = null)
+        {
+            var http = new DefaultHttpContext();
+            http.Connection.RemoteIpAddress = IPAddress.Parse(address);
+            for (var i = 0; i < tries; i++)
+                Assert.False(Services.GetRequiredService<SignInThrottle>().Begin(http, kind, account).IsRefused);
+        }
+
+        /// <summary>Writes the refusals' rows, as the host does when it stops. Its background services are off here.</summary>
+        public Task RecordRefusalsAsync() => new SignInThrottleRecorder(Services.GetRequiredService<IServiceScopeFactory>(),
+            Services.GetRequiredService<SignInThrottle>(), TimeProvider.System, NullLogger<SignInThrottleRecorder>.Instance).WriteAsync(all: true);
+    }
+}
+
+/// <summary>The demo's visitors, who all use the same accounts, often from one address (roadmap 1.5 PR 7a, D17).</summary>
+public sealed class DemoSignInThrottleTests(DemoSignInThrottleTests.DemoHost host) : IClassFixture<DemoSignInThrottleTests.DemoHost>
+{
+    [Fact]
+    public async Task The_demo_button_works_where_every_wrong_try_is_used_up_and_uses_none()
+    {
+        var (_, address) = host.ClientSomewhere();
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+        for (var i = 0; i < 12; i++)
+            await PressAsync(address, HttpStatusCode.Redirect);
+
+        host.UseUp(address, SignInTryKind.SignIn, 1);
+        await PressAsync(address, HttpStatusCode.Redirect);
+    }
+
+    private async Task PressAsync(string address, HttpStatusCode expected)
+    {
+        using var client = host.ClientAt(address);
+        Assert.Equal(expected, (await SignInPageAuditTests.PostFormAsync(client, "/account/login?handler=Demo")).StatusCode);
+    }
+
+    public sealed class DemoHost : WebSignInThrottleTests.AddressHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+            builder.UseSetting("Demo:Visitors:Enabled", "false");
+        }
+    }
+}
+
+/// <summary>A server that says it asks for no second factor (roadmap 1.5 PR 7a, D18): true only for a browser on that machine.</summary>
+public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : IClassFixture<LooseHostSignInTests.LooseHost>
+{
+    [Theory]
+    [InlineData("127.0.0.1", HttpStatusCode.OK)]
+    [InlineData("203.0.113.9", HttpStatusCode.Forbidden)]
+    [InlineData(null, HttpStatusCode.Forbidden)]
+    public async Task A_password_alone_signs_in_from_this_machine_only(string? address, HttpStatusCode expected)
+    {
+        // The client's host is https://localhost, whatever its address.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, enrolMfa: false);
+        using var client = address is null ? host.NewClient() : host.ClientAt(address);
+
+        Assert.Equal(expected, (await client.SignInAsync(admin)).StatusCode);
+
+        // The pages' own sign-in gives a session that reaches nothing but the enrolment page.
+        using var browser = address is null ? host.NewClient() : host.ClientAt(address);
+        await SignInPageAuditTests.PostFormAsync(browser, "/account/login", ("Input.Email", admin.Email), ("Input.Password", ApiTestHost.Password));
+        Assert.Equal(expected, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Its_administrators_are_told()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+
+        Assert.Contains("\"signInSettingsBelowPolicy\":true", await client.Http.GetStringAsync("/api/v1/auth/me"));
+    }
+
+    public sealed class LooseHost : WebSignInThrottleTests.AddressHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Authentication:RequireMfa", "false");
+        }
+    }
+}

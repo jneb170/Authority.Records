@@ -214,17 +214,17 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    /// <summary>Roadmap 1.5 (D16): this server's demo is off, so an account the demo left behind is an ordinary one.</summary>
     [Fact]
-    public async Task DemoVisitor_SignsInWithoutASecondFactor_AsOnTheSignInPage()
+    public async Task DemoVisitor_NeedsASecondFactor_WithTheDemoOff()
     {
         var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
         using var client = host.NewClient();
 
         var response = await client.SignInAsync(visitor);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var me = await (await client.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.True(me.GetProperty("isDemoUser").GetBoolean());
+        Assert.Equal("mfa-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        Assert.Empty(await host.SessionsOfAsync(visitor.UserId));
     }
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>

@@ -12505,6 +12505,9 @@
             },
             "type": "array"
           },
+          "signInSettingsBelowPolicy": {
+            "type": "boolean"
+          },
           "switchedOffModules": {
             "items": {
               "$ref": "#/components/schemas/SwitchedOffModuleResponse"
@@ -12529,7 +12532,8 @@
           "switchedOffModules",
           "agencyName",
           "homeAgencyId",
-          "agencies"
+          "agencies",
+          "signInSettingsBelowPolicy"
         ],
         "type": "object"
       },

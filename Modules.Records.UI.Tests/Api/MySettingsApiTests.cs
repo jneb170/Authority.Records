@@ -320,7 +320,7 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
     [Fact]
     public async Task A_visitors_own_demo_account_keeps_theirs()
     {
-        using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true));
+        using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, demoVisitor: true));
 
         Assert.True((await ReadAsync(visitor)).GetProperty("canSave").GetBoolean());
         Assert.Equal(("dark", "User"), Setting(await SaveAsync(visitor, (ConfigurationKeys.Theme, "dark")), ConfigurationKeys.Theme));

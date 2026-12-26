@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Pages.Account;
+using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Api;
 
@@ -19,10 +20,10 @@ namespace Modules.Records.UI.Api;
 /// There is no path that skips the second factor: an account with an authenticator gets
 /// <c>second-factor-required</c> and no session until a code is accepted; an account without one, where
 /// <see cref="SignInSecurityOptions.RequireMfa"/> is on, is refused (403 <c>mfa-required</c>) without a session and
-/// enrols in the web app. Demo accounts are exempt, as they are on the sign-in page.
+/// enrols in the web app. Demo accounts are exempt while the server runs the demo, as they are on the sign-in page.
 /// <see cref="Middleware.MfaEnforcementMiddleware"/> refuses a session without a second factor everywhere else in
-/// the API. Every step is rate-limited per client address (<see cref="ApiOptions.SignIn"/>) and needs the
-/// antiforgery token.
+/// the API. Both sign-in steps are rate-limited per client address (<see cref="ApiOptions.SignIn"/>), and re-authentication by
+/// the limit on wrong tries its page has (<see cref="SignInThrottle"/>, roadmap 1.5 PR 7a). All need the antiforgery token.
 /// </remarks>
 public static class AuthApiEndpoints
 {
@@ -99,7 +100,7 @@ public static class AuthApiEndpoints
             .WithDescription("Sent by a page when the user types, clicks, scrolls or touches, at most once a minute: it moves the " +
                 "idle lock. 401 session-locked once the session has locked: activity cannot unlock it.");
 
-        auth.MapPost("/reauthenticate", ReauthenticateAsync).RequireRateLimiting(SignInRateLimitPolicy)
+        auth.MapPost("/reauthenticate", ReauthenticateAsync)
             .Produces<SessionStatusResponse>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -185,7 +186,8 @@ public static class AuthApiEndpoints
         }
 
         // Built only where a refusal below needs it (the demo exemption), not for every attempt.
-        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || (security.Value.RequireMfa && !user.TwoFactorEnabled)
+        var needsSecondFactor = !user.TwoFactorEnabled && SignInHostSettings.RequiresSecondFactor(signInManager.Context, security.Value);
+        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || needsSecondFactor
             ? await signInManager.CreateUserPrincipalAsync(user)
             : null;
 
@@ -206,8 +208,8 @@ public static class AuthApiEndpoints
             return ReferenceEquals(check, AuditingSignInManager.TemporaryPasswordExpired) ? TemporaryPasswordExpired() : SignInFailed();
         }
 
-        if (security.Value.RequireMfa && !user.TwoFactorEnabled
-            && !DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)))
+        if (needsSecondFactor
+            && !DemoUserMatching.IsExemptAsDemo(principal, Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)))
         {
             // A refused password is recorded by the check itself; an accepted one that still gets no session, here.
             var check = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
@@ -326,13 +328,19 @@ public static class AuthApiEndpoints
     }
 
     private static async Task<IResult> ReauthenticateAsync(
-        ReauthenticateRequest request, ClaimsPrincipal user, SessionReauthenticator sessions)
+        ReauthenticateRequest request, HttpContext http, ClaimsPrincipal user, SessionReauthenticator sessions, SignInThrottle throttle)
     {
         if (request.Code is { Length: > SecondFactorCodes.MaxLength })
             return ValidationProblem(nameof(ReauthenticateRequest.Code), "That code is too long.");
 
+        // The limit /account/unlock has, and the same count (roadmap 1.5 PR 7a, D17).
+        var attempt = throttle.Begin(http, SignInTryKind.Reauthentication, user.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+            return SignInTryRefusal.Problem(http, attempt);
+
         // Not the request's token: once the row is being written, a client that goes away does not stop it halfway.
         var outcome = await sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None);
+        attempt.GiveBackUnlessWrong(outcome);
         return outcome switch
         {
             ReauthenticationOutcome.Unlocked or ReauthenticationOutcome.Reauthenticated =>
@@ -369,7 +377,8 @@ public static class AuthApiEndpoints
     private static IResult GetCurrentUser(
         HttpContext http, ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
         IAgencyModules modules) =>
-        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules));
+        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules,
+            http.RequestServices));
 
     /// <summary>
     /// Moves the session to another of the account's agencies (classic B0, D6 to D8) through
@@ -378,6 +387,7 @@ public static class AuthApiEndpoints
     /// </summary>
     private static async Task<IResult> SwitchAgencyAsync(
         ActiveAgencyRequest request,
+        HttpContext http,
         ClaimsPrincipal user,
         ActiveAgencySwitcher agencies,
         ICurrentUserContext currentUser,
@@ -396,7 +406,7 @@ public static class AuthApiEndpoints
         return result.Outcome switch
         {
             ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
-                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, userRoles, modules)),
+                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, userRoles, modules, http.RequestServices)),
             ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
             ActiveAgencySwitchOutcome.SessionLocked => ApiProblems.SessionLocked(),
             ActiveAgencySwitchOutcome.ChangedMeanwhile => ApiProblems.Problem(StatusCodes.Status409Conflict,
@@ -417,7 +427,7 @@ public static class AuthApiEndpoints
         var active = await agencies.NewSessionAsync(user, principal, signInManager.Context.RequestAborted);
         return Describe(principal, active, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)),
             services.GetRequiredService<IAgencyRolePermissions>(), services.GetRequiredService<IUserAgencyRoles>(),
-            services.GetRequiredService<IAgencyModules>());
+            services.GetRequiredService<IAgencyModules>(), services);
     }
 
     /// <summary>
@@ -428,12 +438,13 @@ public static class AuthApiEndpoints
     /// </summary>
     private static CurrentUserResponse Describe(
         ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
-        IAgencyModules modules)
+        IAgencyModules modules, IServiceProvider host)
     {
         // None (Guid.Empty, an account none of whose agencies it may work in now) is reported as null, as for Super.
         var agencyId = active is { AgencyId: var working } && working != Guid.Empty ? working : (Guid?)null;
         var home = GuidClaim(user, "agency") is { } own && own != Guid.Empty ? own : (Guid?)null;
         var held = ActiveAgencyPermissions.RolesOf(userRoles, user, agencyId ?? Guid.Empty);
+        bool Holds(string permission) => ActiveAgencyPermissions.IsGranted(roles, userRoles, user, agencyId ?? Guid.Empty, permission);
         return new(
             UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
             Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
@@ -442,9 +453,7 @@ public static class AuthApiEndpoints
             JurisdictionId: GuidClaim(user, "jurisdiction"),
             Roles: held,
             RoleNames: held.Select(role => roles.NameOf(agencyId ?? Guid.Empty, role)).ToArray(),
-            Permissions: Permissions.All
-                .Where(p => ActiveAgencyPermissions.IsGranted(roles, userRoles, user, agencyId ?? Guid.Empty, p))
-                .ToArray(),
+            Permissions: Permissions.All.Where(Holds).ToArray(),
             IsDemoUser: isDemo,
             SwitchedOffModules: SwitchedOffModules.Of(modules, agencyId ?? Guid.Empty)
                 .Select(m => new SwitchedOffModuleResponse(
@@ -456,7 +465,11 @@ public static class AuthApiEndpoints
             HomeAgencyId: home,
             Agencies: (active?.Agencies ?? [])
                 .Select(a => new AgencyChoiceResponse(a.Id, a.Name, a.Code, a.Id == home))
-                .ToArray());
+                .ToArray(),
+            // Those who can have it put right, and never a demo visitor, who came to the demo it is about (roadmap 1.5 PR 7a, D18).
+            SignInSettingsBelowPolicy: !isDemo
+                && (Holds(Permissions.AdminConfig) || Holds(Permissions.AdminUsers) || Holds(Permissions.SuperJurisdictions))
+                && SignInHostSettings.LooserThanPolicy(host).Count > 0);
     }
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>

@@ -26,6 +26,7 @@ public class MfaModel : PageModel
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly SignInSecurityOptions _security;
+    private readonly bool _demoEnabled;
     private readonly string _demoEmail;
     private readonly ILogger<MfaModel> _logger;
 
@@ -39,6 +40,7 @@ public class MfaModel : PageModel
         _userManager = userManager;
         _signInManager = signInManager;
         _security = security.Value;
+        _demoEnabled = Demo.DemoSignIn.IsOffered(configuration);
         _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
         _logger = logger;
     }
@@ -176,7 +178,7 @@ public class MfaModel : PageModel
     {
         IsDemoAccount = IsDemo(user);
         IsEnabled = await _userManager.GetTwoFactorEnabledAsync(user);
-        IsRequired = _security.RequireMfa && !IsDemoAccount && !SignInSecurityOptions.IsMultiFactorSession(User);
+        IsRequired = SignInHostSettings.RequiresSecondFactor(HttpContext, _security) && !IsDemoAccount && !SignInSecurityOptions.IsMultiFactorSession(User);
 
         if (IsDemoAccount)
             return;
@@ -203,8 +205,9 @@ public class MfaModel : PageModel
         QrCodeDataUri = "data:image/png;base64," + Convert.ToBase64String(new PngByteQRCode(qrData).GetGraphic(6));
     }
 
+    /// <summary>A demo account, while the server runs the demo. With the demo off it is an ordinary one and enrols here (D16).</summary>
     private bool IsDemo(ApplicationUser user)
-        => DemoUserMatching.IsDemoPrincipal(User, _demoEmail) || DemoUserMatching.IsDemoEmail(user.Email, _demoEmail);
+        => _demoEnabled && (DemoUserMatching.IsDemoPrincipal(User, _demoEmail) || DemoUserMatching.IsDemoEmail(user.Email, _demoEmail));
 
     private string SafeReturnUrl(string? returnUrl)
         => !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Content("~/");

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 using System.ComponentModel.DataAnnotations;
 
@@ -21,9 +22,12 @@ public class LoginMfaModel : PageModel
     private readonly ILogger<LoginMfaModel> _logger;
 
     private readonly SignInAuditRecorder _signInAudit;
+    private readonly SignInThrottle _throttle;
 
-    public LoginMfaModel(SignInManager<ApplicationUser> signInManager, ILogger<LoginMfaModel> logger, SignInAuditRecorder signInAudit)
+    public LoginMfaModel(
+        SignInManager<ApplicationUser> signInManager, ILogger<LoginMfaModel> logger, SignInAuditRecorder signInAudit, SignInThrottle throttle)
     {
+        _throttle = throttle;
         _signInAudit = signInAudit;
         _signInManager = signInManager;
         _logger = logger;
@@ -52,8 +56,17 @@ public class LoginMfaModel : PageModel
     {
         ReturnUrl = returnUrl ?? Url.Content("~/");
 
-        // Refusals decided here are attempts all the same (roadmap 1.4): the sign-in manager never sees them.
         var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
+
+        // Before the code is looked at, under the name the password step was counted under (roadmap 1.5 PR 7a, D17).
+        var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, user?.UserName);
+        if (attempt.IsRefused)
+        {
+            this.Refuse(attempt);
+            return Page();
+        }
+
+        // Refusals decided here are attempts all the same (roadmap 1.4): the sign-in manager never sees them.
         if (user is null)
         {
             await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "SecondFactorPage",
@@ -75,6 +88,7 @@ public class LoginMfaModel : PageModel
 
         if (result.Succeeded)
         {
+            attempt.GiveBack();
             if (UseRecoveryCode)
                 _logger.LogWarning("User {UserId} signed in with a recovery code.", user.Id);
             return LocalRedirect(ReturnUrl);

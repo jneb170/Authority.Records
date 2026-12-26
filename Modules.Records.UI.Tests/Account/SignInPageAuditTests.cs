@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Modules.Records.Application.Abstractions;
@@ -111,6 +112,36 @@ public sealed class DemoSignInPageAuditTests(DemoSignInPageAuditTests.SharedDemo
         Assert.All(rows.Take(2), r => Assert.Equal("Signed in to the demo without a password.", r.Message));
         Assert.NotEqual(rows[0].SessionId, rows[1].SessionId);
         Assert.Equal(rows[0].SessionId, rows[2].SessionId);
+    }
+
+    [Fact]
+    public async Task A_demo_visitor_signs_in_over_the_api_without_a_second_factor_while_the_demo_is_on()
+    {
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        using var client = host.NewClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.SignInAsync(visitor)).StatusCode);
+
+        var me = await client.Http.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/auth/me", ApiClient.Json);
+        Assert.True(me.GetProperty("isDemoUser").GetBoolean());
+    }
+
+    /// <summary>
+    /// Roadmap 1.5 PR 7a (D18): a server that runs the demo is below the CJIS Security Policy, and its administrators are told; never a
+    /// demo visitor, whatever role the visitor holds, or anybody who can change nothing about it.
+    /// </summary>
+    [Theory]
+    [InlineData(RoleNames.Admin, false, true)]
+    [InlineData(RoleNames.Super, false, true)]
+    [InlineData(RoleNames.Officer, false, false)]
+    [InlineData(RoleNames.Admin, true, false)]
+    public async Task Only_administrators_are_told_that_the_server_is_below_the_policy(string role, bool demoVisitor, bool told)
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(role, demoVisitor: demoVisitor));
+
+        var me = await client.Http.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/auth/me", ApiClient.Json);
+
+        Assert.Equal(told, me.GetProperty("signInSettingsBelowPolicy").GetBoolean());
     }
 
     /// <summary>The demo on, with visitor accounts off: every click signs in to the one demo account.</summary>

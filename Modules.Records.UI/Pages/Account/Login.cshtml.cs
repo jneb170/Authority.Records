@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 using System.ComponentModel.DataAnnotations;
 
@@ -21,6 +22,7 @@ public class LoginModel : PageModel
     private readonly DemoVisitorAccounts _visitorAccounts;
     private readonly SignInAuditRecorder _signInAudit;
     private readonly SignInSecurityOptions _security;
+    private readonly SignInThrottle _throttle;
 
     public LoginModel(
         SignInManager<ApplicationUser> signInManager,
@@ -28,7 +30,8 @@ public class LoginModel : PageModel
         IConfiguration configuration,
         DemoVisitorAccounts visitorAccounts,
         SignInAuditRecorder signInAudit,
-        IOptions<SignInSecurityOptions> security)
+        IOptions<SignInSecurityOptions> security,
+        SignInThrottle throttle)
     {
         _signInManager = signInManager;
         _userManager = userManager;
@@ -36,6 +39,7 @@ public class LoginModel : PageModel
         _visitorAccounts = visitorAccounts;
         _signInAudit = signInAudit;
         _security = security.Value;
+        _throttle = throttle;
     }
 
     /// <summary>Shown for every failed sign-in: wrong credentials, a deactivated account or a locked one.</summary>
@@ -110,6 +114,11 @@ public class LoginModel : PageModel
         ReturnUrl = returnUrl;
         returnUrl ??= Url.Content("~/");
 
+        // Before anything is read or recorded: past the limit of wrong tries from here, nothing is (roadmap 1.5 PR 7a, D17).
+        var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, Input?.Email);
+        if (attempt.IsRefused)
+            return Refused(attempt);
+
         // The notice first: nothing typed is checked for a form that did not acknowledge it.
         if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
             return await NoticeNotAcknowledgedAsync("SignInPage", Input?.Email);
@@ -128,8 +137,12 @@ public class LoginModel : PageModel
         using (AuditingSignInManager.AcknowledgingNotice(Notice.Version))
         {
             result = await _signInManager.PasswordSignInAsync(
-                Input.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
+                Input!.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
         }
+
+        // The password was right, so the try does not count toward the limit; a code step has a try of its own.
+        if (result.Succeeded || result.RequiresTwoFactor)
+            attempt.GiveBack();
 
         if (result.Succeeded)
             return LocalRedirect(returnUrl);
@@ -152,6 +165,13 @@ public class LoginModel : PageModel
         return Page();
     }
 
+    /// <summary>The page again, saying how long to wait, with no password checked (roadmap 1.5 PR 7a).</summary>
+    private PageResult Refused(SignInTry attempt)
+    {
+        this.Refuse(attempt);
+        return Page();
+    }
+
     /// <summary>
     /// Refuses a form that did not acknowledge the notice, recorded as a refused attempt, and shows the page again with the
     /// notice (roadmap 1.5 PR 4). What was typed is kept only as the recorder keeps it.
@@ -169,9 +189,15 @@ public class LoginModel : PageModel
         ReturnUrl = returnUrl;
         DemoRefused = true; // The page is shown again only when the button is refused; otherwise the visitor is redirected.
 
+        // The button has no limit but the visitor accounts' own (D17). A press refused below counts as a wrong try, because each is
+        // a row in the audit trail: with the demo switched off, nothing else would bound them.
+        SignInTry CountRefusal() => _throttle.Begin(HttpContext, SignInTryKind.SignIn, account: null);
+
         // A server with the demo switched off signs no one in without a password, whoever posts here.
         if (!Demo.DemoSignIn.IsOffered(_configuration))
         {
+            if (CountRefusal() is { IsRefused: true } tooMany)
+                return Refused(tooMany);
             await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
                 "Sign-in refused: the demo is switched off on this server.");
             ModelState.AddModelError(string.Empty, "Demo account is not available.");
@@ -180,6 +206,8 @@ public class LoginModel : PageModel
 
         if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
         {
+            if (CountRefusal() is { IsRefused: true } tooMany)
+                return Refused(tooMany);
             // The demo's form has no email or password: their "required" messages are not about it.
             ModelState.Clear();
             return await NoticeNotAcknowledgedAsync("DemoSignIn", attemptedName: null);
@@ -199,6 +227,8 @@ public class LoginModel : PageModel
         // them here: a deactivated demo account must not be usable either.
         if (demoUser is null || !await _signInManager.CanSignInAsync(demoUser))
         {
+            if (CountRefusal() is { IsRefused: true } tooMany)
+                return Refused(tooMany);
             await (demoUser is null
                 ? _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
                     "Sign-in refused: the demo account does not exist.")

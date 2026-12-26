@@ -9,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
@@ -32,7 +33,7 @@ public sealed class SignInHardeningTests : IDisposable
 
     public SignInHardeningTests() : this(null) { }
 
-    private SignInHardeningTests(Action<SignInSecurityOptions>? configure)
+    private SignInHardeningTests(Action<SignInSecurityOptions>? configure, string? environment = null)
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
@@ -46,6 +47,8 @@ public sealed class SignInHardeningTests : IDisposable
         services.AddSingleton<IAuditWriter>(new CapturingAuditWriter());
         if (configure is not null)
             services.Configure(configure);
+        if (environment is not null)
+            services.AddSingleton<IHostEnvironment>(new SignInHostSettingsTests.Environment(environment));
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(_auth));
 
         _provider = services.BuildServiceProvider();
@@ -88,9 +91,9 @@ public sealed class SignInHardeningTests : IDisposable
     }
 
     [Fact]
-    public async Task LockoutLimitAndDuration_FollowConfiguration()
+    public async Task LockoutLimitAndDuration_FollowConfiguration_InDevelopment()
     {
-        using var configured = new SignInHardeningTests(o => { o.MaxFailedAccessAttempts = 3; o.LockoutMinutes = 30; });
+        using var configured = new SignInHardeningTests(o => { o.MaxFailedAccessAttempts = 3; o.LockoutMinutes = 30; }, Environments.Development);
         await configured.CreateUserAsync("officer@example.com");
 
         await configured.PasswordSignInAsync("officer@example.com", "wrong");
@@ -99,6 +102,21 @@ public sealed class SignInHardeningTests : IDisposable
 
         var user = await configured.FindAsync("officer@example.com");
         Assert.InRange(user.LockoutEnd!.Value, DateTimeOffset.UtcNow.AddMinutes(29), DateTimeOffset.UtcNow.AddMinutes(31));
+    }
+
+    /// <summary>Roadmap 1.5 PR 7a (D18): a server's own settings may be stricter than CJIS AC-7, not looser.</summary>
+    [Fact]
+    public async Task LockoutLooserThanThePolicy_IsIgnored_InProduction()
+    {
+        using var configured = new SignInHardeningTests(o => { o.MaxFailedAccessAttempts = 20; o.LockoutMinutes = 1; }, Environments.Production);
+        await configured.CreateUserAsync("officer@example.com");
+
+        for (var i = 0; i < 4; i++)
+            Assert.False((await configured.PasswordSignInAsync("officer@example.com", "wrong")).IsLockedOut);
+        Assert.True((await configured.PasswordSignInAsync("officer@example.com", "wrong")).IsLockedOut);
+
+        var user = await configured.FindAsync("officer@example.com");
+        Assert.True(user.LockoutEnd > DateTimeOffset.UtcNow.AddYears(50));
     }
 
     [Fact]

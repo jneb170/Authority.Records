@@ -86,15 +86,11 @@ public static class DemoSeeder
                 if (await userMgr.GetLockoutEnabledAsync(demoUser))
                     await userMgr.SetLockoutEnabledAsync(demoUser, false);
             }
-            else
+            else if (await MakeOrdinaryAsync(userMgr, demoUser, logger))
             {
-                if (!await userMgr.GetLockoutEnabledAsync(demoUser))
-                    await userMgr.SetLockoutEnabledAsync(demoUser, true);
-                if (await userMgr.CheckPasswordAsync(demoUser, DemoUserDefaults.Password)
-                    && await ReplacePasswordAsync(userMgr, demoUser, await GenerateAcceptedPasswordAsync(userMgr, demoUser), logger))
-                    logger.LogWarning(
-                        "The demo account {Email} is not the configured Demo:LoginEmail, so it is an ordinary account: its published " +
-                        "password was replaced with a generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
+                logger.LogWarning(
+                    "The demo account {Email} is not the configured Demo:LoginEmail, so it is an ordinary account: its published " +
+                    "password was replaced with a generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
             }
 
             // The demo admin is a real account (roadmap 1.5, D16): its configured password must pass the password rules. One
@@ -482,6 +478,40 @@ public static class DemoSeeder
             logger.LogInformation(
                 "Replaced the demo admin's published password with a random one. Set Demo__AdminPassword to sign in as {Email}.",
                 admin.Email);
+    }
+
+    /// <summary>
+    /// For a host that does not run the demo (<c>Demo:Enabled</c> off): the shared demo account an earlier run of the demo left in the
+    /// accounts database has no exemption any more (roadmap 1.5, D16), so it gets lockout back, and a generated password in place of the
+    /// published one. Does nothing where there is no such account. Never throws.
+    /// </summary>
+    public static async Task RetireSharedAccountAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            if (await userMgr.FindByEmailAsync(DemoUserDefaults.Email) is { } account && await MakeOrdinaryAsync(userMgr, account, logger))
+                logger.LogWarning(
+                    "The demo is off, so the demo account {Email} is an ordinary account: its published password was replaced with a " +
+                    "generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The demo is off, but its shared account could not be made an ordinary one.");
+        }
+    }
+
+    /// <summary>
+    /// Gives the shared demo account lockout, and a generated password if it still has the published one.
+    /// </summary>
+    /// <returns>Whether its password was replaced.</returns>
+    private static async Task<bool> MakeOrdinaryAsync(UserManager<ApplicationUser> userMgr, ApplicationUser account, ILogger logger)
+    {
+        if (!await userMgr.GetLockoutEnabledAsync(account))
+            await userMgr.SetLockoutEnabledAsync(account, true);
+        return await userMgr.CheckPasswordAsync(account, DemoUserDefaults.Password)
+            && await ReplacePasswordAsync(userMgr, account, await GenerateAcceptedPasswordAsync(userMgr, account), logger);
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
@@ -26,6 +27,7 @@ public class UnlockModel(
     SessionReauthenticator sessions,
     SignInManager<ApplicationUser> signInManager,
     IAntiforgery antiforgery,
+    SignInThrottle throttle,
     ILogger<UnlockModel> logger) : PageModel
 {
     public const string PagePath = "/account/unlock";
@@ -75,6 +77,15 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        // Before anything is checked, counted apart from sign-in, so a flood there never keeps a session locked (1.5 PR 7a, D17).
+        var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+        {
+            this.Refuse(attempt);
+            Input = new InputModel();
+            return await ShowAsync() ? Page() : SignIn();
+        }
+
         ReauthenticationOutcome outcome;
         try
         {
@@ -86,6 +97,7 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        attempt.GiveBackUnlessWrong(outcome);
         switch (outcome)
         {
             case ReauthenticationOutcome.Unlocked:

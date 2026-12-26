@@ -504,11 +504,15 @@ public static class DependencyInjection
 
         services.AddOptions<SignInSecurityOptions>();
         services.AddOptions<IdentityOptions>()
-            .Configure<Microsoft.Extensions.Options.IOptions<SignInSecurityOptions>>((options, security) =>
+            .Configure<Microsoft.Extensions.Options.IOptions<SignInSecurityOptions>, IServiceProvider>((options, security, services) =>
             {
-                options.Lockout.MaxFailedAccessAttempts = security.Value.MaxFailedAccessAttempts;
-                options.Lockout.DefaultLockoutTimeSpan = security.Value.LockoutDuration;
+                // Values looser than CJIS AC-7 are ignored outside Development (roadmap 1.5 PR 7a, D18).
+                (options.Lockout.MaxFailedAccessAttempts, options.Lockout.DefaultLockoutTimeSpan) = SignInHostSettings.Lockout(
+                    security.Value, SignInHostSettings.HoldsLockout(services.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>()));
             });
+
+        // Roadmap 1.5 PR 7a (D17): the limits on wrong passwords and codes from one place, for the pages and endpoints that check them.
+        services.TryAddSingleton<SignInThrottle>();
 
         // Re-check authenticated cookies against the user store so deactivation (which
         // rotates the security stamp) ends existing sessions within ValidationInterval.
