@@ -301,6 +301,11 @@ public sealed partial class EvidenceHoldFlowTests
         await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = other }));
         AsCustodian();
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = other }))));
+        // So it does once that record is merged into yet another of the victim's, which no version of the request names.
+        AsCommander();
+        await Send(new MergeNamesCommand(await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1)), duplicate, [], "Same person"));
+        AsCustodian();
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = other }))));
 
         async Task<(Guid?, string?)> NamedAsync()
         {

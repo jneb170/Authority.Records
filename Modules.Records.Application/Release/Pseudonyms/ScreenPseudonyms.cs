@@ -591,9 +591,9 @@ internal sealed class ScreenSubstitution
     public bool ShowsPseudonym => _substitution.ShowsPseudonym;
 
     /// <summary>
-    /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a printed full name
-    /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row that keeps no
-    /// copy of the person gives the record alone, which the screen must have been loaded to be asked about
+    /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a full name, the row's or
+    /// one the record is known by, whose date of birth does not show someone else): their pseudonym, and whether the row must hide
+    /// them. Somebody who is not on the reports the screen was loaded for is known only where it was loaded to be asked about them
     /// (<see cref="PseudonymSubstitution.VictimOf"/>). A row shown
     /// to a user who sees the true name is recorded on the request's audit row. Null when they are not one.
     /// </summary>

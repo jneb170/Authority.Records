@@ -7,6 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -87,24 +90,24 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
         return new(incident, number, involvement, victim, duplicate, suspect, pseudonym);
     }
 
-    private async Task<Guid> OwnsAsync(Report report, Guid owner)
+    private async Task<Guid> OwnsAsync(Report report, Guid owner, string? remarks = null)
     {
         var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "07", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None, Description = "Watch",
         }))).Id;
         return await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, item,
-            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null, new ReportPropertyFactsInput { Value = 900, OwnerNameId = owner }));
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null, new ReportPropertyFactsInput { Value = 900, OwnerNameId = owner, Remarks = remarks }));
     }
 
-    private async Task<Guid> VehicleAsync(Report report, Guid? driver, Guid? owner)
+    private async Task<Guid> VehicleAsync(Report report, Guid? driver, Guid? owner, string? remarks = null)
     {
         var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
         {
             ModelYear = 2003, VehicleTypeCode = "Automobile", VinState = VehicleVinStates.Unknown, OwnerAppliedNumber = "UNIT 7",
         }))).Id;
         return await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, vehicle,
-            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, new ReportVehicleFactsInput { DriverNameId = driver, OwnerNameId = owner }));
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, new ReportVehicleFactsInput { DriverNameId = driver, OwnerNameId = owner, Remarks = remarks }));
     }
 
     private async Task<(Guid Victim, Guid Offender)> StateReportAsync(Report report, Guid victim, Guid offender)
@@ -182,11 +185,14 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
 
     // ---- Who is the victim, and who is not ----
 
+    /// <summary>The name record as somebody corrects it, so that what the index finds it by follows; what the reports copied from it stays.</summary>
     private async Task CorrectAsync(Guid name, string? last = null, DateTime? born = null)
     {
         await using var db = CreateDb();
-        Assert.Equal(1, await db.Names.Where(n => n.Id == name).ExecuteUpdateAsync(s => s
-            .SetProperty(n => n.LastOrBusinessName, n => last ?? n.LastOrBusinessName).SetProperty(n => n.DateOfBirth, born)));
+        var now = await db.Names.Where(n => n.Id == name).Select(n => new { n.LastOrBusinessName, n.FirstName, n.MiddleName }).SingleAsync();
+        await SendPastDuplicateCheckAsync(Versioned(new UpdateNameDetailsCommand(name, NameTypes.Person, last ?? now.LastOrBusinessName, now.FirstName, now.MiddleName,
+            null, null, born, null, null, null, null, null, null, null, null, null, null, null, false, null)),
+            (command, reviewed, reason) => command with { ReviewedMatchNameIds = reviewed, NotDuplicateReason = reason });
     }
 
     private async Task<(bool Withheld, Guid? Id)> OwnerAsync(Report report)
@@ -354,7 +360,135 @@ public sealed class DuplicateRecordPseudonymTests : MasterIndexHarness
         Assert.DoesNotContain("Pseudovictim", arrest.Subtitle);
     }
 
+    /// <summary>
+    /// The incident's lists of its arrests, its citations and its people keep the name that each copied, and lead to the record, which can say the victim's by
+    /// now. They hide whoever it says, as the owner of an item is hidden, on paper too, and so say nothing that tells the one apart from the other.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Somebody_the_report_copied_by_another_name_is_the_victim_once_their_record_says_so(bool isCopied)
+    {
+        var report = await ReportAsync();
+        await CorrectAsync(report.Duplicate, "Marsh", Born);
+        await Send(new CreateArrestCommand(report.Duplicate, DateTime.UtcNow.Date.AddDays(-3).AddHours(9), [report.RecordNumber], "AR-26-DUP2"));
+        await Send(new CreateCitationCommand("Speeding", DateTime.UtcNow.Date.AddDays(-3).AddHours(9), [report.RecordNumber], "CT-26-DUP2", DefendantNameId: report.Duplicate));
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, report.Duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        if (!isCopied)
+        {
+            // As a record is that was entered before copies were kept.
+            await using var db = CreateDb();
+            Assert.Equal(1, await db.ArrestNameSnapshots.ExecuteDeleteAsync());
+            Assert.Equal(1, await db.CitationNameSnapshots.ExecuteDeleteAsync());
+        }
+        ActWith(NonHolder);
+        Assert.Equal((report.Duplicate, report.Duplicate, report.Duplicate, 0), await ShownAsync());
+
+        await CorrectAsync(report.Duplicate, "Pseudovictim", Born);
+        Assert.Equal((null, null, Guid.Empty, 5), await ShownAsync());
+        var paper = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(report.IncidentId))));
+        Assert.DoesNotContain("Pseudovictim", paper, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Marsh", paper, StringComparison.OrdinalIgnoreCase);
+
+        ActWith(Holder);
+        Assert.Equal((report.Duplicate, report.Duplicate, report.Duplicate, 0), await ShownAsync());
+        foreach (var request in new[] { nameof(GetArrestsByIncidentQuery), nameof(GetCitationsByIncidentQuery), nameof(GetReportPersonsQuery) })
+            Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, report.Pseudonym), _audit.Entries.Last(e => e.RequestName == request).Subjects);
+
+        // Whom each list names, and how many of the rows about them, the arrest and the citation among the people included, are withheld.
+        async Task<(Guid? Arrested, Guid? Cited, Guid Listed, int Withheld)> ShownAsync()
+        {
+            var arrest = Assert.Single(await Send(new GetArrestsByIncidentQuery(report.IncidentId)));
+            var citation = Assert.Single(await Send(new GetCitationsByIncidentQuery(report.IncidentId)));
+            var people = await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId));
+            var listed = people.People.Single(p => p.InvolvementId == entry);
+            Assert.Equal((arrest.NameWithheld ? "A.B. (pseudonym)" : arrest.SuspectName, citation.NameWithheld ? "A.B. (pseudonym)" : citation.DefendantName),
+                (arrest.SuspectName, citation.DefendantName));
+            Assert.Equal(2, people.Arrestees.Count);
+            return (arrest.NameId, citation.DefendantNameId, listed.NameId, new[] { arrest.NameWithheld, citation.NameWithheld, listed.NameWithheld }
+                .Concat(people.Arrestees.Select(a => a.NameWithheld)).Count(withheld => withheld));
+        }
+    }
+
+    /// <summary>Two victims of whom the second has the first one's names and one more: a duplicate goes by whose recorded name it gives.</summary>
+    [Fact]
+    public async Task A_duplicate_of_a_victim_whose_name_holds_anothers_is_shown_by_their_own_pseudonym()
+    {
+        var report = await ReportAsync(duplicatesMiddle: "Jane");
+        var second = await CreateNameAsync("Pseudovictim", "Alma");
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == second).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Jane"));
+        await CorrectAsync(report.Duplicate, born: null);
+        await Send(new RecordVictimPseudonymCommand(await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, second,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))), "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await OwnsAsync(report, report.Duplicate);
+
+        ActWith(NonHolder);
+        var row = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!);
+        Assert.Equal((true, "C.D."), (row.OwnerWithheld, row.OwnerPseudonym));
+    }
+
+    /// <summary>
+    /// A vehicle's own page can name who drove it, so none of the victim's is identified beside the pseudonym. Nor is a duplicate's, whichever of the two
+    /// records was corrected since, and where the only copy that says the victim's name is an arrest's.
+    /// </summary>
+    [Theory]
+    [InlineData("the duplicate listed on the report")]
+    [InlineData("the duplicate listed on an arrest")]
+    [InlineData("the victim")]
+    public async Task The_vehicle_of_a_duplicate_is_not_identified_beside_the_pseudonym(string corrected)
+    {
+        var report = await ReportAsync();
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        await VehicleAsync(report, report.Duplicate, null);
+        switch (corrected)
+        {
+            case "the victim": await CorrectAsync(report.Victim, "Marsh", Born); break;
+            case "the duplicate listed on the report":
+                await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, report.Duplicate, witness));
+                await CorrectAsync(report.Duplicate, "Marsh", Born);
+                break;
+            default:
+                var number = await Send(new CreateArrestCommand(report.Suspect, DateTime.UtcNow.Date.AddDays(-3).AddHours(9), [report.RecordNumber], "AR-26-DUP3"));
+                await using (var db = CreateDb())
+                    await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest,
+                        await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync(), report.Duplicate, witness));
+                await CorrectAsync(report.Duplicate, "Marsh", Born);
+                break;
+        }
+
+        ActWith(NonHolder);
+        var row = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
+        Assert.Equal((true, "A.B.", true, (Guid?)null), (row.DriverWithheld, row.DriverPseudonym, row.VehicleWithheld, row.VehicleId));
+    }
+
     // ---- What a save keeps ----
+
+    /// <summary>
+    /// A text is read again when it is saved, by a request that asks about nobody. So it says the same to both, or whoever may not see the name could
+    /// save nothing on an entry whose text names somebody by a name that only their record gives.
+    /// </summary>
+    [Fact]
+    public async Task A_text_that_names_the_duplicate_comes_back_as_it_was_shown_and_is_kept()
+    {
+        const string written = "Belongs to Alma Jane Pseudovictim, call back";
+        var report = await ReportAsync(duplicatesMiddle: "Jane");
+        var (item, vehicle) = (await OwnsAsync(report, report.Duplicate, written), await VehicleAsync(report, report.Duplicate, report.Duplicate, written));
+
+        ActWith(NonHolder);
+        var owned = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!);
+        var driven = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))!.Vehicles);
+        Assert.True(owned.OwnerWithheld && driven.DriverWithheld && driven.OwnerWithheld);
+        Assert.All([owned.Remarks, driven.Remarks], shown => Assert.DoesNotContain("Pseudovictim", shown, StringComparison.OrdinalIgnoreCase));
+        await Send(new UpdatePropertyInvolvementCommand(item, new ReportPropertyFactsInput { Value = 950, OwnerWithheld = true, Remarks = owned.Remarks }));
+        await Send(new UpdateVehicleInvolvementCommand(vehicle, new ReportVehicleFactsInput { DriverWithheld = true, OwnerWithheld = true, Remarks = driven.Remarks }));
+
+        await using var db = CreateDb();
+        var (property, seen) = (await db.PropertyInvolvements.SingleAsync(p => p.Id == item), await db.VehicleInvolvements.SingleAsync(v => v.Id == vehicle));
+        Assert.Equal((written, 950, report.Duplicate), (property.Remarks, property.Value, property.OwnerNameId));
+        Assert.Equal((written, report.Duplicate, report.Duplicate), (seen.Remarks, seen.DriverNameId!.Value, seen.OwnerNameId!.Value));
+    }
 
     [Fact]
     public async Task A_save_by_someone_who_may_not_see_them_keeps_the_person_and_refuses_every_guess_alike()

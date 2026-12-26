@@ -52,7 +52,7 @@ internal static class EvidenceRecipients
         if (!db.Access.CanReadNames || await ActiveNames.FindAsync(db, nameId, jurisdictionId, cancellationToken, keptOnRecord: true) is not { } name)
             return null;
         Guid[] both = [nameId, name.Id];
-        if (!(await ToldAsync(db, user, jurisdictionId, both, cancellationToken)).IsSupersetOf(both) || await IsHiddenAsync(db, user, name.Id, cancellationToken))
+        if (!(await ToldAsync(db, user, jurisdictionId, both, cancellationToken)).IsSupersetOf(both) || await IsHiddenAsync(db, user, jurisdictionId, name.Id, cancellationToken))
             return null;
         return new EvidenceRecipient(name.Id, Display(name), name.NameType == NameTypes.Business);
     }
@@ -104,7 +104,7 @@ internal static class EvidenceRecipients
         var told = await ToldAsync(db, user, jurisdictionId, nameIds, cancellationToken);
         var unseen = nameIds.Except(told).ToHashSet();
         foreach (var id in told)
-            if (await IsHiddenAsync(db, user, id, cancellationToken))
+            if (await IsHiddenAsync(db, user, jurisdictionId, id, cancellationToken))
                 unseen.Add(id);
         return unseen;
     }
@@ -210,13 +210,13 @@ internal static class EvidenceRecipients
     /// record, or by a duplicate that a report hides from others (<see cref="IsHiddenAsync"/>).
     /// </summary>
     public static async Task RecordShownAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken)
     {
         if (shown.Count == 0)
             return;
         var victims = await ScreenPseudonyms.PeopleAsync(db, user, shown, cancellationToken);
         foreach (var nameId in shown.Where(id => !victims.ContainsKey(id)))
-            await ScreenPseudonyms.RecordPersonShownAsync(db, user, nameId, await ReportsGivenBackAsync(db, nameId, cancellationToken), cancellationToken);
+            await ScreenPseudonyms.RecordPersonShownAsync(db, user, nameId, await ReportsGivenBackAsync(db, jurisdictionId, nameId, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -283,20 +283,25 @@ internal static class EvidenceRecipients
     /// report an item came from that a request of the agency gives, or in an earlier version gave, back to it.
     /// </summary>
     private static async Task<bool> IsHiddenAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
     {
         if (await ScreenPseudonyms.ForNameAsync(db, user, nameId, cancellationToken) is { Hide: true })
             return true;
-        return (await ScreenPseudonyms.ReportsHidingPersonAsync(db, user, nameId, await ReportsGivenBackAsync(db, nameId, cancellationToken), cancellationToken)).Count > 0;
+        return (await ScreenPseudonyms.ReportsHidingPersonAsync(db, user, nameId, await ReportsGivenBackAsync(db, jurisdictionId, nameId, cancellationToken), cancellationToken)).Count > 0;
     }
 
-    /// <summary>The reports the items came from that a request of the agency gives, or in an earlier version gave, back to this name record.</summary>
+    /// <summary>
+    /// The reports the items came from that a request of the agency gives, or in an earlier version gave, back to this name record or to one merged
+    /// into it since: an earlier version keeps the record it was written with.
+    /// </summary>
     private static async Task<IReadOnlyList<(string OwnerType, Guid OwnerId)>> ReportsGivenBackAsync(
-        IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
     {
         var agencyId = db.Access.AgencyId;
+        Guid[] records = [nameId, .. await MergedIntoAsync(db, jurisdictionId, nameId, cancellationToken)];
         var given = db.EvidenceDispositionRequests
-            .Where(r => r.AgencyId == agencyId && (r.RecipientNameId == nameId || r.TermsVersions.Any(t => t.RecipientNameId == nameId)))
+            .Where(r => r.AgencyId == agencyId && ((r.RecipientNameId != null && records.Contains(r.RecipientNameId.Value))
+                || r.TermsVersions.Any(t => t.RecipientNameId != null && records.Contains(t.RecipientNameId.Value))))
             .SelectMany(r => r.Items, (_, i) => i.EvidenceItemId);
         var reports = await db.EvidenceItems.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && given.Contains(i.Id))

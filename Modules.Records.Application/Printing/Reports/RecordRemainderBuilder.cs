@@ -271,7 +271,7 @@ internal sealed class RecordRemainderBuilder(
                 new($"Filing {f.Number}", f.StatusLabel),
                 // Called after the defendant, whose name the case report prints, surname first, unless that is a victim's (CaseFilingPseudonyms.CaseNumber).
                 new("Prosecutor's case number", pseudonyms.TextWithCodes(
-                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimNamed(f.DefendantNameId, f.DefendantName, dateOfBirth: null) is null ? f.DefendantName?.Split(',')[0] : null)),
+                    f.ProsecutorCaseNumber, calledAfter: pseudonyms.VictimOf(f.DefendantNameId, f.DefendantName, dateOfBirth: null) is null ? f.DefendantName?.Split(',')[0] : null)),
                 new("Arrest", ReportParts.Joined(", ", f.ArrestNum, f.ArrestedAtUtc is { } arrested ? p.Time(arrested) : null)),
                 new("Custody", f.CustodyLabel),
                 new("Drafted", By(f.DraftedAtUtc, f.DraftedByName)),
@@ -388,7 +388,7 @@ internal sealed class RecordRemainderBuilder(
                 return "Not shown";
             var called = n.NameType == NameTypes.Business ? n.LastOrBusinessName
                 : ReportParts.Joined(", ", n.LastOrBusinessName, ReportParts.Joined(" ", n.FirstName, n.MiddleName))!;
-            return pseudonyms.VictimNamed(id, called, n.DateOfBirth)?.NameCell ?? (n.IsDeleted && !seeDeleted ? "Deleted name record" : called);
+            return pseudonyms.VictimOf(id, called, n.DateOfBirth)?.NameCell ?? (n.IsDeleted && !seeDeleted ? "Deleted name record" : called);
         };
     }
 
