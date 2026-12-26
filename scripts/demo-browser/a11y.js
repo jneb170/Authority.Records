@@ -431,6 +431,20 @@ const DEFAULT_PAGES = [
     { route: '/app/field-contacts/new', clicks: ['label:has-text("Detention")', 'button:has-text("Save and submit")'], waitFor: '[role="alert"]', as: 'new field contact errors' },
     { route: '/app/field-contacts?kind=MotorVehicleStop', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Stop data")', as: 'motor vehicle stop' },
     { route: '/app/field-contacts?kind=Detention', clicks: ['[role="row"][data-href]', 'button:has-text("Link a report")'], waitFor: '[role="dialog"]', as: 'field contact link dialog' },
+    // The remaining screens (1.17 PR 8b): the search and what it finds, a person's contacts on their profile, the review queue, and for
+    // whoever answers for retention the queue's tabs, the seeded expired contact (70004) with its hold dialog, and a proposal's form.
+    { route: '/app/field-contacts/search', fills: [['form[aria-label="Find a field contact"] input >> nth=0', 'Patel']], clicks: ['button[type="submit"]:has-text("Search")'], waitFor: '[role="row"][data-href]', as: 'field contact search' },
+    // The same address again is a reload, which keeps what the entry before it typed: emptied first.
+    { route: '/app/field-contacts/search', fills: [['form[aria-label="Find a field contact"] input >> nth=0', '']], clicks: ['button[type="submit"]:has-text("Search")'], waitFor: '[aria-invalid="true"]', as: 'field contact search errors' },
+    { route: '/app/field-contacts/review' },
+    { route: '/app/field-contacts/retention' },
+    { route: '/app/field-contacts/retention', clicks: ['button:has-text("Choose all on this page")', 'button:has-text("Propose disposal of")'], waitFor: '[role="dialog"]', as: 'field contact disposal dialog' },
+    { route: '/app/field-contacts/retention?tab=held', waitFor: '[role="row"][data-href]', as: 'field contacts on hold' },
+    { route: '/app/field-contacts/retention?tab=proposed', as: 'field contact proposals' },
+    { route: '/app/field-contacts/retention?tab=disposed', as: 'field contacts disposed of' },
+    { route: '/app/field-contacts/retention', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Retention")', as: 'expired field contact' },
+    { route: '/app/field-contacts/retention', clicks: ['[role="row"][data-href]', 'button:has-text("Place a hold")'], waitFor: '[role="dialog"]', as: 'field contact hold dialog' },
+    { route: '/app/field-contacts?kind=Consensual', clicks: ['[role="row"][data-href]', 'main a[href^="/app/names/"]'], waitFor: '#index-field-contacts', as: 'name profile with field contacts' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'arrest record stop data' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Link a stop already recorded")'], waitFor: '[role="dialog"]', as: 'arrest link stop dialog' },
     { route: '/app/nibrs/queue' },

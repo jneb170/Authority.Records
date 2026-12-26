@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -35,12 +36,20 @@ internal static class DemoFieldContacts
 
     private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The permission the demo agency's Supervisor role gains, so that a visitor can try the retention queue, holds and a proposal to
+    /// dispose of an expired contact (roadmap 1.17 PR 8b). Given with the seeded contacts alone, so an administrator's later change to
+    /// the role is kept. A visitor confirms no disposal: that would remove a contact for everybody else who tries the demo.
+    /// </summary>
+    internal static readonly string[] SupervisorGains = [Permissions.FieldContactManage];
+
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
     {
         try
         {
             if (await db.FieldContacts.IgnoreQueryFilters().AnyAsync(c => c.AgencyId == agencyId))
                 return;
+            await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
 
             var sender = sp.GetRequiredService<ISender>();
             foreach (var type in new[] { PicklistTypes.FieldContactReason, PicklistTypes.FieldContactPersonRole, PicklistTypes.FieldContactAction })

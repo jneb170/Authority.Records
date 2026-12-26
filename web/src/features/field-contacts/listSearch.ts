@@ -1,6 +1,7 @@
 // The contact list's search parameters: validated, every one optional, a bad value falling back to its default. All are
 // codes, picklist ids, dates of the contacts and yes-or-no choices, so all are in the URL and a list can be bookmarked,
-// shared and restored with Back. There is no typed filter: finding a contact by a person or a plate is 1.17 PR 8b's.
+// shared and restored with Back. There is no typed filter: a person, a plate or a place is looked for
+// on the search's own screen (contactSearch.ts).
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import type { FieldContactKind, FieldContactListParams, FieldContactStatus } from './api';

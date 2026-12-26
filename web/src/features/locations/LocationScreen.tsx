@@ -27,6 +27,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
+import { FieldContactsOnLocation } from '../field-contacts/ContactsOnIndex';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   LocationPicklists,
@@ -509,6 +510,8 @@ function LocationEditor({
           />
         </section>
       )}
+
+      <FieldContactsOnLocation locationId={location.id} />
 
       {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
       {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
