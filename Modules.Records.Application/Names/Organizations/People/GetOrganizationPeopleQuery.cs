@@ -138,7 +138,8 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
 
         // Only the page's sources are screened.
         var sources = await OrganizationPeopleRules.SourceScreen.LoadAsync(_db, _currentUser,
-            shown.Select(r => (r.Item.SourceOwnerType, r.Item.SourceOwnerId)), cancellationToken);
+            shown.Select(r => (r.Item.SourceOwnerType, r.Item.SourceOwnerId)),
+            shown.SelectMany(r => new Guid?[] { r.Item is NameOrganizationContact contact ? contact.ContactNameId : r.Item.NameId, r.Name.Id }), cancellationToken);
         var items = shown.Select(r =>
         {
             var name = r.Name;

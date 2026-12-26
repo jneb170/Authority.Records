@@ -87,7 +87,7 @@ public sealed class GetRecordRelationshipsHandler(
             cancellationToken);
 
         // Victim pseudonyms (roadmap 1.27): an arrested victim (a dual arrest) is shown on the incident by the pseudonym.
-        var screen = (await ScreenPseudonyms.LoadAsync(dbContext, currentUser, [incident.Id], cancellationToken)).For(incident.Id);
+        var screen = (await ScreenPseudonyms.LoadAsync(dbContext, currentUser, [incident.Id], cancellationToken, asking: arrests.Select(x => x.NameId))).For(incident.Id);
         AddGroup(groups, "Linked Arrests", arrests
             .Select(x => CreateArrestItem(x,
                 screen.Person(x.NameId) is { Hide: true } shown ? shown.NameCell : GetNameValue(arrestNames, x.NameId), "Linked arrest"))

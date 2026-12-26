@@ -47621,6 +47621,9 @@
               "string"
             ]
           },
+          "ownerWithheld": {
+            "type": "boolean"
+          },
           "quantity": {
             "format": "int32",
             "type": [
@@ -48328,6 +48331,9 @@
               "string"
             ]
           },
+          "driverWithheld": {
+            "type": "boolean"
+          },
           "isCommercial": {
             "type": "boolean"
           },
@@ -48340,6 +48346,9 @@
               "null",
               "string"
             ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
           },
           "plateId": {
             "format": "uuid",
@@ -84016,7 +84025,7 @@
     },
     "/api/v1/names/{id}/last-report": {
       "get": {
-        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there is no other (isVoided). lastReport is null when there is none, and never says whether one was left out: one you may not open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
+        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there is no other (isVoided). lastReport is null when there is none to name, and never says whether one was left out: one you may not open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
         "parameters": [
           {
             "in": "path",

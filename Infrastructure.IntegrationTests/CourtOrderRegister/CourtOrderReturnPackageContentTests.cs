@@ -430,6 +430,28 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Assert.DoesNotContain("Pseudovictim", Text(name.Sections));
     }
 
+    /// <summary>A second record of the victim that nobody merged, which the report lists too and which was corrected in the name index since.</summary>
+    [Fact]
+    public async Task A_duplicate_of_a_protected_victim_who_drove_the_vehicle_is_named_only_by_the_pseudonym()
+    {
+        var r = await ArrestAsync();
+        var born = new DateTime(1980, 6, 1);
+        var (victim, duplicate) = (await CreateNameAsync("Pseudovictim", "Alma", born), await CreateNameAsync("Pseudovictim", "Alma", born));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await VehicleAsync(InvolvementOwnerTypes.Incident, r.IncidentId, duplicate, duplicate);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(s => s.SetProperty(n => n.LastOrBusinessName, "Marsh")));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId))));
+
+        Holds(Rest(report, "Incident "), "A.B. (pseudonym)", "Accord", PseudonymSubstitution.WithheldCell);
+        Assert.All(["Pseudovictim", "Marsh", "ABC1234", "1HGCM82633A004352"], told => Assert.DoesNotContain(told, Text(report.Sections)));
+    }
+
     [Fact]
     public async Task A_package_whose_audit_rows_cannot_be_written_is_refused_and_no_output_is_handed_out()
     {

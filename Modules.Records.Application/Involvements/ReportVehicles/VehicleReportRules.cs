@@ -210,7 +210,18 @@ public sealed record ReportVehicleFactsInput
     public bool PlateWithheld { get; init; }
 
     public Guid? DriverNameId { get; init; }
+
+    /// <summary>
+    /// The driver came withheld (<c>ReportVehicleDto.DriverWithheld</c>): a save that sends none keeps the one recorded, even if nothing hides them
+    /// any more by then. A new link ignores it.
+    /// </summary>
+    public bool DriverWithheld { get; init; }
+
     public Guid? OwnerNameId { get; init; }
+
+    /// <summary>The owner came withheld (<c>ReportVehicleDto.OwnerWithheld</c>): as <see cref="DriverWithheld"/>.</summary>
+    public bool OwnerWithheld { get; init; }
+
     public bool IsCommercial { get; init; }
     public bool CarriesHazardousMaterial { get; init; }
 

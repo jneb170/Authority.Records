@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
@@ -252,6 +253,105 @@ public sealed partial class EvidenceHoldFlowTests
         AsCommander();
         await Send(Relink(mother));
         Assert.Equal((other, EvidenceDispositionStatus.Requested, 3), await RecipientAsync(asked));
+    }
+
+    /// <summary>
+    /// A second name record of the victim, one nobody has merged into theirs, is the victim to whoever the item's own report shows the pseudonym: as
+    /// the owner that report records, as whom somebody else gave the item back to, and on paper.
+    /// </summary>
+    [Fact]
+    public async Task A_duplicate_record_of_a_victim_is_no_more_named_as_whom_an_item_goes_back_to()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        var shown = AuditSubject.ById(AuditSubjects.VictimPseudonym, await PseudonymAsync(await PseudonymousVictimAsync(coat, "Pseudovictim", onTheReport: true)));
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        AsCommander();
+        var (duplicate, other) = (await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1)), await CreateNameAsync("Okafor", "Chidi"));
+        await OwnedByAsync(coat, duplicate);
+
+        // With nobody named, as where the report records no owner; and named, as a record that is not there.
+        AsCustodian();
+        const string field = "Terms.RecipientNameId";
+        Assert.Equal(field, await FieldAsync(() => Send(new RequestEvidenceDispositionCommand(Return, GiveBack, [coat.Item]))));
+        Assert.Equal(field, await FieldAsync(() => Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = duplicate }, [coat.Item]))));
+        var first = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = other }, [coat.Item]))).Id;
+        Assert.Equal(field, await FieldAsync(() => Send(new ChangeDispositionRequestCommand(first, 1, GiveBack with { RecipientNameId = duplicate }))));
+        // Nor by moving the request from one name record to the other.
+        AsCommander(Permissions.RecordsPseudonym);
+        Assert.Equal("name.link.target", await CodeAsync(() => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, first, other, duplicate, "Wrong person."))));
+        AsCustodian();
+        await Send(new CancelEvidenceDispositionCommand(first, "Asked by somebody else."));
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { Reason = "Alma Pseudovictim asked for it." }, [coat.Item]))).Id;
+        Assert.Equal((duplicate, "Pseudovictim, Alma"), await NamedAsync());
+        Assert.Contains(shown, LastRowNames(nameof(GetEvidenceDispositionQuery)));
+        AsCustodian();
+        Assert.Equal(((Guid?)null, null), await NamedAsync());
+        Assert.DoesNotContain(shown, LastRowNames(nameof(GetEvidenceDispositionQuery)));
+        Assert.Equal("A.B. (pseudonym)", FieldOf(await PrintRequestAsync(asked), "Back to"));
+        Assert.DoesNotContain("Pseudovictim", Words(await PrintRequestAsync(asked)), StringComparison.OrdinalIgnoreCase);
+        // The record's own page names neither the request nor the report.
+        AsCommander(Permissions.RecordsPseudonym);
+        Assert.All(await Send(new GetNameLinksQuery(duplicate)), l => Assert.Equal(GetNameLinksHandler.WithheldType, l.RecordType));
+
+        // Changed to somebody else, it still says that it once named somebody they may not see.
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = other }));
+        AsCustodian();
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = other }))));
+        // So it does once that record is merged into yet another of the victim's, which no version of the request names.
+        AsCommander();
+        await Send(new MergeNamesCommand(await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1)), duplicate, [], "Same person"));
+        AsCustodian();
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new ChangeDispositionRequestCommand(asked, 2, GiveBack with { RecipientNameId = other }))));
+
+        async Task<(Guid?, string?)> NamedAsync()
+        {
+            var terms = (await Send(new GetEvidenceDispositionQuery(asked)))!.Terms;
+            Assert.Equal(terms.RecipientName is null, terms.RecipientNotShown);
+            return (terms.RecipientNameId, terms.RecipientName);
+        }
+    }
+
+    /// <summary>
+    /// The report lists the duplicate as well, and copied the victim's name from it before the record was corrected. The papers of the return say the
+    /// pseudonym, whoever prints them, and not the name the record has now: beside the report's number it says who the victim is.
+    /// </summary>
+    [Fact]
+    public async Task The_papers_of_a_return_to_a_duplicate_corrected_since_the_report_copied_it_say_the_pseudonym()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        var shown = AuditSubject.ById(AuditSubjects.VictimPseudonym, await PseudonymAsync(await PseudonymousVictimAsync(coat, "Pseudovictim", onTheReport: true)));
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        AsCommander();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, coat.Incident, duplicate, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(s => s.SetProperty(n => n.LastOrBusinessName, "Marsh")));
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = duplicate }, [coat.Item]))).Id;
+        await BothSignAsync(asked, coat);
+        AsApprover();
+        await ApproveAsync(asked, coat);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        await Send(new CarryOutEvidenceDispositionCommand(asked, 1, [coat.Item], Attestations: StolenCheck, Identification: EvidenceIdentification.DriverLicense));
+        var release = await ReleaseOfAsync(coat);
+
+        Assert.Equal("Marsh, Alma", (await Send(new GetEvidenceChainQuery(coat.Item)))!.Events.Single(e => e.Id == release.Id).RecipientName);
+        Assert.Contains(shown, LastRowNames(nameof(GetEvidenceChainQuery)));
+        foreach (var more in new[] { Array.Empty<string>(), [Permissions.RecordsPseudonym] })
+        {
+            As(Custodian, RoleNames.EvidenceTechnician, more);
+            Assert.Equal("A.B. (pseudonym)", FieldOf(await Send(new PrintEvidenceReceiptCommand([new(coat.Item, release.Id)])), "Returned to"));
+            Assert.Equal("A.B. (pseudonym)", FieldOf(await PrintRequestAsync(asked), "Back to"));
+            var chain = Words(await Send(new PrintEvidenceChainCommand(coat.Item)));
+            Assert.Contains("A.B. (pseudonym)", chain, StringComparison.Ordinal);
+            Assert.DoesNotContain("Marsh", chain, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>What the request's last row in the audit trail names.</summary>

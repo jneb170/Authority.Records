@@ -267,7 +267,7 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
         var agencyId = tenant.GetAgencyId();
         var item = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
             .Where(i => i.Id == request.ItemId)
-            .Select(i => new { i.Id, i.TagNumber })
+            .Select(i => new { i.Id, i.TagNumber, i.JurisdictionId })
             .FirstOrDefaultAsync(cancellationToken);
         if (item is null)
             return null;
@@ -275,7 +275,7 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
         var events = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
         var (recipient, hidden, wordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, events, cancellationToken);
         if (recipient is { } person && !hidden)
-            await EvidenceRecipients.RecordShownAsync(db, currentUser, [person], cancellationToken);
+            await EvidenceRecipients.RecordShownAsync(db, currentUser, item.JurisdictionId, [person], cancellationToken);
         // One reason and one reference are typed for every item a request disposes of: on one with an item from a report sealed to them (1.20)
         // they may be about that item.
         var withSealed = await EvidenceRecipients.WithSealedItemAsync(db, agencyId,

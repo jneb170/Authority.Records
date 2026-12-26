@@ -228,7 +228,8 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
         if (request.AsRecorded || (vehicles.Count == 0 && property is null or { Count: 0 }))
             return asRecorded;
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
-        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken,
+            asking: vehicles.SelectMany(v => new[] { v.DriverNameId, v.OwnerNameId }))).For(incidents);
         return screen.IsNothing
             ? asRecorded
             : new ReportVehiclesDto(vehicles.Select(v => Screened(screen, v)).ToList(), property?.Select(p => Screened(screen, p.Row, p.Serial)).ToList());

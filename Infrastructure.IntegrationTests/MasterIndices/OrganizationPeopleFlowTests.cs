@@ -418,8 +418,11 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.Equal(((Guid?)null, (Guid?)null), (part.RecordedByUserId, part.SourceOwnerId));
     }
 
-    [Fact]
-    public async Task A_source_where_the_contact_is_a_victim_with_a_pseudonym_is_not_named_to_a_reader_who_may_not_see_the_true_name()
+    /// <param name="byDuplicate">The contact is a second name record of the victim, one nobody has merged into theirs.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_source_where_the_contact_is_a_victim_with_a_pseudonym_is_not_named_to_a_reader_who_may_not_see_the_true_name(bool byDuplicate)
     {
         var pharmacy = await OrganizationAsync("Walgreens");
         var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-ORG"));
@@ -427,7 +430,8 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
-        await ContactAsync(pharmacy, victim, OrganizationContactRoles.EmergencyContact,
+        var contact = byDuplicate ? await CreateNameAsync("Pseudovictim", "Alma", Adult) : victim;
+        await ContactAsync(pharmacy, contact, OrganizationContactRoles.EmergencyContact,
             sourceType: InvolvementOwnerTypes.Incident, sourceId: incidentId);
 
         Assert.Equal(incidentId, Assert.Single(await PeopleAsync(pharmacy)).Provenance.SourceOwnerId);
@@ -435,7 +439,7 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         ActWith(NoPseudonym);
         var hidden = Assert.Single(await PeopleAsync(pharmacy)).Provenance;
         Assert.Equal(((string?)null, (Guid?)null), (hidden.SourceOwnerType, hidden.SourceOwnerId));
-        var part = Assert.Single((await Send(new GetNameProfileQuery(victim)))!.Organizations).Provenance;
+        var part = Assert.Single((await Send(new GetNameProfileQuery(contact)))!.Organizations).Provenance;
         Assert.Equal(((string?)null, (Guid?)null), (part.SourceOwnerType, part.SourceOwnerId));
     }
 

@@ -637,12 +637,15 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
     }
 
     /// <summary>1.27: a protected victim's true name was shown, which the arrest's own trail says; and a restricted citation was read, which its own does.</summary>
-    [Fact]
-    public async Task Showing_a_victims_detail_or_a_restricted_citations_is_on_that_records_own_trail_or_is_refused()
+    /// <param name="byDuplicate">The detail is on a second name record of the victim, one nobody has merged into theirs.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Showing_a_victims_detail_or_a_restricted_citations_is_on_that_records_own_trail_or_is_refused(bool byDuplicate)
     {
         var r = await SharedReportAsync();
         var citation = await CitationAsync(r.PersonId, "CT-26-8", r.IncidentNumber);
-        await AliasAsync(r.VictimId, r.ArrestId, "Harbourne", "Odette");
+        await AliasAsync(byDuplicate ? await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)) : r.VictimId, r.ArrestId, "Harbourne", "Odette");
         var ofCitation = await Send(new SaveNameAliasCommand(r.OtherId, null, null, "Vexen", "Orson", null, InvolvementOwnerTypes.Citation, citation));
         var orderId = await MistakenAsync();
         var (onArrest, onCitation) = (await LineAsync(orderId, r.ArrestId, r.PersonId), await LineAsync(orderId, citation, r.PersonId, type: CourtOrders.CitationRecord));

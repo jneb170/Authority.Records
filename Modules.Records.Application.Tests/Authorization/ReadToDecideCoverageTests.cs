@@ -240,8 +240,8 @@ public sealed class ReadToDecideCoverageTests
 
             // Cases.
             ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
-            ["Cases/Filing/CaseFilingPseudonyms.cs"] = (5,
-                "The names and births the incident's report and arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
+            ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,
+                "The names and births the incident's arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
                 + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),
             ["Cases/Filing/CaseFilingSupport.cs"] = (2,
                 "Whether the filing's arrest still exists, and the incident's date for the charge in force: refusals, which name neither."),
@@ -323,10 +323,11 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["Printing/PrintPseudonyms.cs"] = (10,
+            ["Printing/PrintPseudonyms.cs"] = (11,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them, and the incidents a field contact's own links, arrests and citations lead to: the terms a "
-                + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; and which places are named or "
+                + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; the copies a linked arrest or citation made of "
+                + "somebody a row names by the record alone, to tell whether they are one of the victims; and which places are named or "
                 + "described in typed text, where the victims' names are replaced."),
             ["Printing/VictimVehicles.cs"] = (12,
                 "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
