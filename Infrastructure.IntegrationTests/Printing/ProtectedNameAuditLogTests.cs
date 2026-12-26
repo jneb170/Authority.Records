@@ -42,6 +42,7 @@ using Modules.Records.Application.Names.Duplicates.Commands.DismissNameDuplicate
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
@@ -323,7 +324,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         await Assert.ThrowsAsync<DomainException>(() => Send(new ClearAttachmentOfProtectedNamesCommand(victims[3], DateTime.UtcNow, version)));
         await Assert.ThrowsAsync<DomainException>(() => Send(new UnclearAttachmentOfProtectedNamesCommand(victims[3], "Cleared by mistake")));
         var bystanders = await WorkOnAsync(bystander, "Bystanderson", "Lee");
-        await CreateNameAsync("Afterward", "Ann", Adult);
+        var afterward = await CreateNameAsync("Afterward", "Ann", Adult);
         await HomeOfAsync(victim, Surname, "Harborview Ln");
         await HomeOfAsync(bystander, "Bystanderson", "Lakeside Dr");
         // One search that returned both, whichever it lists first; and those of a user who may not see the victim, whose searches
@@ -344,6 +345,14 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(victims[3])));
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new DownloadAttachmentCommand(victims[3])));
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new UpdateAttachmentDetailsCommand(victims[3], "ScenePhotograph", "Mine", null, null, version)));
+        // And who is refused every merge, comparison and undoing of one, of whichever name (PseudonymMergeTests).
+        foreach (var worked in new[] { victims, bystanders })
+        {
+            await Assert.ThrowsAsync<DomainException>(() => Send(new MergeNamesCommand(worked[0], afterward, [], "Same person")));
+            await Assert.ThrowsAsync<DomainException>(() => Send(new UnmergeNameCommand(worked[7], "Two people after all")));
+            var (number, others) = (await NumberAsync(worked[0]), await NumberAsync(afterward));
+            await Assert.ThrowsAsync<DomainException>(() => Send(new GetNameMergePreviewQuery(number, others)));
+        }
 
         AsCommand();
         var shown = await RowsAsync();

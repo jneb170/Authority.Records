@@ -31,6 +31,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
     public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
     {
+        await NameMergePseudonyms.EnsureNobodyIsHiddenAsync(_db, _currentUser, cancellationToken);
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _modificationContext.UserId;
         var survivorId = request.SurvivorNameId;

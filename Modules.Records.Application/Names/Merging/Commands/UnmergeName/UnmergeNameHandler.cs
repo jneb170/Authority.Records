@@ -21,16 +21,21 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public UnmergeNameHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public UnmergeNameHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<UnmergeNameResult> Handle(UnmergeNameCommand request, CancellationToken cancellationToken)
     {
+        await NameMergePseudonyms.EnsureNobodyIsHiddenAsync(_db, _currentUser, cancellationToken);
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _modificationContext.UserId;
 

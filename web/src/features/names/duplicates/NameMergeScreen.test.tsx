@@ -371,6 +371,20 @@ describe('NameMergeScreen', () => {
     ).toBeInTheDocument();
   });
 
+  // The server's own words, and nothing of either name: the two are never compared (roadmap 1.27).
+  it('says that names hidden from the reviewer hold every merge', async () => {
+    failure = new ApiProblem(422, {
+      status: 422,
+      code: 'name.merge.pseudonym',
+      detail: "Some victims' names are hidden from you, and a merge could show whose they are.",
+    });
+    mount();
+    expect(await screen.findByText('Could not compare the two names')).toBeInTheDocument();
+    expect(screen.getByText(/^Some victims' names are hidden from you/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Merge/ })).toBeNull();
+  });
+
   it('links the names only for a reader of names', async () => {
     mount();
     await screen.findByRole('radio', { name: /Keep No\. 10001/ });
