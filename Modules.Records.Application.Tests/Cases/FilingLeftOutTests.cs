@@ -9,17 +9,19 @@ namespace Modules.Records.Application.Tests.Cases;
 public sealed class FilingLeftOutTests
 {
     private const string Never =
-        "what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, "
-        + "their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held";
+        "other details of the report, the case and the arrests, such as booking, family violence and offense coding; "
+        + "what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report "
+        + "and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; "
+        + "what was deleted, or removed from a record, and is still held";
 
     private static FilingPacketArrestFiles Of(string number, int files, int narratives = 0) => new(Guid.NewGuid(), number, files, narratives);
 
     [Fact]
     public void EveryPacket_SaysWhatNoneHolds()
     {
-        Assert.Empty(FilingLeftOut.Nothing.Phrases([]));
+        Assert.Empty(FilingLeftOut.Nothing.Phrases([], []));
         Assert.Equal([$"Not in this packet: {Never}. Ask the agency for it."], FilingLeftOut.Nothing.Notices([]));
-        Assert.Equal($", except the following, which is not in this packet: {Never}", FilingLeftOut.Nothing.Except([]));
+        Assert.Equal($", except the following, which is not in this packet: {Never}", FilingLeftOut.Nothing.Except([], []));
     }
 
     [Fact]
@@ -38,8 +40,8 @@ public sealed class FilingLeftOutTests
             ],
             leftOut.Notices(["26-1", "26-4"]));
         Assert.Equal(
-            $", except the following, which is not in this packet: {Never}; 1 file of arrest 26-1; 1 narrative and 2 files of arrest 26-2; 2 narratives of arrest 26-3; "
+            $", except the following, which is not in this packet: {Never}; what the checklist marks to follow: Lab report, Body-worn video; 1 file of arrest 26-1; 1 narrative and 2 files of arrest 26-2; 2 narratives of arrest 26-3; "
             + "the details marked [Withheld] in the narratives of arrests 26-1, 26-4; narratives and files on a record that I cannot read",
-            leftOut.Except(["26-1", "26-4"]));
+            leftOut.Except(["26-1", "26-4"], ["Lab report", "Body-worn video"]));
     }
 }

@@ -38,7 +38,8 @@ export function incidentNarrativeOwner(
   return {
     list: narrativesQuery(incidentId),
     add: (title, content) => addNarrative(incidentId, title, content),
-    alsoInvalidates: [incidentKeys.readiness(incidentId)],
+    // Its case's filings say what the prosecutor has not received.
+    alsoInvalidates: [incidentKeys.readiness(incidentId), ['cases', 'detail']],
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),
     mayDelete: writes && hasPermission(user, Permissions.recordsDelete),
     isEditing,

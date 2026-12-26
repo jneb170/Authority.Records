@@ -75,8 +75,8 @@ public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, st
 /// like the rest, but a packet this reader downloads lists them as withheld and leaves them out.
 /// </param>
 /// <param name="NotSent">
-/// What of the defendant's arrests does not go with it, as its packet and its statement say it: "1 file of arrest 26-000123". That a record the reader
-/// cannot read has something is said, without which, only to a reader who may work cases and see the report.
+/// What this filing leaves out besides what no packet holds, as its packet and its statement say it: "1 file of arrest 26-000123" and, of a draft, the
+/// checklist items marked to follow. That a record the reader cannot read has something is said, without which, only to a reader who may work cases and see the report.
 /// </param>
 /// <param name="NamesHiddenArrest">
 /// The filing names an arrest the reader cannot read (roadmap 1.3): <see cref="ArrestId"/> and the arrest's details are

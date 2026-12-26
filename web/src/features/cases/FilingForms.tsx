@@ -61,11 +61,19 @@ export type FilingFormKind = 'start' | 'edit' | 'refile' | 'file' | 'disclose' |
  * The certification each filing and disclosure carries. It cites no statute: which law requires the statement, and
  * which defines the disclosure duty, depend on the agency's state, and the screen does not know them yet (API gap 2).
  * The packet the server prints carries the statement with the state's citations, and the same exceptions: what no packet
- * holds, and what of the defendant's arrests stays behind, in the server's words.
+ * holds, and what of this filing stays behind, in the server's words. A later disclosure's statement is only of what is
+ * sent with it, so it has none (CaseDisclosableSet.SinceFiling: the printed one says "discovered or acquired after" the
+ * filing alone where that is true of every item).
  */
-export const certificationText = ({ notSent }: Pick<CaseFiling, 'notSent'>) =>
-  "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor, " +
-  `except the following, which is not in the packet: ${[neverSent, ...notSent].join('; ')}.`;
+export const certificationText = (
+  kind: 'file' | 'disclose',
+  { notSent, number }: Pick<CaseFiling, 'notSent' | 'number'>,
+) =>
+  kind === 'file'
+    ? "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor, " +
+      `except the following, which is not in this packet: ${[neverSent, ...notSent].join('; ')}.`
+    : 'I have knowledge of this case and acknowledge that what is sent with this disclosure was discovered, acquired or changed by the agency ' +
+      `after filing ${number}, or was not in an earlier disclosure, and is being given to the prosecutor.`;
 
 /** The offense's date in the agency's calendar, for the charges in effect then (as the classic form converts it). */
 export function offenseDate(detail: CaseDetail, zone: string): string | undefined {
@@ -640,7 +648,7 @@ function ActFormBody({
     caseNumber: `Prosecutor's number, filing ${filing.number}`,
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
   const lead = {
-    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${filing.disclosableCount} ${filing.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries and those of the defendant's arrests included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
+    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${filing.disclosableCount} ${filing.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries and files'} (struck entries, and the narratives and files of the defendant's arrests, included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
     disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything on the case, its report and the defendant's arrests not yet disclosed goes, but for what is named below.`,
     decide: 'What the prosecutor decided. A return can become a task for the investigator.',
     caseNumber: "The prosecutor's own case or cause number for this filing. Leave it empty to clear it.",
@@ -694,11 +702,7 @@ function ActFormBody({
       {(kind === 'file' || kind === 'disclose') && (
         <StatusMessage
           kind={filing.notSent.length > 0 ? 'warning' : 'info'}
-          title={
-            filing.notSent.length > 0
-              ? "Not everything on the defendant's arrests goes with the packet"
-              : 'What the packet does not hold'
-          }
+          title={filing.notSent.length > 0 ? 'Not everything goes with the packet' : 'What the packet does not hold'}
         >
           {sentence(
             [...filing.notSent.map((left) => left.replace('that I cannot', 'that you cannot')), neverSent].join('; '),
@@ -782,7 +786,7 @@ function ActFormBody({
           </>
         )}
         {(kind === 'file' || kind === 'disclose') && (
-          <Certification formId={formId} control={control} filing={filing} />
+          <Certification formId={formId} control={control} kind={kind} filing={filing} />
         )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
@@ -884,11 +888,13 @@ function Choice<T extends Record<string, unknown>>({
 function Certification({
   formId,
   control,
+  kind,
   filing,
 }: {
   formId: string;
   control: Control<ActValues>;
-  filing: Pick<CaseFiling, 'notSent'>;
+  kind: 'file' | 'disclose';
+  filing: Pick<CaseFiling, 'notSent' | 'number'>;
 }) {
   const { field, fieldState } = useController({ name: 'certified', control });
   return (
@@ -899,7 +905,7 @@ function Certification({
         onChange={field.onChange}
         isRequired
         error={fieldState.error?.message}
-        label={certificationText(filing)}
+        label={certificationText(kind, filing)}
       />
     </div>
   );

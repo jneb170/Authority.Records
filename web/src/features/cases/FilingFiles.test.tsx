@@ -42,14 +42,14 @@ const mount = (kind: FilingFormKind, over: Partial<CaseFiling> = {}) =>
   );
 
 const never =
-  'what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held';
+  'other details of the report, the case and the arrests, such as booking, family violence and offense coding; what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; what was deleted, or removed from a record, and is still held';
 
 describe('the files of a filing', () => {
   it('are counted with the narratives and log entries that go', () => {
     mount('file');
     expect(
       screen.getByText(
-        /5 narratives, log entries and files \(struck entries and those of the defendant's arrests included\)/,
+        /5 narratives, log entries and files \(struck entries, and the narratives and files of the defendant's arrests, included\)/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/may name a protected victim/)).not.toBeInTheDocument();
@@ -71,17 +71,19 @@ describe('the files of a filing', () => {
   );
 
   it.each(['file', 'disclose'] as const)(
-    'and what the packet never holds are said on the %s form before the officer certifies that everything goes',
+    'and what the packet never holds are said on the %s form before the officer certifies',
     (kind) => {
       mount(kind);
       const said = screen.getByText('What the packet does not hold').closest('[role=status]');
       expect(said).toHaveTextContent(
-        `W${never.slice(1)}. The cover tells the prosecutor to ask for it, and you do not certify that it was given.`,
+        `O${never.slice(1)}. The cover tells the prosecutor to ask for it, and you do not certify that it was given.`,
       );
       expect(
         screen.getByRole('checkbox', {
           name: new RegExp(
-            `is being given to the prosecutor, except the following, which is not in the packet: ${never}\\.`,
+            kind === 'file'
+              ? `is being given to the prosecutor, except the following, which is not in this packet: ${never}\\.`
+              : 'what is sent with this disclosure was discovered, acquired or changed by the agency after filing 1, or was not in an earlier disclosure, and is being given to the prosecutor\\.$',
           ),
         }),
       ).toBeInTheDocument();
@@ -90,9 +92,7 @@ describe('the files of a filing', () => {
 
   it("on the defendant's arrests that stay behind are named in the server's words, and one nobody named stays unnamed", () => {
     mount('file', { notSent: ['2 files of arrest 26-000123', 'narratives and files on a record that I cannot read'] });
-    const said = screen
-      .getByText("Not everything on the defendant's arrests goes with the packet")
-      .closest('[role=status]');
+    const said = screen.getByText('Not everything goes with the packet').closest('[role=status]');
     expect(said).toHaveTextContent(
       `2 files of arrest 26-000123; narratives and files on a record that you cannot read; ${never}. The cover`,
     );

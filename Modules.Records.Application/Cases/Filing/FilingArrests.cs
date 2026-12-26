@@ -28,13 +28,17 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketArrestFiles> Arre
     /// officer cannot read, or that a person's files are a protected victim's.
     /// </summary>
     internal const string NeverSent =
-        "what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, "
-        + "their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held";
+        "other details of the report, the case and the arrests, such as booking, family violence and offense coding; "
+        + "what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report "
+        + "and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; "
+        + "what was deleted, or removed from a record, and is still held";
 
     /// <summary>What this filing leaves out besides, as the forms and the statement say it: "1 file of arrest 26-000123".</summary>
     /// <param name="replacedOn">The arrests with a narrative in the packet that has details replaced.</param>
-    public IReadOnlyList<string> Phrases(IReadOnlyList<string> replacedOn) =>
+    /// <param name="toFollow">The checklist items the first filing marks as still to come (<see cref="ToFollow"/>).</param>
+    public IReadOnlyList<string> Phrases(IReadOnlyList<string> replacedOn, IReadOnlyList<string> toFollow) =>
     [
+        .. toFollow.Count > 0 ? [$"what the checklist marks to follow: {string.Join(", ", toFollow)}"] : Array.Empty<string>(),
         .. Arrests.Select(a => $"{Counted(a)} of arrest {a.ArrestNumber}"),
         .. replacedOn.Count > 0 ? [$"the details marked {PseudonymText.Withheld} in the narratives of {ArrestList(replacedOn)}"] : Array.Empty<string>(),
         .. HasUnread ? ["narratives and files on a record that I cannot read"] : Array.Empty<string>(),
@@ -53,10 +57,15 @@ internal sealed record FilingLeftOut(IReadOnlyList<FilingPacketArrestFiles> Arre
             yield return "Narratives and files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.";
     }
 
-    /// <summary>At the end of the first filing's statement: ", except the following, which are not in this packet: ...".</summary>
+    /// <summary>At the end of the first filing's statement: ", except the following, which is not in this packet: ...".</summary>
     /// <param name="replacedOn"><inheritdoc cref="Phrases" path="/param[@name='replacedOn']"/></param>
-    public string Except(IReadOnlyList<string> replacedOn) =>
-        $", except the following, which is not in this packet: {string.Join("; ", Phrases(replacedOn).Prepend(NeverSent))}";
+    /// <param name="toFollow"><inheritdoc cref="Phrases" path="/param[@name='toFollow']"/></param>
+    public string Except(IReadOnlyList<string> replacedOn, IReadOnlyList<string> toFollow) =>
+        $", except the following, which is not in this packet: {string.Join("; ", Phrases(replacedOn, toFollow).Prepend(NeverSent))}";
+
+    /// <summary>The checklist items marked "Pending, to follow", as the agency names them. The cover lists them in a sentence of its own.</summary>
+    public static IReadOnlyList<string> ToFollow(CaseFiling filing) =>
+        filing.Checklist.Where(c => c.Answer == CaseFilings.ChecklistPending).OrderBy(c => c.Sequence).Select(c => c.Label).ToList();
 
     private static string ArrestList(IReadOnlyList<string> numbers) => $"{(numbers.Count == 1 ? "arrest" : "arrests")} {string.Join(", ", numbers)}";
 
@@ -115,6 +124,7 @@ internal sealed class FilingArrests
         var narratives = new List<DisclosableNarrative>();
         var files = new List<DisclosableAttachment>();
         var leftOut = new List<FilingPacketArrestFiles>();
+        OnArrest? namedButClosed = null;
         var unread = new List<OnArrest>();
         foreach (var a in _arrests)
         {
@@ -130,7 +140,7 @@ internal sealed class FilingArrests
             }
             if (a.IsClosed)
             {
-                leftOut.Add(new FilingPacketArrestFiles(a.Arrest.Id, a.Arrest.Number, a.Files.Count, a.Narratives.Count));
+                namedButClosed = a;
                 continue;
             }
 
@@ -144,7 +154,14 @@ internal sealed class FilingArrests
                 leftOut.Add(new FilingPacketArrestFiles(a.Arrest.Id, a.Arrest.Number, a.Files.Count));
         }
         // A narrative that goes with another arrest is not left out.
-        var hasUnread = unread.Exists(a => a.HasUnreadFiles || a.UnreadNarratives.Any(id => narratives.All(n => n.Id != id)));
+        bool Goes(Guid narrativeId) => narratives.Exists(n => n.Id == narrativeId);
+        if (namedButClosed is { } closed)
+        {
+            var kept = closed.Narratives.Count(n => !Goes(n.Narrative.Id));
+            if (kept + closed.Files.Count > 0)
+                leftOut.Add(new FilingPacketArrestFiles(closed.Arrest.Id, closed.Arrest.Number, closed.Files.Count, kept));
+        }
+        var hasUnread = unread.Exists(a => a.HasUnreadFiles || a.UnreadNarratives.Any(id => !Goes(id)));
         return (narratives, files, new FilingLeftOut(leftOut, hasUnread));
     }
 

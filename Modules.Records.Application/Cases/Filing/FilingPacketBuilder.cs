@@ -234,9 +234,9 @@ public static class FilingPacketBuilder
             notices.Add("Victim contact details are given to the prosecutor and are not for release.");
         if (persons.Any(p => p.IsJuvenile) || defendant.IsJuvenile)
             notices.Add($"Contains information about a person under {adultAge} on the offense date: juvenile information is handled under its own confidentiality rules.");
-        var pending = filing.Checklist.Where(c => c.Answer == CaseFilings.ChecklistPending).ToList();
-        if (pending.Count > 0)
-            notices.Add($"To follow: {string.Join("; ", pending.Select(p => p.Label))}.");
+        var toFollow = FilingLeftOut.ToFollow(filing);
+        if (toFollow.Count > 0)
+            notices.Add($"To follow: {string.Join("; ", toFollow)}.");
         var unanswered = filing.UnansweredChecklistItems.ToList();
         if (unanswered.Count > 0)
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
@@ -308,7 +308,7 @@ public static class FilingPacketBuilder
                 : [];
             var text = disclosure.IsSupplemental
                 ? $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that the documents, items and information sent with this supplemental disclosure were {items.SinceFiling(filing.FiledAtUtc, heldThen, agencyName, $"filing {filing.Number} of case {incident.IncidentNum}")}, and are being disclosed to the {office}."
-                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{leftOut.Except(replacedOn)}.";
+                : $"I, {officer}, an employee of {agencyName} with knowledge of this case, acknowledge that all documents, items and information in the possession of {agencyName} that are required to be disclosed to the defendant{(state.DisclosureLaw is { } law ? $" under {law}," : "")} have been disclosed to the {office} with this filing{leftOut.Except(replacedOn, toFollow)}.";
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 

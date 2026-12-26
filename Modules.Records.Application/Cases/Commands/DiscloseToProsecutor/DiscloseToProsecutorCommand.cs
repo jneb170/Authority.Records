@@ -54,8 +54,8 @@ public sealed class DiscloseToProsecutorHandler(
         var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
             throw new InvalidOperationException(onCase.LeftOut.HasUnread
-                ? "The prosecutor already has everything on this case that you can read, as it is now."
-                : "The prosecutor already has everything on this case as it is now.");
+                ? "The prosecutor already has everything this filing sends that you can read, as it is now."
+                : "The prosecutor already has everything this filing sends, as it is now.");
 
         var now = DateTime.UtcNow;
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);

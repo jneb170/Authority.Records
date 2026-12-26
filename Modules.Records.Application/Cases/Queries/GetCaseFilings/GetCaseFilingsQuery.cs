@@ -287,7 +287,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 undisclosed,
                 sending.Count,
                 sending.Files.Count(x => withholding.Withholds(x.File)),
-                leftOut.Phrases(sending.ArrestsWithDetailsReplaced),
+                // The checklist is the first filing's: a later disclosure can be the very thing that was to follow.
+                leftOut.Phrases(sending.ArrestsWithDetailsReplaced, f.IsDraft ? FilingLeftOut.ToFollow(f) : []),
                 hiddenArrest)
             {
                 Pseudonym = defendant?.PseudonymShown,
@@ -335,8 +336,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         if (on.Count == 0)
             return new HashSet<Guid>();
         var arrests = on.Select(x => x.Arrest).Distinct().ToList();
-        var seen = (await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
-            .Where(a => arrests.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
+        // A deleted one is open to whoever may see deleted arrests, as the packet's own copy asks (AgencyRecordAccess.CanAccessOwnerAsync, D30).
+        var seesDeleted = db.Access.CanSeeDeletedOwner(NarrativeOwnerTypes.Arrest);
+        var seen = (await db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(db.Access)
+            .Where(a => arrests.Contains(a.Id) && (seesDeleted || !a.IsDeleted)).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
         return on.GroupBy(x => x.Item).Where(g => !g.Any(x => seen.Contains(x.Arrest))).Select(g => g.Key).ToHashSet();
     }
 

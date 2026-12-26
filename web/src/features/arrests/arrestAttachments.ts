@@ -34,7 +34,7 @@ export function arrestAttachmentOwner(
     offersModify,
     onActivity,
     enabled,
-    // The filings of its report's case say how many files it has, and the officer certifies by that.
+    // They go with the filings of its report's case, and the officer certifies by what those say.
     alsoInvalidates: [['cases', 'detail']],
   };
 }

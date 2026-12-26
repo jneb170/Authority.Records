@@ -8,6 +8,7 @@ using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacketBundle;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -35,8 +36,10 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
 
     /// <summary>What every cover and every first statement leaves out.</summary>
     private const string NeverSent =
-        "what is recorded only on the citations, field contacts, vehicles, property, people and places of the report and its arrests, or on other arrests, "
-        + "their narratives and files included; booking photos; digital evidence kept in another system; what was removed from a record and is still held";
+        "other details of the report, the case and the arrests, such as booking, family violence and offense coding; "
+        + "what is recorded only on the warrants, protection orders, dispatch calls, citations, field contacts, vehicles, property, people and places of the report "
+        + "and its arrests, or on other arrests, their narratives and files included; physical evidence; booking photos; digital evidence kept in another system; "
+        + "what was deleted, or removed from a record, and is still held";
     private const string OnEveryCover = $"Not in this packet: {NeverSent}. Ask the agency for it.";
     private const string Excepted = $" have been disclosed to the District Attorney with this filing, except the following, which is not in this packet: {NeverSent}";
 
@@ -391,6 +394,15 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.EndsWith($"{Excepted}; 1 narrative and 1 file of arrest AR-26-CFA2.", named.Statement!.Text);
         Assert.All(new[] { "depot", "Property sheet" }, theirs => Assert.DoesNotContain(theirs, named.Serialize()));
 
+        // A narrative that goes with the defendant's other arrest is not among what is left out.
+        await using (var db = CreateDb())
+        {
+            var shared = await db.NarrativeLinks.Where(l => l.OwnerId == second).Select(l => l.NarrativeId).SingleAsync();
+            db.NarrativeLinks.Add(new NarrativeLink(JurisdictionId, shared, NarrativeOwnerTypes.Arrest, s.ArrestId, UserA, 1));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(["1 file of arrest AR-26-CFA2"], (await FilingAsync(s, naming)).NotSent);
+
         async Task SaysNothingAsync()
         {
             var told = await FilingAsync(s, notNaming);
@@ -462,6 +474,50 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.DoesNotContain(Number, copy.Serialize().Replace($"{Number}-B", "", StringComparison.Ordinal));
         Assert.DoesNotContain(s.ArrestId.ToString(), copy.Serialize());
         Assert.Equal([second], Ids(Exported(), AuditSubjects.Arrest));
+    }
+
+    [Fact]
+    public async Task What_the_checklist_marks_to_follow_is_not_certified_as_given()
+    {
+        var s = await CaseAsync();
+        await using var db = CreateDb();
+        var item = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.FilingChecklistItem).OrderBy(p => p.SortOrder).FirstAsync();
+        var filingId = await DraftAsync(s);
+        await Send(new UpdateCaseFilingCommand(filingId, s.SuspectId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(s.ChargeId, 1)], [new FilingChecklistInput(item.Value, CaseFilings.ChecklistPending)]));
+        Assert.Equal([$"what the checklist marks to follow: {item.Label}"], (await FilingAsync(s, filingId)).NotSent);
+
+        await FileAsync(filingId);
+
+        var packet = await PacketAsync(filingId);
+        Assert.Contains($"To follow: {item.Label}.", packet.Notices);
+        Assert.EndsWith($"{Excepted}; what the checklist marks to follow: {item.Label}.", packet.Statement!.Text);
+        // What is disclosed next can be that very item.
+        Assert.Empty((await FilingAsync(s, filingId)).NotSent);
+    }
+
+    [Fact]
+    public async Task What_was_sent_of_a_deleted_arrest_is_counted_for_whoever_may_see_deleted_arrests()
+    {
+        var s = await CaseAsync();
+        await NarrativeAsync(s.ArrestId, "Probable cause", "Found with the pry bar.");
+        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
+        var filingId = await DraftWithoutArrestAsync(s);
+        await FileAsync(filingId);
+        await using (var db = CreateDb())
+        {
+            (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).SoftDelete(UserA);
+            await db.SaveChangesAsync();
+        }
+
+        // The count beside the disclosure and the copy it leads to agree.
+        Assert.Equal((3, 1), await SentAsync());
+        Assert.Single((await DownloadAsync(filingId)).Files);
+        ActWith(Without(Permissions.ArrestDelete));
+        Assert.Equal((1, 0), await SentAsync());
+        Assert.Empty((await PacketAsync(filingId)).Attachments!);
+
+        async Task<(int, int)> SentAsync() => Assert.Single((await FilingAsync(s, filingId)).Disclosures.Select(d => (d.ItemCount, d.FileCount)));
     }
 
     [Fact]
