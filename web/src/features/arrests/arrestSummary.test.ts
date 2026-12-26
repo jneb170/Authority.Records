@@ -160,6 +160,12 @@ describe('the arrest’s header', () => {
     expect(cell('Where', { location: notAllowed })).toMatchObject({ lines: ['Your role cannot read locations'] });
     expect(cell('Where', { location: failed })).toMatchObject({ lines: ['Could not be read'] });
     expect(cell('Where', { location: loading })).toEqual({ label: 'Where', loading: true });
+    // Its beat stands with the address, and only where that is shown (roadmap 1.12, D20).
+    const areas = [
+      { layerId: 'b', layerKind: 'Beat', layerName: 'Beats', method: 'Coordinates', areaCode: '11', areaName: '11' },
+    ];
+    expect(notes(cell('Where', {}, arrest({}, { areas })))).toContain('Beat 11');
+    expect(notes(cell('Where', { location: notAllowed }, arrest({}, { areas }))) ?? []).not.toContain('Beat 11');
   });
 });
 

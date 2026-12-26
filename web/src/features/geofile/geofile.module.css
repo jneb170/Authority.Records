@@ -1,0 +1,268 @@
+/* The agency's beats and districts (AreaLayersScreen.tsx, AreaLayerScreen.tsx and their windows). Tokens only (web/src/theme/tokens.css). */
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.breadcrumb li {
+  overflow-wrap: anywhere;
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+}
+
+.notices,
+.panel,
+.areas,
+.question,
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.notices:not(:empty) {
+  margin-bottom: var(--space-4);
+}
+
+.panel {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.panel h2,
+.versions h2 {
+  margin: 0;
+  font-size: var(--font-size-500);
+  font-weight: 600;
+}
+
+.panel p,
+.question p,
+.dialogForm p {
+  margin: 0;
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.panelHeader > :first-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+/* The drawing beside its list, which scrolls by itself; one above the other on a narrow screen. */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(14rem, 2fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.columns .areas ul {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 52rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns .areas ul {
+    max-height: none;
+  }
+}
+
+.drawing {
+  margin: 0;
+}
+
+.drawing figcaption {
+  margin-top: var(--space-2);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+/* No taller than what leaves the list and the version's words in view. */
+.sheet {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  max-height: 60vh;
+  margin-inline: auto;
+  max-width: calc(60vh * 4 / 3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.sheet svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.area,
+.areaChosen,
+.before {
+  vector-effect: non-scaling-stroke;
+}
+
+.area {
+  fill: var(--color-surface);
+  stroke: var(--color-border-strong);
+  stroke-width: 1.5px;
+}
+
+.areaChosen {
+  fill: var(--color-accent-subtle);
+  stroke: var(--color-accent-text);
+  stroke-width: 3px;
+}
+
+.before {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 5;
+}
+
+.code {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.codeChosen {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.streetMap {
+  aspect-ratio: 4 / 3;
+  max-height: 60vh;
+  width: 100%;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.areas ul,
+.problems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.areas li + li {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.areaButton,
+.areaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+}
+
+.areaButton {
+  min-height: var(--touch-target);
+  align-items: center;
+  border: 0;
+  border-left: var(--nav-indicator-width) solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+
+.areaButton[data-hovered] {
+  background: var(--color-row-hover);
+}
+
+.areaButton[data-selected] {
+  border-left-color: var(--color-accent-text);
+  background: var(--color-accent-subtle);
+}
+
+/* Inside the row: the list scrolls, and would cut a ring drawn outside it. */
+.areaButton[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.areaName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.areaMore {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

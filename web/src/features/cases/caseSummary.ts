@@ -2,6 +2,7 @@
 // investigator and what is due next, when and where. Pure functions over answers the server already gave this user, worded
 // with the incident header's own helpers, so a name withheld there is withheld here. A case can be open to a reader its
 // report is not: what is missing for that reason says so, and nothing is claimed of a list that may leave somebody out.
+import type { PlacedArea } from '../../api/areaText';
 import type { Location } from '../../api/lookups';
 import type { SummaryCell, SummaryWarning } from '../../components/RecordSummary';
 import type { Source } from '../../components/sourceState';
@@ -18,6 +19,7 @@ export interface CaseReport {
   isDeleted: boolean;
   occurredOn?: string | null;
   occurredTo?: string | null;
+  areas?: readonly PlacedArea[];
 }
 
 export interface CaseSources {
@@ -109,7 +111,7 @@ function placeCell({ report, location }: CaseSources): SummaryCell | undefined {
     case 'notRead':
       return undefined;
     case 'read':
-      return report.data.isDeleted ? undefined : whereCell(location);
+      return report.data.isDeleted ? undefined : whereCell(location, report.data.areas);
   }
 }
 
