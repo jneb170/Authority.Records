@@ -8,6 +8,8 @@ namespace Modules.Records.Application.Tests.Attachments;
 /// <summary>
 /// What a file a record may hold is, read from its bytes (roadmap 1.8, D9 with A1 and A8): the image signatures, and a
 /// PDF read for scripts, launch actions, embedded files, rich media and encryption, through escapes and object streams.
+/// Office documents, text and recordings have tests of their own (<see cref="OfficeDocumentCheckTests"/>,
+/// <see cref="ZipPackageTests"/>, <see cref="TextFileCheckTests"/>, <see cref="AudioFileCheckTests"/>).
 /// </summary>
 public sealed class RecordFileTypesTests
 {
@@ -76,12 +78,13 @@ public sealed class RecordFileTypesTests
     [InlineData("<!DOCTYPE html><html><body><script>alert(1)</script></body></html>")]
     [InlineData("<html><body>Statement</body></html>")]
     [InlineData("#!/bin/sh\nrm -rf /\n")]
-    [InlineData("Plain text statement of the witness.")]
     [InlineData("{\\rtf1\\ansi Statement}")]
     [InlineData("%!PS-Adobe-3.0\n")]
     [InlineData("MZ\x90\x00\x03\x00\x00\x00")]
     [InlineData("\x7F" + "ELF\x02\x01\x01")]
     [InlineData("PK\x03\x04\x14\x00\x00\x00")]
+    [InlineData("OggS\x00\x02\x00\x00")]
+    [InlineData("fLaC\x00\x00\x00\x22")]
     [InlineData("\x00\x00\x00\x1C" + "ftypavif\x00\x00\x00\x00")]
     [InlineData("\x00\x00\x00\x18" + "ftypmp42\x00\x00\x00\x00")]
     [InlineData("BM\x36\x00\x0C\x00\x00\x00")]
@@ -510,7 +513,7 @@ public sealed class RecordFileTypesTests
         Assert.Equal(RecordFileRefusal.PdfEncrypted, check.Refusal);
         Assert.Equal(
             "This PDF is password-protected or encrypted, so it can't be checked. Remove the protection and upload it again.",
-            RecordFileTypes.RefusalMessage(check.Refusal));
+            RecordFileTypes.RefusalMessage(check.Refusal, RecordFileKinds.All));
     }
 
     [Theory]
@@ -542,7 +545,49 @@ public sealed class RecordFileTypesTests
     public void EveryRefusal_HasAMessage()
     {
         foreach (var refusal in Enum.GetValues<RecordFileRefusal>().Where(r => r != RecordFileRefusal.None))
-            Assert.False(string.IsNullOrWhiteSpace(RecordFileTypes.RefusalMessage(refusal)));
+            Assert.False(string.IsNullOrWhiteSpace(RecordFileTypes.RefusalMessage(refusal, RecordFileKinds.All)));
+    }
+
+    [Theory]
+    [InlineData("Image,Pdf", "photos (JPEG, PNG, WebP, GIF, TIFF or HEIC) and PDFs")]
+    [InlineData("Audio", "sound recordings (MP3, WAV or M4A)")]
+    // Said in the catalog's order, whatever order they are given in.
+    [InlineData("Text,OfficeDocument,Pdf", "PDFs, Word and Excel documents (.docx or .xlsx) and plain text files")]
+    public void AFileOfNoKind_IsToldTheKindsTheAgencyTakes(string kinds, string expected) =>
+        Assert.Equal($"This kind of file can't be attached. This agency takes {expected}.",
+            RecordFileTypes.RefusalMessage(RecordFileRefusal.NotARecordFile, kinds.Split(',')));
+
+    [Fact]
+    public async Task AFileOfAKindTheAgencyDoesNotTake_IsNamed_AndNotReadInFull()
+    {
+        // Each would be refused for what it holds, were it read: that it is not is how the test sees it was not.
+        var script = new PdfSamples().Object(1, "<< /S /JavaScript /JS (x) >>").Build();
+        var macro = OfficeSamples.Word().Data("word/vbaProject.bin", [1, 2, 3], "application/vnd.ms-office.vbaProject").Build();
+
+        Assert.Equal((RecordFileRefusal.KindNotTaken, RecordFileKinds.Pdf), Answer(await CheckAsync(script, RecordFileKinds.Image)));
+        Assert.Equal((RecordFileRefusal.KindNotTaken, RecordFileKinds.OfficeDocument),
+            Answer(await CheckAsync(macro, RecordFileKinds.Image, RecordFileKinds.Pdf)));
+        Assert.Equal((RecordFileRefusal.KindNotTaken, RecordFileKinds.Image),
+            Answer(await CheckAsync([0xFF, 0xD8, 0xFF, 0xE0, .. new byte[64]], RecordFileKinds.Pdf)));
+        Assert.Equal((RecordFileRefusal.KindNotTaken, RecordFileKinds.Text),
+            Answer(await CheckAsync("A statement."u8.ToArray(), RecordFileKinds.Image, RecordFileKinds.Audio)));
+        Assert.Equal((RecordFileRefusal.KindNotTaken, RecordFileKinds.Audio),
+            Answer(await CheckAsync(AudioFileCheckTests.Wav(), RecordFileKinds.Image, RecordFileKinds.Text)));
+
+        static (RecordFileRefusal, string?) Answer(RecordFileCheck check) => (check.Refusal, check.Kind);
+    }
+
+    [Fact]
+    public async Task APdfHeaderInAnotherKind_IsRefused_BeforeItIsSaidThatTheAgencyDoesNotTakeTheKind()
+    {
+        // A sound file and a text file that a PDF reader would open as a PDF.
+        var text = await CheckAsync("Statement of the witness.\n%PDF-1.7\n"u8.ToArray());
+        var recording = AudioFileCheckTests.Mp3();
+        "%PDF-1.7\n"u8.CopyTo(recording.AsSpan(100));
+        var sound = await CheckAsync(recording);
+
+        Assert.Equal(RecordFileRefusal.NotARecordFile, text.Refusal);
+        Assert.Equal(RecordFileRefusal.NotARecordFile, sound.Refusal);
     }
 
     [Fact]
@@ -551,14 +596,14 @@ public sealed class RecordFileTypesTests
         using var stream = new MemoryStream(PdfSamples.PlainPdf14());
         stream.Position = stream.Length;
 
-        Assert.True((await RecordFileTypes.CheckAsync(stream, CancellationToken.None)).IsAccepted);
+        Assert.True((await RecordFileTypes.CheckAsync(stream, RecordFileKinds.All, CancellationToken.None)).IsAccepted);
     }
 
     [Fact]
     public async Task AStreamThatCannotSeek_IsNotTaken()
     {
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            RecordFileTypes.CheckAsync(new ForwardOnlyStream(PdfSamples.PlainPdf14()), CancellationToken.None));
+            RecordFileTypes.CheckAsync(new ForwardOnlyStream(PdfSamples.PlainPdf14()), RecordFileKinds.All, CancellationToken.None));
     }
 
     [Fact]
@@ -567,17 +612,19 @@ public sealed class RecordFileTypesTests
         foreach (var contentType in RecordFileKinds.ContentTypes)
         {
             Assert.Contains(RecordFileKinds.KindOf(contentType), RecordFileKinds.All);
-            Assert.Matches("^[a-z]{3,4}$", RecordFileKinds.DownloadExtension(contentType)!);
+            Assert.Matches("^[a-z0-9]{3,4}$", RecordFileKinds.DownloadExtension(contentType)!);
         }
 
         Assert.Null(RecordFileKinds.KindOf("image/svg+xml"));
         Assert.Null(RecordFileKinds.DownloadExtension("text/html"));
-        Assert.True(RecordFileKinds.IsSupported(RecordFileKinds.Pdf));
-        Assert.False(RecordFileKinds.IsSupported("OfficeDocument"));
+        Assert.All(RecordFileKinds.All, k => Assert.True(RecordFileKinds.IsSupported(k)));
+        Assert.False(RecordFileKinds.IsSupported("Video"));
     }
 
-    private static Task<RecordFileCheck> CheckAsync(byte[] content) =>
-        RecordFileTypes.CheckAsync(new MemoryStream(content, writable: false), CancellationToken.None);
+    private static Task<RecordFileCheck> CheckAsync(byte[] content) => CheckAsync(content, [.. RecordFileKinds.All]);
+
+    private static Task<RecordFileCheck> CheckAsync(byte[] content, params string[] kinds) =>
+        RecordFileTypes.CheckAsync(new MemoryStream(content, writable: false), kinds, CancellationToken.None);
 
     private sealed class ForwardOnlyStream(byte[] content) : MemoryStream(content)
     {

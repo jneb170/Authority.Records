@@ -110,6 +110,12 @@ const typeWords: Record<string, string> = {
   'image/heic': 'HEIC image',
   'image/heif': 'HEIF image',
   'application/pdf': 'PDF',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'Excel workbook',
+  'text/plain': 'Text file',
+  'audio/mpeg': 'MP3 recording',
+  'audio/wav': 'WAV recording',
+  'audio/mp4': 'M4A recording',
 };
 
 /** The file's kind as read from its bytes: "JPEG image", "PDF". */

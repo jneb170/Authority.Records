@@ -1,7 +1,7 @@
 // The browser's hints on a file and its label (roadmap 1.8, A6, D4, D7): what is checked before anything is sent, and
 // how the server's errors land on their fields.
 import { ApiProblem } from '../api/problems';
-import { kindOfType, pickerTypes } from '../api/attachments';
+import { kindsOfType, pickerTypes } from '../api/attachments';
 import {
   checkDetails,
   checkFile,
@@ -44,15 +44,45 @@ describe('the file hint', () => {
   it('leaves a type the browser does not know, and a HEIC photo, to the server', () => {
     expect(checkFile(file('a.heic', '', 10), ['Image'], 25)).toBeUndefined();
     expect(checkFile(file('a.heic', 'image/heic', 10), ['Image'], 25)).toBeUndefined();
-    expect(kindOfType('IMAGE/JPEG')).toBe('Image');
+    expect(kindsOfType('IMAGE/JPEG')).toEqual(['Image']);
+    expect(kindsOfType('video/mp4')).toEqual([]);
+  });
+
+  it('takes documents, text and recordings where the agency does, by whatever name the browser gives them', () => {
+    const word = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    expect(checkFile(file('a.docx', word, 10), ['OfficeDocument'], 25)).toBeUndefined();
+    expect(checkFile(file('a.txt', 'text/plain', 10), ['Text'], 25)).toBeUndefined();
+    for (const type of ['audio/mpeg', 'audio/x-wav', 'audio/x-m4a'])
+      expect(checkFile(file('a', type, 10), ['Audio'], 25)).toBeUndefined();
+    expect(checkFile(file('a.mp4', 'video/mp4', 10), ['Image', 'Pdf', 'OfficeDocument', 'Text', 'Audio'], 25)).toBe(
+      'This agency takes images, PDFs, Word and Excel documents, plain text files and sound recordings as attachments.',
+    );
+    expect(checkFile(file('a.docx', word, 10), ['Image', 'Pdf'], 25)).toBe(
+      'This agency takes images and PDFs as attachments.',
+    );
+  });
+
+  it('sends an older Office file, one with macros and a CSV to the server, which says what to do about each', () => {
+    for (const type of ['application/msword', 'application/vnd.ms-excel.sheet.macroEnabled.12'])
+      expect(checkFile(file('a', type, 10), ['OfficeDocument'], 25)).toBeUndefined();
+    // Windows with Excel on it calls a CSV file a workbook.
+    expect(checkFile(file('a.csv', 'application/vnd.ms-excel', 10), ['Text'], 25)).toBeUndefined();
+    expect(checkFile(file('a.csv', 'text/csv', 10), ['OfficeDocument'], 25)).toMatch(/takes Word and Excel documents/);
+    // A contact card, a calendar entry, a log: text by whatever name.
+    for (const type of ['text/csv', 'text/vcard', 'text/calendar', 'text/x-log', 'application/json'])
+      expect(checkFile(file('a', type, 10), ['Text'], 25)).toBeUndefined();
   });
 
   it('offers the enabled kinds in the picker, without HEIC so an iPhone hands over a JPEG (A12)', () => {
     expect(pickerTypes(['Pdf'])).toEqual(['application/pdf']);
+    // A file window that greys out what is not offered would hide a list kept as CSV.
+    expect(pickerTypes(['Text'])).toEqual(['text/plain', 'text/csv']);
     const images = pickerTypes(['Image']);
     expect(images).toContain('image/jpeg');
     expect(images).not.toContain('image/heic');
     expect(images).not.toContain('image/heif');
+    expect(pickerTypes(['Text', 'Audio'])).toEqual(expect.arrayContaining(['text/plain', 'audio/mpeg', 'audio/x-m4a']));
+    expect(pickerTypes(['OfficeDocument'])).toHaveLength(2);
   });
 });
 

@@ -47,7 +47,7 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="CitationCorrectionReasonRequired">Whether a correction to an issued citation needs a reason (the
 /// agency's <c>CitationCorrectionReason</c> setting); the save's validator refuses one without it either way.</param>
 /// <param name="AttachmentFileKinds">The kinds of file the agency takes as attachments (roadmap 1.8, its
-/// <c>AttachmentFileKinds</c> setting: <c>Image</c>, <c>Pdf</c>), for the upload dialog's file picker; the upload's
+/// <c>AttachmentFileKinds</c> setting: <c>Image</c>, <c>Pdf</c>, <c>OfficeDocument</c>, <c>Text</c>, <c>Audio</c>), for the upload dialog's file picker; the upload's
 /// validator judges the bytes either way.</param>
 /// <param name="AttachmentMaxFileMegabytes">The largest file an upload may be, in megabytes: the smaller of the agency's
 /// <c>AttachmentMaxFileMegabytes</c> and the host's <c>Attachments:MaxUploadMegabytes</c> (A6), so the dialog never offers a

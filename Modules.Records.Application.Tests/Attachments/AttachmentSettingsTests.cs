@@ -35,7 +35,9 @@ public sealed class AttachmentSettingsTests
     [InlineData(ConfigurationKeys.AttachmentFileKinds, "pdf, image", true)]
     [InlineData(ConfigurationKeys.AttachmentFileKinds, "", false)]
     [InlineData(ConfigurationKeys.AttachmentFileKinds, "None", false)]
-    [InlineData(ConfigurationKeys.AttachmentFileKinds, "Image,Audio", false)]
+    [InlineData(ConfigurationKeys.AttachmentFileKinds, "Image,Audio", true)]
+    [InlineData(ConfigurationKeys.AttachmentFileKinds, "image,pdf,officedocument,text,audio", true)]
+    [InlineData(ConfigurationKeys.AttachmentFileKinds, "Image,Video", false)]
     [InlineData(ConfigurationKeys.AttachmentMaxFileMegabytes, "1", true)]
     [InlineData(ConfigurationKeys.AttachmentMaxFileMegabytes, "100", true)]
     [InlineData(ConfigurationKeys.AttachmentMaxFileMegabytes, "0", false)]
@@ -58,6 +60,16 @@ public sealed class AttachmentSettingsTests
         Assert.Equal("Image,Pdf", SettingsCatalog.Get(ConfigurationKeys.AttachmentFileKinds).Canonical("pdf,image"));
         Assert.Equal([RecordFileKinds.Image, RecordFileKinds.Pdf], AttachmentSettingValues.FileKindsFromSetting("Video"));
         Assert.Equal("Off", SettingsCatalog.Get(ConfigurationKeys.AttachmentTypeRequired).Canonical("OFF"));
+        Assert.Equal("Image,OfficeDocument,Text,Audio", SettingsCatalog.Get(ConfigurationKeys.AttachmentFileKinds).Canonical("audio,TEXT,officeDocument,Image"));
+    }
+
+    [Fact]
+    public void Every_kind_a_file_can_be_is_offered_in_words()
+    {
+        var offered = SettingsCatalog.Get(ConfigurationKeys.AttachmentFileKinds).AllowedValues;
+
+        Assert.Equal(RecordFileKinds.All, offered.Select(v => v.Code));
+        Assert.All(RecordFileKinds.All, k => Assert.NotEqual(k, AttachmentSettingValues.FileKindLabel(k)));
     }
 
     [Fact]

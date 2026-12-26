@@ -221,6 +221,32 @@ describe('the list', () => {
     expect(screen.getByRole('button', { name: /Download INC-A3/ })).toBeInTheDocument();
   });
 
+  it('names documents, text and recordings in words, and offers each as a download only', async () => {
+    mock.list.mockResolvedValue(
+      answer([
+        file({
+          id: 'w',
+          reference: 'INC-A4',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          fileKind: 'OfficeDocument',
+        }),
+        file({ id: 't', reference: 'INC-A5', contentType: 'text/plain', fileKind: 'Text' }),
+        file({ id: 's', reference: 'INC-A6', contentType: 'audio/mpeg', fileKind: 'Audio' }),
+      ]),
+    );
+    show();
+    for (const [reference, words] of [
+      ['INC-A4', /^Word document, /],
+      ['INC-A5', /^Text file, /],
+      ['INC-A6', /^MP3 recording, /],
+    ] as const) {
+      const entry = (await screen.findByRole('heading', { name: new RegExp(reference) })).closest('li') as HTMLElement;
+      expect(within(entry).getByText(words)).toBeInTheDocument();
+      expect(within(entry).getByRole('button', { name: new RegExp(`Download ${reference}`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: /Preview/ })).toBeNull();
+  });
+
   it('shows removed files on request to a holder of records.delete, with Restore', async () => {
     mock.list.mockImplementation(async (includeRemoved) =>
       answer(

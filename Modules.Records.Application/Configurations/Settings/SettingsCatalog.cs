@@ -1494,8 +1494,9 @@ public static class SettingsCatalog
             Area = SettingAreas.Attachments,
             Title = "Kinds of file that can be attached",
             Description = "Which kinds of file users may attach to a record. Every file is checked by its contents, never its name: an image " +
-                          "must be one, and a PDF must hold no script, launch action or embedded file and must not be encrypted. Taking a " +
-                          "kind away refuses new files of that kind only; files already attached stay.",
+                          "must be one, a PDF must hold no script, launch action or embedded file and must not be encrypted, and a Word or " +
+                          "Excel document must hold no macro or embedded file and take nothing from outside itself. Presentations, archives " +
+                          "and video are never taken. Taking a kind away refuses new files of that kind only; files already attached stay.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = RecordFileKinds.All.Select(k => new SettingChoice(k, AttachmentSettingValues.FileKindLabel(k))).ToList(),
             DefaultFor = _ => AttachmentSettingValues.DefaultFileKindsValue,
