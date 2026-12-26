@@ -33,6 +33,9 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
 
     public async Task<NameMergePreviewDto?> Handle(GetNameMergePreviewQuery request, CancellationToken cancellationToken)
     {
+        // Refused as the merge is, not shown with a problem: what it counts for a protected victim's record is not what it counts for another's.
+        await NameMergePseudonyms.EnsureNobodyIsHiddenAsync(_db, _currentUser, cancellationToken);
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken);

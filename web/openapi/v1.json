@@ -81665,7 +81665,7 @@
     },
     "/api/v1/name-merges/{mergeId}/unmerge": {
       "post": {
-        "description": "The retired name returns with what the merge moved from it; what changed since stays where it is, and the result says how much.",
+        "description": "The retired name returns with what the merge moved from it; what changed since stays where it is, and the result says how much. 422 name.merge.pseudonym while a pseudonym hides any victim's name in your agency from you, whichever names are sent.",
         "parameters": [
           {
             "in": "path",
@@ -82272,7 +82272,7 @@
     },
     "/api/v1/names/merge": {
       "post": {
-        "description": "Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves.",
+        "description": "Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves. 422 name.merge.pseudonym while a pseudonym hides any victim's name in your agency from you, whichever names are sent.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -82303,7 +82303,7 @@
     },
     "/api/v1/names/merge-preview": {
       "post": {
-        "description": "Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name in your jurisdiction.",
+        "description": "Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name in your jurisdiction. 422 name.merge.pseudonym while a pseudonym hides any victim's name in your agency from you, whichever names are sent.",
         "requestBody": {
           "content": {
             "application/json": {

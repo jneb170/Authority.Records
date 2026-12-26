@@ -72,7 +72,9 @@ The general rules in `SKILL.md` apply to all of them.
   resolves, and `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every
   agency's records in the jurisdiction; a lock another user holds on one of them is the 409. A
   merge or possible duplicate in the route that is not there is a 404; a name or candidate in the
-  body, or a name of the merge since deleted, a 422.
+  body, or a name of the merge since deleted, a 422. While a pseudonym hides any victim's name in
+  the agency from the caller, all three answer 422 `name.merge.pseudonym`, whichever names or merge
+  they send, unknown ones included (`NameMergePseudonyms`).
 - **A name's merges** (`GET /names/{id}/merges`, `name.read`) and **its links**
   (`GET /names/{id}/links`, `name.merge` and `name.read`: your agency's records that point at
   it) read the name first, so an unknown one is a 404, not an empty list. The merges carry no
