@@ -68,7 +68,8 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
 
         var withheld = order.SnapshotWithheldAddresses();
         var confidential = order.WithConfidentialDetails();
-        order.Update(details, _modification, agency.Today(DateTime.UtcNow));
+        await ProtectionOrderPseudonyms.ChangeAsync(_db, _user, order,
+            () => order.Update(details, _modification, agency.Today(DateTime.UtcNow)), cancellationToken);
         // Nothing is saved by a refusal: the context is this handler's own.
         // Removing a protected person or place deletes their confidential details, so it is for someone who may see
         // them (D11). Refused whatever the details hold, so the refusal says nothing about them beyond that some exist.

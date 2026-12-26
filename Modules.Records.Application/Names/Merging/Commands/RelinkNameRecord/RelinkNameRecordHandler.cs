@@ -39,8 +39,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     public const string WithheldCode = "name.link.withheld";
 
     /// <summary>
-    /// The same for an arrest or a citation whose incident the user cannot open. That the incident has a victim to protect is not theirs to learn, so
-    /// it speaks of neither.
+    /// The same for an arrest or a citation whose incident the user cannot open, and for a party of a protection order or a warrant's subject, which may not say
+    /// which incident it came from. That the incident has a victim to protect is not theirs to learn, so it speaks of neither.
     /// </summary>
     public const string WithheldMessage =
         "Something recorded with this is kept from you. Only a user who may see it can move this to another name.";
@@ -232,6 +232,9 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     .WhereVisibleTo(access)
                     .FirstOrDefaultAsync(o => o.Parties.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
                     ?? throw NotFound();
+                // The order names its people whoever reads it, and would stop saying where it came from for the right name (roadmap 1.27).
+                if ((await ProtectionOrderPseudonyms.LoadAsync(_db, _currentUser, [order], cancellationToken)).HidesAnyone(order))
+                    throw new DomainException(WithheldCode, WithheldMessage);
                 var movedPartyId = order.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, movedPartyId, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
@@ -246,6 +249,9 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     .WhereVisibleTo(access)
                     .FirstOrDefaultAsync(w => w.Id == request.RecordId && w.SubjectNameId == request.FromNameId, cancellationToken)
                     ?? throw NotFound();
+                // As an order's people.
+                if ((await WarrantPseudonyms.LoadAsync(_db, _currentUser, [warrant], cancellationToken)).HidesAnyone(warrant))
+                    throw new DomainException(WithheldCode, WithheldMessage);
                 if (target.NameType == NameTypes.Business)
                     throw new DomainException("name.link.target", "A warrant's subject must be a person, not a business.");
                 warrant.MoveSubject(request.FromNameId, target.Id, null, userId, lockTimeout, reason);
