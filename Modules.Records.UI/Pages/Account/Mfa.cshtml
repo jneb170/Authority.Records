@@ -59,13 +59,27 @@
                         Recovery codes left: @Model.RecoveryCodesLeft
                     </p>
 
-                    <form method="post" asp-page-handler="RecoveryCodes" asp-route-returnUrl="@Model.ReturnUrl" class="mb-2">
-                        <button type="submit" class="btn btn-outline-primary w-100">Generate new recovery codes</button>
-                    </form>
-                    <form method="post" asp-page-handler="Reset" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3"
-                          data-confirm="Your current authenticator app and recovery codes will stop working, and you will set up a new app now. Continue?">
-                        <button type="submit" class="btn btn-outline-danger w-100">Set up a different authenticator app</button>
-                    </form>
+                    @if (Model.IsChangeRefused)
+                    {
+                        <div class="alert alert-warning" role="alert">
+                            <strong>Nothing has been changed yet.</strong> Enter your password, then make the change again.
+                        </div>
+                    }
+                    @if (Model.IsPasswordNeeded)
+                    {
+                        <p class="ar-auth-card-text">To set up a different authenticator app or get new recovery codes, enter your password first.</p>
+                        <a href="@Model.PasswordAddress" class="btn btn-outline-primary w-100 mb-3">Enter your password</a>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="RecoveryCodes" asp-route-returnUrl="@Model.ReturnUrl" class="mb-2" data-submit-once>
+                            <button type="submit" class="btn btn-outline-primary w-100">Generate new recovery codes</button>
+                        </form>
+                        <form method="post" asp-page-handler="Reset" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3" data-submit-once
+                              data-confirm="Your current authenticator app and recovery codes will stop working, and you will set up a new app now. Continue?">
+                            <button type="submit" class="btn btn-outline-danger w-100">Set up a different authenticator app</button>
+                        </form>
+                    }
                     <a href="/" class="btn btn-primary btn-lg w-100">Back to the workspace</a>
                 }
                 else

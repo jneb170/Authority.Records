@@ -27,7 +27,7 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
         var admin = await host.CreateUserAsync(RoleNames.Admin);
         using var client = await host.SignedInAsync(admin);
         var route = $"/api/v1/users/{target.UserId}/password-reset";
-        await AgeAsync(admin, TimeSpan.FromMinutes(16));
+        await host.AgeSignInAsync(admin, TimeSpan.FromMinutes(16));
 
         var problem = await AskedAsync(await client.PostAsync(route));
         // For a page loaded before the deploy, which can't ask: its words say what to do.
@@ -56,7 +56,7 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
         var target = await host.CreateUserAsync(RoleNames.Officer);
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
-        await AgeAsync(officer, TimeSpan.FromHours(3));
+        await host.AgeSignInAsync(officer, TimeSpan.FromHours(3));
 
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
             await client.PostAsync($"/api/v1/users/{target.UserId}/password-reset"), HttpStatusCode.Forbidden)));
@@ -68,7 +68,7 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
         var agency = await AgencyAsync("Settings Police");
         var admin = await host.CreateUserAsync(RoleNames.Admin, agency);
         using var client = await host.SignedInAsync(admin);
-        await AgeAsync(admin, TimeSpan.FromMinutes(16));
+        await host.AgeSignInAsync(admin, TimeSpan.FromMinutes(16));
 
         // Which printed heading or reminder an agency uses is no privileged function.
         Assert.True((await client.PutAsync(Setting(ConfigurationKeys.CaseStalledAfterDays), new { value = "21" })).IsSuccessStatusCode);
@@ -87,7 +87,7 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
             RolePermissions.For(RoleNames.Supervisor).Append(Permissions.AdminConfig).ToHashSet());
         var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency);
         using var client = await host.SignedInAsync(supervisor);
-        await AgeAsync(supervisor, TimeSpan.FromHours(1));
+        await host.AgeSignInAsync(supervisor, TimeSpan.FromHours(1));
 
         var refused = await Problem.ReadAsync(
             await client.PutAsync(Setting(ConfigurationKeys.SessionIdleLockMinutes), new { value = "20" }), HttpStatusCode.Forbidden);
@@ -100,7 +100,7 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);
         using var client = await host.SignedInAsync(admin);
-        await AgeAsync(admin, TimeSpan.FromHours(11));
+        await host.AgeSignInAsync(admin, TimeSpan.FromHours(11));
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/users")).StatusCode);
         Assert.True((await client.PutAsync("/api/v1/me/settings", new { settings = new[] { new { key = ConfigurationKeys.Theme, value = "dark" } } })).IsSuccessStatusCode);
@@ -128,21 +128,5 @@ public sealed class ReauthenticationApiTests(ApiTestHost host) : IClassFixture<A
         using var scope = host.Services.CreateScope();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         return await accounts.Users.Where(u => u.Id == account.UserId.ToString()).Select(u => u.PasswordChangeRequired).SingleAsync();
-    }
-
-    /// <summary>
-    /// Makes the account's sign-in <paramref name="ago"/> ago, its latest activity left as it is: a session in use whose password was
-    /// given that long ago. Then drops this process's copy, so the next request reads the row.
-    /// </summary>
-    private async Task AgeAsync(TestAccount account, TimeSpan ago)
-    {
-        var session = (await host.SessionsOfAsync(account.UserId)).Single(s => s.EndedUtc is null);
-        using (var scope = host.Services.CreateScope())
-        {
-            var at = DateTime.UtcNow - ago;
-            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AuthDbContext>().UserSessions.Where(s => s.Id == session.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, at).SetProperty(x => x.LastAuthenticatedUtc, at)));
-        }
-        await host.ForgetCachedSessionAsync(session.Id);
     }
 }

@@ -5,8 +5,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Common.Privileged;
 using QRCoder;
 using Shared.Infrastructure.Identity;
 
@@ -17,14 +21,27 @@ namespace Modules.Records.UI.Pages.Account;
 /// is on, <see cref="Middleware.MfaEnforcementMiddleware"/> sends every session without a second factor
 /// here, so this page is a plain Razor Page that works before the Blazor workspace is reachable.
 /// </summary>
+/// <remarks>
+/// Replacing what the account signs in with, its app or its recovery codes, takes a password given recently, by the rule of an
+/// administrator's change (<see cref="PrivilegedFunctionCheck"/>, roadmap 1.5 PR 7b; CJIS IA-5 n): whoever sits down at a session
+/// left open could otherwise set up an app of their own. The password is given on <see cref="UnlockModel"/>'s page, which holds the
+/// limits on wrong tries and the lockout. Setting up the first app asks for nothing more: the sign-in that leads here gave it.
+/// </remarks>
 [Authorize]
 public class MfaModel : PageModel
 {
+    public const string PagePath = "/account/mfa";
     public const string Issuer = "Authority Records";
+
+    /// <summary>The <c>EventType</c> of the row for a change refused here.</summary>
+    public const string AuditStep = "AuthenticatorPage";
+
     private const int RecoveryCodeCount = 10;
 
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly PrivilegedFunctionCheck _passwordCheck;
+    private readonly SignInAuditRecorder _audit;
     private readonly SignInSecurityOptions _security;
     private readonly bool _demoEnabled;
     private readonly string _demoEmail;
@@ -33,12 +50,16 @@ public class MfaModel : PageModel
     public MfaModel(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
+        PrivilegedFunctionCheck passwordCheck,
+        SignInAuditRecorder audit,
         IOptions<SignInSecurityOptions> security,
         IConfiguration configuration,
         ILogger<MfaModel> logger)
     {
         _userManager = userManager;
         _signInManager = signInManager;
+        _passwordCheck = passwordCheck;
+        _audit = audit;
         _security = security.Value;
         _demoEnabled = Demo.DemoSignIn.IsOffered(configuration);
         _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
@@ -54,6 +75,16 @@ public class MfaModel : PageModel
 
     /// <summary>The account must enroll before it can use the workspace.</summary>
     public bool IsRequired { get; private set; }
+
+    /// <summary>The password must be given again before the app or the recovery codes can be replaced: the page offers that first.</summary>
+    public bool IsPasswordNeeded { get; private set; }
+
+    /// <summary>A change was asked for and refused, because the password was not given recently.</summary>
+    public bool IsChangeRefused { get; private set; }
+
+    /// <summary>Where the password is given, and back here.</summary>
+    public string PasswordAddress => QueryHelpers.AddQueryString(UnlockModel.PagePath, "returnUrl",
+        QueryHelpers.AddQueryString(PagePath, "returnUrl", ReturnUrl ?? "/"));
 
     public int RecoveryCodesLeft { get; private set; }
     public string? SharedKey { get; private set; }
@@ -130,7 +161,9 @@ public class MfaModel : PageModel
         if (!await _userManager.GetTwoFactorEnabledAsync(user))
             return RedirectToPage(new { returnUrl = ReturnUrl });
 
-        NewRecoveryCodes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList();
+        if (!await WithPasswordAsync("new recovery codes", async () =>
+                NewRecoveryCodes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList()))
+            return await RefusedAsync(user);
         _logger.LogInformation("User {UserId} generated new recovery codes.", user.Id);
 
         StatusMessage = "New recovery codes generated. The old ones no longer work.";
@@ -146,18 +179,52 @@ public class MfaModel : PageModel
             return Challenge();
         if (await MustReauthenticateAsync(user) is { } redirect)
             return redirect;
-        if (IsDemo(user))
+        // With no app set up there is none to replace: the page shows the key to set one up with.
+        if (IsDemo(user) || !await _userManager.GetTwoFactorEnabledAsync(user))
             return RedirectToPage(new { returnUrl = ReturnUrl });
 
         // Turning two-step sign-in off and issuing a new key invalidates the old app entry and the
         // recovery codes. The fresh session has no second factor, so with RequireMfa the user stays
         // on this page until the new app is enrolled.
-        await _userManager.SetTwoFactorEnabledAsync(user, false);
-        await _userManager.ResetAuthenticatorKeyAsync(user);
-        await _signInManager.SignInAsync(user, isPersistent: false);
+        if (!await WithPasswordAsync("a different authenticator app", async () =>
+            {
+                await _userManager.SetTwoFactorEnabledAsync(user, false);
+                await _userManager.ResetAuthenticatorKeyAsync(user);
+                await _signInManager.SignInAsync(user, isPersistent: false);
+            }))
+            return await RefusedAsync(user);
         _logger.LogWarning("User {UserId} reset their authenticator app.", user.Id);
 
         return RedirectToPage(new { returnUrl = ReturnUrl });
+    }
+
+    /// <summary>
+    /// Makes <paramref name="change"/> when the password was given recently; false, with nothing changed and the refusal's row
+    /// written, when it was not. So too for a session that locked or ended since the request began: the page for the password
+    /// tells the person which.
+    /// </summary>
+    private async Task<bool> WithPasswordAsync(string asked, Func<Task> change)
+    {
+        try
+        {
+            return await _passwordCheck.RunAsync(async () =>
+            {
+                await change();
+                return true;
+            }, HttpContext.RequestAborted);
+        }
+        catch (Exception refusal) when (refusal is ReauthenticationRequiredException or SessionLockedException or SessionEndedException)
+        {
+            await _audit.RecordAsync(AuthenticationActions.ReauthenticationRequired, AuditStep, User, $"Refused (password not confirmed): {asked}.");
+            return false;
+        }
+    }
+
+    private async Task<PageResult> RefusedAsync(ApplicationUser user)
+    {
+        IsChangeRefused = true;
+        await LoadAsync(user);
+        return Page();
     }
 
     /// <summary>
@@ -188,6 +255,7 @@ public class MfaModel : PageModel
         if (IsEnabled)
         {
             RecoveryCodesLeft = await _userManager.CountRecoveryCodesAsync(user);
+            IsPasswordNeeded = await _passwordCheck.IsPasswordNeededAsync(HttpContext.RequestAborted);
             return;
         }
 

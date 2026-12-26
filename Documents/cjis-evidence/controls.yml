@@ -1430,8 +1430,8 @@ controls:
       dates that starts or ends by its date changes what the session may do at once but waits for the 12 hours before
       it asks for a sign-in; whether that is enough is a question for Texas DPS. A change of accounts, roles, agencies,
       units, or the sign-in or audit settings asks for the password again when it was given more than 15 minutes ago,
-      or sooner where an agency says so. The agency's other settings do not ask, among them which roles may see
-      restricted juvenile records.
+      or sooner where an agency says so, and so does replacing one's own authenticator app. The agency's other settings
+      do not ask, among them which roles may see restricted juvenile records.
     closed_by: [unplanned]
     evidence:
       - test: PrivilegedFunctionCoverageTests.Every_change_under_a_privileged_permission_asks_for_the_password_again
@@ -1564,12 +1564,14 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      One authenticator app is bound to an account, and binding and removing it are audited. A signed-in user can
-      replace the app without giving the password again, which then does not count as having given it. After an
-      administrator's reset the password alone is enough to bind a new one, and proving identity before that reset is
-      the agency's procedure.
+      One authenticator app is bound to an account, and binding and removing it are audited. Replacing one's own app or
+      recovery codes takes a session with the second factor and the password given in the last 15 minutes, or sooner
+      where an agency says so. At the first sign-in, and after an administrator's reset, the password alone is enough to
+      bind one, and proving identity before that reset is the agency's procedure.
     closed_by: [unplanned, O15]
     evidence:
+      - test: ReplaceAuthenticatorTests.A_change_sent_from_a_page_left_open_changes_nothing_and_is_recorded
+      - test: ReplaceAuthenticatorTests.Long_after_the_password_the_page_asks_for_it_first_and_brings_the_person_back_to_the_change
       - test: UserSessionTests.Enrolling_an_authenticator_keeps_the_session_and_records_the_factor
       - test: SignInHardeningTests.ResettingTheAuthenticator_EndsExistingSessions_AndTurnsOffTheSecondFactor
 

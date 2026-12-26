@@ -8,8 +8,9 @@ namespace Modules.Records.Application.Common.Privileged;
 
 /// <summary>
 /// Whether the signed-in person gave their password recently enough for a privileged function (roadmap 1.5 PR 7b, D19; CJIS
-/// IA-11, AC-6(1)). The one rule both doors follow: <c>ReauthenticationBehavior</c> for a MediatR request, and the proxies of the
-/// user, agency and jurisdiction services for a call that changes something.
+/// IA-11, AC-6(1)). The one rule every door follows: <c>ReauthenticationBehavior</c> for a MediatR request, the proxies of the
+/// user, agency and jurisdiction services for a call that changes something, and the page on which somebody replaces their own
+/// authenticator app or recovery codes (<c>Pages/Account/Mfa</c>; IA-5 n).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -71,19 +72,42 @@ public sealed class PrivilegedFunctionCheck(ISessionGate gate, ReauthenticationU
     private static bool WasRefused(Exception exception) =>
         RequestExceptionClassifier.Classify(exception) is not (AuditOutcomes.Cancelled or AuditOutcomes.Failed);
 
+    /// <summary>
+    /// Whether the password must be given again before the next privileged function, for a page that asks for it before it offers
+    /// one. Nothing is spent, and <see cref="RunAsync{T}"/> still decides. True for a session that is locked or has ended.
+    /// </summary>
+    public async Task<bool> IsPasswordNeededAsync(CancellationToken cancellationToken = default)
+    {
+        var session = await gate.CheckAsync(cancellationToken);
+        if (session.Status == SessionGateStatus.NoSession)
+            return false;
+        if (session.Status != SessionGateStatus.Open || !IsRecent(session, _time.GetUtcNow().UtcDateTime))
+            return true;
+        return session.PrivilegedWindow == TimeSpan.Zero
+            && session is { SessionId: { } id, LastAuthenticatedUtc: { } authenticated } && uses.IsSpent(id, authenticated);
+    }
+
     /// <summary>The check that a window of 0 spends on this change, or null when the window has room for more than one.</summary>
     private (string SessionId, DateTime AuthenticatedUtc)? Spend(SessionGateResult session)
     {
-        if (session is not { LastAuthenticatedUtc: { } authenticated, PrivilegedWindow: { } window })
-            throw new ReauthenticationRequiredException();
-
         var now = _time.GetUtcNow().UtcDateTime;
+        if (!IsRecent(session, now) || session is not { LastAuthenticatedUtc: { } authenticated, PrivilegedWindow: { } window })
+            throw new ReauthenticationRequiredException();
         if (window > TimeSpan.Zero)
-            return now < authenticated + window ? null : throw new ReauthenticationRequiredException();
+            return null;
 
-        if (session is not { SessionId: { } id, SignedInUtc: { } signedIn } || authenticated <= signedIn || now >= authenticated + OldestCheck
-            || !uses.TrySpend(id, authenticated, now))
+        if (session.SessionId is not { } id || !uses.TrySpend(id, authenticated, now))
             throw new ReauthenticationRequiredException();
         return (id, authenticated);
+    }
+
+    /// <summary>Whether the session's latest password check is young enough, spent or not: at a window of 0 a sign-in is none.</summary>
+    private static bool IsRecent(SessionGateResult session, DateTime now)
+    {
+        if (session is not { LastAuthenticatedUtc: { } authenticated, PrivilegedWindow: { } window })
+            return false;
+        if (window > TimeSpan.Zero)
+            return now < authenticated + window;
+        return session is { SessionId: not null, SignedInUtc: { } signedIn } && authenticated > signedIn && now < authenticated + OldestCheck;
     }
 }
