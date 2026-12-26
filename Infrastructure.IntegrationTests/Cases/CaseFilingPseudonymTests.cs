@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.Printing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -327,11 +328,59 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
             () => Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, from, target, "Wrong person.")))).Message;
         Assert.Equal(await RefusedAsync(s.SuspectNameId), await RefusedAsync(duplicate));
 
+        // On paper too, whoever prints it.
+        var number = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        foreach (var permissions in new[] { NonHolder, Holder })
+        {
+            ActWith(permissions);
+            var text = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintCaseReportCommand(IncidentRecordNumber: number))));
+            Assert.Contains("A.B. (pseudonym)", text);
+            Assert.DoesNotContain(last, text, StringComparison.OrdinalIgnoreCase);
+        }
+
         // One who may see the name still does, as the record has it now, with the pseudonym beside it.
         ActWith(Holder);
         var seen = (await FilingsAsync(s)).Filings[0];
         Assert.Equal((duplicate, "A.B.", false), (seen.DefendantNameId, seen.Pseudonym, seen.NameWithheld));
         Assert.StartsWith(last, seen.DefendantName, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A filing keeps no copy of its defendant, and one can be moved to a duplicate of the victim's record that is on neither the report nor an arrest, with a
+    /// middle name the victim's record lacks. The case page, its saves, the name's own list of records and the prints all know them.
+    /// </summary>
+    [Fact]
+    public async Task A_defendant_whom_only_their_record_shows_to_be_the_victim_is_hidden_on_screen_as_on_paper()
+    {
+        var s = await DualArrestAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", VictimBorn);
+        await using var db = CreateDb();
+        await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(n => n.SetProperty(x => x.MiddleName, "Jane"));
+        var filingId = await StartAsync(s, s.SuspectNameId, null);
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.CaseFiling, filingId, s.SuspectNameId, duplicate, "Wrong person."));
+        var incident = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => new { i.RecordNumber, i.IncidentNum }).SingleAsync();
+        _audit.Clear();
+
+        ActWith(NonHolder);
+        var shown = await FilingsAsync(s);
+        Assert.Equal((Guid.Empty, "A.B. (pseudonym)", true), shown.Filings.Where(f => f.Id == filingId).Select(f => (f.DefendantNameId, f.DefendantName, f.NameWithheld)).Single());
+        Assert.DoesNotContain("Pseudovictim", Json(shown), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(duplicate)), l => l.Description.Contains(incident.IncidentNum, StringComparison.Ordinal));
+        Assert.DoesNotContain("Pseudovictim", string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintCaseReportCommand(IncidentRecordNumber: incident.RecordNumber)))),
+            StringComparison.OrdinalIgnoreCase);
+
+        // A guess at who the draft is against is refused whether it is right or wrong.
+        foreach (var guess in new[] { duplicate, s.SuspectNameId })
+            Assert.Equal(PseudonymScreens.LinkWithheldMessage, Assert.Single((await Assert.ThrowsAsync<ValidationException>(
+                () => UpdateAsync(s, filingId, guess, null, CaseFilings.OnBond))).Errors).ErrorMessage);
+        // Nor does a new filing tell somebody by that name from anybody else who is not on the case.
+        var stranger = await CreateNameAsync("Elsewhere", "Pat", VictimBorn);
+        Assert.Equal((await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(s, stranger, null))).Message,
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(s, duplicate, null))).Message);
+
+        ActWith(Holder);
+        Assert.Equal((duplicate, "A.B.", false), (await FilingsAsync(s)).Filings.Where(f => f.Id == filingId).Select(f => (f.DefendantNameId, f.Pseudonym, f.NameWithheld)).Single());
+        Assert.True(NamesPseudonym(Rows(nameof(GetCaseFilingsQuery))[^1], s.PseudonymId));
     }
 
     [Fact]

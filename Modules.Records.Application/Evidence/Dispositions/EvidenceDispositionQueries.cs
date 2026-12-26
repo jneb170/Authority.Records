@@ -380,7 +380,7 @@ public sealed class GetEvidenceDispositionHandler(
         // An item taken off and put on again has a row for each time: the last one is how it stands.
         var last = disposition.Items.GroupBy(i => i.EvidenceItemId).ToDictionary(g => g.Key, g => g.MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc))!);
         if (!request.IsForPrint)
-            await EvidenceRecipients.RecordShownAsync(db, currentUser, recipients.Values.Distinct().Except(hidden).ToList(), cancellationToken);
+            await EvidenceRecipients.RecordShownAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().Except(hidden).ToList(), cancellationToken);
         bool SeesOrder(EvidenceDispositionTermsVersion t) => t.CourtOrderId is { } order && !access.OrdersUnseen.Contains(order);
         Guid? RecipientOf(EvidenceDispositionTermsVersion t) => t.RecipientNameId is { } named && recipients.TryGetValue(named, out var now) && !hidden.Contains(now) ? now : null;
 

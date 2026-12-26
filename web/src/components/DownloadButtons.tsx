@@ -5,7 +5,7 @@
 // for one. The server still decides each file (a section the user may not read is left out of a print and named on
 // its front page; an export over the agency's ExportMaxRows is refused), and a refusal is shown as the server words it.
 import { useRef, useState, type ReactNode } from 'react';
-import { FileDown, Printer } from 'lucide-react';
+import { FileArchive, FileDown, Printer } from 'lucide-react';
 import { fetchFile, saveFile, type DownloadedFile } from '../api/download';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
@@ -113,7 +113,7 @@ export function PrintReportButton({
 }
 
 export interface DownloadPdfButtonProps {
-  /** What the button says: "Preview packet (PDF)". */
+  /** What the button says: "Preview packet (PDF)", "Filing packet with 2 files (ZIP)". */
   label: string;
   busyLabel: string;
   failure: string;
@@ -134,6 +134,21 @@ export function DownloadPdfButton({ label, busyLabel, failure, send, fallbackNam
       inline={inline}
       label={label}
       icon={<Printer aria-hidden="true" />}
+      busyLabel={busyLabel}
+      failure={failure}
+      send={send}
+      fallbackName={fallbackName}
+    />
+  );
+}
+
+/** Downloads several files the server puts together as one ZIP (a case filing's packet with its files), as DownloadPdfButton does. */
+export function DownloadZipButton({ label, busyLabel, failure, send, fallbackName, inline }: DownloadPdfButtonProps) {
+  return (
+    <DownloadButton
+      inline={inline}
+      label={label}
+      icon={<FileArchive aria-hidden="true" />}
       busyLabel={busyLabel}
       failure={failure}
       send={send}

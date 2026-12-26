@@ -421,7 +421,6 @@ the production phase, except 2b, 3b, 4c, 6b, 7a and 8b, which are built (the pac
 | [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (built, 4c #816 included) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API (built) | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
-| [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
 
 Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
 code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its
@@ -679,4 +678,4 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
     skill), and 1.16 and 1.18 already hold the entry fields.
   - **1G.2 CAD** starts with 4.6 (file import) over the HTTP API (1.25).
   - **1G.5 CRIS** is a crash identifier on the incident.
-  - **1G.6 Electronic filing** builds on the filing packet, which 1.8 PR 7 extends with attachments.
+  - **1G.6 Electronic filing** builds on the filing packet, which carries the report's and the case's files since 1.8 PR 7b.

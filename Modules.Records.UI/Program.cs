@@ -215,6 +215,8 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 // A release copy is drawn inside its issue command (roadmap 1.19).
 builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
+// So is a filing packet that goes with its files (roadmap 1.8, D26).
+builder.Services.AddSingleton<Modules.Records.Application.Cases.Filing.IFilingPacketRenderer, Modules.Records.UI.Printing.FilingPacketPdfRenderer>();
 builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer, Modules.Records.UI.Printing.PublicOutputPdfRenderer>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();

@@ -1,7 +1,8 @@
 // The case's filings with the prosecutor (GET /cases/{id}/filings), read only: each filing with its state, charges,
 // decision, the disclosures sent and what the prosecutor has not received yet (CaseFilingsSection.razor). The packet of
 // each disclosure, and a draft's preview, download as a PDF from POST /filings/{id}/packet/pdf (each one logged on the
-// filing); the buttons show only where the server would build the packet.
+// filing); the buttons show only where the server would build the packet. A disclosure that sent files (roadmap 1.8, D26)
+// also downloads as a ZIP with them, from POST /filings/{id}/packet/bundle.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgencySettings } from '../../api/agency';
@@ -9,12 +10,13 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { DownloadPdfButton } from '../../components/DownloadButtons';
+import { DownloadPdfButton, DownloadZipButton } from '../../components/DownloadButtons';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   caseFilingsQuery,
+  downloadFilingBundle,
   filingRoutes,
   printFilingPacket,
   type CaseDetail,
@@ -27,6 +29,7 @@ import { useDoneMessage } from './CaseWorkItems';
 import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
 import { shownName } from './filingDefendants';
 import { ageText } from './caseCodes';
+import { filesText, someoneElseDownloads } from './filingFiles';
 import { formatInstantDate } from './caseTime';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { Section } from './CaseSections';
@@ -297,12 +300,32 @@ export function FilingsSection({
                             {d.certifiedByName ?? 'Unknown user'})
                           </span>
                           {mayOpenPacket && (
-                            <PacketButton filingId={f.id} disclosure={d.number} label={`${name} (PDF)`} />
+                            <div className={styles.packetDownloads}>
+                              <PacketButton filingId={f.id} disclosure={d.number} label={`${name} (PDF)`} />
+                              {d.fileCount > 0 && (
+                                <DownloadZipButton
+                                  inline
+                                  label={`${name} with ${filesText(d.fileCount)} (ZIP)`}
+                                  busyLabel="Putting the files together…"
+                                  failure="Could not download the packet with its files"
+                                  send={downloadFilingBundle(f.id, d.number)}
+                                  fallbackName={`filing-packet-disclosure-${d.number}.zip`}
+                                />
+                              )}
+                            </div>
                           )}
                         </li>
                       );
                     })}
                   </ul>
+                  {mayOpenPacket && data.withheldFileCount > 0 && f.disclosures.some((d) => d.fileCount > 0) && (
+                    <p>
+                      {data.withheldFileCount === 1
+                        ? '1 file on this case may name a protected victim'
+                        : `${data.withheldFileCount} files on this case may name a protected victim`}
+                      , so your copy leaves {data.withheldFileCount === 1 ? 'it' : 'them'} out. {someoneElseDownloads}
+                    </p>
+                  )}
                 </div>
               )}
               {f.undisclosed.length > 0 && (

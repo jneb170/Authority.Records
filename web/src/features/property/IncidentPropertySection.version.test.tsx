@@ -113,6 +113,24 @@ it('sends the version the facts form opened with once a newer read shows the ent
   expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
 });
 
+it('still says the owner came withheld once a newer read shows them, so the save does not take them off the report', async () => {
+  state.entries = [entry({ ownerWithheld: true, ownerPseudonym: 'A.B.' })];
+  saveReportFacts.mockReset().mockResolvedValueOnce(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
+  // The owner's name record was corrected meanwhile and is no longer the victim's, which leaves the incident's version as it was.
+  state.entries = [entry({ ownerNameId: 'n1' })];
+  await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
+
+  await waitFor(() => expect(saveReportFacts).toHaveBeenCalledTimes(1));
+  expect(saveReportFacts.mock.calls[0]?.[2]).toMatchObject({ ownerNameId: null, ownerWithheld: true });
+});
+
 it('reads the entry again on save and sends its newer incident version while it is as the form opened on it', async () => {
   // Another user's save of the report moves the incident's version but leaves the entry as it was: the form, whose list
   // has not been read again since, is not refused for it.

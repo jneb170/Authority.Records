@@ -6145,6 +6145,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "fileCount": {
+            "format": "int32",
+            "type": "integer"
+          },
           "isSupplemental": {
             "type": "boolean"
           },
@@ -6162,7 +6166,8 @@
           "disclosedAtUtc",
           "certifiedByName",
           "itemCount",
-          "isSupplemental"
+          "isSupplemental",
+          "fileCount"
         ],
         "type": "object"
       },
@@ -6173,6 +6178,10 @@
               "$ref": "#/components/schemas/CaseFilingChargeDto"
             },
             "type": "array"
+          },
+          "arrestFileCount": {
+            "format": "int32",
+            "type": "integer"
           },
           "arrestId": {
             "format": "uuid",
@@ -6291,6 +6300,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUnreadFiles": {
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -6411,7 +6423,9 @@
           "acceptedCharges",
           "checklist",
           "disclosures",
-          "undisclosed"
+          "undisclosed",
+          "arrestFileCount",
+          "hasUnreadFiles"
         ],
         "type": "object"
       },
@@ -6470,6 +6484,10 @@
               "$ref": "#/components/schemas/FilingOptionDto"
             },
             "type": "array"
+          },
+          "withheldFileCount": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -6482,7 +6500,8 @@
           "defendants",
           "arrests",
           "offices",
-          "checklistItems"
+          "checklistItems",
+          "withheldFileCount"
         ],
         "type": "object"
       },
@@ -19789,6 +19808,24 @@
               }
             ]
           },
+          "arrestFiles": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketArrestFiles"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketAttachment"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "caseNumber": {
             "type": "string"
           },
@@ -20021,6 +20058,126 @@
           "arrestedAt",
           "location",
           "arrestingOfficer"
+        ],
+        "type": "object"
+      },
+      "FilingPacketArrestFiles": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestNumber": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "arrestId",
+          "arrestNumber",
+          "count"
+        ],
+        "type": "object"
+      },
+      "FilingPacketAttachment": {
+        "properties": {
+          "addedAt": {
+            "type": "string"
+          },
+          "addedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isSent": {
+            "type": "boolean"
+          },
+          "isWithheld": {
+            "default": false,
+            "type": "boolean"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ownerType",
+          "reference",
+          "type",
+          "title",
+          "kind",
+          "size",
+          "sizeBytes",
+          "sha256",
+          "addedBy",
+          "addedAt",
+          "status",
+          "isSent",
+          "fileName"
+        ],
+        "type": "object"
+      },
+      "FilingPacketBundleRequest": {
+        "properties": {
+          "disclosureNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disclosureNumber"
         ],
         "type": "object"
       },
@@ -47464,6 +47621,9 @@
               "string"
             ]
           },
+          "ownerWithheld": {
+            "type": "boolean"
+          },
           "quantity": {
             "format": "int32",
             "type": [
@@ -48171,6 +48331,9 @@
               "string"
             ]
           },
+          "driverWithheld": {
+            "type": "boolean"
+          },
           "isCommercial": {
             "type": "boolean"
           },
@@ -48183,6 +48346,9 @@
               "null",
               "string"
             ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
           },
           "plateId": {
             "format": "uuid",
@@ -72750,9 +72916,71 @@
         ]
       }
     },
+    "/api/v1/filings/{filingId}/packet/bundle": {
+      "post": {
+        "description": "Body: `disclosureNumber`, the disclosure. The ZIP holds the packet's PDF, each file that disclosure sent (new, or changed since it was sent) named by its reference (INC-A3.pdf, CASE-A1.docx), and manifest.csv with each file's reference, type, title, size and SHA-256. Needs what printing the packet needs, and records.read. It holds the files you could download one by one: one that may name a protected victim is listed as withheld and left out unless you hold records.pseudonym over the report, one removed since unless you hold records.delete, and the manifest says why. Every file is checked against its SHA-256 first: one that fails refuses the whole download (500 attachment-integrity). A draft has sent nothing (422). One download at a time for each user, and a few for the server (429 download-busy). Each is logged on the filing, as a print is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingPacketBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Download the filing packet with its files (ZIP): what a disclosure sent the prosecutor",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/filings/{filingId}/packet/pdf": {
       "post": {
-        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). Each print is logged on the filing, as the JSON export is.",
+        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). It lists the files on the report and the case, and holds none of them (packet/bundle sends them). Each print is logged on the filing, as the JSON export is.",
         "parameters": [
           {
             "in": "path",
@@ -83829,7 +84057,7 @@
     },
     "/api/v1/names/{id}/last-report": {
       "get": {
-        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there is no other (isVoided). lastReport is null when there is none, and never says whether one was left out: one you may not open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
+        "description": "An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there is no other (isVoided). lastReport is null when there is none to name, and never says whether one was left out: one you may not open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot read, because your roles do not or the agency switched its module off.",
         "parameters": [
           {
             "in": "path",

@@ -222,7 +222,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         // here, so a save from this view after a withdrawal is refused as stale (IncidentEntryVersions).
         var screen = request.AsRecorded
             ? ScreenSubstitution.Nothing
-            : (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
+            : (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken, asking: nameIds.Cast<Guid?>())).For(incident.Id);
         (string? Display, long? Number, string? Pseudonym) Screened(Guid? nameId)
         {
             var (display, number) = NameOf(nameId);

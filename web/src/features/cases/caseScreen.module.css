@@ -248,6 +248,14 @@
   padding-left: var(--space-5);
 }
 
+/* A disclosure's packet as a PDF and with its files: side by side where there is room. */
+.packetDownloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-2);
+}
+
 .undisclosed {
   margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);

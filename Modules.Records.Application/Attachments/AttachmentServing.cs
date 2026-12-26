@@ -25,13 +25,17 @@ internal static class AttachmentServing
     /// <summary>Whether the content view may show the file inline: JPEG, PNG, WebP or GIF, by its sniffed type.</summary>
     public static bool IsInline(Attachment attachment) => InlineContentTypes.Contains(attachment.ContentType);
 
+    /// <summary>Whether a file may be served at all (D18): only one not scanned, where the host has no scanner, or scanned clean.</summary>
+    public static bool IsServable(Attachment attachment) =>
+        attachment.ScanStatus is AttachmentScanStatuses.NotScanned or AttachmentScanStatuses.Clean;
+
     /// <summary>
     /// Refuses a file not to be served, as "not found": one whose scan has not said it is safe (D18: <c>Pending</c> is served
     /// to nobody; only <c>NotScanned</c> and <c>Clean</c> are served), or, for the content view, a kind that is only downloaded.
     /// </summary>
     public static void EnsureServable(Attachment attachment, bool inline, ILogger logger)
     {
-        if (attachment.ScanStatus is not (AttachmentScanStatuses.NotScanned or AttachmentScanStatuses.Clean))
+        if (!IsServable(attachment))
         {
             logger.LogWarning("Attachment {AttachmentId} was not served: its scan status is {ScanStatus} ({Code}).",
                 attachment.Id, attachment.ScanStatus, AttachmentUnavailableException.Code);
@@ -83,6 +87,29 @@ internal static class AttachmentServing
             if (content is not null)
                 await content.DisposeAsync();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Copies the stored file into an output being put together (the filing packet's ZIP, D26), checked as one that is served is
+    /// (<see cref="OpenVerifiedAsync"/>) and again as it is written: a file that fails raises the alarm and refuses the whole output,
+    /// of which nothing has been sent.
+    /// </summary>
+    /// <param name="recordedSha256">The SHA-256 the output says the file has: one that is not the file's own is as much a failure.</param>
+    public static async Task CopyIntoAsync(
+        Stream output, IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string? recordedSha256, string requestName,
+        CancellationToken cancellationToken)
+    {
+        if (!RecordFileHashes.AreEqual(attachment.Sha256, recordedSha256))
+            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, recordedSha256, requestName, error: null);
+        await using var content = await OpenVerifiedAsync(store, alarm, attachment, requestName, cancellationToken);
+        try
+        {
+            await content.CopyVerifiedAsync(output, attachment.SizeBytes, cancellationToken);
+        }
+        catch (RecordFileIntegrityException mismatch)
+        {
+            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, mismatch.ActualSha256, requestName, mismatch);
         }
     }
 

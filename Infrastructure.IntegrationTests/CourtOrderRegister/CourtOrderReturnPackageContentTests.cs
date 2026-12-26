@@ -260,8 +260,9 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
 
         Holds(rest, "Filing 1", "CR-26-0413", "AR-26-CO1", "BURGLARY OF BUILDING", "30.02(c)(1)", "(counts: 1)", "Disclosures", "1 items", SolvabilityFactors.Label(SolvabilityFactors.WitnessExists));
         Assert.Contains("(1 of them the incident's)", Text([report.Sections[0]]));
-        // Of a filing, all but the two that say how a screen names a protected defendant (roadmap 1.27): the package is as recorded.
-        Assert.Equal((41, 14, 21, 15), (typeof(CaseFilingDto).GetProperties().Length, typeof(CaseDetailDto).GetProperties().Length,
+        // Of a filing, all but the two that say how a screen names a protected defendant (roadmap 1.27): the package is as recorded; and the two
+        // that tell its officer of files on the defendant's arrests (1.8, D26), which are those records' and not the filing's.
+        Assert.Equal((43, 14, 21, 15), (typeof(CaseFilingDto).GetProperties().Length, typeof(CaseDetailDto).GetProperties().Length,
             typeof(CaseTaskDto).GetProperties().Length, typeof(CaseActivityDto).GetProperties().Length));
     }
 
@@ -428,6 +429,28 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         var name = await Send(new PrintCourtOrderReturnPackageCommand(await ConfirmedAsync((CourtOrders.NameRecord, victim))));
         Assert.Contains("profile are withheld", Text(name.Sections));
         Assert.DoesNotContain("Pseudovictim", Text(name.Sections));
+    }
+
+    /// <summary>A second record of the victim that nobody merged, which the report lists too and which was corrected in the name index since.</summary>
+    [Fact]
+    public async Task A_duplicate_of_a_protected_victim_who_drove_the_vehicle_is_named_only_by_the_pseudonym()
+    {
+        var r = await ArrestAsync();
+        var born = new DateTime(1980, 6, 1);
+        var (victim, duplicate) = (await CreateNameAsync("Pseudovictim", "Alma", born), await CreateNameAsync("Pseudovictim", "Alma", born));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, duplicate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await VehicleAsync(InvolvementOwnerTypes.Incident, r.IncidentId, duplicate, duplicate);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Names.Where(n => n.Id == duplicate).ExecuteUpdateAsync(s => s.SetProperty(n => n.LastOrBusinessName, "Marsh")));
+
+        var report = await Send(new PrintCourtOrderReturnPackageCommand(await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId))));
+
+        Holds(Rest(report, "Incident "), "A.B. (pseudonym)", "Accord", PseudonymSubstitution.WithheldCell);
+        Assert.All(["Pseudovictim", "Marsh", "ABC1234", "1HGCM82633A004352"], told => Assert.DoesNotContain(told, Text(report.Sections)));
     }
 
     [Fact]

@@ -149,7 +149,10 @@ public static class CaseFilings
     /// <summary>An activity-log entry on the case, struck ones included.</summary>
     public const string ActivityItem = "Activity";
 
-    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem];
+    /// <summary>A file on the case or its incident (roadmap 1.8, D26).</summary>
+    public const string AttachmentItem = "Attachment";
+
+    public static readonly IReadOnlyList<string> ItemTypes = [NarrativeItem, ActivityItem, AttachmentItem];
 
     private static string Label(IReadOnlyList<(string Code, string Label)> list, string? code)
         => list.FirstOrDefault(x => x.Code == code).Label ?? code ?? string.Empty;

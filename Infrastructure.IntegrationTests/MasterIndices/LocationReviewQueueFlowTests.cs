@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using FluentValidation;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.Geofile;
@@ -274,7 +275,7 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         Assert.Equal(
             [(both, "NoteLapsed,NoteDue"), (lapsed, "NoteLapsed"), (due, "NoteDue"), (newest, "Unverified")],
             queue.Items.Select(i => (i.Location.Id, string.Join(',', i.Reasons))));
-        Assert.DoesNotContain("4417", System.Text.Json.JsonSerializer.Serialize(queue));
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(queue), "4417");
         Assert.Empty(await WhyAsync(today));
 
         // The agency's own clerks have them to review, not another's.

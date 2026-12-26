@@ -124,7 +124,8 @@ namespace Modules.Records.UI.Api;
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>). A search sent while the user already has two running (<c>search-busy</c>, roadmap 1.14, A6). An
 /// attachment upload sent while the user already has two being read, or the host its limit (<c>upload-busy</c>, roadmap
-/// 1.8, A6). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
+/// 1.8, A6). A filing packet asked for with its files while the user already has one coming, or the host its limit
+/// (<c>download-busy</c>, roadmap 1.8, D26). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
 /// lookup switched off (<c>audit-lookup-limit</c>, roadmap 1.4 PR 6b2), with <c>limit</c> and <c>retryAfterSeconds</c>
 /// (null when the lookup is off).</description></item>
 /// <item><term>500</term><description>An attachment whose stored file was missing, unreadable or did not match its
@@ -256,6 +257,9 @@ public static class ApiProblems
     /// <summary>An attachment upload refused because the user already has two being read, or the host its limit (roadmap 1.8, A6).</summary>
     public const string UploadBusyCode = "upload-busy";
 
+    /// <summary>A filing packet with its files, refused because the user already has one coming, or the host its limit (roadmap 1.8, D26): 429.</summary>
+    public const string DownloadBusyCode = "download-busy";
+
     /// <summary>An upload whose body did not arrive within the host's <c>Attachments:UploadTimeoutSeconds</c> (roadmap 1.8, A6): 408.</summary>
     public const string UploadTimeoutCode = "upload-timeout";
 
@@ -299,6 +303,10 @@ public static class ApiProblems
     /// <summary>An attachment upload refused because the user or the host has as many being read as it may (roadmap 1.8, A6).</summary>
     public static IResult UploadBusy() => Problem(StatusCodes.Status429TooManyRequests, UploadBusyCode, "Too many uploads at once",
         "Too many files are being uploaded at once. Wait for one to finish, then send this one again.");
+
+    /// <summary>A filing packet with its files, refused because the user or the host has as many under way as it may (roadmap 1.8, D26).</summary>
+    public static IResult DownloadBusy() => Problem(StatusCodes.Status429TooManyRequests, DownloadBusyCode, "Too many downloads at once",
+        "A packet with its files is already being put together for you, or several are for others. Wait for it to finish, then try again.");
 
     /// <summary>An upload whose body was still arriving when the host's time for it ran out (roadmap 1.8, A6).</summary>
     public static IResult UploadTimedOut(TimeSpan allowed) => Problem(StatusCodes.Status408RequestTimeout, UploadTimeoutCode,
