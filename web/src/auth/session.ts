@@ -57,6 +57,7 @@ export function hasPermission(user: CurrentUser | null | undefined, permission: 
   return user?.permissions.includes(permission) ?? false;
 }
 
+/** What the sign-in screen may offer, and the notice it shows before any field (roadmap 1.5 PR 4, CJIS AC-8). */
 export const signInOptionsQuery = queryOptions({
   queryKey: ['sign-in-options'],
   queryFn: () => unwrap(() => api.GET('/api/v1/auth/options')),
@@ -81,9 +82,27 @@ function startSession(queryClient: QueryClient, user: CurrentUser) {
   sessionEvents.announceSignedIn(user.userId, user.agencyId ?? null);
 }
 
-export async function signIn(queryClient: QueryClient, email: string, password: string): Promise<SignInStep> {
+/** Whether a sign-in was refused because the notice changed after the screen showed it (`notice-not-acknowledged`). */
+export function noticeChanged(error: unknown): boolean {
+  return error instanceof ApiProblem && error.code === ProblemCodes.noticeNotAcknowledged;
+}
+
+/**
+ * The password step. `noticeVersion` is the notice the user was shown and acknowledged, by the button or by its tick: the
+ * server refuses the sign-in, checking nothing, when its notice is another by now.
+ */
+export async function signIn(
+  queryClient: QueryClient,
+  email: string,
+  password: string,
+  noticeVersion: string,
+): Promise<SignInStep> {
   forgetAntiforgeryToken();
-  const step = stepOf(await unwrap(() => api.POST('/api/v1/auth/sign-in', { body: { email, password } })));
+  const step = stepOf(
+    await unwrap(() =>
+      api.POST('/api/v1/auth/sign-in', { body: { email, password, noticeAcknowledged: true, noticeVersion } }),
+    ),
+  );
   if (step.status === 'signed-in') startSession(queryClient, step.user);
   return step;
 }

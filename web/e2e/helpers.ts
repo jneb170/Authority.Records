@@ -212,7 +212,7 @@ async function submitPassword(page: Page, email: string, password: string): Prom
   await page.goto('/Account/Login');
   await page.fill('input[name="Input.Email"]', email);
   await page.fill('input[name="Input.Password"]', password);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForLoadState('load');
   return new URL(page.url()).pathname.toLowerCase().replace(/\/$/, '') !== '/account/login';
 }
