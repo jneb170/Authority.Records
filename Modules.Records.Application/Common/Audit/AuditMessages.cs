@@ -36,13 +36,16 @@ public static class AuditMessages
         };
     }
 
+    /// <summary>How the sentence of <see cref="Shown"/> begins, and no other: the audit log tells by it a row that names what it showed.</summary>
+    internal const string Showed = "Showed ";
+
     /// <summary>"Showed name 1001 and 2 more." for records a refusal showed the caller (the name duplicate check).</summary>
     /// <param name="requestName">
     /// An outside system's message is shown to nobody: the row that says it was received names it, and that is all (1G.0 PR 11).
     /// </param>
     public static string Shown(string requestName, IReadOnlyList<AuditSubject> subjects) =>
         subjects.Count == 0 || requestName == ReceivedFromASystem ? string.Empty
-        : $"Showed {Name(subjects[0])}{(subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "")}.";
+        : $"{Showed}{Name(subjects[0])}{(subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "")}.";
 
     private static string Describe(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount)
     {

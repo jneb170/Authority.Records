@@ -11,7 +11,6 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
-using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -125,8 +124,7 @@ internal static class AuditLogNameRows
     /// The records whose number finds the rows about them and their like, and none of another kind of record that lists them, for a reader from whom a
     /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two. So would the row of whoever read
     /// the orders on the person whom a protection order protects, beside the order's own row, which says that a victim on its report has a pseudonym.
-    /// In the super-user's log their numbers never find a row that only lists them: one of a restricted report, or about a name closed to the reader, would be
-    /// tied to them too.
+    /// In the super-user's log their numbers never find a row that only lists them.
     /// </summary>
     internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem, AuditSubjects.ProtectionOrder];
 
@@ -136,13 +134,6 @@ internal static class AuditLogNameRows
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>
     internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand)];
-
-    /// <summary>
-    /// The requests filed under the record they were asked about whose row also lists those they were refused for: a location's save that matches
-    /// others, by a name it has. To a reader these rows are withheld from, only their own record's number finds them: another's would say that the
-    /// two have a name in common, and the one can be a protected victim's home.
-    /// </summary>
-    internal static readonly string[] ListWhatTheyMatched = [nameof(SaveLocationCommand)];
 
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
