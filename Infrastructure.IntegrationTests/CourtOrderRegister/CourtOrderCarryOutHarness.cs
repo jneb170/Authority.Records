@@ -12,9 +12,12 @@ using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -82,6 +85,41 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     {
         await using var uploads = new TestUploads();
         return (await Send(new AddAttachmentCommand(ownerType, ownerId, await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Front door"))).Id;
+    }
+
+    /// <summary>What a filing packet can have of an arrest that its filing does not name (roadmap 1.8; the owner's ruling of 26 December 2026).</summary>
+    public enum OfArrest
+    {
+        Narrative,
+        File,
+
+        /// <summary>That a file of it is not in the packet: the arrest is on another report with a protected victim too, whom the file can name.</summary>
+        WordOfFile,
+    }
+
+    /// <summary>Files the report's case on the arrest's person, naming no arrest, and takes the arrest off its reports: what was sent alone leads to it.</summary>
+    protected async Task<Guid> FileAndTakeOffReportAsync(Record r, OfArrest sent)
+    {
+        if (sent == OfArrest.Narrative)
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Arrest", "Found behind the shed."));
+        else
+            await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
+        if (sent == OfArrest.WordOfFile)
+        {
+            var other = await CreateIncidentAsync();
+            var victim = await CreateNameAsync("Hiddenvale", "Vera", new DateTime(1995, 8, 9));
+            var involvement = await Send(new LinkNameInvolvementCommand(
+                InvolvementOwnerTypes.Incident, other, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+            await Send(new RecordVictimPseudonymCommand(involvement, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+            await using var linking = CreateDb();
+            linking.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, other, r.ArrestId, UserA));
+            await linking.SaveChangesAsync();
+        }
+        var filingId = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, null);
+        await using var db = CreateDb();
+        Assert.Equal(sent == OfArrest.WordOfFile, (await db.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content.Contains("\"ArrestFiles\":", StringComparison.Ordinal));
+        await db.IncidentArrestLinks.Where(l => l.ArrestId == r.ArrestId).ExecuteDeleteAsync();
+        return filingId;
     }
 
     /// <summary>Opens the incident's case and gives it an investigator, without whom nothing is filed; the incident is open.</summary>

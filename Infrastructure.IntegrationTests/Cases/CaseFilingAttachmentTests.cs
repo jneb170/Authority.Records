@@ -38,156 +38,13 @@ using Permissions = Modules.Records.Application.Abstractions.Permissions;
 namespace Infrastructure.IntegrationTests.Cases;
 
 /// <summary>
-/// The files of a filing packet (roadmap 1.8, D26): the case's and its incident's files are disclosed as narratives and log entries
+/// The files of a filing packet (roadmap 1.8, D26; an arrest's are in <see cref="CaseFilingArrestTests"/>): the case's and its incident's files are disclosed as narratives and log entries
 /// are, the packet lists every one with whether it goes now or went before, and the ZIP holds the packet, the files this
 /// disclosure sent and a manifest. A file that may name a protected victim (D12) goes only to a holder of
 /// <c>records.pseudonym</c>, whose row says so; everybody else's copy says that it is withheld.
 /// </summary>
-public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifetime
+public sealed class CaseFilingAttachmentTests : FilingPacketHarness
 {
-    private const string Photo = "ScenePhotograph";
-
-    private static readonly IReadOnlySet<string> Holder = new HashSet<string>(Permissions.Agency);
-    private static readonly IReadOnlySet<string> NonHolder = Without(Permissions.RecordsPseudonym);
-
-    private readonly MemoryRecordFileStore _store = new();
-    private readonly TestUploads _uploads = new();
-    private readonly CapturingAuditWriter _audit = new();
-    private readonly TestOutputBuffer _buffer = new();
-
-    public CaseFilingAttachmentTests()
-    {
-        ActWith(Holder);
-        UserNames[UserA] = "Pat Uploader";
-    }
-
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        services.AddSingleton<IRecordFileStore>(_store);
-        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
-        services.AddSingleton<IAuditWriter>(_audit);
-        services.AddSingleton<IOutputBuffer>(_buffer);
-        services.AddSingleton<IFilingPacketRenderer, JsonPacketRenderer>();
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync() => await _uploads.DisposeAsync();
-
-    /// <summary>The packet as the renderer was given it, so a test reads what the PDF in a ZIP would say.</summary>
-    private sealed class JsonPacketRenderer : IFilingPacketRenderer
-    {
-        public byte[] Render(FilingPacket packet) => Encoding.UTF8.GetBytes(packet.Serialize());
-    }
-
-    /// <summary>Puts outputs together in memory, and says whether each was let go of.</summary>
-    private sealed class TestOutputBuffer : IOutputBuffer
-    {
-        public List<MemoryStream> Created { get; } = [];
-        public bool IsFull { get; set; }
-
-        public Stream? TryCreate(long expectedBytes)
-        {
-            if (IsFull)
-                return null;
-            var stream = new MemoryStream();
-            Created.Add(stream);
-            return stream;
-        }
-    }
-
-    private sealed record Setup(Guid IncidentId, Guid CaseId, Guid VictimInvolvement, Guid SuspectId, Guid ArrestId, Guid OfficeId, Guid ChargeId);
-
-    private static HashSet<string> Without(params string[] permissions) => Permissions.Agency.Except(permissions).ToHashSet();
-
-    /// <summary>A case UserA works on, of an incident with a victim (with no pseudonym yet) and a suspect who was arrested.</summary>
-    private async Task<Setup> CaseAsync()
-    {
-        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-CFA"));
-        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1983, 2, 17));
-        var suspect = await CreateNameAsync("Suspectson", "Dale", new DateTime(1980, 6, 1));
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, suspect,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
-        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Original report", "Rear door pried."));
-        foreach (var type in new[] { PicklistTypes.ProsecutorOffice, PicklistTypes.FilingChecklistItem, PicklistTypes.CaseActivityType })
-            await Send(new SeedDefaultPicklistItemsCommand(type));
-
-        await using var db = CreateDb();
-        var recordNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
-        await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-3).AddHours(10), [recordNumber], "AR-26-CFA1"));
-        var caseId = await Send(new OpenCaseCommand(incidentId));
-        (await db.Cases.SingleAsync(c => c.Id == caseId)).Assign(UserA, null, null, UserA, DateTime.UtcNow);
-        var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
-            OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
-        db.Charges.Add(charge);
-        await db.SaveChangesAsync();
-        return new Setup(incidentId, caseId, involvement, suspect,
-            await db.Arrests.Select(a => a.Id).SingleAsync(),
-            await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == "DistrictAttorney").Select(p => p.Id).SingleAsync(),
-            charge.Id);
-    }
-
-    /// <param name="length">Files of different lengths have different hashes.</param>
-    private async Task<AttachmentDto> AddAsync(string ownerType, Guid ownerId, string title, int length = 4_096) =>
-        await Send(new AddAttachmentCommand(ownerType, ownerId, await _uploads.BufferAsync(TestUploads.Jpeg(length)), Photo, title));
-
-    private async Task RetitleAsync(Guid id, string title)
-    {
-        var file = await Send(new GetAttachmentQuery(id));
-        await Send(new UpdateAttachmentDetailsCommand(id, file.TypeCode, title, file.Description, file.TakenAtUtc, file.Version));
-    }
-
-    private Task<Guid> PseudonymAsync(Setup s) =>
-        Send(new RecordVictimPseudonymCommand(s.VictimInvolvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
-
-    /// <summary>Files the case on the suspect: disclosure 1.</summary>
-    private async Task<Guid> FileAsync(Setup s)
-    {
-        var filingId = await DraftAsync(s);
-        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-        return filingId;
-    }
-
-    private Task<Guid> DraftAsync(Setup s) =>
-        Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, s.ArrestId, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-
-    private sealed record Unzipped(string Name, FilingPacket Packet, string PacketName, IReadOnlyList<string[]> Manifest, IReadOnlyDictionary<string, byte[]> Files);
-
-    private async Task<Unzipped> DownloadAsync(Guid filingId, int disclosure = 1)
-    {
-        await using var bundle = await Send(new ExportFilingPacketBundleCommand(filingId, disclosure));
-        Assert.Equal(0, bundle.Content.Position);
-        using var zip = new ZipArchive(bundle.Content, ZipArchiveMode.Read, leaveOpen: true);
-        var entries = new Dictionary<string, byte[]>();
-        foreach (var entry in zip.Entries)
-        {
-            await using var from = await entry.OpenAsync();
-            using var to = new MemoryStream();
-            await from.CopyToAsync(to);
-            entries.Add(entry.FullName, to.ToArray()); // two entries of one name would throw
-        }
-        var pdf = Assert.Single(entries.Keys, k => k.EndsWith(".pdf", StringComparison.Ordinal));
-        var manifest = new StreamReader(new MemoryStream(entries[ExportFilingPacketBundleHandler.ManifestName])).ReadToEnd()
-            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split(',')).ToList();
-        Assert.Equal(["Reference", "File", "Type", "Title", "Size (bytes)", "SHA-256", "Note"], manifest[0]);
-        return new Unzipped(bundle.FileName, FilingPacket.Deserialize(Encoding.UTF8.GetString(entries[pdf])), pdf, manifest.Skip(1).ToList(),
-            entries.Where(e => e.Key != pdf && e.Key != ExportFilingPacketBundleHandler.ManifestName).ToDictionary(e => e.Key, e => e.Value));
-    }
-
-    private static string[] Row(AttachmentDto file, string? title = null) =>
-        [file.Reference, $"{file.Reference}.jpg", "Scene photograph", title ?? file.Title!, $"{file.SizeBytes}", file.Sha256!, ""];
-
-    private async Task<CaseFilingsDto> FilingsAsync(Setup s) => (await Send(new GetCaseFilingsQuery(s.CaseId)))!;
-
-    private static string Json(object value) => JsonSerializer.Serialize(value);
-
-    private AuditAccessEntry Exported() =>
-        Assert.Single(_audit.Entries, e => e.RequestName == nameof(ExportFilingPacketBundleCommand));
-
-    private static IEnumerable<Guid?> Ids(AuditAccessEntry row, string type) => row.Subjects.Where(x => x.RecordType == type).Select(x => x.RecordId);
-
     [Fact]
     public async Task Filing_sends_the_files_of_the_case_and_of_its_report_and_the_ZIP_holds_them_as_they_were_stored()
     {
@@ -324,7 +181,7 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         ActWith(NonHolder);
         var filingId = await DraftAsync(s);
         var draft = await FilingsAsync(s);
-        Assert.Equal(2, draft.WithheldFileCount);
+        Assert.Equal(2, Assert.Single(draft.Filings).WithheldFileCount);
         Assert.DoesNotContain("Pseudovictim", Json(draft));
         await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
         Assert.Equal(2, Assert.Single(Assert.Single((await FilingsAsync(s)).Filings).Disclosures).FileCount);
@@ -356,7 +213,7 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
 
         // A holder's copy is the one for the prosecutor, and their row says whose name they were shown.
         ActWith(Holder);
-        Assert.Equal(0, (await FilingsAsync(s)).WithheldFileCount);
+        Assert.Equal(0, Assert.Single((await FilingsAsync(s)).Filings).WithheldFileCount);
         _audit.Clear();
         var whole = await DownloadAsync(filingId);
         Assert.Equal([Row(withheld), Row(onCase)], whole.Manifest);
@@ -417,7 +274,7 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
         var second = await DownloadAsync(filingId, 2);
         Assert.Equal(["Front door"], second.Manifest.Select(r => r[3]));
         Assert.Equal(["INC-A1.jpg"], second.Files.Keys);
-        Assert.Equal(0, (await FilingsAsync(s)).WithheldFileCount);
+        Assert.Equal(0, Assert.Single((await FilingsAsync(s)).Filings).WithheldFileCount);
     }
 
     [Fact]
@@ -572,7 +429,7 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
     {
         var s = await CaseAsync();
         var filingId = await FileAsync(s);
-        Assert.Equal("That disclosure sent no files. Print its packet instead.",
+        Assert.Equal("That disclosure has no files for you to download. Print its packet instead.",
             (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ExportFilingPacketBundleCommand(filingId, 1)))).Message);
         await Send(new ExportFilingPacketCommand(filingId, 1));
 
@@ -598,116 +455,6 @@ public sealed class CaseFilingAttachmentTests : MasterIndexHarness, IAsyncLifeti
             () => Send(new ExportFilingPacketBundleCommand(filingId, 2)))).Message, StringComparison.Ordinal);
         await using var db = CreateDb();
         Assert.Equal(1, await db.CaseFilingExports.CountAsync()); // the packet alone, printed above
-    }
-
-    [Fact]
-    public async Task The_arrests_own_files_are_not_sent_and_the_packet_says_there_are_some()
-    {
-        var s = await CaseAsync();
-        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
-        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 5_000);
-        var zip = await DownloadAsync(await FileAsync(s));
-
-        Assert.Equal(["CASE-A1"], zip.Packet.Attachments!.Select(a => a.Reference));
-        Assert.DoesNotContain("Booking sheet", zip.Packet.Serialize());
-        Assert.Contains("Arrest AR-26-CFA1 has 1 file of its own, which is not in this packet. Ask the agency for it.", zip.Packet.Notices);
-        // The officer does not certify what the cover denies.
-        Assert.EndsWith(" have been disclosed to the District Attorney with this filing, except 1 file of arrest AR-26-CFA1, which is not in this packet.",
-            zip.Packet.Statement!.Text);
-    }
-
-    [Fact]
-    public async Task A_filing_that_names_no_arrest_speaks_of_the_files_on_its_defendants_arrests_and_of_nobody_elses()
-    {
-        var s = await CaseAsync();
-        var other = await CreateNameAsync("Bystander", "Lee", new DateTime(1991, 3, 4));
-        await using var db = CreateDb();
-        var recordNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
-        await Send(new CreateArrestCommand(s.SuspectId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], "AR-26-CFA2"));
-        await Send(new CreateArrestCommand(other, DateTime.UtcNow.Date.AddDays(-2).AddHours(11), [recordNumber], "AR-26-CFA3"));
-        var second = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA2").Select(a => a.Id).SingleAsync();
-        var somebodyElses = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA3").Select(a => a.Id).SingleAsync();
-        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
-        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
-        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Waiver", 6_000);
-        await AddAsync(AttachmentOwnerTypes.Arrest, somebodyElses, "Mug sheet", 7_000);
-
-        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-        Assert.Equal(3, Assert.Single((await FilingsAsync(s)).Filings).ArrestFileCount);
-        ActWith(Without(Permissions.RecordsRead));
-        Assert.Equal(0, Assert.Single((await FilingsAsync(s)).Filings).ArrestFileCount);
-        ActWith(Holder);
-        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-
-        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
-        Assert.Contains("Arrest AR-26-CFA2 has 2 files of its own, which are not in this packet. Ask the agency for them.", packet.Notices);
-        Assert.EndsWith(", except 1 file of arrest AR-26-CFA1 and 2 files of arrest AR-26-CFA2, which are not in this packet.", packet.Statement!.Text);
-        Assert.DoesNotContain("AR-26-CFA3", packet.Serialize());
-
-        // The rows of both downloads name the arrests the packet names, though the filing names none.
-        await AddAsync(AttachmentOwnerTypes.Case, s.CaseId, "Canvass notes", 8_000);
-        await Send(new DiscloseToProsecutorCommand(filingId, Certified: true));
-        _audit.Clear();
-        await Send(new ExportFilingPacketCommand(filingId, 1));
-        await DownloadAsync(filingId, 2);
-        Assert.Equal(2, _audit.Entries.Count);
-        Assert.All(_audit.Entries, row => Assert.Equal(new Guid?[] { s.ArrestId, second }.Order(), Ids(row, AuditSubjects.Arrest).Order()));
-    }
-
-    [Theory]
-    [InlineData("arrest.read")]
-    [InlineData("restricted")]
-    public async Task Files_on_an_arrest_the_officer_cannot_read_are_excepted_without_saying_what_they_are_on(string why)
-    {
-        var s = await CaseAsync();
-        await AddAsync(AttachmentOwnerTypes.Arrest, s.ArrestId, "Booking sheet");
-        if (why == "restricted")
-            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, s.ArrestId, RestrictionCategories.Sensitive, "Informant."));
-        // A supervisor who neither marked the arrest nor may see marked ones, and one who reads no arrests.
-        string[] lacks = why == "restricted" ? [Permissions.RestrictedSensitive, Permissions.RecordRestrict] : [Permissions.ArrestRead];
-        ActAs(UserB, AgencyA);
-        ActWith(Without(lacks));
-
-        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-        var shown = Assert.Single((await FilingsAsync(s)).Filings);
-        Assert.Equal((0, true), (shown.ArrestFileCount, shown.HasUnreadFiles));
-        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-
-        var packet = await Send(new ExportFilingPacketCommand(filingId, 1));
-        Assert.EndsWith(" with this filing, except files on a record that I cannot read, which are not in this packet.", packet.Statement!.Text);
-        Assert.Contains("Files on a record that the officer who made this packet cannot read are not in it. Ask the agency for them.", packet.Notices);
-        Assert.DoesNotContain("AR-26-CFA1", packet.Serialize());
-        Assert.DoesNotContain("arrest", packet.Statement.Text, StringComparison.OrdinalIgnoreCase);
-
-        // Whoever may not work cases certifies nothing, and is not told.
-        ActWith(Without([.. lacks, Permissions.CaseWork]));
-        Assert.False(Assert.Single((await FilingsAsync(s)).Filings).HasUnreadFiles);
-    }
-
-    [Fact]
-    public async Task A_sealed_arrests_files_are_told_of_to_nobody_and_nor_are_those_of_an_arrest_that_was_unlinked()
-    {
-        var s = await CaseAsync();
-        await using var db = CreateDb();
-        var recordNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
-        await Send(new CreateArrestCommand(s.SuspectId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], "AR-26-CFA2"));
-        var second = await db.Arrests.Where(a => a.ArrestNum == "AR-26-CFA2").Select(a => a.Id).SingleAsync();
-        await AddAsync(AttachmentOwnerTypes.Arrest, second, "Property sheet", 5_000);
-        var discarded = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, second, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-        await Send(new DiscardCaseFilingCommand(discarded));
-        var filingId = await Send(new StartCaseFilingCommand(s.CaseId, s.SuspectId, null, s.OfficeId, CaseFilings.InCustody, [new FilingChargeInput(s.ChargeId, 1)], null));
-        async Task<(int, bool)> ToldAsync() => (await FilingsAsync(s)).Filings.Where(f => f.Id == filingId).Select(f => (f.ArrestFileCount, f.HasUnreadFiles)).Single();
-        Assert.Equal((1, false), await ToldAsync());
-
-        await SealAsync(RestrictableRecordTypes.Arrest, second);
-        Assert.Equal((0, false), await ToldAsync());
-        await SealAsync(RestrictableRecordTypes.Arrest, second, sealedNow: false);
-
-        // Off the report, it bears on the filing that names it, not on the defendant's others.
-        await db.IncidentArrestLinks.Where(l => l.ArrestId == second).ExecuteDeleteAsync();
-        Assert.Equal((0, false), await ToldAsync());
-        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
-        Assert.EndsWith(" have been disclosed to the District Attorney with this filing.", (await Send(new ExportFilingPacketCommand(filingId, 1))).Statement!.Text);
     }
 
     [Fact]

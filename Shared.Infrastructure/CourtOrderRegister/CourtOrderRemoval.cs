@@ -88,6 +88,7 @@ internal sealed partial class CourtOrderRemoval(
             personNames = await TakePersonAsync(personNames, cancellationToken);
             await FindIncidentsAsync(cancellationToken);
             await TakeFilingsAsync(personNames, cancellationToken);
+            await RefusePacketsOfArrestsAsync(cancellationToken);
             await TakeProposalsAsync(personNames, cancellationToken);
             await TakeRequestsAsync(cancellationToken);
             await TakeKeyedAsync(cancellationToken);
@@ -252,7 +253,36 @@ internal sealed partial class CourtOrderRemoval(
             .Union(db.CaseFilingExports.IgnoreQueryFilters().AsNoTracking().Where(e => ids.Contains(e.FilingId)).Select(e => e.FilingId))
             .ToListAsync(cancellationToken);
         foreach (var line in sent.SelectMany(f => linesOn[rest[f]]).Distinct())
-            Refuse(line, "Another filing that stays keeps the packet as it was sent, which can name the person. That packet has to be dealt with first.");
+            Refuse(line, PacketStays);
+    }
+
+    private const string PacketStays =
+        "Another filing that stays keeps the packet as it was sent, which can name the person. That packet has to be dealt with first.";
+
+    /// <summary>
+    /// A packet can hold the narratives and files of an arrest that its filing does not name (the owner's ruling of 26 December 2026), and that was
+    /// taken off the case's report since. It says which arrest by its id, also of one whose files it only says are left out; and what the filing says
+    /// it disclosed leads to a file's. A narrative that was sent stops the order by itself too (<see cref="CourtOrderKeyRule.Stops"/>), unless it stays
+    /// with another record.
+    /// </summary>
+    private async Task RefusePacketsOfArrestsAsync(CancellationToken cancellationToken)
+    {
+        if (order.Again)
+            return; // as the filings
+        foreach (var line in await PacketsOfArrestsAsync(cancellationToken))
+            Refuse(line, PacketStays);
+    }
+
+    /// <summary>The lines whose arrest, or a file that goes with it, a packet that stays holds something of (<see cref="RefusePacketsOfArrestsAsync"/>).</summary>
+    private async Task<IReadOnlyList<Guid>> PacketsOfArrestsAsync(CancellationToken cancellationToken)
+    {
+        var files = _taken.Ids(AttachmentStore).ToDictionary(id => id, id => _taken.LineOf(AttachmentStore, id));
+        var arrests = _taken.Ids("Arrests").Select(id => (Id: id, Line: _taken.LineOf("Arrests", id)))
+            .Concat(OfAnother("Arrests").Select(i => (Id: i.Record, Line: i.Line.Id))).ToDictionary(a => a.Id, a => a.Line);
+        var stored = _tables["CaseFilingPackets"];
+        var naming = await _tables.SearchAsync(stored, stored.Column(nameof(CaseFilingPacket.Content)), null, arrests.Keys, cancellationToken);
+        return (await PacketsListingAsync(files, cancellationToken)).Concat(naming.Select(p => (p.Id, Line: arrests[p.Names])))
+            .Where(p => !_taken.Has(stored.Name, p.Id)).Select(p => p.Line).Distinct().ToList();
     }
 
     /// <summary>
@@ -606,7 +636,8 @@ internal sealed partial class CourtOrderRemoval(
         if ((reported && await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
             || await CourtOrderGather.NamedInContentAsync(db, _tables, _taken, order.AgencyId, cancellationToken)
             || await IsPersonThereAsync(cancellationToken)
-            || await WasSomethingSaidAsync(cancellationToken))
+            || await WasSomethingSaidAsync(cancellationToken)
+            || (!order.Again && (await PacketsOfArrestsAsync(cancellationToken)).Count > 0))
             throw Moved();
     }
 

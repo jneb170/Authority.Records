@@ -42,6 +42,8 @@ export function arrestNarrativeOwner(
           : Promise.resolve(queryClient.getQueryData(list.queryKey) ?? []),
     }),
     add: (title, content) => addArrestNarrative(arrestId, title, content),
+    // They go with the filings of its report's case, which say what the prosecutor has not received.
+    alsoInvalidates: [['cases', 'detail']],
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),
     mayDelete: writes && hasPermission(user, Permissions.recordsDelete),
     isEditing,

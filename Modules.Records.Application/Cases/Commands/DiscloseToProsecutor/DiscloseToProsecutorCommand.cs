@@ -30,7 +30,7 @@ public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseTo
     {
         RuleFor(x => x.FilingId).NotEmpty();
         RuleFor(x => x.Certified).Equal(true)
-            .WithMessage("Confirm that everything required to be disclosed is being given to the prosecutor.");
+            .WithMessage("Confirm the statement of what is given to the prosecutor.");
     }
 }
 
@@ -50,10 +50,12 @@ public sealed class DiscloseToProsecutorHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var onCase = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+        var onCase = await CaseDisclosableItems.ReadForAsync(db, caseRecord, filing, cancellationToken);
         var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
-            throw new InvalidOperationException("The prosecutor already has everything on this case as it is now.");
+            throw new InvalidOperationException(onCase.LeftOut.HasUnread
+                ? "The prosecutor already has everything this filing sends that you can read, as it is now."
+                : "The prosecutor already has everything this filing sends, as it is now.");
 
         var now = DateTime.UtcNow;
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);
