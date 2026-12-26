@@ -3,7 +3,7 @@
 // all of it: what is missing, which steps are open, and what is withheld from this reader.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -32,6 +32,7 @@ import {
   ContactVehicles,
   StopDataCard,
 } from './contactSections';
+import { ContactRetention } from './ContactRetention';
 import { contactSummary } from './contactSummary';
 import { FieldContactEditor } from './FieldContactEditor';
 import { standing } from './labels';
@@ -39,6 +40,7 @@ import styles from './field-contacts.module.css';
 
 export function FieldContactScreen({ id }: { id: string }) {
   const user = useCurrentUser();
+  const navigate = useNavigate();
   const { data: contact, error } = useQuery(fieldContactQuery(id));
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data: options, error: optionsError } = useQuery(fieldContactOptionsQuery());
@@ -77,6 +79,20 @@ export function FieldContactScreen({ id }: { id: string }) {
       <ContactVehicles contact={contact} mayOpen={hasPermission(user, Permissions.vehicleRead)} />
       <ContactActionsTaken contact={contact} />
       <ContactLinks contact={contact} stopData={stopData} />
+      {contact.retention && (
+        <ContactRetention
+          contactId={contact.id}
+          retention={contact.retention}
+          clock={clock}
+          onExpired={() => {
+            // From here on only the retention queue opens it.
+            queryClient.setQueryData<Arrival>(arrivalKey(contact.id), {
+              message: 'The hold is released, and nothing keeps this contact now: only the retention queue shows it.',
+            });
+            return navigate({ to: '/field-contacts/retention/$contactId', params: { contactId: contact.id } });
+          }}
+        />
+      )}
       <ContactRecord contact={contact} clock={clock} />
     </div>
   );
@@ -190,8 +206,9 @@ export function FieldContactByNumberScreen({ recordNumber }: { recordNumber: str
   return <p aria-busy="true">Loading the field contact…</p>;
 }
 
-/** Another agency's contact, one closed or deleted that the reader may not see, or none: the API tells them apart for nobody. */
+/** Another agency's contact, one past its period, one closed or deleted that the reader may not see, or none: the API tells them apart for nobody. */
 function ContactNotFound() {
+  const user = useCurrentUser();
   useEffect(() => {
     document.title = 'Field contact not found — Authority Records';
   }, []);
@@ -202,6 +219,12 @@ function ContactNotFound() {
         title="Field contact not found"
         meta="There is no field contact at this address that you can see."
       />
+      {/* One past its period that nothing keeps answers as if it were not there (PR 6a), also to whoever keeps the queue. */}
+      {hasPermission(user, Permissions.fieldContactManage) && (
+        <p>
+          One past its retention period is only in <Link to="/field-contacts/retention">the retention queue</Link>.
+        </p>
+      )}
       <OtherAgencyHint />
     </>
   );

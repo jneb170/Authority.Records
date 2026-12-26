@@ -26,6 +26,12 @@
   background: var(--color-surface);
 }
 
+/* The search's boxes, two beside each other on a phone, so that what it finds is not a screen away. */
+.searchForm {
+  composes: filters;
+  grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+}
+
 .filterActions {
   display: flex;
   gap: var(--space-2);
@@ -283,4 +289,143 @@
 
 .bullets > li {
   overflow-wrap: anywhere;
+}
+
+/* The field contacts' other screens, under the heading of each. */
+.pages ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  /* Close under the heading they belong to. */
+  margin: calc(-1 * var(--space-4)) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.pages a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+.pages a[aria-current='page'] {
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* The contacts on a person's, vehicle's or place's page: one line each, short enough to sit above the record's own parts. */
+.onIndex {
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.onIndex p {
+  margin: 0;
+}
+
+.onIndexTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-500);
+}
+
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  padding: var(--space-1) 0;
+  border-top: var(--border-width) solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.lines > li:first-child {
+  border-top: 0;
+}
+
+.lineMain {
+  font-weight: 600;
+}
+
+.onIndexPages {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Retention: a hold, a queue's tab, a proposal. */
+.kept {
+  margin: 0;
+}
+
+.hold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.hold p,
+.disposals p {
+  margin: 0;
+}
+
+.past {
+  color: var(--color-danger);
+}
+
+.tabBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tabBody > .note {
+  margin: 0;
+}
+
+.tabBody .actions {
+  margin-top: 0;
+}
+
+.disposals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disposals > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.disposalTitle {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
 }
