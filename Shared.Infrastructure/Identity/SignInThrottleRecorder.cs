@@ -37,22 +37,31 @@ public sealed class SignInThrottleRecorder(
         }
     }
 
-    /// <summary>What is still counted goes in the trail before the host is gone.</summary>
+    /// <summary>
+    /// What is still counted goes in the trail before the host is gone, all of it within the time one row may take: a trail that
+    /// does not answer must not hold the stop up.
+    /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
-        await WriteAsync(all: true);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stop.CancelAfter(AuditWriteLimits.WriteTimeout);
+        await WriteAsync(all: true, stop.Token);
     }
 
-    /// <summary>Writes the rows of the minutes that are over, or of every one when <paramref name="all"/>.</summary>
-    public async Task WriteAsync(bool all = false)
+    /// <summary>
+    /// Writes the rows of the minutes that are over, or of every one when <paramref name="all"/>. Those not written by the time
+    /// <paramref name="stop"/> is cancelled are logged, like any that fails.
+    /// </summary>
+    public async Task WriteAsync(bool all = false, CancellationToken stop = default)
     {
         foreach (var refusals in throttle.TakeRefusals(all))
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                timeout.CancelAfter(AuditWriteLimits.WriteTimeout);
                 await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(Row(refusals), timeout.Token);
             }
             catch (Exception exception)
@@ -75,7 +84,9 @@ public sealed class SignInThrottleRecorder(
         ClientAddress = refusals.Address,
         Message = $"{refusals.Count} {(refusals.Count == 1 ? "try" : "tries")} to "
             + (refusals.Kind == SignInTryKind.SignIn ? "sign in" : "unlock a session or confirm a password")
-            + " refused within a minute: too many wrong passwords or codes had come from this address. Nothing in them was checked.",
+            + " refused within a minute: "
+            + (refusals.TooManyWrong ? "too many wrong passwords or codes had come from this address." : "too many from this address were being checked at the same moment.")
+            + " Nothing in them was checked.",
         Payload = JsonSerializer.Serialize(new { refused = refusals.Count }),
     };
 }

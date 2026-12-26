@@ -108,6 +108,64 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         own.Dispose();
     }
 
+    /// <summary>
+    /// CJIS AC-7 (review round 2): five wrong tries lock an account however many come at the same moment, and from wherever. Each is
+    /// checked in its turn, so the sixth finds the account locked; before, most of them were never counted.
+    /// </summary>
+    [Fact]
+    public async Task Wrong_passwords_sent_at_the_same_moment_lock_the_account_at_the_fifth()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var strangers = Enumerable.Range(0, 24).Select(_ => host.ClientSomewhere()).ToList();
+        foreach (var (stranger, _) in strangers)
+        {
+            await stranger.RefreshAntiforgeryTokenAsync();
+            await stranger.PostPasswordAsync("nobody@api-tests.example", Wrong); // The notice is read now.
+        }
+
+        var answers = await Task.WhenAll(strangers.Select((s, i) => Task.Run(() => i % 2 == 0
+            ? s.Client.PostPasswordAsync(officer.Email, Wrong)
+            : SignInAsync(s.Client, officer.Email, Wrong))));
+
+        Assert.All(answers, a => Assert.True(a.StatusCode is HttpStatusCode.OK or HttpStatusCode.Unauthorized, $"{a.StatusCode}"));
+        var addresses = strangers.Select(s => s.Address).ToHashSet();
+        var rows = (await host.AuthenticationRowsAsync()).Where(r => addresses.Contains(r.ClientAddress!) && r.UserId == officer.UserId).ToList();
+        Assert.Equal(4, rows.Count(r => r.ActionType == AuthenticationActions.SignInFailed));
+        Assert.Single(rows, r => r.Message == "Sign-in refused: wrong password, and the account is now locked out.");
+        Assert.Equal(strangers.Count - 5, rows.Count(r => r.Message == "Sign-in refused: the account is locked out."));
+        // Locked: the right password signs nobody in.
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(strangers[0].Client, officer.Email, ApiTestHost.Password)).StatusCode);
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+        strangers.ForEach(s => s.Client.Dispose());
+    }
+
+    /// <summary>A name with a character no name can hold (review round 2) is refused, counted and recorded like any other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_name_that_is_no_text_is_a_wrong_try_like_any_other(bool api)
+    {
+        var (client, address) = host.ClientSomewhere();
+        using var _client = client;
+        await client.RefreshAntiforgeryTokenAsync();
+        const string name = "a\uFFFEb@example.test";
+
+        for (var i = 0; i < SignInThrottle.TriesPerAccount; i++)
+        {
+            if (api)
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostPasswordAsync(name, Wrong)).StatusCode);
+            else
+                Assert.Equal(HttpStatusCode.OK, (await SignInAsync(client, name, Wrong)).StatusCode);
+        }
+
+        if (api)
+            await ApiRefusedAsync(await client.PostPasswordAsync(name, Wrong));
+        else
+            await RefusedAsync(await SignInAsync(client, name, Wrong));
+        Assert.Equal(SignInThrottle.TriesPerAccount,
+            (await host.AuthenticationRowsAsync()).Count(r => r.ClientAddress == address && r.ActionType == AuthenticationActions.SignInFailed));
+    }
+
     [Fact]
     public async Task A_code_past_the_limit_is_not_checked()
     {
@@ -256,7 +314,7 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         Assert.Equal(HttpStatusCode.OK, (await SignInPageAuditTests.PostFormAsync(client, "/account/login?handler=Demo")).StatusCode);
         await RefusedAsync(await SignInPageAuditTests.PostFormAsync(client, "/account/login?handler=Demo"));
 
-        Assert.Single((await host.AuthenticationRowsAsync()).Where(r => r.ClientAddress == address));
+        Assert.Single(await host.AuthenticationRowsAsync(), r => r.ClientAddress == address);
     }
 
     /// <summary>D16: a demo account an earlier run of the demo left behind, at the start of a host that does not run it.</summary>
@@ -289,9 +347,16 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
         }
         await LeaveAsync(DemoUserDefaults.Email, DemoUserDefaults.Password);
         await LeaveAsync(DemoUserDefaults.AdminEmail, DemoUserDefaults.LegacyAdminPassword);
+        // Whoever signed in with a password everybody can read (review round 2) must not keep the session it gave.
+        var (reader, _) = host.ClientSomewhere();
+        using var _reader = reader;
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync(reader, DemoUserDefaults.Email, DemoUserDefaults.Password)).StatusCode);
 
         await RetireAsync();
 
+        var shared = await WithAsync(async users => Guid.Parse((await users.FindByEmailAsync(DemoUserDefaults.Email))!.Id));
+        Assert.NotNull(Assert.Single(await host.SessionsOfAsync(shared)).EndedUtc);
+        Assert.Single(await host.AuthenticationRowsAsync(), r => r.UserId == shared && r.ActionType == AuthenticationActions.SessionRevoked);
         await WithAsync(async users =>
         {
             var account = (await users.FindByEmailAsync(DemoUserDefaults.Email))!;
@@ -369,12 +434,86 @@ public sealed class WebSignInThrottleTests(WebSignInThrottleTests.AddressHost ho
             var http = new DefaultHttpContext();
             http.Connection.RemoteIpAddress = IPAddress.Parse(address);
             for (var i = 0; i < tries; i++)
-                Assert.False(Services.GetRequiredService<SignInThrottle>().Begin(http, kind, account).IsRefused);
+            {
+                using var attempt = Services.GetRequiredService<SignInThrottle>().Begin(http, kind, account);
+                Assert.False(attempt.IsRefused);
+            }
         }
 
         /// <summary>Writes the refusals' rows, as the host does when it stops. Its background services are off here.</summary>
         public Task RecordRefusalsAsync() => new SignInThrottleRecorder(Services.GetRequiredService<IServiceScopeFactory>(),
             Services.GetRequiredService<SignInThrottle>(), TimeProvider.System, NullLogger<SignInThrottleRecorder>.Instance).WriteAsync(all: true);
+    }
+}
+
+/// <summary>Right passwords while the audit trail takes no row (roadmap 1.5 PR 7a, review round 2).</summary>
+public sealed class UnrecordedSignInThrottleTests(UnrecordedSignInThrottleTests.BrokenTrailHost host) : IClassFixture<UnrecordedSignInThrottleTests.BrokenTrailHost>
+{
+    /// <summary>No session starts unrecorded, and no try was wrong: whoever kept trying signs in as soon as the trail is back.</summary>
+    [Fact]
+    public async Task Signing_in_is_refused_and_uses_up_no_tries()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var (client, _) = host.ClientSomewhere();
+        using var _client = client;
+
+        await WhileBrokenAsync(async () => Assert.Equal(HttpStatusCode.InternalServerError, (await SignInAsync()).StatusCode));
+
+        Assert.All(await host.SessionsOfAsync(officer.UserId), s => Assert.NotNull(s.EndedUtc));
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInAsync()).StatusCode);
+
+        Task<HttpResponseMessage> SignInAsync() => SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+    }
+
+    [Fact]
+    public async Task Confirming_a_password_is_refused_and_uses_up_no_tries()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        await WhileBrokenAsync(async () => Assert.Equal(HttpStatusCode.ServiceUnavailable, (await ConfirmAsync()).StatusCode));
+
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync()).StatusCode);
+
+        Task<HttpResponseMessage> ConfirmAsync() => client.PostAsync("/api/v1/auth/reauthenticate", new { password = ApiTestHost.Password });
+    }
+
+    /// <summary>More times than an account has tries.</summary>
+    private async Task WhileBrokenAsync(Func<Task> tryAsync)
+    {
+        host.Broken = true;
+        try
+        {
+            for (var i = 0; i < SignInThrottle.TriesPerAccount + 1; i++)
+                await tryAsync();
+        }
+        finally
+        {
+            host.Broken = false;
+        }
+    }
+
+    /// <summary>The real host, whose audit trail can be made to take no row.</summary>
+    public sealed class BrokenTrailHost : WebSignInThrottleTests.AddressHost
+    {
+        public volatile bool Broken;
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                var real = services.Last(d => d.ServiceType == typeof(IAuditWriter));
+                services.Add(new ServiceDescriptor(typeof(IAuditWriter), sp => new Writer(this,
+                    (IAuditWriter)(real.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, real.ImplementationType!))), real.Lifetime));
+            });
+        }
+
+        private sealed class Writer(BrokenTrailHost host, IAuditWriter trail) : IAuditWriter
+        {
+            public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
+                host.Broken ? Task.FromException(new IOException("no disk")) : trail.WriteAsync(entry, cancellationToken);
+        }
     }
 }
 
@@ -403,6 +542,16 @@ public sealed class DemoSignInThrottleTests(DemoSignInThrottleTests.DemoHost hos
         var (visitor, _) = host.ClientSomewhere();
         using var _visitor = visitor;
         Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(visitor, "/account/login?handler=Demo")).StatusCode);
+        // One whose holder has proved a second factor since.
+        var (enrolled, _) = host.ClientSomewhere();
+        using var _enrolled = enrolled;
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(enrolled, "/account/login?handler=Demo")).StatusCode);
+        using (var scope = host.Services.CreateScope())
+        {
+            var open = scope.ServiceProvider.GetRequiredService<AuthDbContext>().UserSessions.Where(s => s.AuthenticationMethods == SessionMethods.Demo);
+            var last = await open.OrderByDescending(s => s.SignedInUtc).Select(s => s.Id).FirstAsync();
+            Assert.Equal(1, await open.Where(s => s.Id == last).ExecuteUpdateAsync(s => s.SetProperty(x => x.AuthenticationMethods, "demo otp")));
+        }
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var atWork = await host.SignedInAsync(officer);
         Assert.Equal(HttpStatusCode.OK, (await visitor.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -410,6 +559,7 @@ public sealed class DemoSignInThrottleTests(DemoSignInThrottleTests.DemoHost hos
         await DemoSeeder.RetireAsync(host.Services, NullLogger.Instance);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await enrolled.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await atWork.GetAsync("/api/v1/auth/me")).StatusCode);
         var ended = (await host.AuthenticationRowsAsync()).Where(r => r.Message == "Session ended by the server: the demo is switched off.").ToList();
         Assert.NotEmpty(ended);

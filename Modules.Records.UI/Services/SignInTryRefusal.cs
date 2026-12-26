@@ -7,13 +7,14 @@ namespace Modules.Records.UI.Services;
 
 /// <summary>
 /// The answer to a try <see cref="SignInThrottle"/> refused (roadmap 1.5 PR 7a, D17): 429 with <c>Retry-After</c>, and one sentence for
-/// both limits, so it says nothing about the account typed. Not the account lockout, whose message sends the user to an administrator:
-/// this one passes by itself.
+/// both limits, so it says nothing about the account typed; another when the only thing in its way was how many were being checked at
+/// that moment. Not the account lockout, whose message sends the user to an administrator: this one passes by itself.
 /// </summary>
 public static class SignInTryRefusal
 {
     public static string Message(SignInTry attempt) =>
-        $"Too many wrong tries have come from this network in the last minute. Wait {Wait(attempt)}, then try again. " +
+        (attempt.IsAtOnce ? "Too many tries from this network are being checked at this moment." : "Too many wrong tries have come from this network in the last minute.") +
+        $" Wait {Wait(attempt)}, then try again. " +
         "This try was not checked, and it does not count toward locking an account.";
 
     private static string Wait(SignInTry attempt) =>

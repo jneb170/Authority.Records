@@ -162,7 +162,7 @@ public static class AuthApiEndpoints
     {
         // Past the limit of wrong tries from here nothing is read or recorded: the sign-in page's limit, in one count with it
         // (roadmap 1.5 PR 7a, D17; owner, 26 December 2026).
-        var attempt = throttle.Begin(signInManager.Context, SignInTryKind.SignIn, request.Email);
+        using var attempt = throttle.Begin(signInManager.Context, SignInTryKind.SignIn, request.Email);
         if (attempt.IsRefused)
             return SignInTryRefusal.Problem(signInManager.Context, attempt);
 
@@ -242,7 +242,7 @@ public static class AuthApiEndpoints
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7), as on the sign-in page.
         Microsoft.AspNetCore.Identity.SignInResult result;
         using (AuditingSignInManager.AcknowledgingNotice(notice.Version))
-            result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
+            result = await attempt.WatchAsync(signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true));
 
         // The password was right, so the try does not count; the code step has a try of its own.
         if (result.Succeeded || result.RequiresTwoFactor)
@@ -270,7 +270,7 @@ public static class AuthApiEndpoints
         var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
 
         // Before the code is looked at, under the name the password step was counted under.
-        var attempt = throttle.Begin(http, SignInTryKind.SignIn, user?.UserName);
+        using var attempt = throttle.Begin(http, SignInTryKind.SignIn, user?.UserName);
         if (attempt.IsRefused)
             return SignInTryRefusal.Problem(http, attempt);
 
@@ -301,10 +301,10 @@ public static class AuthApiEndpoints
             return CodeRejected(request.UseRecoveryCode);
         }
 
-        var result = request.UseRecoveryCode
-            ? await signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
-            : await signInManager.TwoFactorAuthenticatorSignInAsync(
-                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false);
+        var result = await attempt.WatchAsync(request.UseRecoveryCode
+            ? signInManager.TwoFactorRecoveryCodeSignInAsync(LoginMfaModel.NormalizeRecoveryCode(request.Code))
+            : signInManager.TwoFactorAuthenticatorSignInAsync(
+                LoginMfaModel.NormalizeAuthenticatorCode(request.Code), isPersistent: false, rememberClient: false));
 
         var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
         if (result.Succeeded)
@@ -361,12 +361,12 @@ public static class AuthApiEndpoints
             return ValidationProblem(nameof(ReauthenticateRequest.Code), "That code is too long.");
 
         // The limit /account/unlock has, and the same count (roadmap 1.5 PR 7a, D17).
-        var attempt = throttle.Begin(http, SignInTryKind.Reauthentication, user.FindFirstValue(ClaimTypes.NameIdentifier));
+        using var attempt = throttle.Begin(http, SignInTryKind.Reauthentication, user.FindFirstValue(ClaimTypes.NameIdentifier));
         if (attempt.IsRefused)
             return SignInTryRefusal.Problem(http, attempt);
 
         // Not the request's token: once the row is being written, a client that goes away does not stop it halfway.
-        var outcome = await sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None);
+        var outcome = await attempt.WatchAsync(sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None));
         attempt.GiveBackUnlessWrong(outcome);
         return outcome switch
         {

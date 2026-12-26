@@ -78,7 +78,7 @@ public class UnlockModel(
         }
 
         // Before anything is checked, counted apart from sign-in, so a flood there never keeps a session locked (1.5 PR 7a, D17).
-        var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
         if (attempt.IsRefused)
         {
             this.Refuse(attempt);
@@ -89,7 +89,7 @@ public class UnlockModel(
         ReauthenticationOutcome outcome;
         try
         {
-            outcome = await sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None);
+            outcome = await attempt.WatchAsync(sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None));
         }
         catch (AuditUnavailableException)
         {

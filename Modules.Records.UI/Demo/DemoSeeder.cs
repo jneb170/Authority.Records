@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Setup;
@@ -87,7 +88,7 @@ public static class DemoSeeder
                 if (await userMgr.GetLockoutEnabledAsync(demoUser))
                     await userMgr.SetLockoutEnabledAsync(demoUser, false);
             }
-            else if (await MakeOrdinaryAsync(userMgr, demoUser, logger))
+            else if (await MakeOrdinaryAsync(sp, demoUser, logger))
             {
                 logger.LogWarning(
                     "The demo account {Email} is not the configured Demo:LoginEmail, so it is an ordinary account: its published " +
@@ -484,16 +485,20 @@ public static class DemoSeeder
     /// <summary>
     /// For the start of a host that does not run the demo (<c>Demo:Enabled</c> off), where an earlier run of it may have left accounts
     /// and sessions that have no exemption any more (roadmap 1.5, D16): every session the demo button opened ends, the shared account
-    /// gets lockout back, and it and the demo administrator get a generated password in place of a published one. Does nothing where
-    /// the demo never ran. Never throws: each step that fails is logged, and tried again at the next start.
+    /// gets lockout back, and it and the demo administrator get a generated password in place of a published one, which ends their
+    /// sessions. Does nothing where the demo never ran. Never throws: each step that fails is logged, and tried again at the next start.
     /// </summary>
     public static async Task RetireAsync(IServiceProvider services, ILogger logger)
     {
-        await StepAsync("the sessions its button opened could not be ended", EndDemoSessionsAsync);
+        // Nobody gave a password for one, so its holder could otherwise set up a second factor of their own and stay until the
+        // session's limit. The methods begin with the button's where the holder has proved a second factor since.
+        await StepAsync("the sessions its button opened could not be ended", sp => EndSessionsAsync(sp, logger,
+            s => s.AuthenticationMethods == SessionMethods.Demo || s.AuthenticationMethods.StartsWith(SessionMethods.Demo + " "),
+            "the demo is switched off"));
         await StepAsync("its shared account could not be made an ordinary one", async sp =>
         {
             var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
-            if (await userMgr.FindByEmailAsync(DemoUserDefaults.Email) is { } account && await MakeOrdinaryAsync(userMgr, account, logger))
+            if (await userMgr.FindByEmailAsync(DemoUserDefaults.Email) is { } account && await MakeOrdinaryAsync(sp, account, logger))
                 logger.LogWarning(
                     "The demo is off, so the demo account {Email} is an ordinary account: its published password was replaced with a " +
                     "generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
@@ -503,7 +508,7 @@ public static class DemoSeeder
             var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
             if (await userMgr.FindByEmailAsync(DemoUserDefaults.AdminEmail) is { } admin
                 && await HasPublishedPasswordAsync(userMgr, admin, null)
-                && await ReplacePasswordAsync(userMgr, admin, await GenerateAcceptedPasswordAsync(userMgr, admin), logger))
+                && await ReplacePublishedPasswordAsync(sp, admin, logger))
                 logger.LogWarning(
                     "The demo is off, and the demo administrator {Email} still had a published password: it was replaced with a " +
                     "generated one nobody knows.", DemoUserDefaults.AdminEmail);
@@ -523,14 +528,13 @@ public static class DemoSeeder
         }
     }
 
-    /// <summary>
-    /// Ends every open session the demo button opened, each with its row. Nobody gave a password for one, so with the demo off its
-    /// holder could otherwise set up a second factor of their own and stay until the session's limit.
-    /// </summary>
-    private static async Task EndDemoSessionsAsync(IServiceProvider services)
+    /// <summary>Ends every open session that is one of <paramref name="which"/>, each with its row. One that fails stops no other.</summary>
+    private static async Task EndSessionsAsync(
+        IServiceProvider services, ILogger logger, Expression<Func<UserSession, bool>> which, string why)
     {
         var open = await services.GetRequiredService<AuthDbContext>().UserSessions.AsNoTracking()
-            .Where(s => s.EndedUtc == null && s.AuthenticationMethods == SessionMethods.Demo)
+            .Where(s => s.EndedUtc == null)
+            .Where(which)
             .OrderBy(s => s.Id)
             .Select(s => s.Id)
             .ToListAsync();
@@ -538,9 +542,16 @@ public static class DemoSeeder
         var audit = services.GetRequiredService<SignInAuditRecorder>();
         foreach (var id in open)
         {
-            if (await sessions.EndAsync(id, SessionEndReasons.Revoked) && await sessions.ReadAsync(id) is { } session)
-                await audit.RecordAsync(AuthenticationActions.SessionRevoked, nameof(DemoSeeder), session,
-                    "Session ended by the server: the demo is switched off.");
+            try
+            {
+                if (await sessions.EndAsync(id, SessionEndReasons.Revoked) && await sessions.ReadAsync(id) is { } session)
+                    await audit.RecordAsync(AuthenticationActions.SessionRevoked, nameof(DemoSeeder), session,
+                        $"Session ended by the server: {why}.");
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "A session could not be ended, though {Why}.", why);
+            }
         }
     }
 
@@ -548,12 +559,24 @@ public static class DemoSeeder
     /// Gives the shared demo account lockout, and a generated password if it still has the published one.
     /// </summary>
     /// <returns>Whether its password was replaced.</returns>
-    private static async Task<bool> MakeOrdinaryAsync(UserManager<ApplicationUser> userMgr, ApplicationUser account, ILogger logger)
+    private static async Task<bool> MakeOrdinaryAsync(IServiceProvider services, ApplicationUser account, ILogger logger)
     {
+        var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
         if (!await userMgr.GetLockoutEnabledAsync(account))
             await userMgr.SetLockoutEnabledAsync(account, true);
         return await userMgr.CheckPasswordAsync(account, DemoUserDefaults.Password)
-            && await ReplacePasswordAsync(userMgr, account, await GenerateAcceptedPasswordAsync(userMgr, account), logger);
+            && await ReplacePublishedPasswordAsync(services, account, logger);
+    }
+
+    /// <summary>
+    /// Gives <paramref name="account"/> a generated password in place of one anybody can read, and ends its sessions first: whoever
+    /// opened one with that password could otherwise set up a second factor of their own and stay, as with the demo button's.
+    /// </summary>
+    private static async Task<bool> ReplacePublishedPasswordAsync(IServiceProvider services, ApplicationUser account, ILogger logger)
+    {
+        await EndSessionsAsync(services, logger, s => s.UserId == account.Id, "its account had a password this project published");
+        var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
+        return await ReplacePasswordAsync(userMgr, account, await GenerateAcceptedPasswordAsync(userMgr, account), logger);
     }
 
     /// <summary>

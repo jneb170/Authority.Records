@@ -115,7 +115,7 @@ public class LoginModel : PageModel
         returnUrl ??= Url.Content("~/");
 
         // Before anything is read or recorded: past the limit of wrong tries from here, nothing is (roadmap 1.5 PR 7a, D17).
-        var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, Input?.Email);
+        using var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, Input?.Email);
         if (attempt.IsRefused)
             return Refused(attempt);
 
@@ -136,8 +136,8 @@ public class LoginModel : PageModel
         Microsoft.AspNetCore.Identity.SignInResult result;
         using (AuditingSignInManager.AcknowledgingNotice(Notice.Version))
         {
-            result = await _signInManager.PasswordSignInAsync(
-                Input!.Email, Input.Password, isPersistent: false, lockoutOnFailure: true);
+            result = await attempt.WatchAsync(_signInManager.PasswordSignInAsync(
+                Input!.Email, Input.Password, isPersistent: false, lockoutOnFailure: true));
         }
 
         // The password was right, so the try does not count toward the limit; a code step has a try of its own.
@@ -191,7 +191,11 @@ public class LoginModel : PageModel
 
         // The button has no limit but the visitor accounts' own (D17). A press refused below counts as a wrong try, because each is
         // a row in the audit trail: with the demo switched off, nothing else would bound them.
-        SignInTry CountRefusal() => _throttle.Begin(HttpContext, SignInTryKind.SignIn, account: null);
+        SignInTry CountRefusal()
+        {
+            using var press = _throttle.Begin(HttpContext, SignInTryKind.SignIn, account: null);
+            return press;
+        }
 
         // A server with the demo switched off signs no one in without a password, whoever posts here.
         if (!Demo.DemoSignIn.IsOffered(_configuration))

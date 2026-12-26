@@ -73,6 +73,17 @@ public sealed class AuditingUserManager(
     }
 
     /// <summary>
+    /// Reads the account again, so that a check in its turn (<see cref="AccountCheckGate"/>) starts from the failed tries counted
+    /// and the lockout set since it was first read, and can save its own.
+    /// </summary>
+    internal async Task ReadAgainAsync(ApplicationUser user)
+    {
+        var entry = services.GetRequiredService<AuthDbContext>().Entry(user);
+        if (entry.State != EntityState.Detached)
+            await entry.ReloadAsync(CancellationToken);
+    }
+
+    /// <summary>
     /// Records a user's own change refused before it reached Identity (roadmap 1.5 PR 6b-1, <c>OwnPasswordChange</c>: a demo
     /// account, or the current password given as the new one) as the <see cref="AccountActions.PasswordChangeFailed"/> row
     /// Identity's own refusals get, with <paramref name="code"/> as its error.

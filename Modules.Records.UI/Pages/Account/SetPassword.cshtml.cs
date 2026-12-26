@@ -87,7 +87,7 @@ public class SetPasswordModel(
             return Cleared();
 
         // Before the current password is checked, counted as an unlock is (roadmap 1.5 PR 7a, D17).
-        var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
         if (attempt.IsRefused)
         {
             this.Refuse(attempt);
@@ -97,8 +97,8 @@ public class SetPasswordModel(
         OwnPasswordChangeResult result;
         try
         {
-            result = await passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty, Input.NewPassword ?? string.Empty,
-                HttpContext.RequestAborted);
+            result = await attempt.WatchAsync(passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty,
+                Input.NewPassword ?? string.Empty, HttpContext.RequestAborted));
         }
         catch (AuditUnavailableException)
         {

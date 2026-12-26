@@ -460,6 +460,7 @@ public static class DependencyInjection
         // Roadmap 1.5 PR 6a (D13): the password rules, the only password validator, so a refusal carries one reason per rule
         // with the length that applies. The account rules are the catalog's defaults here; a host with a records database
         // reads the agencies' settings instead (AddInfrastructure). The bundled list is read once per process.
+        services.Replace(ServiceDescriptor.Singleton<ILookupNormalizer, AccountNameNormalizer>());
         services.RemoveAll<IPasswordValidator<ApplicationUser>>();
         services.AddScoped<IPasswordValidator<ApplicationUser>, RecordsPasswordValidator>();
         services.TryAddSingleton<IAccountRules, DefaultAccountRules>();
@@ -513,6 +514,8 @@ public static class DependencyInjection
 
         // Roadmap 1.5 PR 7a (D17): the limits on wrong passwords and codes from one place, for the pages and endpoints that check them.
         services.TryAddSingleton<SignInThrottle>();
+        // And the lockout's count kept whole when they come at the same moment (AC-7), whatever the address.
+        services.TryAddSingleton<AccountCheckGate>();
 
         // Re-check authenticated cookies against the user store so deactivation (which
         // rotates the security stamp) ends existing sessions within ValidationInterval.

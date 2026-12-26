@@ -59,7 +59,7 @@ public class LoginMfaModel : PageModel
         var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
 
         // Before the code is looked at, under the name the password step was counted under (roadmap 1.5 PR 7a, D17).
-        var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, user?.UserName);
+        using var attempt = _throttle.Begin(HttpContext, SignInTryKind.SignIn, user?.UserName);
         if (attempt.IsRefused)
         {
             this.Refuse(attempt);
@@ -81,10 +81,10 @@ public class LoginMfaModel : PageModel
             return Page();
         }
 
-        var result = UseRecoveryCode
-            ? await _signInManager.TwoFactorRecoveryCodeSignInAsync(NormalizeRecoveryCode(Input.Code))
-            : await _signInManager.TwoFactorAuthenticatorSignInAsync(
-                NormalizeAuthenticatorCode(Input.Code), isPersistent: false, rememberClient: false);
+        var result = await attempt.WatchAsync(UseRecoveryCode
+            ? _signInManager.TwoFactorRecoveryCodeSignInAsync(NormalizeRecoveryCode(Input.Code))
+            : _signInManager.TwoFactorAuthenticatorSignInAsync(
+                NormalizeAuthenticatorCode(Input.Code), isPersistent: false, rememberClient: false));
 
         if (result.Succeeded)
         {

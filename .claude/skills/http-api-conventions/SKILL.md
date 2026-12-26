@@ -144,8 +144,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   sign-in page (`ConfigureCookieForApi`), and `ApiErrorMiddleware` gives the body.
 - **Rate limits.** Sign-in, its code step and `reauthenticate` count wrong tries through `SignInThrottle`, in one
   count with the web app's pages (1.5 PR 7a): an endpoint that checks a password or a code calls `Begin` before
-  anything else, answers `SignInTryRefusal.Problem` when refused, and `GiveBack` once the password or code was
-  right. The search across indices uses
+  anything else (`using`: a try not given back when its check is over was wrong), answers `SignInTryRefusal.Problem`
+  when refused, and `GiveBack` once the password or code was right. The search across indices uses
   `api-search`, two at once per user id and no queue (1.14, A6). The attachment uploads use `api-upload`: two at
   once per user id chained to `Attachments:MaxConcurrentUploads` (8) for the host, no queue (1.8, A6); a filing packet with its files uses
   `api-filing-bundle`, one per user id and three for the host. A refusal is worded by its policy

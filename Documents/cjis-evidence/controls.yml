@@ -352,6 +352,7 @@ controls:
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
       - test: SignInHardeningTests.LockoutLooserThanThePolicy_IsIgnored_InProduction
+      - test: WebSignInThrottleTests.Wrong_passwords_sent_at_the_same_moment_lock_the_account_at_the_fifth
 
   - id: "AC-8"
     title: System use notification before sign-in
@@ -1292,7 +1293,12 @@ controls:
     title: Two factors for other accounts
     cloud: both
     hands: [application]
-    status: met
+    status: partly
+    stops_at: >-
+      Every account needs an authenticator app or a recovery code. The host setting that turns this off is ignored over a
+      network, but a proxy on the server itself that adds no forwarding header looks like a browser there: with the setting
+      off, that server asks nobody. Its log and its administrators' banner say the setting is off.
+    closed_by: [unplanned]
     evidence:
       - test: MfaEnforcementMiddlewareTests.PasswordOnlySession_PageRequest_IsSentToEnrollment
       - test: MfaEnforcementMiddlewareTests.EnforcementOff_IsIgnored_OverANetwork
