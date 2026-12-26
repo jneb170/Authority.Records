@@ -161,6 +161,10 @@ const DEFAULT_PAGES = [
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location' },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing' },
     { route: '/app/locations/new' },
+    // The form by kind (roadmap 1.12 PR 8), the last with its optional parts open.
+    { route: '/app/locations/new', clicks: ['label:has-text("Intersection")'], as: 'new intersection' },
+    { route: '/app/locations/new', clicks: ['label:has-text("Coordinates only")'], as: 'new coordinates-only location' },
+    { route: '/app/locations/new', clicks: ['label:has-text("Named place")', 'button:has-text("Add coordinates")', 'button:has-text("Add premises")'], as: 'new named place' },
     { route: '/app/arrests' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing' },

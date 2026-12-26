@@ -459,7 +459,7 @@ Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PRs 4 to 7, built |
+| [1.12-pr8](1.12-pr8.md) | the React location screens (8a, the form by kind, built; 8b left) | L | Opus `high` | proposed | 1.12 PRs 4 to 7, built |
 | [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PRs 5 and 6, built |
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |

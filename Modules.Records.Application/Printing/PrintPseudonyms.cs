@@ -35,18 +35,31 @@ internal sealed class PrintPseudonyms
 {
     /// <summary>Nothing to substitute: no incident given, or none with a pseudonym in force.</summary>
     public static readonly PrintPseudonyms None = new(new Dictionary<Guid, Dictionary<Guid, Victim>>(), new Dictionary<Guid, Guid>(),
-        Array.Empty<CalledAs>().ToLookup(c => (c.IncidentId, c.Person)));
+        Array.Empty<CalledAs>().ToLookup(c => (c.IncidentId, c.Person)), []);
 
     private readonly IReadOnlyDictionary<Guid, Dictionary<Guid, Victim>> _byIncident;
     private readonly IReadOnlyDictionary<Guid, Guid> _survivorOf;
     private readonly ILookup<(Guid? IncidentId, Guid Person), CalledAs> _called;
+    private readonly IReadOnlyList<AskedAbout> _asked;
 
     private PrintPseudonyms(IReadOnlyDictionary<Guid, Dictionary<Guid, Victim>> byIncident, IReadOnlyDictionary<Guid, Guid> survivorOf,
-        ILookup<(Guid? IncidentId, Guid Person), CalledAs> called)
+        ILookup<(Guid? IncidentId, Guid Person), CalledAs> called, IReadOnlyList<AskedAbout> asked)
     {
         _byIncident = byIncident;
         _survivorOf = survivorOf;
         _called = called;
+        _asked = asked;
+    }
+
+    /// <summary>Somebody the caller asked about (<see cref="LoadAsync"/>), as the name index has them now.</summary>
+    /// <param name="Person">The record, or the one it was merged into.</param>
+    /// <param name="Last">The surname, or a business's name.</param>
+    internal sealed record AskedAbout(Guid Person, string Last, string? First, string? Middle, bool IsBusiness)
+    {
+        /// <summary>
+        /// Their whole name in each form a text writes it; none of a name of one word, a surname or a business's, which can be somebody else's.
+        /// </summary>
+        public IEnumerable<string> WholeNames => !IsBusiness ? FullForms(Last, First, Middle) : Words(Last).Count() > 1 ? [Last] : [];
     }
 
     /// <summary>
@@ -546,7 +559,9 @@ internal sealed class PrintPseudonyms
                     Call(incident, id, new Spelling(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName, copy.DateOfBirth));
         foreach (var (incident, id, copy) in onTheirs)
             Call(incident, id, copy, isEntry: true);
-        return new PrintPseudonyms(byIncident, survivorOf, called.ToLookup(c => (c.IncidentId, c.Person)));
+        var askedNow = asked.Select(Person).Distinct().Select(p => (Person: p, Now: FactsOf(p))).Where(a => a.Now is not null)
+            .Select(a => new AskedAbout(a.Person, a.Now!.LastOrBusinessName, a.Now.FirstName, a.Now.MiddleName, a.Now.NameType == NameTypes.Business)).ToList();
+        return new PrintPseudonyms(byIncident, survivorOf, called.ToLookup(c => (c.IncidentId, c.Person)), askedNow);
     }
 
     /// <summary>
@@ -702,6 +717,35 @@ internal sealed class PrintPseudonyms
 
     /// <summary>What the name index calls the person now, of those asked about (<see cref="LoadAsync"/>) or on the incidents; none for anybody else.</summary>
     internal IEnumerable<string> NamesOf(Guid nameId) => _called[(null, _survivorOf.GetValueOrDefault(nameId, nameId))].Select(c => c.Name);
+
+    /// <summary>
+    /// What a case's filing packet withholds from the text of a record that is on <paramref name="incidentIds"/> besides the case's own incident (the
+    /// owner's rulings of 6 and 24 December 2026): the people protected on another of them, but for anybody protected on the case's own incident, whose
+    /// name its prosecutor is given, and the defendant. Each find becomes <see cref="PseudonymText.Withheld"/>, never the pseudonym, which is
+    /// the other case's; so what is sent does not depend on what whoever sends it may see. Whoever else the packet names keeps their name beside such
+    /// a person who shares a word of it (<see cref="PseudonymSubstitution.Beside"/>). Loaded with the case's incident among those read, and
+    /// asking about the defendant and the people on that incident.
+    /// </summary>
+    /// <param name="onCaseIncident">The people on the case's incident, whom the packet names.</param>
+    public PseudonymSubstitution ForFiling(
+        IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId, IReadOnlyCollection<Guid> onCaseIncident) =>
+        ForOthersOn(incidentIds, caseIncidentId, defendantNameId, onCaseIncident).WithoutPseudonyms();
+
+    /// <summary>As <see cref="ForFiling"/>, with each find replaced as the screens replace it.</summary>
+    /// <param name="onCaseIncident"><inheritdoc cref="ForFiling" path="/param[@name='onCaseIncident']"/></param>
+    public PseudonymSubstitution ForOthersOn(
+        IEnumerable<Guid?> incidentIds, Guid caseIncidentId, Guid defendantNameId, IReadOnlyCollection<Guid> onCaseIncident)
+    {
+        var others = For(incidentIds.Where(id => id != caseIncidentId));
+        if (others.IsNothing)
+            return others;
+        var ownVictims = _byIncident.TryGetValue(caseIncidentId, out var own) ? own.Keys : Enumerable.Empty<Guid>();
+        Guid Person(Guid nameId) => _survivorOf.GetValueOrDefault(nameId, nameId);
+        // The filings of a case can have been read together, and another's defendant is not named in this one's packet.
+        var named = onCaseIncident.Append(defendantNameId).Select(Person).ToHashSet();
+        return others.Without(ownVictims.Append(defendantNameId).Select(id => others.VictimOf(id)?.Person).OfType<Guid>().ToHashSet())
+            .Beside(_asked.Where(a => named.Contains(a.Person)), Person(defendantNameId));
+    }
 
     /// <summary>
     /// The incidents read on which the person <paramref name="nameId"/> names, resolved through merges, has a pseudonym in
@@ -1022,6 +1066,46 @@ internal sealed class PseudonymSubstitution
 
     /// <summary>No victim here.</summary>
     public bool IsNothing => _victims.Count == 0;
+
+    /// <summary>The same for everybody here but <paramref name="people"/>, by <see cref="PrintPseudonyms.Victim.Person"/>.</summary>
+    internal PseudonymSubstitution Without(IReadOnlySet<Guid> people) =>
+        people.Count == 0 ? this : new(_victims.Where(v => !people.Contains(v.Key)).ToDictionary(v => v.Key, v => v.Value), _survivorOf, _called);
+
+    /// <summary>
+    /// The same for a text in a packet that names other people itself, <paramref name="named"/>, and is about one of them, <paramref name="subject"/>. Their
+    /// own records can be on none of the incidents here, so nothing kept their names apart from a victim's who shares a word of one:
+    /// <list type="bullet">
+    /// <item>the whole name of each stays, and the shared word alone is withheld without the pseudonym, as beside anybody on the victim's own
+    /// report (<see cref="ProtectedTerm.IsShared"/>; the owner's ruling on #508);</item>
+    /// <item>the subject's surname and first name stay by themselves too. The text is about them, so a mark where the reader expects their name would say
+    /// that a victim is called that, as in a case's name (<see cref="TextWithCodes"/>).</item>
+    /// </list>
+    /// A victim's whole name never stays, nor does anything for one of <paramref name="named"/> who is the victim.
+    /// </summary>
+    internal PseudonymSubstitution Beside(IEnumerable<PrintPseudonyms.AskedAbout> named, Guid subject)
+    {
+        var others = IsNothing ? [] : named.Where(n => VictimOf(n.Person) is null).ToList();
+        if (others.Count == 0)
+            return this;
+        var words = others.SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(PrintPseudonyms.Words).ToHashSet(StringComparer.Ordinal);
+        var kept = others.SelectMany(n => n.WholeNames).ToList();
+        var called = others.Where(n => n.Person == subject).Select(n => $"{n.First} {n.Last}").FirstOrDefault();
+        return new(_victims.ToDictionary(v => v.Key, v => v.Value with
+        {
+            Terms = TermsBeside(v.Value.Terms, v.Value.FullNames, called)
+                .Select(t => t.IsExact && !v.Value.FullNames.Contains(PrintPseudonyms.NameKey(t.Text)) && PrintPseudonyms.Words(t.Text).All(words.Contains)
+                    ? t with { Replacement = null, IsShared = true } : t).ToList(),
+            Kept = v.Value.Kept.Union(kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
+        }), _survivorOf, _called);
+    }
+
+    /// <summary>The same with <see cref="PseudonymText.Withheld"/> in a text wherever a pseudonym, or that a name is withheld, would stand.</summary>
+    internal PseudonymSubstitution WithoutPseudonyms() => new(_victims.ToDictionary(v => v.Key, v => v.Value with
+    {
+        NameCell = PrintPseudonyms.NameWithheld,
+        ShowsPseudonym = false,
+        Terms = v.Value.Terms.Select(t => t with { Replacement = null }).ToList(),
+    }), _survivorOf, _called);
 
     /// <summary>The victims here.</summary>
     public IEnumerable<PrintPseudonyms.Victim> Victims => _victims.Values;

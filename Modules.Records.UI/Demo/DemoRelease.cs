@@ -203,7 +203,10 @@ internal static class DemoRelease
             {
                 // An intersection already in the dataset: nobody's home, so no protected person's address.
                 var locationId = await db.Locations.AsNoTracking()
-                    .Where(l => l.JurisdictionId == jurisdictionId && l.StreetAddress == "14th St & H Ave")
+                    // One street text in a database seeded before roadmap 1.12 PR 8.
+                    .Where(l => l.JurisdictionId == jurisdictionId
+                        && ((l.StreetAddress == "14th" && l.CrossStreetName == "H") || l.StreetAddress == "14th St & H Ave"))
+                    .OrderBy(l => l.RecordNumber)
                     .Select(l => (Guid?)l.Id).FirstOrDefaultAsync();
                 var stalking = await db.Charges.AsNoTracking()
                     .Where(c => c.OffenseName.ToLower() == "stalking")

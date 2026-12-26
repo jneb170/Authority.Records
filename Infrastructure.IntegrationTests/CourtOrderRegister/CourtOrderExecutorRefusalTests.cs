@@ -440,6 +440,41 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Contains("Another filing that stays keeps the packet as it was sent", await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A filing that names no arrest sends those of its defendant's on the report (roadmap 1.8; the owner's ruling of 26 December 2026). Once the arrest is
+    /// off that report nothing but what was sent leads from it to the packet.
+    /// </summary>
+    [Theory]
+    [InlineData(OfArrest.Narrative, "Something of it was disclosed under a filing that stays.")]
+    [InlineData(OfArrest.File, "Another filing that stays keeps the packet as it was sent")]
+    [InlineData(OfArrest.WordOfFile, "Another filing that stays keeps the packet as it was sent")]
+    public async Task What_a_filing_that_stays_was_sent_of_the_arrest_stops_the_line_when_the_arrest_is_off_its_report(OfArrest sent, string refusal)
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two were seen."));
+        await FileAndTakeOffReportAsync(r, sent);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Contains(refusal, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_packet_that_another_filing_sends_of_the_arrest_before_the_commit_refuses_the_order()
+    {
+        var r = await WithoutTextArrestAsync();
+        var stays = await ArrestAsync("AR-26-STAYS", "Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, stays.IncidentId, "Report", "Two were seen."));
+        await FileAsync(await OpenCaseAsync(stays.IncidentId), stays.NameId, stays.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Executor.BeforeCommit = db => db.CaseFilingPackets.IgnoreQueryFilters()
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.Content, $"{{\"ArrestFiles\":[{{\"ArrestId\":\"{r.ArrestId:D}\"}}]}}"));
+
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+
+        Executor.BeforeCommit = null;
+        await CarryOutAsync(orderId);
+    }
+
     [Theory]
     [InlineData(InvolvementOwnerTypes.Incident)]
     [InlineData(InvolvementOwnerTypes.Arrest)]
