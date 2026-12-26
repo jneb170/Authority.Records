@@ -79,6 +79,10 @@ The general rules in `SKILL.md` apply to all of them.
   (`GET /names/{id}/links`, `name.merge` and `name.read`: your agency's records that point at
   it) read the name first, so an unknown one is a 404, not an empty list. The merges carry no
   count of what a merge moved: it spans every agency's records.
+- **When a name was last on a report** (`GET /names/{id}/last-report`, `name.read` and `records.read`; roadmap 4.13): the newest
+  incident, arrest or citation the caller may open, or null, with the `withheldReportTypes` of the role. One that shows the person by
+  a pseudonym to the caller is passed over, and nothing in the answer tells that a report was left out. Vehicles and property
+  give the same `lastReport` with their `/reports`.
 - **`POST /names/relink`** moves one of your agency's records (`recordType` as the links give it)
   from one name to another, with a `reason`. It needs `name.read` (403 for any record; the page
   offers it on the name's page) and is refused from a retired name (`name.merged`). Another

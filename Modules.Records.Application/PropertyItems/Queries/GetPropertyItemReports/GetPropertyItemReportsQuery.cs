@@ -34,27 +34,30 @@ public sealed record GetPropertyItemReportsQuery(Guid PropertyItemId) : IRequest
 /// The report types whose entries the list leaves out because the caller cannot read them (<c>Incident</c>,
 /// <c>Arrest</c>, <c>Citation</c>), in that order; empty when nothing is withheld.
 /// </param>
+/// <param name="LastReport">
+/// The newest report in the list, by the report's own date (roadmap 4.13); null when it holds none.
+/// </param>
 public sealed record PropertyItemReportsDto(
     IReadOnlyList<InvolvementDto>? Involvements,
-    IReadOnlyList<string> WithheldReportTypes);
+    IReadOnlyList<string> WithheldReportTypes,
+    LastReportDto? LastReport = null);
 
 public sealed class GetPropertyItemReportsHandler : IRequestHandler<GetPropertyItemReportsQuery, PropertyItemReportsDto?>
 {
-    private static readonly IReadOnlyList<string> ReportTypes =
-        [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
-
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyModules _modules;
+    private readonly IAgencyWallClock _clock;
 
     public GetPropertyItemReportsHandler(
-        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyModules modules)
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyModules modules, IAgencyWallClock clock)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _currentUser = currentUser;
         _modules = modules;
+        _clock = clock;
     }
 
     public async Task<PropertyItemReportsDto?> Handle(GetPropertyItemReportsQuery request, CancellationToken cancellationToken)
@@ -89,7 +92,9 @@ public sealed class GetPropertyItemReportsHandler : IRequestHandler<GetPropertyI
                 involvements = involvements.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
         }
 
-        var withheld = ReportTypes.Where(t => !readable.Contains(t)).ToList();
-        return new PropertyItemReportsDto(involvements, withheld);
+        // Among what the list holds, so nothing left out of it above is told of here.
+        var last = await LastReports.AmongAsync(_db, _clock, (involvements ?? []).Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+        var withheld = LastReports.Types.Where(t => !readable.Contains(t)).ToList();
+        return new PropertyItemReportsDto(involvements, withheld, last);
     }
 }

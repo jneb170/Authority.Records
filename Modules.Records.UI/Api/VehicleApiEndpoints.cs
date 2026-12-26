@@ -68,7 +68,8 @@ public static class VehicleApiEndpoints
                 + "read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report "
                 + "type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for "
                 + "that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without "
-                + "citation.read.");
+                + "citation.read. lastReport is the newest report in these lists, by its own date (occurred, arrested, issued), a voided "
+                + "incident only when there is no other (isVoided), and null when they hold none.");
         vehicles.MapGet("/{id:guid}/status", GetStatusAsync).Produces<VehicleStatusHistoryDto>()
             .WithSummary("Your agency's status history of the vehicle, newest first, and what other agencies let be known of theirs")
             .WithDescription("Another agency's entries are never listed; its notices name the status and the agency only, as its "

@@ -22,13 +22,14 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { reportLabel, withheldReportsText } from '../../components/reportWords';
 import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
-import { formatInstant, formatInstantDate, utcInstant } from '../../time/zonedTime';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   crossReferencesQuery,
   deleteProperty,
@@ -40,7 +41,7 @@ import {
   type PropertyItem,
   type PropertyMatchCandidate,
 } from './api';
-import { itemTitle, reportLabel, withheldReportsText } from './display';
+import { itemTitle } from './display';
 import './notice';
 import { PropertyFields } from './PropertyFields';
 import { MatchCard } from './PropertyMatches';
@@ -307,7 +308,6 @@ function PropertyEditor({
           reports: sourceOf(reports, canReadNames),
           switchedOffModules: user.switchedOffModules?.map((m) => m.key),
           when,
-          dateOf: (utc) => formatInstantDate(utcInstant(utc), zone),
         })}
         meta={
           <span className={styles.headerMeta}>

@@ -5,8 +5,10 @@
 import type { Location } from '../../api/lookups';
 import { locationLine, locationSub } from '../../components/LocationPicker';
 import type { SummaryCell } from '../../components/RecordSummary';
+import { lastReportOf, lastReportText, noReportNotes, type ReportsRead } from '../../components/reportWords';
 import type { Source } from '../../components/sourceState';
 import { whereCell } from '../../components/summaryCells';
+import { formatWallDate } from '../../time/wallClock';
 import { NamePicklists, type Name } from './api';
 import { phone, type LabelOf } from './nameCards';
 import { ageOn, calendarDate, formatDate, formatHeight } from './nameDisplay';
@@ -27,6 +29,13 @@ export interface NameWords {
    * not see without saying so, so the first is not called the primary. Undefined when there is none.
    */
   photo: { src: string; isPrimary: boolean } | undefined;
+  /** The newest report of the user's agency that names them, among those the user may open. */
+  reports: Source<ReportsRead>;
+  /** Whether the user reads the property and the vehicles on a report, which can name the person as their owner or driver. */
+  canReadProperty: boolean;
+  canReadVehicles: boolean;
+  /** The modules the agency switched off, whose reports are withheld for that reason. */
+  switchedOffModules: readonly string[] | undefined;
   /** Undefined when the name has no primary address. */
   address: Source<Location> | undefined;
 }
@@ -93,13 +102,31 @@ function phoneCell(name: Name): SummaryCell {
     : { label: 'What', lines: ['No phone number recorded'], muted: true };
 }
 
-function whenCell(name: Name, { when }: NameWords): SummaryCell {
+/**
+ * When they were last on a report this user may open, and when the name was first recorded. Without such a report, the record's
+ * own times, and nothing that tells whether another report is hidden.
+ */
+function whenCell(name: Name, words: NameWords): SummaryCell {
+  const { reports, switchedOffModules, when } = words;
+  if (reports.status === 'loading') return { label: 'When', loading: true };
   const first = when(name.createdAtUtc);
+  const report = lastReportOf(reports);
+  if (report)
+    return {
+      label: 'When',
+      lines: [formatWallDate(report.date)],
+      notes: [lastReportText(report), `First recorded in the index ${first}`],
+    };
   const last = when(name.updatedAtUtc);
+  const notRead = [...(words.canReadProperty ? [] : ['property']), ...(words.canReadVehicles ? [] : ['vehicles'])];
   return {
     label: 'When',
     lines: [first],
-    notes: ['First recorded in the index', ...(last === first ? [] : [`Last changed ${last}`])],
+    notes: [
+      'First recorded in the index',
+      ...(last === first ? [] : [`Last changed ${last}`]),
+      ...noReportNotes(reports, switchedOffModules, notRead),
+    ],
   };
 }
 

@@ -124,7 +124,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
             "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
             "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
-            "GetNameLinksQuery", "GetPremiseNotesQuery",
+            "GetNameLinksQuery", "GetNameLastReportQuery", "GetPremiseNotesQuery",
         }, seenByB);
 
         ActAs(UserA, AgencyA);
@@ -202,7 +202,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             "GetChargesByIncidentQuery", "GetChargesByArrestQuery", "GetChargesByCitationQuery",
             "GetNarrativesByOwnerQuery", "GetInvolvementsByOwnerQuery", "GetReportPersonsQuery",
             "GetMugshotsByOwnerQuery", "GetIncidentNibrsQuery", "GetCaseFilingsQuery", "GetInvolvementsByIndexEntryQuery",
-            "GetNameLinksQuery", "GetNameProfileQuery", "GetPremiseNotesQuery",
+            "GetNameLinksQuery", "GetNameLastReportQuery", "GetNameProfileQuery", "GetPremiseNotesQuery",
         }, seenBefore);
 
         ActWith(null);
