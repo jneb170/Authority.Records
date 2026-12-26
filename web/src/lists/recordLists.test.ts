@@ -25,6 +25,7 @@ const sources = import.meta.glob<string>(
   [
     '../features/*/*ListScreen.tsx',
     '../features/vehicles/vehicleColumns.tsx',
+    '../features/field-contacts/contactColumns.tsx',
     '../features/*/listSearch.ts',
     '../features/*/routes.tsx',
   ],
@@ -42,7 +43,7 @@ it('are the record lists of the menu', () => {
 });
 
 describe.each(recordLists.map((l): [string, RecordList] => [l.id, l]))('%s', (id, list) => {
-  const screen = sourceOf(id, /(ListScreen|vehicleColumns)\.tsx$/);
+  const screen = sourceOf(id, /(ListScreen|vehicleColumns|contactColumns)\.tsx$/);
 
   it('leaves out only columns the screen has, by the header it gives them', () => {
     for (const { id: column, label } of list.columns) {

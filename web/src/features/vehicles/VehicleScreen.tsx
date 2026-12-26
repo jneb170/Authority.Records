@@ -31,6 +31,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
+import { FieldContactsOnVehicle } from '../field-contacts/ContactsOnIndex';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   crossReferencesQuery,
@@ -610,6 +611,7 @@ function VehicleEditor({
           <CrossReferences id={vehicle.id} />
           {/* vehicle.read is all the reports query needs: it withholds each report type the user cannot read itself. */}
           <Reports id={vehicle.id} when={when} />
+          <FieldContactsOnVehicle vehicleId={vehicle.id} />
           {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
           {canReadNames && (
             <section className={styles.card} aria-labelledby="vehicle-attachments">

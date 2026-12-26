@@ -12,6 +12,7 @@ let answer: FieldContact = contact();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => vi.fn(),
 }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => ({ userId: 'me', permissions: [] }),

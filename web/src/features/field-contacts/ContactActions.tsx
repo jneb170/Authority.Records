@@ -2,7 +2,7 @@
 // the reports it is tied to. The server says which steps are open to this user (`steps`) and whether one needs a reason;
 // the page offers those and nothing else, and the server checks each again. A step on the contact takes its lock for as
 // long as it lasts (underLock); deleting and restoring need none.
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckCheck, Link2, RotateCcw, Send, Trash2, Undo2, Unlink } from 'lucide-react';
@@ -38,14 +38,14 @@ function useStep(contact: FieldContact) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [problem, setProblem] = useState<{ action: string; error: unknown }>();
-  const [done, setDone] = useState<string>();
+  const [done, setDone] = useState<ReactNode>();
   // This user's lock from another tab stays theirs: the step does not let it go.
   const keepLock = Boolean(contact.isLocked) && contact.lockedByUserId === user.userId;
 
   /** Throws what was refused when `ask` is set (a dialog keeps it on screen); else the page shows it. */
   const run = async (
     step: () => Promise<unknown>,
-    said: string,
+    said: ReactNode,
     action: string,
     { lock = true, ask = false }: { lock?: boolean; ask?: boolean } = {},
   ): Promise<boolean> => {
@@ -117,7 +117,9 @@ export function ContactActions({ contact }: { contact: FieldContact }) {
               onPress={() =>
                 void run(
                   () => contactCalls.review(contact.id, contact.version),
-                  'Marked reviewed.',
+                  <>
+                    Marked reviewed. <Link to="/field-contacts/review">See what else waits for a review</Link>
+                  </>,
                   'Could not mark the field contact reviewed',
                 )
               }
@@ -247,6 +249,19 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
     .map(([type]) => type);
   const name = (l: FieldContactLink) =>
     `${(linkWord[l.recordType] ?? l.recordType).toLowerCase()} ${l.number ?? `#${l.recordNumber ?? ''}`}`;
+  // The last report off a contact past its period, and it is gone from every list at once (PR 6a). Whoever answers for retention
+  // is told when that is so; anybody else, that it may be.
+  const { retention } = contact;
+  // A deleted report keeps nothing, so taking one off changes nothing.
+  const mayExpire =
+    removing !== undefined && !removing.isDeleted && contact.links.filter((l) => !l.isDeleted).length === 1;
+  const expiryNote = !mayExpire
+    ? undefined
+    : !retention
+      ? 'If the contact is older than your agency keeps them, a report is what keeps it: without one it may leave every list.'
+      : retention.periodIsPast && !retention.holds?.some((h) => h.isInForce)
+        ? 'Its retention period is past. Unless something else keeps it, it leaves every list at once, and only the retention queue shows it.'
+        : undefined;
   const unlink = (l: FieldContactLink, reason: string | null, ask: boolean) =>
     run(
       () => contactCalls.unlink(contact.id, l.recordType, l.recordId, reason),
@@ -275,9 +290,7 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
                   Unlink {name(l)}
                 </Button>
               )}
-              {l.heldByPseudonym && (
-                <span className={styles.muted}>Kept: it protects someone’s name or details.</span>
-              )}
+              {l.heldByPseudonym && <span className={styles.muted}>Kept: it protects someone’s name or details.</span>}
             </li>
           ))}
         </ul>
@@ -307,7 +320,7 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
         <ReturnReviewDialog
           busy={busy}
           title={`Unlink ${name(removing)}?`}
-          lead="The change needs a reason, which the contact’s history keeps."
+          lead={['The change needs a reason, which the contact’s history keeps.', expiryNote].filter(Boolean).join(' ')}
           fieldId="contact-unlink-reason"
           fieldLabel="Reason"
           fieldName="reason"
@@ -334,7 +347,7 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
           if (link) void unlink(link, null, false);
         }}
       >
-        Neither record changes otherwise, and it can be linked again.
+        {expiryNote ?? 'Neither record changes otherwise, and it can be linked again.'}
       </ConfirmDialog>
     </section>
   );

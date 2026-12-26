@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { api } from '../../api/client';
+import { exportContactList } from './api';
 import type { FieldContactListItem, FieldContactListParams, FieldContactOptions } from './api';
 import { fieldContactListSearch, toSearch, withDefaults } from './listSearch';
 import { contactOptions } from './testData';
@@ -35,7 +37,8 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
-const { contactColumns, FieldContactListScreen } = await import('./FieldContactListScreen');
+const { FieldContactListScreen } = await import('./FieldContactListScreen');
+const { contactColumns } = await import('./contactColumns');
 
 const show = (params = withDefaults({})) =>
   render(
@@ -84,6 +87,29 @@ describe('the filters', () => {
     show();
     expect(await screen.findByText('Deleted contacts')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /New contact/ })).toBeInTheDocument();
+  });
+});
+
+describe('the export', () => {
+  it('is offered to those who may export, and takes the list’s own filters', async () => {
+    const reader = show();
+    await screen.findByText('Reported by me');
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).toBeNull();
+    reader.unmount();
+    permissions = ['fieldcontact.read', 'records.export'];
+    show();
+    expect(await screen.findByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+
+    const post = vi.spyOn(api as { POST: (...sent: unknown[]) => unknown }, 'POST').mockResolvedValue({});
+    await exportContactList({ ...withDefaults({ kind: 'Detention', mine: true, noStopData: true }), page: 3 }, 'me')();
+    expect(post.mock.calls[0]?.[0]).toBe('/api/v1/field-contacts/export');
+    expect((post.mock.calls[0]?.[1] as { body: object } | undefined)?.body).toMatchObject({
+      kind: ['Detention'],
+      reportingOfficerUserId: 'me',
+      hasStopData: false,
+      awaitingReview: null,
+    });
+    post.mockRestore();
   });
 });
 

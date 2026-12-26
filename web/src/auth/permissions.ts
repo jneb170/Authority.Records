@@ -71,7 +71,10 @@ export const Permissions = {
   // Field contacts (roadmap 1.17): stops, detentions and other contacts. Moving a link to another name asks for the write.
   fieldContactRead: 'fieldcontact.read',
   fieldContactWrite: 'fieldcontact.write',
+  fieldContactReview: 'fieldcontact.review',
   fieldContactDelete: 'fieldcontact.delete',
+  /** Holds, the retention queue and disposal. */
+  fieldContactManage: 'fieldcontact.manage',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',

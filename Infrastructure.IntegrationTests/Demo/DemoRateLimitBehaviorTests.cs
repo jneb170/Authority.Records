@@ -26,6 +26,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -472,7 +473,59 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         Assert.False(await AllowedAsync(mine: 3, shared: 3));
     }
 
-    private async Task SeedFieldContactAsync(Guid userId, bool deleted)
+    [Fact]
+    public async Task A_hold_on_a_field_contact_and_a_proposal_to_dispose_of_one_count_against_both_create_caps()
+    {
+        // Roadmap 1.17 PR 8b: a demo visitor may place and propose, and each is a row that stays when it is released or withdrawn.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(PlaceFieldContactHoldCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(ProposeFieldContactDisposalCommand)));
+        var place = new PlaceFieldContactHoldCommand(Guid.NewGuid(), "A claim.", new DateOnly(2026, 12, 31));
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<PlaceFieldContactHoldCommand, Guid>(place, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedContactHoldAndProposalAsync(_demoUserId);
+        Assert.True(await AllowedAsync(mine: 3, shared: 0));
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+        await SeedContactHoldAndProposalAsync(Guid.NewGuid()); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 5));
+        Assert.False(await AllowedAsync(mine: 3, shared: 4));
+    }
+
+    /// <summary>A released hold on a contact and a withdrawn proposal, by <paramref name="userId"/> now; the contact is from before the window.</summary>
+    private async Task SeedContactHoldAndProposalAsync(Guid userId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var contactId = await SeedFieldContactAsync(userId, deleted: false);
+        await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contactId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedAt, DateTime.UtcNow.AddDays(-2)));
+        var contact = await db.FieldContacts.IgnoreQueryFilters().SingleAsync(c => c.Id == contactId);
+        var today = DateOnly.FromDateTime(contact.ContactedAtUtc);
+        var hold = contact.PlaceHold("A claim.", today.AddDays(30), today, new UserModificationContext(userId));
+        db.FieldContactHolds.Add(hold);
+        var proposal = FieldContactDisposal.Propose(_jurisdictionId, _agencyId, [contact], "PS4125-05b", "The period is over.", true, DateTime.UtcNow, userId);
+        proposal.Withdraw(DateTime.UtcNow, userId);
+        db.FieldContactDisposals.Add(proposal);
+        await db.SaveChangesAsync();
+        await db.FieldContactHolds.IgnoreQueryFilters().Where(h => h.Id == hold.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.PlacedByUserId, userId).SetProperty(h => h.PlacedAtUtc, DateTime.UtcNow));
+        await db.FieldContactDisposals.IgnoreQueryFilters().Where(d => d.Id == proposal.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CreatedBy, userId).SetProperty(d => d.CreatedAt, DateTime.UtcNow));
+    }
+
+    private async Task<Guid> SeedFieldContactAsync(Guid userId, bool deleted)
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -488,6 +541,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-2)));
         await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contact.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedBy, userId).SetProperty(c => c.CreatedAt, DateTime.UtcNow));
+        return contact.Id;
     }
 
     /// <summary>A reference on a report of its own, added by <paramref name="userId"/> now, its creator stamped afterwards.</summary>
