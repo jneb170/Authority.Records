@@ -1,5 +1,5 @@
 // Keeping and disposing of contacts (roadmap 1.17 PR 8b, D19, D20): the queue and what may be chosen on it, a proposal, its
-// confirmation by somebody else, and holds. And the review queue, which is the list asked one way.
+// confirmation by somebody else, and holds. And the review queue.
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -150,6 +150,13 @@ describe('the retention queue', () => {
     expect(screen.getAllByText(/it keeps nothing any more/)).toHaveLength(1);
   });
 
+  it('does not say that nothing is past its period when some are restricted from the reader', async () => {
+    server.answers[queue] = { contacts: pageOf([]), restrictedCount: 2 };
+    await openScreens('/field-contacts/retention');
+    expect(await screen.findByText(/2 field contacts past their period are restricted from you/)).toBeInTheDocument();
+    expect(await screen.findByText('No other field contact is past its period.')).toBeInTheDocument();
+  });
+
   it('is there for nobody without fieldcontact.manage', async () => {
     server.permissions = ['fieldcontact.read', 'fieldcontact.review'];
     await openScreens('/field-contacts/retention');
@@ -171,6 +178,42 @@ describe('a proposal', () => {
     expect(sentTo('POST')).toEqual([
       { call: 'POST /field-contacts/disposals/d1/confirm', body: { expectedVersion: 'v7' } },
     ]);
+  });
+
+  it('says what stays, and leaves the focus on the tab once its card is gone', async () => {
+    let gone = false;
+    server.answers[disposals] = () => pageOf(gone ? [] : [disposal()]);
+    server.answers['POST /field-contacts/disposals/d1/confirm'] = () => {
+      gone = true;
+      return {};
+    };
+    await openScreens('/field-contacts/retention?tab=proposed');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the disposal…' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/What stays is the number, the day, the kind, reason and status/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dispose of 2 field contacts' }));
+    expect(await screen.findByText('No proposal waits to be decided on.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Proposed for disposal' })).toHaveFocus());
+  });
+
+  it('says that a confirmation was refused, also when its tab was left before the answer', async () => {
+    let refuse = () => {};
+    server.answers[queue] = { contacts: pageOf([]), restrictedCount: 0 };
+    server.answers[disposals] = pageOf([disposal()]);
+    server.answers['POST /field-contacts/disposals/d1/confirm'] = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(refusal(409, 'field-contact.disposal-selection-changed', 'Something keeps #70001 now.'));
+      });
+    await openScreens('/field-contacts/retention?tab=proposed');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the disposal…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Dispose of 2 field contacts' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'On hold' }));
+    await act(async () => {
+      refuse();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(/Nothing was disposed of/)).toBeInTheDocument();
+    expect(screen.getByText(/Something keeps #70001 now/)).toBeInTheDocument();
   });
 
   it('says why it cannot be confirmed, and can still be withdrawn', async () => {
@@ -274,6 +317,30 @@ describe('a hold', () => {
     expect(await screen.findByText('The hold is released.')).toBeInTheDocument();
   });
 
+  it('reads the contact again when a release is refused, and keeps the focus in the section when one is done', async () => {
+    let holds = [hold()];
+    let refuse = true;
+    server.answers[retained] = () => contact({ retention: retention({ keptOtherwise: true, holds }) });
+    server.answers['DELETE /field-contacts/c1/holds/h1'] = () => {
+      if (refuse) return refusal(422, 'field-contact.hold', 'The hold is released already.');
+      holds = [];
+      return { fieldContactId: 'c1', holdId: 'h1', isExpired: false };
+    };
+    await openScreens('/field-contacts/retention/c1');
+    await userEvent.click(await screen.findByRole('button', { name: /Release the hold/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByLabelText(/Why the hold is released/), 'Claim settled.');
+    const before = sentTo(retained).length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Release' }));
+    expect(await within(dialog).findByText(/released already/)).toBeInTheDocument();
+    await waitFor(() => expect(sentTo(retained).length).toBeGreaterThan(before));
+
+    refuse = false;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Release the hold/ })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Retention' })).toHaveFocus());
+  });
+
   it('leads from the contact’s own page to the queue’s when its release left nothing that keeps it', async () => {
     server.answers['GET /field-contacts/c1'] = contact({ retention: retention() });
     server.answers['GET /restrictions/field-contacts/c1'] = refusal(403, 'forbidden', 'No.');
@@ -308,14 +375,13 @@ it('a schedule item is a code, not words', () => {
 });
 
 describe('the review queue', () => {
-  it('is the list of what waits', async () => {
-    server.answers['GET /field-contacts'] = pageOf([listItem(70001, { awaitsReview: true })]);
+  it('is what waits for this reviewer, as the server gives it, not the list of what waits for anybody', async () => {
+    server.answers['GET /field-contacts/review-queue'] = pageOf([listItem(70001, { awaitsReview: true })]);
     await openScreens('/field-contacts/review');
     expect(await screen.findByText('70001')).toBeInTheDocument();
-    expect(sentTo('GET /field-contacts').find((s) => s.call === 'GET /field-contacts')?.query).toMatchObject({
-      AwaitingReview: true,
-      PageNumber: 1,
-    });
+    expect(screen.getByText('1 contact waits for you, the longest first')).toBeInTheDocument();
+    expect(sentTo('/review-queue')[0]?.query).toEqual({ pageNumber: 1, pageSize: 50 });
+    expect(server.sent.filter((s) => s.call === 'GET /field-contacts')).toEqual([]);
   });
 
   it('is offered to reviewers, and the retention queue to those who keep it', async () => {

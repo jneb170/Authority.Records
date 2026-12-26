@@ -1,32 +1,26 @@
-// What waits for a reviewer (roadmap 1.17 PR 8b, D11): the submitted contacts the agency sends to its reviewers and nobody has
-// reviewed yet, with when each was submitted. It is the list asked that way, so it shows the same contacts to the same people; each
-// is reviewed or returned on its own page, which says whose review it takes.
+// What waits for this user to review (roadmap 1.17 PR 8b, D11), the longest waiting first, with when each was submitted. The server
+// leaves out what the review would refuse: contacts outside the reviewer's scope, and their own unless the agency lets authors
+// approve their own reports. What waits for anybody is the list's "Waiting for a review" filter. Each is reviewed or returned on its
+// own page.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
-import { useCurrentUser } from '../../auth/session';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { fieldContactListQuery, fieldContactOptionsQuery, type FieldContactListItem } from './api';
+import { fieldContactOptionsQuery, reviewQueueQuery, type FieldContactListItem } from './api';
 import { contactColumns, pickColumns } from './contactColumns';
 import { ContactPages } from './ContactPages';
-import { withDefaults } from './listSearch';
 import styles from './field-contacts.module.css';
 
 export function FieldContactReviewScreen({ page, size }: { page: number; size: number }) {
   const navigate = useNavigate({ from: '/field-contacts/review' });
-  const user = useCurrentUser();
   const { data: settings } = useAgencySettings();
   const { data: options } = useQuery(fieldContactOptionsQuery());
-  const {
-    data: queue,
-    error,
-    isFetching,
-  } = useQuery(fieldContactListQuery(withDefaults({ waiting: true, page, size }), user.userId));
+  const { data: queue, error, isFetching } = useQuery(reviewQueueQuery(page, size));
 
   useEffect(() => {
     document.title = 'Field contacts waiting for a review — Authority Records';
@@ -49,8 +43,8 @@ export function FieldContactReviewScreen({ page, size }: { page: number; size: n
         title="Waiting for a review"
         meta={
           total === undefined
-            ? 'Submitted contacts nobody has reviewed yet'
-            : `${total.toLocaleString()} ${total === 1 ? 'contact waits' : 'contacts wait'}`
+            ? 'Submitted contacts for you to review, the longest waiting first'
+            : `${total.toLocaleString()} ${total === 1 ? 'contact waits' : 'contacts wait'} for you, the longest first`
         }
       />
       <ContactPages />
@@ -76,7 +70,7 @@ export function FieldContactReviewScreen({ page, size }: { page: number; size: n
             rowKey={(c) => c.id}
             rowHref={(c) => `/app/field-contacts/${c.id}`}
             isLoading={isFetching}
-            empty="Nothing waits for a review."
+            empty="Nothing waits for you to review. The list’s “Waiting for a review” filter shows what waits for anybody."
           />
           {queue && queue.totalCount > 0 && (
             <Pager

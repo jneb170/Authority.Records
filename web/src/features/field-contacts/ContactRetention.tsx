@@ -4,12 +4,14 @@
 // the one the retention queue opens.
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { ReturnReviewDialog } from '../../components/ReturnReviewDialog';
 import { StatusMessage } from '../../components/StatusMessage';
 import { TextField } from '../../components/fields';
+import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import { todayIn } from '../evidence/actTime';
 import { formatDate } from '../evidence/display';
@@ -61,6 +63,7 @@ export function ContactRetention({
   const [open, setOpen] = useState<'place' | FieldContactHold>();
   const [done, setDone] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const holds = retention.holds ?? [];
   const current = holds.filter((h) => !h.releasedAtUtc);
   const released = holds.filter((h) => h.releasedAtUtc);
@@ -75,6 +78,12 @@ export function ContactRetention({
       setOpen(undefined);
       setDone(isExpired ? 'The hold is released, and nothing keeps the contact now.' : 'The hold is released.');
       await contactsChanged(queryClient);
+      // Its Release button went with the hold.
+      focusIfDialogLostIt(() => heading.current);
+    } catch (e) {
+      // Somebody else may have released it, or the contact moved on: the page behind the dialog says how it stands.
+      if (!(e instanceof ApiProblem && e.code === ProblemCodes.validation)) void contactsChanged(queryClient);
+      throw e;
     } finally {
       setBusy(false);
     }
@@ -82,7 +91,7 @@ export function ContactRetention({
 
   return (
     <section className={styles.card} aria-labelledby="contact-retention">
-      <h2 id="contact-retention" tabIndex={-1} className={styles.cardTitle}>
+      <h2 ref={heading} id="contact-retention" tabIndex={-1} className={styles.cardTitle}>
         Retention
       </h2>
       {done && (
@@ -188,6 +197,7 @@ function PlaceHoldDialog({
   onCancel: () => void;
   onPlaced: () => Promise<void>;
 }) {
+  const queryClient = useQueryClient();
   const form = useFormSend((key) => ({ reason: 'reason', reviewon: 'reviewOn' })[key]);
   const values = useFormValues({}, form.clear);
   const element = useRef<HTMLFormElement>(null);
@@ -200,8 +210,10 @@ function PlaceHoldDialog({
     if (!reviewOn) found.reviewOn = 'Choose the day by which the hold is reviewed.';
     else if (reviewOn < today) found.reviewOn = 'The day is already past.';
     else if (reviewOn > latest) found.reviewOn = `Choose a day no later than ${formatDate(latest)}.`;
-    if (!(await form.send(found, () => retentionCalls.hold(contactId, values.text('reason'), reviewOn), onPlaced)))
-      focusFirstInvalid();
+    if (await form.send(found, () => retentionCalls.hold(contactId, values.text('reason'), reviewOn), onPlaced)) return;
+    focusFirstInvalid();
+    // Refused by the server: the contact may have moved on, and the page behind the dialog says how it stands.
+    if (Object.keys(found).length === 0) await contactsChanged(queryClient);
   };
   return (
     <FormDialog isOpen title="Place a hold" onCancel={onCancel}>

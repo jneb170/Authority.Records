@@ -60,6 +60,7 @@ export interface FieldContactListParams {
 export const fieldContactKeys = {
   all: ['field-contacts'] as const,
   list: (params: FieldContactListParams, me: string) => ['field-contacts', 'list', params, me] as const,
+  reviewQueue: (page: number, size: number) => ['field-contacts', 'review-queue', page, size] as const,
   detail: (id: string) => ['field-contacts', 'detail', id] as const,
   byNumber: (n: number) => ['field-contacts', 'by-number', n] as const,
   options: ['field-contacts', 'options'] as const,
@@ -109,6 +110,20 @@ export const fieldContactListQuery = (params: FieldContactListParams, me: string
               PageSize: params.size,
             },
           },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** What waits for this user to review, the longest waiting first: nothing the review would refuse. Needs fieldcontact.review. */
+export const reviewQueueQuery = (page: number, size: number) =>
+  queryOptions({
+    queryKey: fieldContactKeys.reviewQueue(page, size),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/field-contacts/review-queue', {
+          signal,
+          params: { query: { pageNumber: page, pageSize: size } },
         }),
       ),
     placeholderData: keepPreviousData,

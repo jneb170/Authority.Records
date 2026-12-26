@@ -64,6 +64,9 @@ it('shows five, and the older ones a press away', async () => {
   server.answers[onName] = { contacts: pageOf([listItem(70006)], 7, 2, 5), withheld: false };
   await userEvent.click(screen.getByRole('button', { name: 'Older field contacts' }));
   expect(await screen.findByRole('link', { name: /70006/ })).toBeInTheDocument();
+  // The button pressed is switched off on the last page: the focus stays in the section.
+  expect(screen.getByRole('button', { name: 'Older field contacts' })).toBeDisabled();
+  expect(screen.getByRole('heading', { name: 'Field contacts (7)' })).toHaveFocus();
   expect(sentTo(onName).map((s) => s.query)).toEqual([
     { pageNumber: 1, pageSize: 5 },
     { pageNumber: 2, pageSize: 5 },

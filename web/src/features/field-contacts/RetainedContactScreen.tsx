@@ -60,7 +60,7 @@ export function RetainedContactScreen({ id }: { id: string }) {
         <ContactPages />
         {released && <StatusMessage kind="success">The hold is released.</StatusMessage>}
         <p>
-          <Link to="/field-contacts/$contactId" params={{ contactId: id }}>
+          <Link className="standaloneLink" to="/field-contacts/$contactId" params={{ contactId: id }}>
             Try its own page
           </Link>
         </p>

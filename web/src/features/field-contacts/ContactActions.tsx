@@ -252,7 +252,9 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
   // The last report off a contact past its period, and it is gone from every list at once (PR 6a). Whoever answers for retention
   // is told when that is so; anybody else, that it may be.
   const { retention } = contact;
-  const mayExpire = contact.links.filter((l) => !l.isDeleted).length === 1;
+  // A deleted report keeps nothing, so taking one off changes nothing.
+  const mayExpire =
+    removing !== undefined && !removing.isDeleted && contact.links.filter((l) => !l.isDeleted).length === 1;
   const expiryNote = !mayExpire
     ? undefined
     : !retention

@@ -119,8 +119,23 @@ describe('finding a field contact', () => {
     await press();
     expect(await screen.findByText('Give at least two letters or figures of the plate.')).toBeInTheDocument();
     expect(screen.getByLabelText('Plate')).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(screen.getByLabelText('Plate')).toHaveFocus());
     // Only a search that was sent is said to have found nothing.
     expect(screen.queryByText(/No field contact that you can open/)).toBeNull();
+  });
+
+  it('asks for the purpose once the server says that the agency wants one', async () => {
+    server.answers[search] = () => {
+      server.options = { ...contactOptions(), searchPurposeRequired: true };
+      return refusal(400, 'validation', 'Check the search.', { Purpose: ['Say what the search is for.'] });
+    };
+    await openScreens('/field-contacts/search');
+    await userEvent.type(await screen.findByLabelText('Person'), 'Doe');
+    await ready();
+    await press();
+    expect(await screen.findByText('Say what the search is for.')).toBeInTheDocument();
+    expect(await screen.findByLabelText(/Purpose of the search/)).toHaveAttribute('aria-invalid', 'true');
+    expect(sentTo('/search')).toHaveLength(1);
   });
 
   it('comes back with its results, and with its words when they are gone, without searching again', async () => {
@@ -154,14 +169,50 @@ describe('finding a field contact', () => {
     await ready();
     await press();
     await screen.findByText('70000');
-    server.answers[search] = pageOf([listItem(70051)], 120, 2);
+    let answer = () => {};
+    server.answers[search] = () =>
+      new Promise((resolve) => {
+        answer = () => resolve(pageOf([listItem(70051)], 120, 2));
+      });
     await userEvent.click(screen.getByRole('button', { name: /Next page/ }));
+    // The page it leaves stays, with the button that was pressed, until the next one is there.
+    await waitFor(() => expect(sentTo('/search')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: /Next page/ })).toHaveFocus();
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
     expect(await screen.findByText('70051')).toBeInTheDocument();
     expect(sentTo('/search').map((s) => s.body)).toMatchObject([
       { name: 'Doe', pageNumber: 1 },
       { name: 'Doe', pageNumber: 2 },
     ]);
     expect(router.state.location.href).toBe('/field-contacts/search?page=2');
+  });
+
+  it('never shows one page’s rows for another that is no longer in memory', async () => {
+    server.answers[search] = (s: { body?: unknown }) =>
+      (s.body as { pageNumber: number }).pageNumber === 2
+        ? pageOf([listItem(70051)], 120, 2)
+        : pageOf([listItem(70000)], 120);
+    const { router, client } = await openScreens('/field-contacts/search');
+    await userEvent.type(await screen.findByLabelText('Person'), 'Doe');
+    await ready();
+    await press();
+    await screen.findByText('70000');
+    await userEvent.click(screen.getByRole('button', { name: /Next page/ }));
+    await screen.findByText('70051');
+    client.removeQueries({
+      queryKey: ['field-contacts', 'search'],
+      predicate: (q) => q.queryKey[3] === 1,
+    });
+    await act(async () => {
+      router.history.back();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Press Search to see what fits now.')).toBeInTheDocument();
+    expect(screen.queryByText('70051')).toBeNull();
+    expect(sentTo('/search')).toHaveLength(2);
   });
 
   it('drops typed text from an address, and opens for no one who may not read contacts', async () => {

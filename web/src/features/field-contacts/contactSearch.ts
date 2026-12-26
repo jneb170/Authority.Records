@@ -81,6 +81,11 @@ export const contactSearchQuery = ({ criteria: c, page, size }: ContactSearchPar
           },
         }),
       ),
+    // While the next page of the same search is fetched, this one stays, with its pager. Never another search's.
+    placeholderData: (previous, query) =>
+      JSON.stringify(query?.queryKey[2]) === JSON.stringify(contactTypedKeys.map((k) => c[k] ?? null))
+        ? previous
+        : undefined,
     // Never by itself: the screen reads what `runContactSearch` fetched.
     enabled: false,
     staleTime: Infinity,

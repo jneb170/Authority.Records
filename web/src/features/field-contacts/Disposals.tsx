@@ -10,10 +10,17 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { contactsChanged, disposalsQuery, retentionCalls, type Disposal, type DisposalView } from './api';
 import { contactsText, numbersText } from './labels';
 import styles from './field-contacts.module.css';
+
+/** A step the server refused, and what it was. */
+export interface DisposalProblem {
+  action: string;
+  error: unknown;
+}
 
 export function Disposals({
   view,
@@ -21,6 +28,7 @@ export function Disposals({
   size,
   settings,
   onDone,
+  onProblem,
   onPageChange,
   onPageSizeChange,
 }: {
@@ -30,6 +38,8 @@ export function Disposals({
   settings: AgencySettings;
   /** Says what was done, above the tabs; nothing while a step is out. */
   onDone: (text: string | undefined) => void;
+  /** Says what was refused, in the same place, also when this tab was left meanwhile. */
+  onProblem: (problem: DisposalProblem | undefined) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -37,22 +47,23 @@ export function Disposals({
   const { data, error } = useQuery(disposalsQuery(view, page, size));
   const [asking, setAsking] = useState<{ step: 'confirm' | 'withdraw'; disposal: Disposal }>();
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ action: string; error: unknown }>();
   const clock = (at: string) => formatInstant(utcInstant(at), settings.timeZoneId, settings.timeDisplayFormat);
 
   const run = async (act: () => Promise<unknown>, said: string, action: string) => {
     setBusy(true);
-    setProblem(undefined);
+    onProblem(undefined);
     onDone(undefined);
     try {
       await act();
       onDone(said);
     } catch (e) {
-      setProblem({ action, error: e });
+      onProblem({ action, error: e });
     } finally {
       // Read again after a refusal too: somebody may have decided on it, or something keeps one of its contacts now.
       await contactsChanged(queryClient);
       setBusy(false);
+      // The proposal, and the button that had the focus, may be gone.
+      focusIfDialogLostIt(() => document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'));
     }
   };
   const decide = () => {
@@ -77,9 +88,6 @@ export function Disposals({
 
   return (
     <div className={styles.tabBody}>
-      {problem && (
-        <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
-      )}
       {error ? (
         <ProblemMessage
           error={error}
@@ -121,8 +129,9 @@ export function Disposals({
             <p>This cannot be undone.</p>
             <p>
               Who and what is on {numbersText(asked.contacts)}, where and at what time, and everything written about it
-              are removed for good, from the entries of the audit log too. What stays is the number, the day, the
-              officer, and the coded answers that count stops.
+              are removed for good, from the entries of the audit log too. What stays is the number, the day, the kind,
+              reason and status, the officer, the proposal itself with its reason, and the coded actions and answers
+              that are counted.
             </p>
           </>
         )}

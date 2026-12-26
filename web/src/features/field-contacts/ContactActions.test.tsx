@@ -100,6 +100,47 @@ describe('the steps offered', () => {
   });
 });
 
+describe('taking a report off a contact that nothing else keeps', () => {
+  const link = (n: number, isDeleted = false) => ({
+    recordType: 'Incident',
+    recordId: `i${n}`,
+    recordNumber: n,
+    number: `26-${n}`,
+    heldByPseudonym: false,
+    isDeleted,
+  });
+  const past = { periodEndsOn: '2026-06-30', periodIsPast: true, isExpired: false, keptOtherwise: true, holds: [] };
+  const ask = async (links: object[], retention: object | null, press: string) => {
+    const view = show(
+      <ContactLinks
+        stopData={null}
+        contact={contact({
+          links: links as never,
+          retention: retention as never,
+          steps: steps({ linkIncident: { allowed: true, needsReason: false } }),
+        })}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: `Unlink incident ${press}` }));
+    const words = (await screen.findByRole('alertdialog')).textContent;
+    view.unmount();
+    return words;
+  };
+
+  it('says that it may leave every list, as far as the reader may know', async () => {
+    expect(await ask([link(1)], past, '26-1')).toMatch(/Its retention period is past/);
+    expect(await ask([link(1)], null, '26-1')).toMatch(/older than your agency keeps them/);
+  });
+
+  it('says nothing of it while another report, a hold or the period keeps it, or for a deleted report', async () => {
+    const nothing = /Neither record changes otherwise/;
+    expect(await ask([link(1), link(2)], past, '26-1')).toMatch(nothing);
+    expect(await ask([link(1)], { ...past, holds: [{ isInForce: true }] }, '26-1')).toMatch(nothing);
+    expect(await ask([link(1)], { ...past, periodIsPast: false }, '26-1')).toMatch(nothing);
+    expect(await ask([link(1), link(2, true)], past, '26-2')).toMatch(nothing);
+  });
+});
+
 it('does not offer to unlink an incident whose protected victim is on the contact', () => {
   const link = { recordType: 'Incident', recordId: 'i1', recordNumber: 1, number: '26-1' };
   const page = (heldByPseudonym: boolean) =>

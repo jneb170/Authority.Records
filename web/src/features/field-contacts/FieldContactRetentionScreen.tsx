@@ -32,7 +32,7 @@ import {
 } from './api';
 import { contactColumns, pickColumns } from './contactColumns';
 import { ContactPages } from './ContactPages';
-import { Disposals } from './Disposals';
+import { Disposals, type DisposalProblem } from './Disposals';
 import { limits } from './fieldContactForm';
 import { contactsText, numbersText } from './labels';
 import type { RetentionParams, RetentionTab } from './retentionSearch';
@@ -53,6 +53,8 @@ export function FieldContactRetentionScreen({ params }: { params: RetentionParam
   const { data: settings, error: settingsError } = useAgencySettings();
   // What was just done, said on the tab it led to.
   const [done, setDone] = useState<string>();
+  // A refused confirmation or withdrawal, kept here so that it is still said when its tab was left before the answer came.
+  const [problem, setProblem] = useState<DisposalProblem>();
   useEffect(() => {
     document.title = 'Retention of field contacts — Authority Records';
   }, []);
@@ -83,12 +85,16 @@ export function FieldContactRetentionScreen({ params }: { params: RetentionParam
           {done}
         </StatusMessage>
       )}
+      {problem && (
+        <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
+      )}
       <Tabs
         label="Retention"
         tabs={tabs}
         selectedKey={params.tab}
         onSelect={(tab) => {
           setDone(undefined);
+          setProblem(undefined);
           go({ tab: tab as RetentionTab, page: 1 });
         }}
       >
@@ -120,6 +126,7 @@ export function FieldContactRetentionScreen({ params }: { params: RetentionParam
             size={params.size}
             settings={settings}
             onDone={setDone}
+            onProblem={setProblem}
             {...paging}
           />
         )}
@@ -247,7 +254,11 @@ function Expired({
             columns={columns}
             rows={rows}
             isLoading={isFetching}
-            empty="No field contact is past its period."
+            empty={
+              data?.restrictedCount
+                ? 'No other field contact is past its period.'
+                : 'No field contact is past its period.'
+            }
             page={data?.contacts}
             paging={paging}
           />
@@ -399,7 +410,7 @@ function ProposeDialog({
         <TextField
           label="Retention schedule item"
           isRequired
-          description="Its code in your agency’s schedule, such as PS4125-05b."
+          description="Its code or number, as your agency’s retention schedule gives it."
           autoComplete="off"
           spellCheck={false}
           maxLength={scheduleItemMax}

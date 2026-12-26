@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Search, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
+import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -16,11 +17,12 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { TextField } from '../../components/fields';
+import { serverFieldKey } from '../../components/form';
 import { typedSearchState } from '../../components/typedSearch';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { placeServerErrors, without, type Errors } from '../evidence/formErrors';
-import { fieldContactOptionsQuery } from './api';
+import { fieldContactKeys, fieldContactOptionsQuery } from './api';
 import { contactColumns, pickColumns } from './contactColumns';
 import { ContactPages } from './ContactPages';
 import {
@@ -53,7 +55,9 @@ export function FieldContactSearchScreen({ params }: { params: ContactSearchPara
   const user = useCurrentUser();
   const { data: settings } = useAgencySettings();
   const { data: options, error: optionsError } = useQuery(fieldContactOptionsQuery());
-  const { data: page, error, isFetching } = useQuery(contactSearchQuery(params));
+  const { data, error, isFetching, isPlaceholderData } = useQuery(contactSearchQuery(params));
+  // Another page's rows stand in only while this one is on its way: Back to a page no longer in memory sends nothing.
+  const page = isPlaceholderData && !isFetching ? undefined : data;
   const { criteria } = params;
   const searched = asksForSomething(criteria);
 
@@ -73,16 +77,32 @@ export function FieldContactSearchScreen({ params }: { params: ContactSearchPara
     applied.current = null;
   }, [criteriaJson]);
 
-  /** Sends it; what goes wrong is in the query, which the screen shows. */
+  /** Sends it, and says whether it was answered; what goes wrong is in the query, which the screen shows. */
   const search = async (next: ContactSearchParams) => {
     void navigate({
       search: { page: next.page === 1 ? undefined : next.page, size: next.size === 50 ? undefined : next.size },
       state: typedSearchState(typedContactSearch, next.criteria),
     });
-    await runContactSearch(queryClient, next).catch(() => undefined);
+    return runContactSearch(queryClient, next).then(
+      () => true,
+      () => false,
+    );
   };
 
-  const placed = placeServerErrors(error, (key) => serverFields[key]);
+  const asksPurpose = options?.searchPurposeRequired ?? false;
+  const placed = placeServerErrors(error, (key) => {
+    const field = serverFields[key];
+    // Not on the form, so said beside it.
+    return field === 'purpose' && !asksPurpose ? undefined : field;
+  });
+  // The agency asks for a purpose since the options were read: they are read again, and the form then asks.
+  const purposeMissing =
+    !asksPurpose &&
+    error instanceof ApiProblem &&
+    Object.keys(error.problem.errors ?? {}).some((key) => serverFields[serverFieldKey(key)] === 'purpose');
+  useEffect(() => {
+    if (purposeMissing) void queryClient.invalidateQueries({ queryKey: fieldContactKeys.options });
+  }, [purposeMissing, queryClient]);
   const when = (at: string) =>
     settings ? formatInstant(utcInstant(at), settings.timeZoneId, settings.timeDisplayFormat) : '…';
 
@@ -102,14 +122,15 @@ export function FieldContactSearchScreen({ params }: { params: ContactSearchPara
         criteria={criteria}
         mayName={hasPermission(user, Permissions.nameRead)}
         mayPlace={hasPermission(user, Permissions.locationRead)}
-        asksPurpose={options?.searchPurposeRequired ?? false}
+        asksPurpose={asksPurpose}
         // Whether a purpose is asked for is not guessed: the search waits for it.
         isReady={options !== undefined}
         refused={placed?.errors}
+        refusal={error}
         onSearch={async (next) => {
           // As the address's state is read back: its fields in their own order, not in the order they were typed.
           applied.current = JSON.stringify(readContactTyped(next));
-          await search({ criteria: next, page: 1, size: params.size });
+          return search({ criteria: next, page: 1, size: params.size });
         }}
         onClear={() => {
           applied.current = '{}';
@@ -169,6 +190,7 @@ function SearchForm({
   asksPurpose,
   isReady,
   refused,
+  refusal,
   onSearch,
   onClear,
 }: {
@@ -179,7 +201,10 @@ function SearchForm({
   isReady: boolean;
   /** What the server said of the search on screen, by field. */
   refused: Errors | undefined;
-  onSearch: (criteria: ContactCriteria) => Promise<void>;
+  /** The refusal itself: a new one each time a search is refused. */
+  refusal: unknown;
+  /** Sends the search; false when it was refused or not answered. */
+  onSearch: (criteria: ContactCriteria) => Promise<boolean>;
   onClear: () => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -232,10 +257,17 @@ function SearchForm({
     setFound(errors);
     if (Object.keys(errors).length === 0) {
       setChanged(new Set());
-      await onSearch(next);
-    }
-    focusFirstInvalid();
+      sent.current = true;
+      if (await onSearch(next)) sent.current = false;
+    } else focusFirstInvalid();
   };
+  // Its own search refused: the refusal is on the fields a render after the answer came. One found again with Back moves nothing.
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!refusal || !sent.current) return;
+    sent.current = false;
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusal]);
   const clear = () => {
     setValues({});
     setFound({});

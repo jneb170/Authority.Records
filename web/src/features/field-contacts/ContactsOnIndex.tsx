@@ -2,7 +2,7 @@
 // first, one line each, a few at a time, so they take little of the page. A line names the one person it is about: on a person's page
 // that person's part in it and nobody else's, since a list of who was with whom is what D9 refuses. Nothing is shown, and
 // nothing asked, to whoever may not read both contacts and that kind of record.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -50,6 +50,12 @@ function ContactsOnIndex({ type, id }: { type: IndexRecordType; id: string }) {
   const { data, error } = useQuery({ ...contactsOnIndexQuery(type, id, page, contactsShown), enabled: canSee });
   const { data: options } = useQuery({ ...fieldContactOptionsQuery(), enabled: canSee });
   const { data: settings } = useAgencySettings();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const turn = (to: number) => {
+    setPage(to);
+    // On the first and the last page the button pressed is switched off, and would drop the focus to the page.
+    if (to <= 1 || to * contactsShown >= (data?.contacts.totalCount ?? 0)) heading.current?.focus();
+  };
   if (!canSee) return null;
 
   const contacts = data?.contacts;
@@ -58,7 +64,7 @@ function ContactsOnIndex({ type, id }: { type: IndexRecordType; id: string }) {
     settings ? formatInstant(utcInstant(at), settings.timeZoneId, settings.timeDisplayFormat) : '…';
   return (
     <section className={styles.onIndex} aria-labelledby="index-field-contacts">
-      <h2 id="index-field-contacts" tabIndex={-1} className={styles.onIndexTitle}>
+      <h2 ref={heading} id="index-field-contacts" tabIndex={-1} className={styles.onIndexTitle}>
         Field contacts{total > 0 && ` (${total.toLocaleString()})`}
       </h2>
       {error ? (
@@ -109,14 +115,14 @@ function ContactsOnIndex({ type, id }: { type: IndexRecordType; id: string }) {
               <Button
                 aria-label="Newer field contacts"
                 isDisabled={contacts.pageNumber <= 1}
-                onPress={() => setPage(contacts.pageNumber - 1)}
+                onPress={() => turn(contacts.pageNumber - 1)}
               >
                 <ChevronLeft aria-hidden="true" />
               </Button>
               <Button
                 aria-label="Older field contacts"
                 isDisabled={contacts.pageNumber * contacts.pageSize >= total}
-                onPress={() => setPage(contacts.pageNumber + 1)}
+                onPress={() => turn(contacts.pageNumber + 1)}
               >
                 <ChevronRight aria-hidden="true" />
               </Button>
