@@ -99,7 +99,7 @@ public sealed class SeparationOfDutiesRequestTests
         var f = Fakes([RoleNames.Officer], SeparationModes.Enforce);
 
         await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() =>
-            new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant).Handle(
+            new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant).Handle(
                 new CreateUserAccountCommand("New", "Clerk", "new.clerk@agency.example", North, [RoleNames.Records], []), default));
 
         Assert.Null(f.Users.Created);
@@ -115,7 +115,7 @@ public sealed class SeparationOfDutiesRequestTests
         Task<CreatedUserAccount> waiting;
         using (await LastAdministratorRule.SerializeAsync(default))
         {
-            waiting = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant).Handle(
+            waiting = new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant).Handle(
                 new CreateUserAccountCommand("New", "Officer", "new.officer@agency.example", North, [RoleNames.Officer], []), default);
             Assert.False(waiting.IsCompleted);
             Assert.Null(f.Users.Created);

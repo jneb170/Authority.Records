@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
+import { expectSecretKeptNowhere, watchConsole } from '../../test/secretKeptNowhere';
 import type { ManagedUser, UserOptions } from './api';
 
 const ME = '0b5e4c1a-0000-4000-8000-000000000001';
@@ -123,36 +124,10 @@ function show() {
 const refusal = (status: number, code: string, detail: string) =>
   new ApiProblem(status, { title: status === 403 ? 'Forbidden' : 'Refused', status, code, detail });
 
-/**
- * The temporary password is in no query or mutation cache, browser storage, URL (the address or a navigation the screen
- * asked for) or console line: the screen's state is the one place that holds it.
- */
+/** The temporary password is kept nowhere but in the screen's state, nor in a navigation the screen asked for. */
 function expectPasswordKeptNowhere(client: QueryClient, consoleCalls: unknown[][]) {
-  const cached = JSON.stringify(
-    client
-      .getQueryCache()
-      .getAll()
-      .map((q) => [q.queryKey, q.state.data]),
-  );
-  expect(cached).not.toContain(PASSWORD);
-  expect(client.getMutationCache().getAll()).toEqual([]);
-  expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(PASSWORD);
-  expect(window.location.href).not.toContain(PASSWORD);
+  expectSecretKeptNowhere(PASSWORD, client, consoleCalls);
   expect(JSON.stringify(mock.navigate.mock.calls)).not.toContain(PASSWORD);
-  expect(JSON.stringify(consoleCalls)).not.toContain(PASSWORD);
-}
-
-/** Every console call from now on, passed through as usual, for `expectPasswordKeptNowhere`. */
-function watchConsole(): unknown[][] {
-  const calls: unknown[][] = [];
-  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-    const original = console[method].bind(console);
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      calls.push(args);
-      original(...args);
-    });
-  }
-  return calls;
 }
 
 const row = async (name: string) =>

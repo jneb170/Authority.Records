@@ -344,6 +344,37 @@ describe('a tab that learns late (D17)', () => {
     expect(activeAgency.page.load).not.toHaveBeenCalled();
   });
 
+  it('waits, asking nothing, while the page shows something once, and starts afresh where the user goes next', () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return <p>Harbor-Lantern-Quiet-42</p>;
+    }
+    const page = render(<Once />);
+    anotherTabSwitched();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+    expect(client.clear).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    page.unmount();
+    expect(client.clear).toHaveBeenCalledTimes(1);
+    expect(activeAgency.page.load).toHaveBeenCalledExactlyOnceWith(window.location.href);
+  });
+
+  it('does not start afresh after something shown once when the session is back, or never moved', () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    render(<Once />).unmount();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+
+    const page = render(<Once />);
+    anotherTabSwitched();
+    act(() => activeAgency.followAgencyRestored(client));
+    page.unmount();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
   it('restarts once, whatever else arrives while the page loads afresh', () => {
     mount();
     anotherTabSwitched();

@@ -40,9 +40,15 @@ public sealed class UserRoleAssignment(
     /// The caller as stored, or null when the store has no account for them, and the agencies user administration reaches
     /// for them: those of their agencies where their roles grant <c>admin.users</c> (Q1, <see cref="UserRoleAssignmentRule.Reach"/>).
     /// </summary>
-    public async Task<(UserRoleAccount? Caller, IReadOnlySet<Guid> Reach)> CallerAsync(CancellationToken cancellationToken)
+    public Task<(UserRoleAccount? Caller, IReadOnlySet<Guid> Reach)> CallerAsync(CancellationToken cancellationToken) =>
+        CallerJoiningAsync(joining: null, cancellationToken);
+
+    /// <summary>As <see cref="CallerAsync"/>, the caller taken as a member of <paramref name="joining"/> too, where one is given.</summary>
+    private async Task<(UserRoleAccount? Caller, IReadOnlySet<Guid> Reach)> CallerJoiningAsync(Guid? joining, CancellationToken cancellationToken)
     {
         var caller = await store.FindAsync(tenant.GetUserId(), cancellationToken);
+        if (joining is { } agency && caller is not null && !caller.Agencies.Contains(agency))
+            caller = caller with { Agencies = [.. caller.Agencies, agency] };
         return (caller, UserRoleAssignmentRule.Reach(roles, organization, caller));
     }
 
@@ -57,8 +63,24 @@ public sealed class UserRoleAssignment(
     /// conflict of duties added (<see cref="SeparationOfDutiesRefusedException"/>, 403). Writes nothing. The last-administrator
     /// rule is the caller's (<see cref="LastAdministratorRule"/>).
     /// </summary>
-    public async Task<UserRoleChange> CheckAsync(
+    public Task<UserRoleChange> CheckAsync(
         UserRoleAccount user, IReadOnlyCollection<string> desired, IReadOnlyCollection<Guid> agenciesAfter,
+        CancellationToken cancellationToken) =>
+        CheckJoiningAsync(user, desired, agenciesAfter, joining: null, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller will be able to give <paramref name="desired"/> to the first administrator of <paramref name="agencyId"/>,
+    /// an agency about to be made with the caller as a member (roadmap 1.5 PR 9): the check of <see cref="CheckAsync"/>, the
+    /// caller taken as that member already, so a refusal is known before the agency exists. It lets nothing be given: the
+    /// roles are checked again, against the caller's membership as stored, when the account is opened.
+    /// </summary>
+    public Task CheckForNewAgencyAsync(Guid agencyId, IReadOnlyCollection<string> desired, CancellationToken cancellationToken) =>
+        CheckJoiningAsync(
+            new UserRoleAccount(Guid.Empty, tenant.GetJurisdictionId(), agencyId, IsActive: true, [], [agencyId]),
+            desired, [agencyId], joining: agencyId, cancellationToken);
+
+    private async Task<UserRoleChange> CheckJoiningAsync(
+        UserRoleAccount user, IReadOnlyCollection<string> desired, IReadOnlyCollection<Guid> agenciesAfter, Guid? joining,
         CancellationToken cancellationToken)
     {
         var add = desired.Except(user.Roles, StringComparer.Ordinal).ToList();
@@ -75,7 +97,7 @@ public sealed class UserRoleAssignment(
         if (UserRoleAssignmentRule.UnknownRoles(add) is { Count: > 0 } unknown)
             Refuse(UserRoleAssignmentRule.UnknownRoleCode, $"These are not roles a user can be given: {string.Join(", ", unknown)}.");
 
-        var (caller, reach) = await CallerAsync(cancellationToken);
+        var (caller, reach) = await CallerJoiningAsync(joining, cancellationToken);
         var agencies = agenciesAfter.Where(a => a != Guid.Empty).Distinct().ToList();
         var grants = add.SelectMany(role => agencies.Select(agency => (role, agency))).ToList();
         if (UserRoleAssignmentRule.Refusal(roles, organization, caller, reach, grants, RoleDays.ForGood(organization)) is { } refusal)

@@ -151,8 +151,8 @@ No unbuilt dependency at `b3c335b`:
   "name still referred to" check. **1.13 PR 5 (5b) and classic B8** built the same profile sections on the React name
   screen: B8 came first and 5b extended its sections (both built).
 - **1.12 PR 6a** (built) stamps areas on field contacts (1.12 D19), since 1.17 PR 4a, which writes them, was built first.
-- **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
-  after the other, roles and units before the first administrator.
+- **1.3R PR 9** extends agency setup (`SetUpAgencyCommand` and the React wizard) after 1.5 PR 9, which is built: its
+  roles and units steps go before the first administrator's.
 - **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
   `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). Recommended order: classic
   B0a (built: #652, #660);
@@ -361,7 +361,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
 | [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
-| [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
+| [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
 ### 1.3R Role editor and unit setup
 

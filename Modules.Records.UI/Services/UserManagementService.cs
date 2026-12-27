@@ -368,6 +368,18 @@ public sealed class UserManagementService(
         };
     }
 
+    public async Task<IdentityResult> GetNewAccountRefusalAsync(string firstName, string lastName, string email)
+    {
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = new ApplicationUser { UserName = email, Email = email, FirstName = firstName, LastName = lastName };
+
+        // The validators Identity's own create runs before it saves; none of them saves anything.
+        var refusals = new List<IdentityError>();
+        foreach (var validator in accounts.Users.UserValidators)
+            refusals.AddRange((await validator.ValidateAsync(accounts.Users, user)).Errors);
+        return refusals.Count == 0 ? IdentityResult.Success : IdentityResult.Failed([.. refusals]);
+    }
+
     public async Task<UserCreation> CreateAsync(
         string firstName, string lastName, string email,
         Guid jurisdictionId, Guid primaryAgencyId,

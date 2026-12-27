@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -42,15 +43,24 @@ public sealed record AgencySetupRegionValue(string Key, string Title, string Val
 /// </param>
 /// <param name="Applies">What setup writes, in plain words.</param>
 /// <param name="StillToAdd">What has no sensible default, which the new agency adds itself.</param>
+/// <param name="AdministratorStillToAdd">
+/// The line of <paramref name="StillToAdd"/> about the first administrator, which no longer holds once setup made their account
+/// (roadmap 1.5 PR 9).
+/// </param>
+/// <param name="AdministratorRoles">The roles the first administrator can be given; <see cref="Abstractions.RoleNames.Admin"/>, the first, always is.</param>
 public sealed record AgencySetupDefaults(
     IReadOnlyList<AgencySetupField> Fields,
     IReadOnlyList<AgencySetupRegionValue> FromRegion,
     IReadOnlyList<string> Applies,
-    IReadOnlyList<string> StillToAdd);
+    IReadOnlyList<string> StillToAdd,
+    string AdministratorStillToAdd,
+    IReadOnlyList<UserRoleOptionDto> AdministratorRoles);
 
 public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IAgencyDirectory agencies)
     : IRequestHandler<GetAgencySetupDefaultsQuery, AgencySetupDefaults>
 {
+    private const string FirstAdministrator = "The agency's first administrator: add them on the Users page.";
+
     /// <summary>The zones of the states and territories, offered first; any IANA zone is accepted.</summary>
     internal static readonly IReadOnlyList<string> UsTimeZones =
     [
@@ -106,7 +116,7 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
                 "The default roles and their permissions. Change them on the Roles page.",
             ],
             [
-                "The agency's first administrator: add them on the Users page.",
+                FirstAdministrator,
                 .. published.Contains(PicklistTypes.Court) ? (string[])[] : ["Courts (the Court picklist), needed before a citation can be issued."],
                 "The licence-state choices (State) and name suffixes (Suffix) picklists.",
                 "The official code tables (NCIC and NIBRS), loaded from the Picklists page.",
@@ -114,7 +124,9 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
                 "The agency's ORI and report heading, on the settings page.",
                 "Its units, shifts and assignments, if it organises access by unit (the OrganizationScope setting; agency-wide by default).",
                 "Another agency's settings, if it starts from those: import that agency's file on the settings page. The preview points out a value that is another state's default, and one the region has locked.",
-            ]);
+            ],
+            FirstAdministrator,
+            RoleNames.Agency.OrderBy(role => role != RoleNames.Admin).Select(role => new UserRoleOptionDto(role, RoleNames.DisplayName(role))).ToList());
     }
 
     /// <summary>The request field name, camel-cased as the API writes it.</summary>

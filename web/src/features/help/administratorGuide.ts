@@ -7,7 +7,7 @@ export const administratorGuide: Guide = {
   id: 'administrator',
   title: 'Administrator guide',
   intro:
-    'How to set up and look after your agency in the records system. Most screens are under Administration in the menu, and each shows only to somebody whose role allows it. A change to roles, settings or accounts is recorded in the audit log. When you change accounts, roles, agencies or sign-in settings, you are asked for your password again after a few minutes, or each time where your agency has chosen that.',
+    'How to set up and look after your agency in the records system. Most screens are under Administration in the menu, and each shows only to somebody whose role allows it. A change to roles, settings or accounts is recorded in the audit log. When you change accounts, roles, agencies or sign-in settings, you are asked for your password again if a few minutes have passed since you last gave it, or every time if an agency you belong to is set up that way.',
   tasks: [
     {
       id: 'add-a-user',

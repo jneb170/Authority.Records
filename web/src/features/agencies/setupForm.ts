@@ -2,7 +2,14 @@
 // The server is the authority (SetUpAgencyValidator and the settings catalog's checks for the chosen state); each
 // rule here names what it mirrors.
 import { z } from 'zod';
+import { limits, looksLikeEmail } from '../users/userForm';
 import type { SetUpAgencyRequest, SetupDefaults, SetupField, SetupRegionValue } from './api';
+
+/** The form's id, which its fields' ids start with. */
+export const formId = 'agency-setup';
+
+/** RoleNames.Admin: the role the first administrator always has (FirstAdministratorValidator). */
+export const adminRole = 'Admin';
 
 /** Mirrors IncidentNumFormatter.Problem (Modules.Records.Domain), so a format is refused before the last step. */
 export function numberFormatProblem(template: string): string | undefined {
@@ -22,7 +29,7 @@ const numberFormat = z.string().superRefine((value, ctx) => {
   if (problem) ctx.addIssue({ code: 'custom', message: problem });
 });
 
-export const setupSchema = z.object({
+const agencySchema = z.object({
   // SetUpAgencyValidator: required, SetUpAgencyCommand.MaxNameLength.
   name: z.string().trim().min(1, 'Give the agency a name.').max(200, 'The name can be at most 200 characters.'),
   // SetUpAgencyValidator: required, MaxCodeLength, letters, digits and hyphens (stored upper-case, unique).
@@ -41,7 +48,38 @@ export const setupSchema = z.object({
   citationFormat: numberFormat,
 });
 
+/** The first administrator (roadmap 1.5 PR 9), checked only when their account is asked for: UserAccountInputRules.AddPersonRules. */
+const administratorSchema = z
+  .object({
+    addAdministrator: z.boolean(),
+    firstName: z.string().trim(),
+    lastName: z.string().trim(),
+    email: z.string().trim(),
+    /** The roles besides Admin. */
+    roles: z.array(z.string()),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.addAdministrator) return;
+    const refuse = (field: 'firstName' | 'lastName' | 'email', message: string) =>
+      ctx.addIssue({ code: 'custom', path: [field], message });
+    if (!value.firstName) refuse('firstName', 'Enter the first name.');
+    else if (value.firstName.length > limits.name)
+      refuse('firstName', `The first name can be at most ${limits.name} characters.`);
+    if (!value.lastName) refuse('lastName', 'Enter the last name.');
+    else if (value.lastName.length > limits.name)
+      refuse('lastName', `The last name can be at most ${limits.name} characters.`);
+    if (!value.email) refuse('email', 'Enter the e-mail address.');
+    else if (value.email.length > limits.email)
+      refuse('email', `The e-mail address can be at most ${limits.email} characters.`);
+    else if (!looksLikeEmail(value.email)) refuse('email', 'Enter a valid e-mail address.');
+  });
+
+// An intersection, so what is wrong with the agency never hides what is wrong with its administrator, or the other way round.
+export const setupSchema = agencySchema.and(administratorSchema);
+
 export type SetupValues = z.infer<typeof setupSchema>;
+/** The fields every agency is set up with, each a text or a choice. */
+export type AgencyFieldName = keyof z.infer<typeof agencySchema>;
 export type SetupFieldName = keyof SetupValues;
 
 /** The settings the wizard asks for, as GET /agencies/setup-defaults names them (AgencySetupField.field). */
@@ -59,6 +97,11 @@ export const numberFields = ['incidentFormat', 'arrestFormat', 'citationFormat']
 export const steps = [
   { id: 'agency', title: 'Agency', fields: ['name', 'code', 'state'] },
   { id: 'time', title: 'Time and numbering', fields: ['timeZoneId', 'timeDisplayFormat', ...numberFields] },
+  {
+    id: 'administrator',
+    title: 'First administrator',
+    fields: ['addAdministrator', 'firstName', 'lastName', 'email', 'roles'],
+  },
   { id: 'review', title: 'Review and set up', fields: [] },
 ] as const satisfies readonly { id: string; title: string; fields: readonly SetupFieldName[] }[];
 
@@ -83,6 +126,11 @@ export function setupLabels(defaults: SetupDefaults): Record<SetupFieldName, str
     incidentFormat: 'Incident number format',
     arrestFormat: 'Arrest number format',
     citationFormat: 'Citation number format',
+    addAdministrator: 'Create their account now',
+    firstName: 'First name',
+    lastName: 'Last name',
+    email: 'E-mail address',
+    roles: 'Roles',
   };
   for (const name of settingFields) {
     const title = fieldOf(defaults, name)?.title;
@@ -103,6 +151,11 @@ export function initialValues(defaults: SetupDefaults): SetupValues {
     incidentFormat: value('incidentFormat'),
     arrestFormat: value('arrestFormat'),
     citationFormat: value('citationFormat'),
+    addAdministrator: true,
+    firstName: '',
+    lastName: '',
+    email: '',
+    roles: [],
   };
 }
 
@@ -111,6 +164,25 @@ export function regionValueNote(value: SetupRegionValue): string {
   if (value.regionOnly) return 'one value for the whole region';
   if (value.lock === 'Fixed') return 'locked: the agency can’t choose its own';
   return value.lock === 'Limit' ? 'a limit: the agency may be stricter, never looser' : 'the agency may choose its own';
+}
+
+/**
+ * What the agency still adds itself: not its first administrator, when setup makes (or made) their account. When it could not,
+ * the server has said what to do about them, which may not be to add them (an account can be left that has no role).
+ */
+export function stillToAdd(defaults: SetupDefaults, administrator: 'none' | 'made' | 'notCreated'): string[] {
+  if (administrator === 'none') return defaults.stillToAdd;
+  return defaults.stillToAdd.flatMap((line) => {
+    if (line !== defaults.administratorStillToAdd) return [line];
+    return administrator === 'made' ? [] : ['The agency’s first administrator: see the message above.'];
+  });
+}
+
+/** The roles the first administrator gets, by the names people read, Admin first. */
+export function administratorRoleNames(defaults: SetupDefaults, roles: readonly string[]): string {
+  return [adminRole, ...roles]
+    .map((role) => defaults.administratorRoles.find((r) => r.name === role)?.displayName ?? role)
+    .join(', ');
 }
 
 export function toSetUpRequest(values: SetupValues): SetUpAgencyRequest {
@@ -123,15 +195,32 @@ export function toSetUpRequest(values: SetupValues): SetUpAgencyRequest {
     incidentFormat: values.incidentFormat.trim(),
     arrestFormat: values.arrestFormat.trim(),
     citationFormat: values.citationFormat.trim(),
+    // Left out, not empty, when their account is not asked for: what was typed before the box was cleared is not sent.
+    ...(values.addAdministrator && {
+      administrator: {
+        firstName: values.firstName.trim(),
+        lastName: values.lastName.trim(),
+        email: values.email.trim(),
+        roles: [adminRole, ...values.roles],
+      },
+    }),
   } satisfies SetUpAgencyRequest;
 }
 
 /**
  * The form field a server validation error names. Setup refuses a value under the request's field (`Name`, `Code`)
- * or under the setting's key (`AgencyState`, `TimeZoneId`), so both are mapped.
+ * or under the setting's key (`AgencyState`, `TimeZoneId`), so both are mapped, and the first administrator under
+ * `Administrator.Email` and the like, of which `serverFieldKey` gives the last part.
  */
 export function serverFieldFor(defaults: SetupDefaults): (serverKey: string) => SetupFieldName | undefined {
-  const map: Record<string, SetupFieldName> = { name: 'name', code: 'code' };
+  const map: Record<string, SetupFieldName> = {
+    name: 'name',
+    code: 'code',
+    firstname: 'firstName',
+    lastname: 'lastName',
+    email: 'email',
+    roles: 'roles',
+  };
   for (const name of settingFields) {
     map[name.toLowerCase()] = name;
     const key = fieldOf(defaults, name)?.key;

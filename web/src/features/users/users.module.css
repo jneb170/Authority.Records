@@ -1,5 +1,5 @@
-/* The Users screen (UsersScreen.tsx, UserDialog.tsx). Tokens only (web/src/theme/tokens.css); the badges and the
-   temporary password reuse the status messages' pairs (text on a subtle tint, a coloured border). */
+/* The Users screen (UsersScreen.tsx, UserDialog.tsx). Tokens only (web/src/theme/tokens.css); the badges
+   reuse the status messages' pairs (text on a subtle tint, a coloured border). */
 .note {
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
@@ -113,45 +113,9 @@
   background: var(--color-warning-subtle);
 }
 
-/* The temporary password, shown once. */
+/* The temporary password (TemporaryPassword.tsx), above the list. */
 .password {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   margin-bottom: var(--space-4);
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--color-warning);
-  border-radius: var(--radius-lg);
-  background: var(--color-warning-subtle);
-  color: var(--color-text);
-}
-
-.password p {
-  margin: 0;
-}
-
-.passwordTitle {
-  margin: 0;
-  font-size: var(--font-size-400);
-  font-weight: 600;
-}
-
-.passwordRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.passwordValue {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-400);
-  user-select: all;
-  overflow-wrap: anywhere;
 }
 
 /* The user's dialog. */

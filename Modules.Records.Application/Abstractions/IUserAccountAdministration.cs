@@ -38,6 +38,13 @@ public interface IUserAccountAdministration
     Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId);
 
     /// <summary>
+    /// Why an account with this name and e-mail address could not be made, for what it says of itself: an address already taken, or
+    /// one that is no user name. Empty when nothing does. Makes nothing, and says nothing of the agencies or roles it would have;
+    /// <see cref="CreateAsync"/> checks it all again. For an act that must know before it does something else (roadmap 1.5 PR 9).
+    /// </summary>
+    Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email);
+
+    /// <summary>
     /// Creates the account, with no role, and a temporary password the application generates (roadmap 1.5, D14), returned once.
     /// </summary>
     Task<UserAccountCreation> CreateAsync(NewUserAccount account);

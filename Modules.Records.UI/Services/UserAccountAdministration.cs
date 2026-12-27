@@ -45,6 +45,9 @@ public sealed class UserAccountAdministration(
             .ToList();
     }
 
+    public async Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email) =>
+        Refusals(await users.GetNewAccountRefusalAsync(firstName, lastName, email));
+
     public async Task<UserAccountCreation> CreateAsync(NewUserAccount account)
     {
         // No role: the create request gives them through the role writer once the account exists (1.3 PR 7b).

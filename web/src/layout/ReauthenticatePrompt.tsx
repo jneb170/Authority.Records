@@ -75,7 +75,7 @@ function Question({ question, mayBeDemo, onCancel }: { question: number; mayBeDe
           ? 'This is an administrator’s change. Choose Continue to make it.'
           : withCode
             ? 'Enter your password and the code from your authenticator app, or a recovery code, to make this change.'
-            : 'Enter your password again to make this change. Administrator changes ask for it after a few minutes, or each time where your agency has chosen that.'
+            : 'Enter your password again to make this change. Administrator changes ask for it when a few minutes have passed since you last gave it, or every time if an agency you belong to is set up that way.'
       }
       refusedTitle="Not confirmed"
       failedAction="Could not confirm your password"
