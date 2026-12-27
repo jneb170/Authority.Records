@@ -82,7 +82,7 @@ builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorO
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
 builder.Services.AddScoped<DemoRecentRecords>();
-builder.Services.AddScoped<DemoHomeLists>();
+builder.Services.AddScoped<DemoNotices>();
 builder.Services.AddSingleton<DemoRoleChoice>();
 builder.Services.AddScoped<DemoEntry>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
@@ -109,8 +109,8 @@ builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicle
 // processes never move one file.
 builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
 
-// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records, notifications,
-// to-dos). Here, in the one deployed host.
+// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records and
+// notifications). Here, in the one deployed host.
 builder.Services.Configure<Shared.Infrastructure.OwnLists.OwnListCleanerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.OwnLists.OwnListCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.OwnLists.OwnListCleaner>();
@@ -378,6 +378,10 @@ else
         app.Configuration,
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(PostgresDatabaseStartup)));
 }
+
+// Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's. Here, before
+// anything can create a record, and at every start: an older image, run again after a rollback, writes records without it. A failure stops the start.
+await RecordNumberList.RunAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(RecordNumberList)));
 
 // Roadmap 1.4 PR 5: the audit key ring, and the epoch of the audit chain heads (a new one when the records database holds
 // nothing, as after the demo's reset), before anything below writes an audit row.

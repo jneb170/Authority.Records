@@ -647,7 +647,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
     public async Task What_was_typed_on_a_disposal_with_a_sealed_reports_item_is_read_by_a_custodian_of_records_alone()
     {
         var r = await WithoutTextArrestAsync();
-        var other = (await ArrestAsync()).IncidentId;
+        var other = (await ArrestAsync("AR-26-CO2")).IncidentId;
         async Task<Guid> ItemAsync(Guid incident, string tag) => await PlantAsync("EvidenceItems", ("PropertyItemId", Guid.NewGuid()),
             ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", incident), ("Status", EvidenceStatus.InStorage), ("TagNumber", tag));
         var (item, beside) = (await ItemAsync(r.IncidentId, "E-26-1"), await ItemAsync(other, "E-26-2"));

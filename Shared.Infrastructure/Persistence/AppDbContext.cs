@@ -235,6 +235,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
+    public DbSet<RecordNumberInUse> RecordNumbersInUse => Set<RecordNumberInUse>();
+    // Read only to the application: the save hook below (RecordNumberList) is what writes it.
+    IQueryable<RecordNumberInUse> IApplicationDbContext.RecordNumbersInUse => RecordNumbersInUse;
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
     public DbSet<OfficerOfRecord> OfficersOfRecord => Set<OfficerOfRecord>();
@@ -246,7 +249,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
     public DbSet<RecentRecord> RecentRecords => Set<RecentRecord>();
     public DbSet<WorkNotice> WorkNotices => Set<WorkNotice>();
-    public DbSet<OwnToDo> OwnToDos => Set<OwnToDo>();
 
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
@@ -861,6 +863,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's.
+        await RecordNumberList.ApplyAsync(this, cancellationToken);
         // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
         // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
         await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
@@ -988,6 +992,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (RecordNumberList.RefusalOf(this, ex) is { } taken)
+        {
+            // Not a race to retry: another record has the number, and somebody has to choose another.
+            throw taken;
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsCustodySequenceRace(ex))
         {
@@ -1715,6 +1724,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<AgencySequenceCounter>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
 
+        // The list of numbers in use (roadmap 3.10): not an AggregateRoot, so its two filters by hand, named as theirs are.
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Agency, n => !IsAgencyScoped || n.AgencyId == CurrentAgencyId);
+
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
@@ -1866,14 +1881,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<RecentRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
-        // What the home page tells each user, and their own to-dos (roadmap 4.4): the same.
+        // What the home page tells each user (roadmap 4.4): the same.
         modelBuilder.Entity<WorkNotice>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<WorkNotice>()
-            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
-        modelBuilder.Entity<OwnToDo>()
-            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<OwnToDo>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.

@@ -38,12 +38,12 @@ export const pictures = {
   homeOfficer: {
     src: homeOfficer,
     ...desk,
-    alt: 'A patrol officer’s Home: buttons for a new incident report, arrest, citation or field contact, then their notifications and to-dos, the calls that need a report and the agency’s numbers.',
+    alt: 'A patrol officer’s Home: buttons for a new incident report, arrest, citation or field contact, then their notifications, the calls that need a report and the agency’s numbers.',
   },
   homeClerk: {
     src: homeClerk,
     ...desk,
-    alt: 'A records clerk’s Home: their notifications and to-dos, then what waits, from incoming data and crime reports to duplicate names and records requests, then the agency’s numbers.',
+    alt: 'A records clerk’s Home: their notifications, then what waits, from incoming data and crime reports to duplicate names and records requests, then the agency’s numbers.',
   },
   matches: {
     src: matches,

@@ -347,18 +347,6 @@ internal sealed partial class CourtOrderRemoval
     }
 
     /// <summary>
-    /// What the agency's users wrote on their own to-do lists (roadmap 4.4). Any line can name the record or the person, and nobody but its
-    /// writer may read it, so all there are count as found and not cleared, once for the order.
-    /// </summary>
-    private async Task CountToDosAsync(CancellationToken cancellationToken)
-    {
-        var there = await db.OwnToDos.IgnoreQueryFilters().CountAsync(
-            t => t.JurisdictionId == order.JurisdictionId && t.AgencyId == order.AgencyId, cancellationToken);
-        if (there > 0 && _lines.FirstOrDefault() is { } line)
-            NotCleared("OwnToDos", line.Id, there);
-    }
-
-    /// <summary>
     /// Reads every text again before the commit: one that was typed or changed since the plan was read by nobody, and is not what this
     /// order leaves behind.
     /// </summary>

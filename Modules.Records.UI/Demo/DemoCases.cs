@@ -838,7 +838,7 @@ internal static class DemoCases
             entryCase.Property(nameof(Case.ClosedAtUtc)).CurrentValue = statusAt;
 
         await db.SaveChangesAsync();
-        await DemoHomeLists.BackdateCaseAsync(db, caseId, assignedAt ?? opened, statusAt);
+        await DemoNotices.BackdateCaseAsync(db, caseId, assignedAt ?? opened, statusAt);
         return true;
     }
 }

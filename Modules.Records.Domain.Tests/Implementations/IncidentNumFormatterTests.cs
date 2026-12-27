@@ -108,32 +108,8 @@ public sealed class IncidentNumFormatterTests
     #region Preview Tests
 
     [Fact]
-    public void Preview_ReturnsNonEmptyString()
-    {
-        var result = IncidentNumFormatter.Preview("yyyy-xxxxxx");
-
-        Assert.False(string.IsNullOrEmpty(result));
-    }
-
-    [Fact]
-    public void Preview_UsesTodaysYear()
-    {
-        var today = DateTime.UtcNow;
-        var expectedYear = today.Year.ToString("D4");
-
-        var result = IncidentNumFormatter.Preview("yyyy-xxxxxx");
-
-        Assert.StartsWith(expectedYear, result);
-    }
-
-    [Fact]
-    public void Preview_UsesSequenceOne()
-    {
-        // Preview uses sequence 1, so six Xs becomes 000001
-        var result = IncidentNumFormatter.Preview("xxxxxx");
-
-        Assert.Equal("000001", result);
-    }
+    public void Preview_is_the_first_number_on_the_date_given() =>
+        Assert.Equal("26-1231-0001", IncidentNumFormatter.Preview("yy-mmdd-xxxx", new DateTime(2026, 12, 31, 21, 0, 0)));
 
     #endregion
 }

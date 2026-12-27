@@ -320,6 +320,12 @@ public interface IApplicationDbContext
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
+    /// <summary>
+    /// The numbers in use by incidents, arrests and citations (roadmap 3.10). Written only by the persistence layer, in the save that numbers the
+    /// record; asked through <c>RecordNumbers</c>.
+    /// </summary>
+    IQueryable<RecordNumberInUse> RecordNumbersInUse => throw new NotSupportedException("This context has no list of numbers in use.");
+
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 
@@ -347,9 +353,6 @@ public interface IApplicationDbContext
     /// <c>WorkNoticeHandler</c> (and the demo's seed); their user clears them. The records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
     /// </summary>
     DbSet<WorkNotice> WorkNotices { get; }
-
-    /// <summary>Each user's own to-dos (roadmap 4.4). Nobody reads another user's rows, an administrator included.</summary>
-    DbSet<OwnToDo> OwnToDos { get; }
 
     /// <summary>
     /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through

@@ -107,6 +107,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
+    public IQueryable<RecordNumberInUse> RecordNumbersInUse => Set<RecordNumberInUse>();
     public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
     public DbSet<OfficerOfRecord> OfficersOfRecord { get; set; } = null!;
     public DbSet<ArrestContributor> ArrestContributors { get; set; } = null!;
@@ -114,7 +115,6 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;
     public DbSet<RecentRecord> RecentRecords { get; set; } = null!;
     public DbSet<WorkNotice> WorkNotices { get; set; } = null!;
-    public DbSet<OwnToDo> OwnToDos { get; set; } = null!;
     public DbSet<UserSetting> UserSettings { get; set; } = null!;
     public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
@@ -160,6 +160,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Ignore<CourtOrderLineRowDecision>();
+        modelBuilder.Entity<RecordNumberInUse>().HasKey(n => n.RecordId);
         ConfigureEntity<Incident>(modelBuilder);
         ConfigureEntity<Arrest>(modelBuilder);
         ConfigureEntity<ArrestNameSnapshot>(modelBuilder);

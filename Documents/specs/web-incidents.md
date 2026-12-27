@@ -390,9 +390,8 @@ everywhere else.
   (`IncidentNumberCorrectionRules`, in the validator and the domain): required, no blank (error 115), only A to Z,
   0 to 9 and hyphens (117), at most 12 characters, and not the number the report has now. No other incident of the
   agency may have it, deleted and restricted ones included, in any letter case and with blanks around a stored number
-  ignored, as NIBRS sends it (`incident.number.taken`, a read to decide, so the refusal names no report). The agency's
-  unique index on the number catches only the same number in the same case saved at the same moment: the handler's
-  check is the real one. The reason is required, at most 500 characters.
+  ignored, as NIBRS sends it (`incident.number.taken`, so the refusal names no report). The list of numbers in use
+  (`3.10-record-numbers.md`) refuses the same at the save, so two corrections at the same moment can't both have it. The reason is required, at most 500 characters.
 - **When.** On a Draft, Open or Closed report, approved ones included, with no amendment and no return for
   re-approval: a records act, not authorship (`IncidentReviewFreeze` treats `IncidentNumberCorrectedDomainEvent` as a
   status change, so the corrector does not become an author). Refused on a deleted, voided or archived report, while

@@ -92,6 +92,9 @@ internal static partial class DemoDataset
     /// <summary>Whether a place of that seed key is seeded (the plan's places must be).</summary>
     internal static bool HasPlace(string key) => Places.Any(p => p.Key == key);
 
+    /// <summary>Where the place of that seed key is.</summary>
+    internal static (double Lat, double Lng) PointOf(string key) => Places.Where(p => p.Key == key).Select(p => (p.Lat, p.Lng)).Single();
+
     /// <summary>The NIBRS location type (DE 9) of each place, for the kinds that do not fix one.</summary>
     private static readonly Dictionary<string, string> PlaceLocationTypes = new()
     {

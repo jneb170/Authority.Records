@@ -348,13 +348,23 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
 
     // ---- Helpers ------------------------------------------------------------------------------
 
+    /// <summary>A number of its own for each citation, the same at every save, past those the agency's sequence gives here.</summary>
+    private string NumberOf(Guid citationId)
+    {
+        if (!_numbered.Contains(citationId))
+            _numbered.Add(citationId);
+        return $"CT-2026-{101 + _numbered.IndexOf(citationId):000000}";
+    }
+
+    private readonly List<Guid> _numbered = [];
+
     private SaveCitationPageCommand CompleteSave(Guid citationId) => Versioned(new SaveCitationPageCommand(
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Open container of alcohol in a vehicle",
         IssueDate: IssuedAt,
         CourtId: _choices.CourtId,
-        CitationNum: "CT-2026-000006",
+        CitationNum: NumberOf(citationId),
         LocationId: _choices.LocationId,
         AtTimeOfName: new NameSnapshotInput(
             NameTypes.Person, "Doyle", "Kevin",

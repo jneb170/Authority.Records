@@ -285,7 +285,8 @@ key already stored stays until the next reset empties it.
 Every map page sends the key to the browser, so what protects it is its restrictions. In Google Cloud (Keys & Credentials),
 limit it to **Websites** `https://<the site's host>/*` and to the **Maps JavaScript API** and **Geocoding API** (address
 search and picking a point on the map use the second), with both APIs enabled and billing on; a daily quota caps what a
-misused key could cost. A key Google refuses shows a message on the map screens and does not fail the deploy's visitor
+misused key could cost. Analytics loads one map each time it is opened; the other screens wait for a button. A key Google
+refuses shows a message on the map screens (Analytics then shows its drawing) and does not fail the deploy's visitor
 check. Never put the key in the repository, a workflow or a ticket.
 
 ## Migrations
