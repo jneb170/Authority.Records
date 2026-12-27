@@ -165,7 +165,7 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   the snapshot's records would come back without the files the reset set aside, so the reset
   records `authority_app` as absent in `predeploy-postgres`: a rollback after a reset restores
   the accounts and drops the records database, which the older image seeds again as on a first
-  start. It does nothing when
+  start: run that one as `HEALTH_TRIES=120 bash deploy.sh rollback`, since filling the database takes as long as in a reset. It does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -236,9 +236,10 @@ app (and Caddy, by name, never the `db` container) on an empty records database,
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
-database it has just filled: it takes minutes, longer than the wait below, which is why it does not run before the app listens.
-It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the usual wait, it
-puts the data back and exits 1. If the app comes up but the visitor check then fails (for
+database it has just filled: it takes minutes on top of the seed's own, which is why it does not run before the app listens.
+It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the wait, it
+puts the data back and exits 1. That wait is longer than a deploy's: at least eight minutes (`HEALTH_TRIES`, set in `demo-reset.yml`), because the app
+fills the empty database before it answers, an estimated three minutes on this host in December 2026 and more with each addition to the seed. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside
 (`prereset-complete` next to `deploy.sh`, naming the image, the kind and the reset's token)
@@ -260,7 +261,8 @@ session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it hal
 is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
 `off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
 (`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
-way round. The deploy job uploads into `incoming/` and moves the files into place only
+way round. Each gives up after 10 minutes, and a reset that fails can hold the lock longer: start a deploy only once the reset has ended, and
+a reset only once the deploy's visitor check has. The deploy job uploads into `incoming/` and moves the files into place only
 once it holds that lock, so a running reset never has its script or `.env` changed under
 it. The reset workflow has its own concurrency group: sharing the deploy job's would let a
 queued reset cancel a queued deploy, because GitHub keeps one pending run per group.
