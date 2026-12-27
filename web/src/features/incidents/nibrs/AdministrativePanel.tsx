@@ -65,7 +65,8 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   const [form, setForm] = useState<Form>();
   const [problem, setProblem] = useState<unknown>();
   const [cargoProblem, setCargoProblem] = useState<unknown>();
-  const [cargoSending, setCargoSending] = useState(false);
+  // How many answers are on their way: another can be picked before the first is back.
+  const [cargoSending, setCargoSending] = useState(0);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
   const lineRef = useRef<HTMLParagraphElement>(null);
@@ -80,7 +81,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
     onDraft?.(form !== undefined && touched);
     return () => onDraft?.(false);
   }, [form, touched, onDraft]);
-  useHold(props.onHold, 'administrative', form !== undefined || cargoProblem !== undefined || cargoSending);
+  useHold(props.onHold, 'administrative', form !== undefined || cargoProblem !== undefined || cargoSending > 0);
 
   // DE 2A is asked only where the agency reports it, for the offenses it applies to, or to clear an answer left from an
   // offense since removed (the classic page's rule, from the view's flags).
@@ -169,11 +170,11 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
             selectedKey={cargoValue}
             onSelectionChange={(key) => {
               setCargoProblem(undefined);
-              setCargoSending(true);
+              setCargoSending((n) => n + 1);
               props
                 .setCargoTheft(key === 'Y' ? true : key === 'N' ? false : null)
                 .catch((e: unknown) => shown(e) && setCargoProblem(e))
-                .finally(() => setCargoSending(false));
+                .finally(() => setCargoSending((n) => n - 1));
             }}
           />
         </div>

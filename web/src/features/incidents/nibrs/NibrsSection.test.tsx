@@ -794,6 +794,30 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     expect(screen.queryByRole('button', { name: 'Close NIBRS' })).not.toBeInTheDocument();
   });
 
+  it('keeps the second of two answers in view when it is refused after the first was saved and editing ended', async () => {
+    let save: () => void = () => undefined;
+    let refuse: (e: unknown) => void = () => undefined;
+    calls.setCargoTheft
+      .mockReturnValueOnce(new Promise<void>((resolve) => (save = resolve)))
+      .mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const administrative = { ...emptyNibrs().administrative, usesCargoTheft: true };
+    view = emptyNibrs({ offenses: [assault()], administrative });
+    const { setEditing } = show({ editing: true });
+    for (const answer of ['Yes', 'No']) {
+      await userEvent.click(await screen.findByRole('button', { name: /Cargo theft/ }));
+      await userEvent.click(await screen.findByRole('option', { name: answer }));
+    }
+    act(() => (document.activeElement as HTMLElement).blur());
+    view = emptyNibrs({ offenses: [assault()], administrative: { ...administrative, cargoTheft: true } });
+    save();
+    expect(await screen.findByRole('button', { name: /Yes.*Cargo theft/ })).toBeInTheDocument();
+    await act(async () => Promise.resolve());
+    setEditing(false);
+    refuse(forbidden());
+    expect(await screen.findByText(/You may not change this report/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close NIBRS' })).not.toBeInTheDocument();
+  });
+
   it('stays open over a question that waits for its answer when editing ends', async () => {
     view = emptyNibrs({ offenses: [assault()] });
     const { setEditing } = show({ editing: true });
