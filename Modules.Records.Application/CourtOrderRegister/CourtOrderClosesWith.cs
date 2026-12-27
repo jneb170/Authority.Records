@@ -10,6 +10,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -53,7 +54,16 @@ public sealed record CourtOrderClosesWithDto(
 /// <param name="Case">The case on the report, which is not read without it; null when there is none the caller can open.</param>
 /// <param name="Evidence">Items of evidence taken in from the report, by their tag.</param>
 /// <param name="Warrants">Warrants entered from the report or its case. A warrant itself is not sealed.</param>
-/// <param name="NotShown">How many more arrests, citations, cases, items and warrants there are that the caller cannot open.</param>
+/// <param name="NotShown">How many more arrests, citations, cases, items, warrants, vehicles and pieces of property there are that the caller cannot open.</param>
+/// <param name="Vehicles">
+/// Vehicles whose latest status in this agency the report gave (owner, 24 December 2026): once it is sealed the status is closed with it, and everybody
+/// else reads the one before, so a car this report says was recovered reads as stolen again. The custodian can enter the status again, with no source, before
+/// or after; the seal does not wait for it.
+/// </param>
+/// <param name="StolenProperty">
+/// Property the report says was stolen or recovered: where the agency tells the others of the jurisdiction that it reports a piece stolen, that notice goes
+/// quiet once the report is sealed.
+/// </param>
 public sealed record CourtOrderClosingReportDto(
     Guid IncidentId,
     long? RecordNumber,
@@ -63,7 +73,16 @@ public sealed record CourtOrderClosingReportDto(
     CourtOrderClosingCaseDto? Case,
     IReadOnlyList<CourtOrderClosingEvidenceDto> Evidence,
     IReadOnlyList<CourtOrderClosingWarrantDto> Warrants,
-    int NotShown);
+    int NotShown,
+    IReadOnlyList<CourtOrderClosingVehicleDto> Vehicles,
+    IReadOnlyList<CourtOrderClosingPropertyDto> StolenProperty);
+
+/// <param name="Status">The status the report gave, in the agency's words.</param>
+/// <param name="EffectiveDate">The day it took effect.</param>
+public sealed record CourtOrderClosingVehicleDto(Guid VehicleId, long RecordNumber, string? Status, DateTime EffectiveDate);
+
+/// <param name="Role">Stolen or recovered, in the agency's words.</param>
+public sealed record CourtOrderClosingPropertyDto(Guid PropertyItemId, long RecordNumber, string? Role);
 
 /// <param name="RecordType"><c>Arrest</c> or <c>Citation</c>.</param>
 /// <param name="IsSubjects">Whether it is of the order's subject; null when that cannot be told (<see cref="CourtOrderClosingReportDto.OtherPeople"/> is not shown, or
@@ -122,6 +141,8 @@ public sealed class GetCourtOrderClosesWithHandler(
         var cases = await CasesAsync(incidentIds, cancellationToken);
         var evidence = await EvidenceAsync(incidentIds, cancellationToken);
         var warrants = await WarrantsAsync(incidentIds, cases.IncidentOf, cancellationToken);
+        var vehicles = await VehiclesAsync(incidentIds, cancellationToken);
+        var property = await StolenPropertyAsync(incidentIds, cancellationToken);
 
         bool? IsSubjects(Guid incidentId, Guid? nameId) =>
             !access.CanReadNames || person.Count == 0 || withheld.Contains(incidentId) ? null : nameId is { } id && person.Contains(id);
@@ -145,6 +166,8 @@ public sealed class GetCourtOrderClosesWithHandler(
             var arrestsAndCitations = linked[id].ToList();
             var itemsOnIt = evidence[id].ToList();
             var warrantsOnIt = warrants[id].ToList();
+            var vehiclesOnIt = vehicles[id].ToList();
+            var propertyOnIt = property[id].ToList();
             return new CourtOrderClosingReportDto(
                 id, line.RecordNumber,
                 seenPeople?.OrderBy(p => p.LastOrBusinessName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.FirstName, StringComparer.OrdinalIgnoreCase)
@@ -163,7 +186,11 @@ public sealed class GetCourtOrderClosesWithHandler(
                 arrestsAndCitations.Count(r => r.RecordNumber is null)
                     + (closing is null && cases.IncidentOf.Values.Contains(id) ? 1 : 0)
                     + itemsOnIt.Count(e => e.Seen is null)
-                    + warrantsOnIt.Count(w => w.Seen is null));
+                    + warrantsOnIt.Count(w => w.Seen is null)
+                    + vehiclesOnIt.Count(v => v.Seen is null)
+                    + propertyOnIt.Count(p => p.Seen is null),
+                vehiclesOnIt.Select(v => v.Seen).OfType<CourtOrderClosingVehicleDto>().OrderBy(v => v.RecordNumber).ToList(),
+                propertyOnIt.Select(p => p.Seen).OfType<CourtOrderClosingPropertyDto>().OrderBy(p => p.RecordNumber).ThenBy(p => p.Role, StringComparer.Ordinal).ToList());
         }).OrderBy(r => r.RecordNumber).ThenBy(r => r.IncidentId).ToList();
 
         var (staying, notShown) = await StayingAsync(filingRows, sealing, person, cancellationToken);
@@ -264,6 +291,51 @@ public sealed class GetCourtOrderClosesWithHandler(
         var seen = await on.WhereVisibleTo(access).Select(e => new { e.Id, e.TagNumber, e.Status }).ToDictionaryAsync(e => e.Id, cancellationToken);
         return (await on.Select(e => new { e.Id, e.OwnerId }).ToListAsync(cancellationToken)).ToLookup(e => e.OwnerId, e => (e.Id,
             seen.TryGetValue(e.Id, out var item) ? new CourtOrderClosingEvidenceDto(item.Id, item.TagNumber, item.Status != EvidenceStatus.Disposed) : null));
+    }
+
+    /// <summary>
+    /// The vehicles whose latest status in the agency came from one of the reports: what everybody else reads of them changes with the seal. Asked of every
+    /// entry that stands, whoever may open the vehicle; one the caller may not open is counted.
+    /// </summary>
+    private async Task<ILookup<Guid, (Guid Id, CourtOrderClosingVehicleDto? Seen)>> VehiclesAsync(IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var standing = db.VehicleStatusEntries.AsNoTracking().Where(e => e.AgencyId == access.AgencyId && e.RemovedAtUtc == null);
+        var touched = standing.Where(e => e.SourceOwnerId != null && incidentIds.Contains(e.SourceOwnerId.Value)).Select(e => e.VehicleId);
+        var latest = (await standing.Where(e => touched.Contains(e.VehicleId))
+                .Select(e => new { e.VehicleId, e.StatusId, e.EffectiveDate, e.RecordedAtUtc, e.SourceOwnerId }).ToListAsync(cancellationToken))
+            .GroupBy(e => e.VehicleId).Select(g => g.OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).Last())
+            .Where(e => e.SourceOwnerId is { } source && incidentIds.Contains(source)).ToList();
+        var ids = latest.Select(e => e.VehicleId).ToList();
+        var seen = !access.CanReadVehicles || ids.Count == 0
+            ? []
+            : await db.Vehicles.AsNoTracking().Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.RecordNumber, cancellationToken);
+        var statusIds = latest.Select(e => e.StatusId).Distinct().ToList();
+        var labels = await db.PicklistItems.AsNoTracking().Where(p => statusIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
+        return latest.ToLookup(e => e.SourceOwnerId!.Value, e => (e.VehicleId,
+            seen.TryGetValue(e.VehicleId, out var number)
+                ? new CourtOrderClosingVehicleDto(e.VehicleId, number, labels.GetValueOrDefault(e.StatusId), e.EffectiveDate)
+                : null));
+    }
+
+    /// <summary>The property each report says was stolen or recovered; a piece the caller may not open is counted.</summary>
+    private async Task<ILookup<Guid, (Guid Id, CourtOrderClosingPropertyDto? Seen)>> StolenPropertyAsync(IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var roles = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == access.AgencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole
+                        && (p.Value == NibrsCodes.LossStolen || p.Value == NibrsCodes.LossRecovered))
+            .ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
+        var roleIds = roles.Keys.ToList();
+        var on = await db.PropertyInvolvements.AsNoTracking()
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && roleIds.Contains(x.RoleId))
+            .Select(x => new { x.OwnerId, x.PropertyItemId, x.RoleId }).Distinct().ToListAsync(cancellationToken);
+        var ids = on.Select(x => x.PropertyItemId).Distinct().ToList();
+        var seen = !access.CanReadProperty || ids.Count == 0
+            ? []
+            : await db.PropertyItems.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.RecordNumber, cancellationToken);
+        return on.ToLookup(x => x.OwnerId, x => (x.PropertyItemId,
+            seen.TryGetValue(x.PropertyItemId, out var number) ? new CourtOrderClosingPropertyDto(x.PropertyItemId, number, roles.GetValueOrDefault(x.RoleId)) : null));
     }
 
     private async Task<ILookup<Guid, (Guid Id, CourtOrderClosingWarrantDto? Seen)>> WarrantsAsync(

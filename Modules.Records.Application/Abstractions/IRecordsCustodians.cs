@@ -9,4 +9,7 @@ public interface IRecordsCustodians
 {
     /// <summary>How many the agency has. An account of another jurisdiction cannot work in the agency and is not counted.</summary>
     Task<int> CountAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken = default);
+
+    /// <summary>Who they are, by account: a seal ends the locks that anybody else holds on the record (3.3 B15 d).</summary>
+    Task<IReadOnlyCollection<Guid>> IdsAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken = default);
 }

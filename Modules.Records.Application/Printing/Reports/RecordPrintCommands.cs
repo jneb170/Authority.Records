@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
@@ -41,6 +42,8 @@ public sealed class RecordCitationFormPrintHandler(IApplicationDbContext db, ITe
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Citation record not found.");
+        // The defendant's copy is read outside the agency: not made of a citation a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, [citationId], cancellationToken);
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);

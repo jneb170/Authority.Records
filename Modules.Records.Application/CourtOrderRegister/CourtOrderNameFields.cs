@@ -1,0 +1,323 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>
+/// What the names on a record that is to be sealed hold in their own fields (roadmap 1.20 PR 7b-1b; 3.3 B7): the FBI number, the agency's local number, the
+/// fingerprint classification and the method of operation. A name record stays in everybody's use when one of its reports is sealed, and each of these can
+/// say by itself that the person was booked, so a custodian of records clears or keeps each before the scope is confirmed. It is a view of the order, and
+/// the audit row names nothing else (D21); the record and each name record shown get rows of their own.
+/// </summary>
+/// <remarks>A custodian's alone, like carrying the order out: nobody else is told which names a record that will be sealed is about.</remarks>
+[RequiresPermission(Permissions.RestrictedSealed)]
+[Audited(AuditKind.View, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record GetCourtOrderNameFieldsQuery(Guid Id, Guid LineId) : IRequest<CourtOrderNameFieldsDto?>;
+
+/// <param name="Version">The order's version, sent back with a decision.</param>
+/// <param name="Hidden">Fields on name records the caller may not open, counted: somebody who may has to decide them.</param>
+/// <param name="HiddenUndecided">Of those, the ones nobody has decided, or that changed since.</param>
+public sealed record CourtOrderNameFieldsDto(string Version, int Hidden, int HiddenUndecided, IReadOnlyList<CourtOrderNameFieldDto> Fields);
+
+/// <param name="Field">One of <see cref="CourtOrders.NameFields"/>.</param>
+/// <param name="Label">The field as the name's page calls it.</param>
+/// <param name="Value">What it holds now.</param>
+/// <param name="Digest">Says which content was read: a decision about another is refused, and one made before the field changed no longer holds.</param>
+/// <param name="Clear">True when it is emptied as the order is carried out, false when it is kept; null while nobody has decided it, or since it changed.</param>
+public sealed record CourtOrderNameFieldDto(Guid NameId, long NameRecordNumber, string Field, string Label, string Value, string Digest, bool? Clear);
+
+/// <param name="Clear">True to empty the field when the order is carried out, false to keep it.</param>
+public sealed record CourtOrderNameFieldInput(Guid NameId, string Field, string Digest, bool Clear);
+
+/// <summary>
+/// Decides, for a line that seals, what the names on its record keep in their own fields (B7). Nothing changes before the order is carried out; then each
+/// cleared field is emptied, and what it held is kept on the line, a custodian's alone, for a lift. The decisions are part of the scope: like a change to a
+/// line, they open a scope that was declared or confirmed.
+/// </summary>
+/// <remarks>What was decided, and of which name, is left out of the audit trail like the record itself (D21, D25).</remarks>
+[RequiresPermission(Permissions.CourtOrderWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record DecideCourtOrderNameFieldsCommand(
+    Guid Id,
+    Guid? ExpectedVersion,
+    Guid LineId,
+    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<CourtOrderNameFieldInput> Fields) : IRequest;
+
+public sealed class GetCourtOrderNameFieldsValidator : AbstractValidator<GetCourtOrderNameFieldsQuery>
+{
+    public GetCourtOrderNameFieldsValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+    }
+}
+
+public sealed class DecideCourtOrderNameFieldsValidator : AbstractValidator<DecideCourtOrderNameFieldsCommand>
+{
+    public DecideCourtOrderNameFieldsValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+        RuleFor(x => x.Fields).NotEmpty().Must(f => f is null || f.Count <= CourtOrders.MaxLineNameFieldsPerRequest)
+            .WithMessage($"Decide at most {CourtOrders.MaxLineNameFieldsPerRequest} fields at once.");
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the version the fields were read with.");
+        RuleForEach(x => x.Fields).NotNull().ChildRules(f =>
+        {
+            f.RuleFor(x => x.NameId).NotEmpty();
+            f.RuleFor(x => x.Digest).NotEmpty().Length(CourtOrders.DigestLength);
+            f.RuleFor(x => x.Field).Must(field => CourtOrders.NameFields.Contains(field))
+                .WithMessage($"Use one of: {string.Join(", ", CourtOrders.NameFields)}.");
+        });
+    }
+}
+
+public sealed class GetCourtOrderNameFieldsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, CourtOrderRecordTrail trail)
+    : IRequestHandler<GetCourtOrderNameFieldsQuery, CourtOrderNameFieldsDto?>
+{
+    public async Task<CourtOrderNameFieldsDto?> Handle(GetCourtOrderNameFieldsQuery request, CancellationToken cancellationToken)
+    {
+        CourtOrderRules.RequireAgency(tenant);
+        var access = db.Access;
+        var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access).FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken);
+        if (order?.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is not { } line)
+            return null;
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, line.Id, cancellationToken);
+        if (line.Disposition != CourtOrders.Seal || order.CarriedOutAtUtc is not null)
+            return new CourtOrderNameFieldsDto(order.ContentVersion.ToString(), 0, 0, []);
+        await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
+
+        var read = await CourtOrderNameFieldReading.ReadAsync(db, access, order, line, cancellationToken);
+        var hidden = read.ToDecide.Where(f => !read.Numbers.ContainsKey(f.NameId)).ToList();
+        var shown = read.ToDecide.Where(f => read.Numbers.ContainsKey(f.NameId)).ToList();
+        if (shown.Count > 0)
+            await RecordShownAsync(line, shown.Select(f => f.NameId).Distinct().ToList(), cancellationToken);
+        return new CourtOrderNameFieldsDto(
+            order.ContentVersion.ToString(), hidden.Count, hidden.Count(f => CourtOrderNameFieldReading.DecisionOn(line, f) is null),
+            shown.OrderBy(f => read.Numbers[f.NameId]).ThenBy(f => CourtOrders.NameFields.ToList().IndexOf(f.Field))
+                .Select(f => new CourtOrderNameFieldDto(
+                    f.NameId, read.Numbers[f.NameId], f.Field, CourtOrders.NameFieldLabel(f.Field), f.Value, f.Digest, CourtOrderNameFieldReading.DecisionOn(line, f)))
+                .ToList());
+    }
+
+    /// <summary>
+    /// Who is on the record was shown, and a number of each: both are in the trail on rows of the record's own and of each name record, as when a line's
+    /// details are read for an order (<see cref="CourtOrderRecordTrail"/>). A case names nobody by itself, so it never gets here with a name.
+    /// </summary>
+    private async Task RecordShownAsync(CourtOrderScopeLine line, IReadOnlyList<Guid> names, CancellationToken cancellationToken)
+    {
+        var opened = line.RecordType switch
+        {
+            CourtOrders.ArrestRecord => (Subject: AuditSubjects.Arrest, Request: nameof(GetArrestByIdQuery)),
+            CourtOrders.CitationRecord => (Subject: AuditSubjects.Citation, Request: nameof(GetCitationByIdQuery)),
+            CourtOrders.FieldContactRecord => (Subject: AuditSubjects.FieldContact, Request: nameof(GetFieldContactByIdQuery)),
+            _ => (Subject: AuditSubjects.Incident, Request: nameof(GetIncidentByIdQuery)),
+        };
+        await trail.RecordOpenAsync(AuditSubject.ById(opened.Subject, line.RecordId), (opened.Request, AuditKind.View), trail.OpenScope(), cancellationToken);
+        foreach (var name in names)
+            await trail.RecordOpenAsync(AuditSubject.ById(AuditSubjects.Name, name), (nameof(GetNameByIdQuery), AuditKind.View), trail.OpenScope(), cancellationToken);
+    }
+}
+
+public sealed class DecideCourtOrderNameFieldsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IRecordsCustodians custodians)
+    : IRequestHandler<DecideCourtOrderNameFieldsCommand>
+{
+    public async Task Handle(DecideCourtOrderNameFieldsCommand request, CancellationToken cancellationToken)
+    {
+        CourtOrderRules.RequireAgency(tenant);
+        var access = db.Access;
+        (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireCustodian(access);
+        var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { Disposition: CourtOrders.Seal } line)
+        {
+            await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
+            var read = await CourtOrderNameFieldReading.ReadAsync(db, access, order, line, cancellationToken);
+            foreach (var given in request.Fields)
+            {
+                // One on a name record the caller may not open, one that is empty and one that is not there get the same answer.
+                var field = read.ToDecide.FirstOrDefault(f => f.NameId == given.NameId && f.Field == given.Field && read.Numbers.ContainsKey(f.NameId))
+                    ?? throw new DomainException(CourtOrders.NameFieldsCode, "A field named is not among those you can decide on this record. Read them again.");
+                if (field.Digest != given.Digest)
+                    throw new DomainException(CourtOrders.NameFieldsCode, "A field has changed since it was shown. Read them again before deciding.");
+            }
+        }
+        order.DecideNameFields(request.LineId, request.Fields.Select(f => new CourtOrderNameFieldChoice(f.NameId, f.Field, f.Digest, f.Clear)).ToList());
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>One field of a name on a record that is to be sealed, as it is now.</summary>
+internal sealed record CourtOrderNameFieldRead(Guid NameId, string Field, string Value, string Digest);
+
+/// <param name="ToDecide">Every such field that holds something, on whichever name record, whoever may open it.</param>
+/// <param name="Numbers">The name records the caller may open, with the number of each.</param>
+internal sealed record CourtOrderNameFieldsRead(IReadOnlyList<CourtOrderNameFieldRead> ToDecide, IReadOnlyDictionary<Guid, long> Numbers);
+
+internal static class CourtOrderNameFieldReading
+{
+    public const string UndecidedMessage =
+        "A name on a record that is to be sealed holds a number or a note that can tell of a booking, and no custodian of records has decided whether it is kept, "
+        + "or it changed since. A custodian decides it on the line, and the scope is declared and confirmed again.";
+
+    public const string ContradictionMessage =
+        "A name is on more than one record that is to be sealed, and a field of it is kept on one line and cleared on another. "
+        + "A custodian decides it the same way on each line, and the scope is declared and confirmed again.";
+
+    /// <summary>Which content of a field a decision is about, and on which name record: one that was edited since has another.</summary>
+    public static string DigestOf(Guid nameId, string field, string value) => CourtOrderTexts.Digest($"{nameId:N}\n{field}\n{value}");
+
+    /// <summary>What the line says of the field as it is now; null while nobody has decided it, or since it changed.</summary>
+    public static bool? DecisionOn(CourtOrderScopeLine line, CourtOrderNameFieldRead field) =>
+        line.NameFields.FirstOrDefault(f => f.NameId == field.NameId && f.Field == field.Field && f.Digest == field.Digest)?.Clear;
+
+    /// <summary>The fields of the names on one line's record, and which of the name records the caller may open.</summary>
+    public static async Task<CourtOrderNameFieldsRead> ReadAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, CourtOrderScopeLine line, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<CourtOrderNameFieldRead> fields;
+        using (SystemAccess.Begin())
+            fields = (await ReadAsync(db, order.JurisdictionId, [line], cancellationToken)).GetValueOrDefault(line.Id) ?? [];
+        var ids = fields.Select(f => f.NameId).Distinct().ToList();
+        var numbers = !access.CanReadNames || ids.Count == 0
+            ? []
+            : await db.Names.AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
+        return new CourtOrderNameFieldsRead(fields, numbers);
+    }
+
+    /// <summary>
+    /// Refuses a declaration, a confirmation and the carrying out while a field of a name on a record that is to be sealed is not decided as it is now
+    /// (B7), or is decided one way on one line and the other way on another. One answer for everybody, whoever may open the name record, and it names nobody.
+    /// </summary>
+    public static async Task RequireDecidedAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    {
+        if (order.Effect != CourtOrders.Seal || order.CarriedOutAtUtc is not null)
+            return;
+        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
+        IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>> fields;
+        using (SystemAccess.Begin())
+            fields = await ReadAsync(db, order.JurisdictionId, lines, cancellationToken);
+        var decided = lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Select(f => (f.NameId, f.Field, Clear: DecisionOn(l, f)))).ToList();
+        if (decided.Any(d => d.Clear is null))
+            throw new DomainException(CourtOrders.NameFieldsCode, UndecidedMessage);
+        // A person on two of the order's records has one name record: what it keeps is one decision, and nothing is emptied on a contradiction.
+        if (decided.GroupBy(d => (d.NameId, d.Field)).Any(g => g.Select(d => d.Clear).Distinct().Count() > 1))
+            throw new DomainException(CourtOrders.NameFieldsCode, ContradictionMessage);
+    }
+
+    /// <summary>
+    /// What carrying the order out empties: each field decided so, as it is now. Asked with the names held against other writers, so it stays the answer
+    /// until the seal is saved. Refused like <see cref="RequireDecidedAsync"/> when one changed in the meantime.
+    /// </summary>
+    /// <returns>Every name on a record the order seals, and the fields to empty.</returns>
+    public static async Task<(IReadOnlyCollection<Guid> Names, IReadOnlyList<CourtOrderNameFieldToClear> Clear)> ToClearAsync(
+        IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    {
+        await RequireDecidedAsync(db, order, cancellationToken);
+        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
+        var fields = await ReadAsync(db, order.JurisdictionId, lines, cancellationToken);
+        var names = await NamesOnAsync(db, lines.Select(l => l.RecordId).ToList(), cancellationToken);
+        return (names.Values.SelectMany(n => n).Distinct().ToList(),
+            lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Where(f => DecisionOn(l, f) == true)
+                .Select(f => new CourtOrderNameFieldToClear(l.Id, f.NameId, f.Field))).ToList());
+    }
+
+    /// <summary>Every name on a record the order seals: held against other writers before <see cref="ToClearAsync"/> is asked.</summary>
+    public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
+        (await NamesOnAsync(db, order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList(), cancellationToken))
+        .Values.SelectMany(n => n).Distinct().ToList();
+
+    /// <summary>
+    /// What these reads look past: a record or an entry that was deleted (it can be restored, and a name still holds its number) and the marks that close a
+    /// record to some readers, since what a seal clears is one answer for everybody. The jurisdiction and the agency stay as they are.
+    /// </summary>
+    private static readonly string[] PastDeletedAndMarks = [QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
+
+    /// <summary>For each line, the fields that hold something on the names on its record. In system mode: the answer is for everybody.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>> ReadAsync(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+    {
+        var on = await NamesOnAsync(db, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        var ids = on.Values.SelectMany(n => n).Distinct().ToList();
+        // Deleted name records too: one still holds its number, and can be restored.
+        var names = ids.Count == 0
+            ? []
+            : await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(n => ids.Contains(n.Id) && n.JurisdictionId == jurisdictionId)
+                .Where(n => n.FbiNumber != null || n.LocalNumber != null || n.FingerprintClassification != null || n.ModusOperandi != null)
+                .Select(n => new { n.Id, n.FbiNumber, n.LocalNumber, n.FingerprintClassification, n.ModusOperandi })
+                .ToDictionaryAsync(n => n.Id, cancellationToken);
+        var read = new Dictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>();
+        foreach (var line in lines)
+            read[line.Id] = (on.GetValueOrDefault(line.RecordId) ?? []).Order().Where(names.ContainsKey).Select(id => names[id])
+                .SelectMany(n => new (string Field, string? Value)[]
+                {
+                    (CourtOrders.NameFbiNumber, n.FbiNumber), (CourtOrders.NameLocalNumber, n.LocalNumber),
+                    (CourtOrders.NameFingerprintClassification, n.FingerprintClassification), (CourtOrders.NameModusOperandi, n.ModusOperandi),
+                }.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => new CourtOrderNameFieldRead(n.Id, f.Field, f.Value!, DigestOf(n.Id, f.Field, f.Value!))))
+                .ToList();
+        return read;
+    }
+
+    /// <summary>
+    /// The names on each of <paramref name="recordIds"/> (reports, arrests, citations, field contacts), by every way a record names one, removed entries
+    /// included: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>). A case names nobody by itself: its report,
+    /// which the order seals with it, does. Read past deleted rows and marks, within the agency.
+    /// </summary>
+    private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
+    {
+        var on = recordIds.Distinct().ToDictionary(id => id, _ => new HashSet<Guid>());
+        void Add(Guid record, Guid? name)
+        {
+            if (name is { } id && on.TryGetValue(record, out var names))
+                names.Add(id);
+        }
+        if (on.Count == 0)
+            return on;
+        foreach (var i in await db.NameInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.OwnerId))
+                     .Select(i => new { i.OwnerId, i.NameId }).Distinct().ToListAsync(cancellationToken))
+            Add(i.OwnerId, i.NameId);
+        foreach (var a in await db.Arrests.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(a => recordIds.Contains(a.Id)).Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
+            Add(a.Id, a.NameId);
+        foreach (var c in await db.Citations.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(c => recordIds.Contains(c.Id))
+                     .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
+            Add(c.Id, c.DefendantNameId);
+        foreach (var o in await db.Incidents.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.Id))
+                     .SelectMany(i => i.Offenders, (i, o) => new { i.Id, o.NameId }).ToListAsync(cancellationToken))
+            Add(o.Id, o.NameId);
+        foreach (var v in await db.Incidents.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.Id))
+                     .SelectMany(i => i.Victims, (i, v) => new { i.Id, v.NameId }).ToListAsync(cancellationToken))
+            Add(v.Id, v.NameId);
+        foreach (var p in await db.FieldContacts.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(c => recordIds.Contains(c.Id))
+                     .SelectMany(c => c.Persons, (c, p) => new { c.Id, p.NameId }).ToListAsync(cancellationToken))
+            Add(p.Id, p.NameId);
+        foreach (var p in await db.PropertyInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(p => recordIds.Contains(p.OwnerId) && p.OwnerNameId != null)
+                     .Select(p => new { p.OwnerId, p.OwnerNameId }).Distinct().ToListAsync(cancellationToken))
+            Add(p.OwnerId, p.OwnerNameId);
+        foreach (var v in await db.VehicleInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
+                     .Where(v => recordIds.Contains(v.OwnerId) && (v.DriverNameId != null || v.OwnerNameId != null))
+                     .Select(v => new { v.OwnerId, v.DriverNameId, v.OwnerNameId }).ToListAsync(cancellationToken))
+        {
+            Add(v.OwnerId, v.DriverNameId);
+            Add(v.OwnerId, v.OwnerNameId);
+        }
+        foreach (var f in await db.CaseFilings.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId))
+                     .Select(f => new { f.IncidentId, f.DefendantNameId }).Distinct().ToListAsync(cancellationToken))
+            Add(f.IncidentId, f.DefendantNameId);
+        return on;
+    }
+}

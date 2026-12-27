@@ -76,6 +76,8 @@ public sealed class PrintEvidenceChainHandler(
         EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "a chain of custody", Permissions.EvidenceRead);
         var (item, chain, shown) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, [item.Id], new HashSet<Guid>(), cancellationToken);
+        // A chain of custody is read in court and at a laboratory: not made of an item from a report a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, [item.OwnerId], cancellationToken);
 
         var check = EvidenceChainFindings.Of(item, chain, await verification.CheckAsync(db, item, chain, cancellationToken));
         if (check.HasFailed)

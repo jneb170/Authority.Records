@@ -273,6 +273,31 @@ public static class CourtOrders
     /// <summary>The refusal of what was typed as the authority for a lift (D20).</summary>
     public const string LiftAuthorityCode = "court-order.lift.authority";
 
+    // ---- What a name that stays visible keeps of a sealed record (B7) ----
+
+    public const string NameFbiNumber = "FbiNumber";
+    public const string NameLocalNumber = "LocalNumber";
+    public const string NameFingerprintClassification = "FingerprintClassification";
+    public const string NameModusOperandi = "ModusOperandi";
+
+    /// <summary>
+    /// The fields of a name record itself that say, with no record beside them, that the person was booked or investigated (B7): they have no source to go
+    /// back to, so before a record is sealed a custodian of records clears or keeps each on every name on it.
+    /// </summary>
+    public static readonly IReadOnlyList<string> NameFields = [NameFbiNumber, NameLocalNumber, NameFingerprintClassification, NameModusOperandi];
+
+    public static string NameFieldLabel(string field) => field switch
+    {
+        NameFbiNumber => "FBI number",
+        NameLocalNumber => "Local number",
+        NameFingerprintClassification => "Fingerprint classification",
+        NameModusOperandi => "Method of operation",
+        _ => field,
+    };
+
+    /// <summary>The refusal of a decision about such a field, and of a step that waits for one.</summary>
+    public const string NameFieldsCode = "court-order.name-fields";
+
     // ---- Lengths ----
 
     public const int KindCodeMaxLength = 40;
@@ -305,6 +330,10 @@ public static class CourtOrders
     public const int MaxLineRows = 10000;
     /// <summary>Details learned from a record that one request decides together.</summary>
     public const int MaxLineRowsPerRequest = 500;
+    /// <summary>Decisions about a name's own fields that one line can hold (B7).</summary>
+    public const int MaxLineNameFields = 2000;
+    /// <summary>Such fields that one request decides together.</summary>
+    public const int MaxLineNameFieldsPerRequest = 500;
     /// <summary>A digest that says which content was read (<see cref="CourtOrderTexts.Digest"/>).</summary>
     public const int DigestLength = 64;
 

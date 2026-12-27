@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -97,8 +98,17 @@ internal static class ReportPersonRules
             throw new InvalidOperationException("The incident is closed, so it keeps the details it was closed with.");
     }
 
-    /// <summary>A tracked name involvement within the user's agency.</summary>
-    public static async Task<NameInvolvement> FindAsync(IApplicationDbContext db, Guid involvementId, CancellationToken cancellationToken) =>
-        await db.NameInvolvements.FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken)
-        ?? throw new InvalidOperationException("The person is not on this report.");
+    /// <summary>
+    /// A tracked name involvement within the user's agency. An entry on a record whose seal is closed to the caller is no entry to them (3.3 D25): the
+    /// answer of an id that nothing has, not the record's own "not found", which would say that an id kept from before the seal is of something.
+    /// </summary>
+    public static async Task<NameInvolvement> FindAsync(IApplicationDbContext db, Guid involvementId, CancellationToken cancellationToken)
+    {
+        var found = await db.NameInvolvements.FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken);
+        var access = db.Access;
+        if (found is null || (!SystemAccess.IsActive && !access.SeesEverySeal
+                && await access.RestrictedRecords!.SealsClosedTo(access).AnyAsync(id => id == found.OwnerId, cancellationToken)))
+            throw new InvalidOperationException("The person is not on this report.");
+        return found;
+    }
 }

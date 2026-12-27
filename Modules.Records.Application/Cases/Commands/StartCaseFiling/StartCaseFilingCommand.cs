@@ -69,7 +69,7 @@ public sealed class StartCaseFilingHandler(
 
         CaseFiling? refiles = null;
         if (request.RefilesFilingId is { } refId && refId != Guid.Empty)
-            refiles = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
+            refiles = await db.CaseFilings.WhereArrestOpenTo(db.Access).FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
                       ?? throw new InvalidOperationException("Choose a filing on this case to refile.");
         if (refiles is not null)
             await CaseFilingSupport.EnsureArrestReadableAsync(db, refiles, cancellationToken);

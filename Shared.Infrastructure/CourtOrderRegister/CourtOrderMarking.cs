@@ -13,16 +13,20 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 
 /// <inheritdoc cref="ICourtOrderMarking"/>
 /// <remarks>
-/// The record itself is not touched, not even its version: only its row of <c>RestrictedRecords</c>, which every output for the public asks. A
-/// case has no such row. It follows its report, which the order names as well.
+/// The record itself is not touched, not even its version: only its row of <c>RestrictedRecords</c>, which every output for the public asks, and under a
+/// seal every reader but a custodian of records. A case has no such row. It follows its report, which the order names as well. A seal also empties what a
+/// custodian decided the names on the record do not keep (B7), sets their description from one that no sealed record gave, and ends the locks of anybody
+/// but a custodian (B15 d): each written directly, so that no event of a record tells of the seal (B15 c).
 /// </remarks>
 internal sealed class CourtOrderMarking(
     AppDbContext db, IDbContextTransaction transaction, CourtOrder order, IServiceScopeFactory scopes, ICourtOrderJournalStore journal,
     CourtOrderAfterCommit afterCommit, ILogger logger) : ICourtOrderMarking
 {
     private readonly CourtOrderTables _tables = new(db);
+    /// <summary>The lines that mark their record: under a seal those that seal, and none that exempts its record, which is left as it is (B15 e).</summary>
     private readonly List<CourtOrderScopeLine> _lines =
-        order.ScopeLines.Where(l => l.Disposition == CourtOrders.Restrict).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+        order.ScopeLines.Where(l => l.Disposition == (order.Effect == CourtOrders.Seal ? CourtOrders.Seal : CourtOrders.Restrict))
+            .OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
 
     /// <summary>
     /// What the journal will say, by the id of each entry; empty until the marks were put on or taken off. An order can have no line: all it reaches is
@@ -38,7 +42,9 @@ internal sealed class CourtOrderMarking(
         _held = await HoldAsync(db, _tables, _lines.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken);
         return _lines
             .Select(l => !_held.TryGetValue(l.RecordId, out var owner)
-                ? new CourtOrderObstacle(l.Id, "Its record is no longer there to restrict. Take the line off the scope.")
+                ? new CourtOrderObstacle(l.Id, order.Effect == CourtOrders.Seal
+                    ? "Its record is no longer there to seal. Take the line off the scope."
+                    : "Its record is no longer there to restrict. Take the line off the scope.")
                 : owner != (order.JurisdictionId, order.AgencyId)
                     ? new CourtOrderObstacle(l.Id, "Its record is another agency's.")
                     : null)
@@ -59,6 +65,63 @@ internal sealed class CourtOrderMarking(
         return new CourtOrderMarkingResult(
             _lines.Where(l => marked.Marked.Contains(l.RecordId)).Select(l => new CourtOrderStoreCount(order.Id, l.Id, CourtOrderStoreRules.RestrictionMarks, 1, 1)).ToList(),
             _entries.ToDictionary(e => e.LineId, e => new CourtOrderLineRemoval(e.Id, restricted.Contains(e.LineId))));
+    }
+
+    public async Task HoldNamesAsync(IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        if (_held is null)
+            throw new InvalidOperationException("The records are held before the names on them.");
+        await _tables.SelectAsync(_tables["Names"], "Id", nameIds.Distinct().ToList(), [], cancellationToken, forUpdate: true);
+    }
+
+    public async Task<CourtOrderSealResult> SealAsync(CourtOrderSealWork work, CancellationToken cancellationToken)
+    {
+        if (_held is null)
+            throw new InvalidOperationException("The records are held before they are sealed.");
+        if (order.Effect != CourtOrders.Seal)
+            throw new InvalidOperationException("Only an order that seals does.");
+        var subjects = _lines.Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, l.Disposition, null)).ToList();
+        var restricted = await CourtOrderRemoval.RestrictedAsync(db, _tables, subjects, cancellationToken);
+        var marked = await PutOnAsync(
+            db, _lines.Select(l => (l.RecordType, l.RecordId)), order.JurisdictionId, order.AgencyId, cancellationToken, RecordRestrictions.Sealed);
+
+        var sealing = new CourtOrderSealWriter(db, _tables);
+        var cleared = await sealing.ClearNameFieldsAsync(work.Clear, cancellationToken);
+        var described = await sealing.SetDescriptionsAsync(work.Names, marked.Marked, cancellationToken);
+        var unlocked = await sealing.EndLocksAsync(_lines.Select(l => (l.RecordType, l.RecordId)).ToList(), work.Custodians, cancellationToken);
+        var names = cleared.Select(c => c.NameId).Concat(described).Distinct().ToList();
+        // Somebody with one of those names open would save over what was emptied: they read it again first.
+        await sealing.EndNameLocksAsync(names, cancellationToken);
+
+        var counts = new List<CourtOrderStoreCount>();
+        var lines = new Dictionary<Guid, CourtOrderLineRemoval>();
+        foreach (var line in _lines)
+        {
+            var own = cleared.Where(c => c.LineId == line.Id).ToList();
+            var entry = Guid.NewGuid();
+            _entries.Add((entry, line.Id, CourtOrders.Seal, CourtOrderJournalContent.OfSeal(
+                line.RecordType, line.RecordId, MarkOf(order, null),
+                own.GroupBy(c => c.Field, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => new CourtOrderJournalEmptied("Names", _tables["Names"].Column(g.Key), g.Select(c => c.NameId.ToString("D")).Order(StringComparer.Ordinal).ToList()))
+                    .ToList())));
+            // Every line that seals is a custodian's to read from now on, the one of a case as well: its report carries the mark for it.
+            lines[line.Id] = new CourtOrderLineRemoval(entry, restricted.Contains(line.Id), WasSealed: true,
+                own.Select(c => new CourtOrderClearedNameField(c.NameId, c.Field, c.Value)).ToList());
+            if (marked.Marked.Contains(line.RecordId))
+                counts.Add(new CourtOrderStoreCount(order.Id, line.Id, CourtOrderStoreRules.RestrictionMarks, 1, 1));
+            if (own.Count > 0)
+                counts.Add(new CourtOrderStoreCount(order.Id, line.Id, "Names", own.Count, own.Count));
+        }
+        _isDone = true;
+        return new CourtOrderSealResult(counts, lines, CourtOrderSurvivors.None with
+        {
+            Names = names,
+            NamesThatLostADetail = cleared.Select(c => c.NameId).Distinct().ToList(),
+            Incidents = unlocked.Where(r => r.RecordType == CourtOrders.IncidentRecord).Select(r => r.RecordId).ToList(),
+            Arrests = unlocked.Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId).ToList(),
+            Citations = unlocked.Where(r => r.RecordType == CourtOrders.CitationRecord).Select(r => r.RecordId).ToList(),
+            FieldContacts = unlocked.Where(r => r.RecordType == CourtOrders.FieldContactRecord).Select(r => r.RecordId).ToList(),
+        });
     }
 
     public async Task<Guid> TakeOffAsync(CancellationToken cancellationToken)
@@ -103,7 +166,7 @@ internal sealed class CourtOrderMarking(
         bool onlyLook = false)
     {
         var owners = new Dictionary<Guid, (Guid, Guid)>();
-        foreach (var group in records.GroupBy(r => CourtOrderRemoval.TableOf(r.RecordType)).OrderBy(g => g.Key, StringComparer.Ordinal))
+        foreach (var group in records.GroupBy(r => TableOf(r.RecordType)).OrderBy(g => g.Key, StringComparer.Ordinal))
             foreach (var row in await tables.SelectAsync(tables[group.Key], "Id", group.Select(r => r.RecordId).Distinct().ToList(), ["JurisdictionId", "AgencyId"],
                          cancellationToken, forUpdate: !onlyLook))
                 owners[CourtOrderTables.ToGuid(row[0])] = (CourtOrderTables.ToGuid(row[1]), CourtOrderTables.ToGuid(row[2]));
@@ -114,8 +177,10 @@ internal sealed class CourtOrderMarking(
 
     /// <summary>Puts the mark on each of the records that has one of its own, whatever else restricts it. The caller holds them, and saves.</summary>
     /// <returns>Those that carry it now, and those of them that did not before.</returns>
+    /// <param name="flag">The mark: of an order of nondisclosure, or a court's seal.</param>
     internal static async Task<(HashSet<Guid> Marked, HashSet<Guid> Added)> PutOnAsync(
-        AppDbContext db, IEnumerable<(string RecordType, Guid RecordId)> records, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+        AppDbContext db, IEnumerable<(string RecordType, Guid RecordId)> records, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken,
+        RecordRestrictions flag = RecordRestrictions.Nondisclosed)
     {
         var all = records.Where(r => HasMark(r.RecordType)).Distinct().ToList();
         var ids = all.Select(r => r.RecordId).ToList();
@@ -125,9 +190,9 @@ internal sealed class CourtOrderMarking(
         foreach (var (type, id) in all)
         {
             if (!marks.TryGetValue(id, out var mark))
-                db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, jurisdictionId, agencyId, type, RecordRestrictions.Nondisclosed, now));
-            else if (!mark.Flags.HasFlag(RecordRestrictions.Nondisclosed))
-                mark.Set(mark.Flags | RecordRestrictions.Nondisclosed, now);
+                db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, jurisdictionId, agencyId, type, flag, now));
+            else if (!mark.Flags.HasFlag(flag))
+                mark.Set(mark.Flags | flag, now);
             else
                 continue;
             added.Add(id);
@@ -159,4 +224,8 @@ internal sealed class CourtOrderMarking(
 
     /// <summary>A case has none: it carries its report's.</summary>
     internal static bool HasMark(string recordType) => recordType != CourtOrders.CaseRecord;
+
+    /// <summary>The table of each kind of line that can be marked: those a removal knows, and a field contact, which only a seal reaches (B4).</summary>
+    internal static string TableOf(string recordType) =>
+        recordType == CourtOrders.FieldContactRecord ? "FieldContacts" : CourtOrderRemoval.TableOf(recordType);
 }

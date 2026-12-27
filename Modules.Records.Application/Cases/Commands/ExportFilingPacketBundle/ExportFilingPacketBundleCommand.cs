@@ -2,6 +2,7 @@ using System.IO.Compression;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
@@ -92,6 +93,8 @@ public sealed class ExportFilingPacketBundleHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "download the filing packet of", cancellationToken);
+        // A packet is the prosecutor's: not made of a report or an arrest a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, [caseRecord.IncidentId, .. filing.ArrestId is { } sealedArrest ? new[] { sealedArrest } : []], cancellationToken);
         if (!currentUser.HasPermission(Permissions.RecordsRead))
             throw new UnauthorizedAccessException("You don't have permission to open the files on this case. Ask someone who has to download them.");
 

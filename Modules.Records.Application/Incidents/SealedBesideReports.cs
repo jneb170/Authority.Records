@@ -65,8 +65,13 @@ public static class SealedBesideReports
         {
             await db.CaseReadModels.Where(c => c.Id == id)
                 .ExecuteUpdateAsync(
+                    // The numbers too: a filing goes with its arrest once that is sealed (3.3 B15 g), and comes back with it.
                     s => s.SetProperty(c => c.UnfiledArrestAtUtc, filing.UnfiledArrestAtUtc)
-                        .SetProperty(c => c.FilingInCustodySinceUtc, filing.InCustodySinceUtc),
+                        .SetProperty(c => c.FilingInCustodySinceUtc, filing.InCustodySinceUtc)
+                        .SetProperty(c => c.FilingDraftCount, filing.DraftCount)
+                        .SetProperty(c => c.FilingsAwaitingDecision, filing.AwaitingDecisionCount)
+                        .SetProperty(c => c.FilingNeedsRefiling, filing.NeedsRefiling)
+                        .SetProperty(c => c.LatestFilingStatus, filing.LatestStatus),
                     cancellationToken);
         }
     }

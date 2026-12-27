@@ -289,6 +289,9 @@ public sealed class RecordVisibilityCoverageTests
         // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
         // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
+        // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
+        // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
         // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
         ["Geofile/ReportAreaStamper.cs"] = 3,
         ["Geofile/ReportStampWork.cs"] = 4,
@@ -409,6 +412,10 @@ public sealed class RecordVisibilityCoverageTests
         // or a name merged into it (roadmap 1.13, D2, D17); only ids are read, and the refusal names an incident only when
         // the caller may open it and see the person there.
         ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
+        // The names on a record an order seals, by every way the record names one, and the four fields of those names that a seal can clear
+        // (roadmap 1.20 PR 7b-1b, B7): one answer for everybody, since it decides what the seal empties. Shown to the custodian of records
+        // alone, under a line of the order that they can open; otherwise compared with what was decided, and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

@@ -545,7 +545,9 @@ internal static class CourtOrderRules
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)
         && access.ReadScopeOf(line.RecordType) == PermissionScope.Agency
-        && (!line.WasRestricted || (access.QualifiesForEveryCategory && access.CanSeeDeletedOwner(line.RecordType)));
+        && (!line.WasRestricted || (access.QualifiesForEveryCategory && access.CanSeeDeletedOwner(line.RecordType)))
+        // No permission for a category opens a court's seal: a line carried out on a sealed record is a custodian's of records (D18).
+        && (!line.WasSealed || !access.SealedRecordsHidden);
 
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a
@@ -702,6 +704,8 @@ internal static class CourtOrderRules
             throw new DomainException("court-order.instruction",
                 "A line in this scope now needs the adviser's instruction: the order or its record changed since the line "
                 + "was added. Change the line and give the instruction.");
+        // What the names on a record that is to be sealed keep is decided before the scope is declared, confirmed or carried out (B7).
+        await CourtOrderNameFieldReading.RequireDecidedAsync(db, order, cancellationToken);
     }
 
     /// <summary>

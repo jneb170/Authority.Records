@@ -210,6 +210,23 @@ public static class CourtOrderApiEndpoints
                 + "name somebody else by now. It is a change to the scope: a declared or "
                 + "confirmed scope is opened again.");
 
+        orders.MapGet("/{id:guid}/scope/{lineId:guid}/name-fields", LineNameFieldsAsync).Produces<CourtOrderNameFieldsDto>()
+            .WithSummary("What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep")
+            .WithDescription("Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line of an order not carried out yet: each of "
+                + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, with the name record's number, the field's label, its value, its "
+                + "digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since "
+                + "the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
+                + "the order, with rows of their own for the record and each name record shown.");
+
+        orders.MapPost("/{id:guid}/scope/{lineId:guid}/name-fields", DecideLineNameFieldsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Decide what the names on a record that is to be sealed keep; 200 with the order")
+            .WithDescription($"Needs court-order.write and restricted.sealed (otherwise a 422 court-order.custodian, or court-order.no-custodian where the agency has no custodian of "
+                + $"records), and a line the order shows you. fields are up to {CourtOrders.MaxLineNameFieldsPerRequest}, "
+                + $"each with nameId, field ({List(CourtOrders.NameFields)}) and digest as they were shown, and clear. One that is not among those you were shown, or "
+                + "that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared "
+                + "or confirmed scope is opened again. A scope with a Seal line is not declared, confirmed or carried out while a field is undecided (422 "
+                + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.");
+
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")
             .WithDescription("Needs court-order.write and, unless the record no longer exists, a line the order shows you (otherwise a 422). "
@@ -381,6 +398,24 @@ public static class CourtOrderApiEndpoints
         ChangeAsync(id, new DecideCourtOrderLineRowsCommand(
             id, body.ExpectedVersion, lineId,
             (body.Rows ?? []).Select(r => new CourtOrderLineRowInput(r?.RowId ?? Guid.Empty, r?.Digest ?? string.Empty, r?.Decision ?? string.Empty)).ToList()), sender, ct);
+
+    private static async Task<IResult> LineNameFieldsAsync(Guid id, Guid lineId, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            return await sender.Send(new GetCourtOrderNameFieldsQuery(id, lineId), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex) is not null)
+        {
+            return OrderNotFound(); // the line's record is not the caller's to open: the same answer as a line that is not there
+        }
+    }
+
+    private static Task<IResult> DecideLineNameFieldsAsync(Guid id, Guid lineId, DecideCourtOrderNameFieldsBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new DecideCourtOrderNameFieldsCommand(
+            id, body.ExpectedVersion, lineId,
+            (body.Fields ?? []).Select(f => new CourtOrderNameFieldInput(f?.NameId ?? Guid.Empty, f?.Field ?? string.Empty, f?.Digest ?? string.Empty, f?.Clear ?? false))
+                .ToList()), sender, ct);
 
     private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new RemoveCourtOrderScopeLineCommand(id, expectedVersion, lineId), sender, ct);
@@ -566,6 +601,15 @@ public sealed record CourtOrderLineRowBody(Guid? RowId, string? Digest, string? 
 
 /// <summary>The body of <c>POST /court-orders/{id}/scope/{lineId}/rows</c>.</summary>
 public sealed record DecideCourtOrderLineRowsBody(IReadOnlyList<CourtOrderLineRowBody?>? Rows, Guid? ExpectedVersion = null);
+
+/// <summary>One field of a name on a record that is to be sealed and what is decided of it, in a body.</summary>
+/// <param name="Field">FbiNumber, LocalNumber, FingerprintClassification or ModusOperandi.</param>
+/// <param name="Digest">The digest the field was shown with.</param>
+/// <param name="Clear">True to empty it when the order is carried out, false to keep it.</param>
+public sealed record CourtOrderNameFieldBody(Guid? NameId, string? Field, string? Digest, bool? Clear);
+
+/// <summary>The body of <c>POST /court-orders/{id}/scope/{lineId}/name-fields</c>.</summary>
+public sealed record DecideCourtOrderNameFieldsBody(IReadOnlyList<CourtOrderNameFieldBody?>? Fields, Guid? ExpectedVersion = null);
 
 /// <summary>A candidate or one of the person's other records, named in a body.</summary>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>

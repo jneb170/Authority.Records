@@ -335,6 +335,9 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
+            ["Printing/SealedMarking.cs"] = (2,
+                "A case's report and the orders that sealed records the reader, a custodian of records, was already shown (1.20 PR 7b-1b, B9): whether "
+                + "the print says so, and which law; whether a paper read outside is refused, or a row left off a list. Nothing for anybody else."),
             ["Printing/PrintPseudonyms.cs"] = (12,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them, and the incidents a field contact's own links, arrests, citations and cases lead to: the terms a "
