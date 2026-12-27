@@ -264,6 +264,25 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Test arrangement only: two arrests with one number, from before a second use was refused (roadmap 3.10), as a start of the server then lists them. The first
+    /// keeps its number and is first.
+    /// </summary>
+    public async Task ShareArrestNumberAsync(Guid first, Guid second)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        const string number = "(SELECT a.ArrestNum FROM Arrests a WHERE upper(a.Id) = upper($first))";
+        command.CommandText = $"UPDATE Arrests SET ArrestNum = {number} WHERE upper(Id) = upper($second); "
+            + $"UPDATE ArrestReadModels SET ArrestNum = {number} WHERE upper(Id) = upper($second); "
+            + "UPDATE RecordNumbersInUse SET Occurrence = 2, Number = (SELECT n.Number FROM RecordNumbersInUse n WHERE upper(n.RecordId) = upper($first)) "
+            + "WHERE upper(RecordId) = upper($second);";
+        command.Parameters.AddWithValue("$first", first.ToString());
+        command.Parameters.AddWithValue("$second", second.ToString());
+        Assert.Equal(3, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>
     /// Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page;
     /// <paramref name="unseen"/> are permissions its default did not hold yet, so they are pending (roadmap 1.3R, R9).
     /// </summary>

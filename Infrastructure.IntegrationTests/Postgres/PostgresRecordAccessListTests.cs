@@ -209,8 +209,9 @@ public sealed class PostgresRecordAccessListTests : IDisposable
             app.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUnitDefault(Database.TenantId, Database.AgencyId,
                 RestrictableRecordTypes.Incident, second.Id, Unit, RecordRestrictions.Sensitive, Guid.NewGuid(), DateTime.UtcNow));
 
-            var refused = await Assert.ThrowsAnyAsync<DbUpdateException>(() => app.SaveChangesAsync());
-            Assert.IsNotType<DbUpdateConcurrencyException>(refused);
+            // Nor a conflict to retry: the number is somebody else's (roadmap 3.10).
+            var refused = await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() => app.SaveChangesAsync());
+            Assert.Equal("incident.number.taken", refused.Code);
         }
     }
 
