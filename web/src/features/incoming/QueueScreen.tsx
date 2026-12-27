@@ -176,7 +176,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
       <PageHeader
         eyebrow="Dispatch"
         title="Incoming review"
-        meta="Nothing from another system changes a report until a person accepts it"
+        meta="What other systems sent, for a person to accept or reject"
         actions={
           <Link className={styles.secondaryLink} to="/calls/import" search={{}} onClick={stayWhileAnswering}>
             Import a file
