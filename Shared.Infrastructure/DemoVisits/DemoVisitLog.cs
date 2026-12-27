@@ -17,15 +17,21 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
 
     /// <summary>
     /// The most visits recorded in an hour, far above the visitor accounts made in one. The demo's button is free to press, so a machine
-    /// pressing it would otherwise bury the people in a list that is kept for a year.
+    /// pressing it would otherwise fill a list that is kept for a year.
     /// </summary>
     internal const int MostInAnHour = 300;
+
+    /// <summary>
+    /// The most of them from one address, so that such a machine leaves room for the people of that hour. An office behind one address
+    /// may have more; that many still say that it came.
+    /// </summary>
+    internal const int MostFromOneAddressInAnHour = 30;
 
     /// <summary>Records that somebody came in. The place is found later (<see cref="DemoVisitUpkeep"/>): nobody waits for it.</summary>
     public Task EnteredAsync(string? sessionId, string role, string? address, bool automatic) =>
         WriteAsync(sessionId, async (visits, now) =>
         {
-            if (!await IsFullAsync(visits, now))
+            if (!await IsFullAsync(visits, address, now))
                 visits.Add(New(sessionId!, role, address, automatic, now, now));
         });
 
@@ -38,7 +44,7 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
         {
             if (await visits.FirstOrDefaultAsync(v => v.SessionId == earlierSessionId) is not { } visit)
             {
-                if (await IsFullAsync(visits, now))
+                if (await IsFullAsync(visits, address, now))
                     return;
                 visits.Add(New(sessionId!, role, address, automatic, sinceUtc, now));
                 return;
@@ -64,17 +70,20 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
             automatic ? total : await visits.CountAsync(v => v.Automatic, cancellationToken));
     }
 
-    private static async Task<bool> IsFullAsync(DbSet<RecordedDemoVisit> visits, DateTime now)
+    private static async Task<bool> IsFullAsync(DbSet<RecordedDemoVisit> visits, string? address, DateTime now)
     {
-        var hour = now.AddHours(-1);
-        return await visits.CountAsync(v => v.StartedUtc > hour) >= MostInAnHour;
+        var (hour, from) = (now.AddHours(-1), AsKept(address));
+        var lately = visits.Where(v => v.StartedUtc > hour);
+        return await lately.CountAsync(v => v.Address == from) >= MostFromOneAddressInAnHour || await lately.CountAsync() >= MostInAnHour;
     }
+
+    private static string? AsKept(string? address) => Shortened(address, RecordedDemoVisit.AddressMaxLength);
 
     private static RecordedDemoVisit New(string sessionId, string role, string? address, bool automatic, DateTime startedUtc, DateTime now) => new()
     {
         SessionId = sessionId,
         Roles = role,
-        Address = Shortened(address, RecordedDemoVisit.AddressMaxLength),
+        Address = AsKept(address),
         Automatic = automatic,
         StartedUtc = startedUtc,
         LastActiveUtc = now,

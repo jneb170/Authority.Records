@@ -144,6 +144,19 @@ public sealed class IpPlacesTests : IDisposable
 
         Assert.Null(await FindAsync(places, "8.8.8.8").WaitAsync(TimeSpan.FromMinutes(2)));
         Assert.Equal(["2026-12", "2026-11"], _site.Asked);
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    /// <summary>The disk is the databases' too, and may be what ran out: what a download that broke off had written goes.</summary>
+    [Fact]
+    public async Task A_download_that_breaks_off_leaves_nothing_on_the_disk()
+    {
+        _site.BreaksOff = true;
+        using var places = Database();
+
+        Assert.Null(await FindAsync(places, "8.8.8.8"));
+        Assert.Equal(["2026-12", "2026-11"], _site.Asked);
+        Assert.Empty(Directory.GetFiles(_directory));
     }
 
     [Fact]
@@ -202,6 +215,10 @@ public sealed class IpPlacesTests : IDisposable
         public List<string> Asked { get; } = [];
         public bool Down { get; set; }
         public bool Stalls { get; set; }
+
+        /// <summary>The connection is lost once most of the file has come.</summary>
+        public bool BreaksOff { get; set; }
+
         public byte[]? Raw { get; set; }
 
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
@@ -219,6 +236,13 @@ public sealed class IpPlacesTests : IDisposable
                 throw new HttpRequestException("No such host is known.");
             if (Stalls)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new Stalled() });
+            if (BreaksOff)
+            {
+                // Bytes that do not pack, so that much of them comes out before the end is missed.
+                var noise = new byte[400_000];
+                new Random(1).NextBytes(noise);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Packed(noise)[..300_000]) });
+            }
             if (Raw is null && !Files.ContainsKey(month))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Raw ?? Packed(Files[month])) });

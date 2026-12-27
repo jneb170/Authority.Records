@@ -112,7 +112,9 @@ export function DemoVisitsScreen({ params }: { params: DemoVisitsParams }) {
       )}
       {/* The free data's license asks for this link wherever its results are shown (THIRD-PARTY-NOTICES.md). */}
       <p className={styles.credit}>
-        <a href="https://db-ip.com">IP Geolocation by DB-IP</a>
+        <a className="standaloneLink" href="https://db-ip.com">
+          IP Geolocation by DB-IP
+        </a>
       </p>
     </>
   );

@@ -649,17 +649,20 @@ entry of `X-Forwarded-For`, which Caddy writes itself, replacing what a visitor 
 (`PublicAddresses`) is kept, and has no place.
 
 **The place** is found on this server, never by asking another one about a visitor. `IpPlaceDatabase` fetches DB-IP's free "IP to City
-Lite" file (about 120 MB, monthly, no account) from `download.db-ip.com` when a visit from a public address first waits for it, into
-`Demo:Visits:PlacesPath` (the system's temporary folder unless set), and again when a new month begins. It sends the month and nothing else. `Demo:Visits:FindPlaces` = `false`
+Lite" file (about 60 MB, 120 MB unpacked, no account) from `download.db-ip.com` when a visit from a public address first waits for it, into
+`Demo:Visits:PlacesPath` (the system's temporary folder unless set, so in a container it is fetched again after each deploy), and again when a new
+month begins. It sends the month and nothing else. `Demo:Visits:FindPlaces` = `false`
 switches it off. A place is a guess: a phone or a VPN can show another city.
 
 **A visitor does not wait for a place, and a failure stops nobody.** One row is written after the sign-in; if it cannot be, the log names the
 kind of error, without the address, and the visitor comes in all the same. At most 300 visits an hour are recorded
-(`DemoVisitLog.MostInAnHour`), so a machine pressing the button cannot bury the people. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
+(`DemoVisitLog.MostInAnHour`), and 30 of them from one address (`MostFromOneAddressInAnHour`), so a machine pressing the button neither fills the
+list nor keeps the people of that hour out of it; many machines together could. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
 
 **Who sees it.** `/app/demo-visits` ("Demo visits", System; `features/installation/DemoVisitsScreen.tsx`) from
 `GET /api/v1/installation/demo-visits`, with `super.audit-read`, which only Super holds: no role of an agency, so no visitor. The menu
-has it, and the address exists, only where the demo is offered. No address of a visit is in the audit log's account changes (`AccountChangeReader`
+has it, and the page exists, only where the demo is offered. Where it no longer is, the visits stay until their year is up, unseen in the menu; the
+request still answers Super. No address of a visit is in the audit log's account changes (`AccountChangeReader`
 leaves the table out) or in the application's log. The demo agency's audit log has the address of each sign-in, as it had before (roadmap 1.4),
 for the holders of `audit.read` until the next reset; no role a visitor takes holds it.
 

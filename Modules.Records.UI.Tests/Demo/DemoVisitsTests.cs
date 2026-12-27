@@ -189,7 +189,7 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         {
             db.DemoVisits.AddRange(Enumerable.Range(0, DemoVisitLog.MostInAnHour).Select(i => new RecordedDemoVisit
             {
-                SessionId = $"flood-{i}", Roles = "Supervisor", Address = "8.8.4.17", StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
+                SessionId = $"flood-{i}", Roles = "Supervisor", Address = $"8.8.17.{i % 250}", StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
             }));
             return await db.SaveChangesAsync();
         });
@@ -202,8 +202,29 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         }
         finally
         {
-            await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.17").ExecuteDeleteAsync());
+            await InAuthAsync(db => db.DemoVisits.Where(v => v.SessionId.StartsWith("flood-")).ExecuteDeleteAsync());
         }
+    }
+
+    [Fact]
+    public async Task One_address_s_visits_past_its_most_are_not_recorded_and_another_s_still_are()
+    {
+        await InAuthAsync(async db =>
+        {
+            db.DemoVisits.AddRange(Enumerable.Range(0, DemoVisitLog.MostFromOneAddressInAnHour).Select(i => new RecordedDemoVisit
+            {
+                SessionId = $"machine-{i}", Roles = "Supervisor", Address = "8.8.4.17", StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
+            }));
+            return await db.SaveChangesAsync();
+        });
+        using var machine = host.ClientAt("8.8.4.17");
+        await DemoRoleTests.EnterAsync(machine, null);
+        using var visitor = host.ClientAt("8.8.4.18");
+        await DemoRoleTests.EnterAsync(visitor, null);
+
+        Assert.Equal(DemoVisitLog.MostFromOneAddressInAnHour, await InAuthAsync(db => db.DemoVisits.CountAsync(v => v.Address == "8.8.4.17")));
+        Assert.True(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.18")));
+        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.17" || v.Address == "8.8.4.18").ExecuteDeleteAsync());
     }
 
     /// <summary>One begun before visits were recorded counts from when its visitor came in.</summary>
@@ -285,6 +306,40 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.15").ExecuteDeleteAsync());
     }
 
+    /// <summary>
+    /// The service itself, a minute at a time. The second day's end of an old visit says that the first minute's work was done to its end,
+    /// so what was not asked by then is not asked.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Old_visits_go_every_day_and_places_are_looked_for_only_where_the_demo_is_on(bool demo)
+    {
+        await AddAsync("8.8.4.19");
+        var (places, minutes, removals) = (new Places(), new Minutes(), new Removals());
+        using var upkeep = new DemoVisitUpkeep(host.Services.GetRequiredService<IServiceScopeFactory>(), places,
+            Options.Create(new DemoModeOptions { Enabled = demo }), minutes, removals);
+        await upkeep.StartAsync(default);
+        try
+        {
+            foreach (var day in new[] { 0, 1 })
+            {
+                minutes.Now = DateTimeOffset.UtcNow.AddDays(day);
+                await AddAsync("8.8.4.20", v => v.StartedUtc = minutes.Now.UtcDateTime.AddDays(-366));
+                await minutes.PassAsync();
+                await removals.NextAsync();
+            }
+        }
+        finally
+        {
+            await upkeep.StopAsync(default);
+        }
+
+        Assert.False(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.20")));
+        Assert.Equal(demo, places.Asked.Contains("8.8.4.19"));
+        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.19").ExecuteDeleteAsync());
+    }
+
     // ----- Helpers --------------------------------------------------------------------------------------------------------
 
     private DemoVisitUpkeep Upkeep(IIpPlaces? places = null) => new(
@@ -337,6 +392,46 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
             Asked.Add(address.ToString());
             return Task.FromResult(Ready ? Known.GetValueOrDefault(address.ToString(), IpPlace.Unknown) : null);
         }
+    }
+
+    /// <summary>A clock whose timer rings when the test says that a minute has passed.</summary>
+    private sealed class Minutes : TimeProvider
+    {
+        private readonly TaskCompletionSource<Action> _ring = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _ring.TrySetResult(() => callback(state));
+            return new Silent();
+        }
+
+        public async Task PassAsync() => (await _ring.Task.WaitAsync(TimeSpan.FromMinutes(1)))();
+
+        private sealed class Silent : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    /// <summary>Hears that old visits were removed; anything else the service says is a failure.</summary>
+    private sealed class Removals : ILogger<DemoVisitUpkeep>
+    {
+        private readonly System.Threading.Channels.Channel<string> _said = System.Threading.Channels.Channel.CreateUnbounded<string>();
+
+        public async Task NextAsync() =>
+            Assert.StartsWith("Removed ", await _said.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromMinutes(1)));
+
+        IDisposable? ILogger.BeginScope<TState>(TState state) => null;
+        bool ILogger.IsEnabled(LogLevel logLevel) => true;
+
+        void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _said.Writer.TryWrite(formatter(state, exception));
     }
 
     /// <summary>

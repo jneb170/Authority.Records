@@ -44,8 +44,8 @@ licence.
 
 ## DB-IP's IP to City Lite
 
-- **What:** a file that says roughly where an IP address is. The public demo's server fetches it each month to name the places its
-  visits come from (`Shared.Infrastructure/DemoVisits/IpPlaces.cs`). It is not in this repository or the container image, and an
+- **What:** a file that says roughly where an IP address is. The public demo's server fetches it, each month and after each deploy, to
+  name the places its visits come from (`Shared.Infrastructure/DemoVisits/IpPlaces.cs`). It is not in this repository or the container image, and an
   agency's own installation never fetches it.
 - **Source:** `https://download.db-ip.com/free/dbip-city-lite-<year>-<month>.mmdb.gz`, from <https://db-ip.com/db/download/ip-to-city-lite>.
 - **Authors:** DB-IP (<https://db-ip.com>).

@@ -6,8 +6,8 @@ namespace Shared.Infrastructure.DemoVisits;
 /// visitor opened.
 /// </summary>
 /// <remarks>
-/// Written by <see cref="DemoVisitLog"/> when somebody comes in by the demo button, and only there: a server that offers no demo holds
-/// no row. Never an account change (<see cref="Identity.AccountChangeReader"/> skips it): the audit trail is read inside the demo's own
+/// Written by <see cref="DemoVisitLog"/> when somebody comes in by the demo button, and only there: a server that offers no demo records
+/// none, and one that offered it once keeps those for their year. Never an account change (<see cref="Identity.AccountChangeReader"/> skips it): the audit trail is read inside the demo's own
 /// agency, and an address must not reach it by this way.
 /// </remarks>
 public sealed class RecordedDemoVisit

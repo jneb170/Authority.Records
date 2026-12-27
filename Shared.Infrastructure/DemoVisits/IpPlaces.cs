@@ -147,7 +147,7 @@ public sealed class IpPlaceDatabase(
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Left for the next month's file to replace.
+            // Left for a later file to replace.
         }
     }
 
@@ -180,6 +180,11 @@ public sealed class IpPlaceDatabase(
         {
             logger.LogWarning("The database of places for {Month} could not be fetched: {Error}", month.ToString("yyyy-MM"), exception.Message);
             return false;
+        }
+        finally
+        {
+            // What a fetch that failed had written: the disk is the databases' too, and may be what ran out.
+            Remove(partial);
         }
     }
 
