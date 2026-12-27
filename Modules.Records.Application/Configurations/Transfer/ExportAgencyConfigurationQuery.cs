@@ -114,6 +114,17 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 .ToList();
         }
 
+        ExportedChargeSearch? chargeSearch = null;
+        if (May(ConfigurationSections.ChargeSearch))
+        {
+            sections.Add(ConfigurationSections.ChargeSearch);
+            // Every line of the agency's own, by words and by code or statute, never by a catalog row (post-MVP item 11). No count
+            // of use goes in the file: the order by use is worked out where the records are.
+            chargeSearch = new ExportedChargeSearch(
+                configuration.Shorthands.Select(e => new ExportedChargeShorthand(e.Words, e.FindList.Select(t => t.ToString()).ToList(), e.IsEnabled)).ToList(),
+                configuration.MovedUp.Select(e => new ExportedMovedUpCharge(e.OffenseName, e.StateCode, e.StatuteCode, e.StatuteCitation)).ToList());
+        }
+
         return new AgencyConfigurationDocument(
             AgencyConfigurationDocument.FormatName,
             AgencyConfigurationDocument.CurrentVersion,
@@ -123,7 +134,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             exported,
             picklists,
             roles,
-            inherited)
+            inherited,
+            chargeSearch)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };
