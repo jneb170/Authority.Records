@@ -698,7 +698,7 @@ public static class SettingsCatalog
                           "reports need approval (\"Reports that need approval\"), since nothing is approved without it. Who may " +
                           "check is the incident.records-check permission, set per role on the Roles page.",
             Kind = SettingKind.Structured,
-            DefaultFor = _ => ConfigurationKeys.RecordsReviewOff,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecordsReviewFrom,
             ToCanonical = Incidents.RecordsChecks.RecordsReviewSetting.Canonical,
             Check = Incidents.RecordsChecks.RecordsReviewSetting.Check,
             ResolveWith = (stored, _state) => Incidents.RecordsChecks.RecordsReviewSetting.Resolve(stored),

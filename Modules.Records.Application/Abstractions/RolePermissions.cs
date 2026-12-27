@@ -126,8 +126,8 @@ public static partial class RolePermissions
         // Correcting a report's incident number (the owner's ruling of 14 December 2026): the records unit fixes the numbers
         // the state rejects. Admin holds it too; no other role by default.
         Permissions.IncidentCorrectNumber,
-        // Records' own check of approved reports (post-MVP item 14): the records unit's alone. Admin does not hold it by
-        // default; it does nothing until the agency switches the check on.
+        // Records' own check of approved reports (post-MVP item 14): the records unit's alone, restricted access, so Admin
+        // does not hold it by default. It does nothing until the agency switches the check on.
         Permissions.IncidentRecordsCheck,
         // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
         // alone, restricted access, kept apart from administration as release.issue is.
@@ -338,6 +338,9 @@ public static partial class RolePermissions
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.
         Permissions.ReleaseIssue,
+        // A duty kept apart from administration (post-MVP item 14): Records' own check of an approved report is the records
+        // unit's, so whoever creates accounts does not also sign reports off for Records.
+        Permissions.IncidentRecordsCheck,
         // Court orders (roadmap 1.20 and 3.3): the register names people a court has ordered the agency to forget or to
         // shield, so seeing it is restricted in itself, and working it is the records unit's duty, kept apart from
         // administration.

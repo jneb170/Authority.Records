@@ -899,7 +899,7 @@ public static class ConfigurationKeys
     public const string RecordsReviewFrom = "RecordsReviewFrom";
 
     /// <summary>The value of <see cref="RecordsReviewFrom"/> that switches the check off.</summary>
-    public const string RecordsReviewOff = "Off";
+    public const string DefaultRecordsReviewFrom = "Off";
 
     /// <summary>
     /// Who may write a supplement on an opened report (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>).

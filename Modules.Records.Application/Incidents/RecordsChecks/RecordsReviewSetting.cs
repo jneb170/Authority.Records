@@ -24,13 +24,13 @@ public static class RecordsReviewSetting
             : null;
 
     public static bool IsOff(string? value) =>
-        string.Equals(value?.Trim(), ConfigurationKeys.RecordsReviewOff, StringComparison.OrdinalIgnoreCase);
+        string.Equals(value?.Trim(), ConfigurationKeys.DefaultRecordsReviewFrom, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsOn(string? value) => string.Equals(value?.Trim(), On, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The stored form: "Off", "On" (which the set command replaces with today before it stores it) or the day.</summary>
     public static string Canonical(string value) =>
-        IsOff(value) ? ConfigurationKeys.RecordsReviewOff
+        IsOff(value) ? ConfigurationKeys.DefaultRecordsReviewFrom
         : IsOn(value) ? On
         : TryParseDay(value) is { } day ? day.ToString(DateFormat, CultureInfo.InvariantCulture)
         : value.Trim();
@@ -43,7 +43,7 @@ public static class RecordsReviewSetting
 
     /// <summary>What the application uses for a stored value: the day, or "Off" for anything else.</summary>
     public static string Resolve(string? stored) =>
-        TryParseDay(stored) is { } day ? day.ToString(DateFormat, CultureInfo.InvariantCulture) : ConfigurationKeys.RecordsReviewOff;
+        TryParseDay(stored) is { } day ? day.ToString(DateFormat, CultureInfo.InvariantCulture) : ConfigurationKeys.DefaultRecordsReviewFrom;
 
     /// <summary>The day the check starts for the agency, or null while it is off.</summary>
     public static DateOnly? From(AgencySettings settings) => TryParseDay(settings.Effective(ConfigurationKeys.RecordsReviewFrom));

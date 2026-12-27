@@ -18,6 +18,7 @@ using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
@@ -394,6 +395,64 @@ public sealed class CommandScopeTests : OrganizationHarness
         var north = await Send(new GetIncidentReviewQuery(layout.ByA));
         Assert.True(north.Actions.CanApprove);
         await Send(new ApproveIncidentReportCommand(layout.ByA, north.PendingReviewId!.Value));
+    }
+
+    [Fact]
+    public async Task Records_check_lists_and_acts_only_on_the_reports_its_permission_reaches_and_the_clerk_may_see()
+    {
+        // Post-MVP item 14: the lists go through WhereVisibleTo and the scope of incident.records-check, and the commands
+        // through the same scope (ITargetsRecords).
+        var layout = await LayoutAsync(review: true);
+        await UnitsOnAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RecordsReviewFrom, "On"));
+        foreach (var (author, incident) in new[] { (OfficerA, layout.ByA), (OfficerA2, layout.ByA2), (OfficerA3, layout.ByA3) })
+        {
+            ActAs(author, AgencyA, RoleNames.Officer);
+            var reviewId = await Send(new SubmitIncidentForReviewCommand(incident));
+            AsAdminA();
+            await Send(new ApproveIncidentReportCommand(incident, reviewId));
+        }
+        // The South report is marked Sensitive, which a records clerk does not open by default.
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, layout.ByA2, RestrictionCategories.Sensitive, "Officer involved."));
+
+        // A clerk of the whole agency: the North and Vice reports, never the restricted one.
+        var clerk = Guid.NewGuid();
+        Directory.Add(clerk, AgencyA, "Rita Records", RoleNames.Records);
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var all = await Send(new GetReportsForRecordsCheckQuery(PageSize: 100));
+        Assert.Equal(new[] { layout.ByA, layout.ByA3 }.Order(), all.Items.Select(i => i.IncidentId).Order());
+        Assert.Equal(2, all.ToCheckCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIncidentRecordsCheckQuery(layout.ByA2)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CheckIncidentForRecordsCommand(layout.ByA2, DateTime.UtcNow)));
+        // By unit, and by officer.
+        Assert.Equal(layout.ByA3, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(UnitId: layout.Vice))).Items).IncidentId);
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(OfficerUserId: OfficerA))).Items).IncidentId);
+        Assert.Empty((await Send(new GetReportsForRecordsCheckQuery(ApprovedDaysAgo: 30))).Items);
+
+        // Records' check held for the clerk's units only: a clerk in North lists and checks the North report alone.
+        await RoleHoldsAtAsync(RoleNames.Records, PermissionScope.Unit, Permissions.IncidentRecordsCheck);
+        await AssignAsync(clerk, layout.North, Today.AddDays(-30));
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var north = await Send(new GetReportsForRecordsCheckQuery(PageSize: 100));
+        Assert.Equal(layout.ByA, Assert.Single(north.Items).IncidentId);
+        Assert.Equal(1, north.ToCheckCount);
+        var vice = await Send(new GetIncidentRecordsCheckQuery(layout.ByA3));
+        Assert.Equal(RecordsCheckStates.Due, vice.State);
+        Assert.False(vice.Actions.CanCheck);
+        Assert.False(vice.Actions.CanSendBack);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CheckIncidentForRecordsCommand(layout.ByA3, vice.BasisUtc!.Value)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SendIncidentBackFromRecordsCommand(layout.ByA3, vice.BasisUtc!.Value, "Note.")));
+
+        var mine = await Send(new GetIncidentRecordsCheckQuery(layout.ByA));
+        await Send(new SendIncidentBackFromRecordsCommand(layout.ByA, mine.BasisUtc!.Value, "The victim's date of birth is missing."));
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer))).Items).IncidentId);
+
+        // Its officer has it on their own list, whatever unit the clerk works in.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items).IncidentId);
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
     }
 
     [Fact]
