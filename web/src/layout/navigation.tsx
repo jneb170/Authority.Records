@@ -101,14 +101,27 @@ export interface NavScreen {
 
 export interface NavSection {
   title: string;
+  /** The group this section is a part of, beside the parts next to it. Without one it is a group by itself. */
+  group?: string;
   entries: NavEntry[];
 }
+
+/** What the menu folds and unfolds under one heading: a section, or the parts that name the same `group`. */
+export interface NavGroup {
+  title: string;
+  parts: NavSection[];
+  /** Whether it is open for somebody who has neither folded nor opened it (layout/menuFolds.ts). */
+  openAtFirst: boolean;
+}
+
+const administration = 'Administration';
+const personal = 'Personal';
 
 const icon = (Icon: typeof Home) => <Icon aria-hidden="true" />;
 
 export const navigation: NavSection[] = [
   {
-    title: 'Operations',
+    title: 'Daily work',
     entries: [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
@@ -118,6 +131,16 @@ export const navigation: NavSection[] = [
         icon: icon(FileText),
         anyOf: [Permissions.incidentRead],
         to: '/incidents',
+        recordList: true,
+      },
+      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests', recordList: true },
+      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations', recordList: true },
+      // Stops, detentions and other contacts (roadmap 1.17): React screens only.
+      {
+        label: 'Field contacts',
+        icon: icon(MessagesSquare),
+        anyOf: [Permissions.fieldContactRead],
+        to: '/field-contacts',
         recordList: true,
       },
       // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
@@ -131,16 +154,12 @@ export const navigation: NavSection[] = [
         // The import is the reviewers' too, and one of them may not read calls.
         also: [{ path: '/calls/import' }],
       },
-      // A case shows its incident: the case screens need incident.read too (cases/routes.tsx), as the classic menu's link did.
-      {
-        label: 'Cases',
-        icon: icon(Briefcase),
-        anyOf: [Permissions.caseRead],
-        andAnyOf: [Permissions.incidentRead],
-        to: '/cases',
-      },
-      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests', recordList: true },
-      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations', recordList: true },
+    ],
+  },
+  {
+    // What the reports point to: one record for each person, place and thing.
+    title: 'Indexes',
+    entries: [
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names', recordList: true },
       // Roadmap 1.13 PR 5a: the Names list of organizations (an organization is a name, D1), under name.read as Names.
       {
@@ -154,33 +173,26 @@ export const navigation: NavSection[] = [
           { path: '/names/classify' },
         ],
       },
-      {
-        label: 'Possible duplicate names',
-        icon: icon(UsersRound),
-        anyOf: [Permissions.nameMerge],
-        to: '/names/duplicates',
-      },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations', recordList: true },
-      // Roadmap 1.12 PR 8b (D28). No count beside it: each count would read the whole index and be a row of the audit log.
-      {
-        label: 'Location review',
-        icon: icon(MapPinCheck),
-        anyOf: [Permissions.locationWrite],
-        to: '/locations/review',
-      },
-      // A new module: React screens only, no Blazor page (roadmap 1.10).
-      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property', recordList: true },
-      // A new module: React screens only, no Blazor page (roadmap 1.11).
-      { label: 'Evidence', icon: icon(Archive), anyOf: [Permissions.evidenceRead], to: '/evidence', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.9).
       { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles', recordList: true },
+      // A new module: React screens only, no Blazor page (roadmap 1.10).
+      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property', recordList: true },
+    ],
+  },
+  {
+    title: 'Investigations',
+    entries: [
+      // A case shows its incident: the case screens need incident.read too (cases/routes.tsx), as the classic menu's link did.
       {
-        label: 'Protection orders',
-        icon: icon(ShieldAlert),
-        anyOf: [Permissions.protectionOrderRead],
-        to: '/protection-orders',
-        recordList: true,
+        label: 'Cases',
+        icon: icon(Briefcase),
+        anyOf: [Permissions.caseRead],
+        andAnyOf: [Permissions.incidentRead],
+        to: '/cases',
       },
+      // A new module: React screens only, no Blazor page (roadmap 1.11).
+      { label: 'Evidence', icon: icon(Archive), anyOf: [Permissions.evidenceRead], to: '/evidence', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.16).
       {
         label: 'Warrants',
@@ -189,14 +201,21 @@ export const navigation: NavSection[] = [
         to: '/warrants',
         recordList: true,
       },
-      // Stops, detentions and other contacts (roadmap 1.17): React screens only.
       {
-        label: 'Field contacts',
-        icon: icon(MessagesSquare),
-        anyOf: [Permissions.fieldContactRead],
-        to: '/field-contacts',
+        label: 'Protection orders',
+        icon: icon(ShieldAlert),
+        anyOf: [Permissions.protectionOrderRead],
+        to: '/protection-orders',
         recordList: true,
       },
+    ],
+  },
+  {
+    // The records office's own work.
+    title: 'Records',
+    entries: [
+      // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
+      { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
         label: 'NIBRS work queue',
@@ -213,8 +232,19 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.nibrsReport],
         to: '/nibrs/submissions',
       },
-      // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
-      { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },
+      {
+        label: 'Possible duplicate names',
+        icon: icon(UsersRound),
+        anyOf: [Permissions.nameMerge],
+        to: '/names/duplicates',
+      },
+      // Roadmap 1.12 PR 8b (D28). No count beside it: each count would read the whole index and be a row of the audit log.
+      {
+        label: 'Location review',
+        icon: icon(MapPinCheck),
+        anyOf: [Permissions.locationWrite],
+        to: '/locations/review',
+      },
     ],
   },
   {
@@ -228,7 +258,29 @@ export const navigation: NavSection[] = [
     ],
   },
   {
-    title: 'Administration',
+    title: 'People and access',
+    group: administration,
+    entries: [
+      { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
+      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], to: '/admin/roles' },
+      // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only, beside the Roles
+      // screens (1.3R PR 6), whose list links to it.
+      {
+        label: 'Settings by role',
+        icon: icon(ListOrdered),
+        anyOf: [Permissions.adminRoles],
+        to: '/admin/roles/settings',
+        neverLanding: true,
+      },
+      // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
+      { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
+      { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },
+      { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg], to: '/admin/personnel' },
+    ],
+  },
+  {
+    title: 'Lists and templates',
+    group: administration,
     entries: [
       // The Picklists screens (classic retirement B5).
       {
@@ -236,6 +288,13 @@ export const navigation: NavSection[] = [
         icon: icon(ListChecks),
         anyOf: [Permissions.adminPicklists],
         to: '/admin/picklists',
+      },
+      // The Charges screen (classic retirement B5b).
+      {
+        label: 'Charges',
+        icon: icon(BookOpen),
+        anyOf: [Permissions.chargeSeed, Permissions.adminCharges],
+        to: '/admin/charges',
       },
       // A new module: a React screen only (roadmap 4.11). Offered on the demo alone until a public copy of a report can hold what an
       // agency's own fields ask (its PR 5): the server refuses every other agency.
@@ -253,6 +312,7 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.adminPicklists],
         to: '/narrative-templates',
       },
+      { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       // The agency's beats and districts (roadmap 1.12 PR 9): anyone who reads locations looks up a boundary; admin.geofile changes them.
       {
         label: 'Beats and districts',
@@ -260,13 +320,12 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.locationRead],
         to: '/admin/areas',
       },
-      // The Charges screen (classic retirement B5b).
-      {
-        label: 'Charges',
-        icon: icon(BookOpen),
-        anyOf: [Permissions.chargeSeed, Permissions.adminCharges],
-        to: '/admin/charges',
-      },
+    ],
+  },
+  {
+    title: 'System',
+    group: administration,
+    entries: [
       {
         label: 'Agency Settings',
         icon: icon(Settings),
@@ -274,10 +333,16 @@ export const navigation: NavSection[] = [
         href: '/admin/configurations',
       },
       {
-        label: 'Read model rebuild',
-        icon: icon(Database),
-        anyOf: [Permissions.adminMaintenance],
-        href: '/admin/read-model-rebuild',
+        label: 'Name index settings',
+        icon: icon(SlidersHorizontal),
+        anyOf: [Permissions.adminNameIndex],
+        href: '/admin/name-index-settings',
+      },
+      {
+        label: 'Location settings',
+        icon: icon(MapPinned),
+        anyOf: [Permissions.adminConfig],
+        href: '/admin/location-settings',
       },
       { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
       { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
@@ -300,21 +365,6 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.jurisdictionSettings],
         to: '/region/narrative-templates',
       },
-      { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
-      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], to: '/admin/roles' },
-      // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only, beside the Roles
-      // screens (1.3R PR 6), whose list links to it.
-      {
-        label: 'Settings by role',
-        icon: icon(ListOrdered),
-        anyOf: [Permissions.adminRoles],
-        to: '/admin/roles/settings',
-        neverLanding: true,
-      },
-      // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
-      { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
-      { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },
-      { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg], to: '/admin/personnel' },
       // The agency's modules and their unit limits stay with admin.roles (R23).
       { label: 'Modules', icon: icon(Blocks), anyOf: [Permissions.adminRoles], to: '/admin/modules' },
       // The interface engine's connections (roadmap 1G.0 PR 6): React only.
@@ -327,25 +377,18 @@ export const navigation: NavSection[] = [
         count: <InterfaceAlertCount />,
       },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
-      { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       {
-        label: 'Name index settings',
-        icon: icon(SlidersHorizontal),
-        anyOf: [Permissions.adminNameIndex],
-        href: '/admin/name-index-settings',
-      },
-      {
-        label: 'Location settings',
-        icon: icon(MapPinned),
-        anyOf: [Permissions.adminConfig],
-        href: '/admin/location-settings',
+        label: 'Read model rebuild',
+        icon: icon(Database),
+        anyOf: [Permissions.adminMaintenance],
+        href: '/admin/read-model-rebuild',
       },
       { label: 'Logs', icon: icon(ScrollText), anyOf: [Permissions.auditRead], href: '/admin/logs' },
     ],
   },
   {
     // The signed-in user's own settings (roadmap 3.11, D30): their default theme and density, and their shortcuts.
-    title: 'Personal',
+    title: personal,
     entries: [
       {
         label: 'My settings',
@@ -360,6 +403,7 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    // A Super user's, who works in no agency.
     title: 'System',
     entries: [
       {
@@ -432,6 +476,22 @@ export function visibleNavigation(permissions: readonly string[], demoOffered: b
       entries: section.entries.filter((e) => entryAllowed(e, permissions) && (!e.demoOnly || demoOffered)),
     }))
     .filter((section) => section.entries.length > 0);
+}
+
+/**
+ * The menu's groups, from the sections a user sees. Administration starts folded, being long and opened now and then, except
+ * where it is all the work the menu has for them. The host's menu does the same (`HostMenu.Groups`).
+ */
+export function menuGroups(sections: readonly NavSection[]): NavGroup[] {
+  const groups: { title: string; parts: NavSection[] }[] = [];
+  for (const section of sections) {
+    const title = section.group ?? section.title;
+    const last = groups.at(-1);
+    if (section.group && last?.title === title) last.parts.push(section);
+    else groups.push({ title, parts: [section] });
+  }
+  const isAllTheirWork = groups.every((g) => g.title === administration || g.title === personal);
+  return groups.map((g) => ({ ...g, openAtFirst: g.title !== administration || isAllTheirWork }));
 }
 
 /** Whether the permissions satisfy the entry's rule: any of `anyOf`, and, where given, any of `andAnyOf` too. */

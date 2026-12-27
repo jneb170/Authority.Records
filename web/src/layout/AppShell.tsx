@@ -9,7 +9,7 @@ import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
-import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
+import { AppFrame, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
@@ -17,12 +17,14 @@ import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
+import { useMenuFolds } from './menuFolds';
+import { NavGroupList } from './NavGroupList';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { currentEntryOf, visibleNavigation } from './navigation';
+import { currentEntryOf, menuGroups, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -67,11 +69,19 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     pathname,
     search,
   );
-  const nav = sections.map((section) => (
-    <NavSectionList key={section.title} title={section.title}>
-      {section.entries.map((entry) => (
-        <li key={entry.label}>
-          {entry.to ? (
+  const folds = useMenuFolds(user.userId);
+  const nav = menuGroups(sections).map((group) => {
+    const open = folds.isOpen(group);
+    return (
+      <NavGroupList
+        key={group.title}
+        group={group}
+        open={open}
+        onToggle={() => folds.setOpen(group, !open)}
+        isCurrent={(entry) => entry.to !== undefined && entry.to === current}
+      >
+        {(entry) =>
+          entry.to ? (
             <AppNavLink to={entry.to} current={entry.to === current}>
               {entry.icon}
               <span>{entry.label}</span>
@@ -82,11 +92,11 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               {entry.icon}
               <span>{entry.label}</span>
             </a>
-          )}
-        </li>
-      ))}
-    </NavSectionList>
-  ));
+          )
+        }
+      </NavGroupList>
+    );
+  });
 
   return (
     <>
