@@ -188,6 +188,17 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "Demo dataset: the region's settings could not be applied.");
             }
 
+            try
+            {
+                await DemoMaps.EnsureApiKeyAsync(sp);
+            }
+            catch (Exception ex)
+            {
+                // The type only: the exception of a failed save may carry what was being saved, and the key is never logged.
+                logger.LogWarning("Demo: the maps key from {Setting} could not be saved ({Error}).",
+                    DemoMaps.ApiKeyConfigKey, ex.GetType().Name);
+            }
+
             logger.LogInformation(
                 "Demo account ready: user={Email}, admin={AdminEmail}, agency={Agency}, jurisdiction={Jurisdiction}.",
                 DemoUserDefaults.Email, DemoUserDefaults.AdminEmail, agency.Name, jurisdiction.Name);
