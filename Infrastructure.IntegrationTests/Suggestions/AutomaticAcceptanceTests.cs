@@ -6,9 +6,11 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Interfaces.Connections;
@@ -331,6 +333,30 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     }
 
     [Fact]
+    public async Task What_a_person_typed_over_a_correction_is_left_to_a_person_though_dispatch_came_to_say_the_same()
+    {
+        var (report, connection) = await ReportedAsync();
+        await ImportAsync(connection, Second);
+        await MakeDraftsAsync();
+        // Its officer knows better than the correction, and dispatch then says what they wrote: there is nothing to suggest.
+        var theirs = Corrected.AddMinutes(-5);
+        As(Officer);
+        await SaveAsync(report, d => d, reportedOn: DateTime.SpecifyKind(theirs, DateTimeKind.Utc));
+        AsAdmin();
+        await ImportAsync(connection, Second with { Seq = "3", Received = "12/20/2026 13:40" });
+        Assert.Equal(InterfaceSuggestionStatus.Accepted, (await StoredSuggestionAsync()).Status);
+
+        // The value on the report is still the one a person gave it, so dispatch's next word is not written over it.
+        await ImportAsync(connection, Second with { Seq = "4", Received = "12/20/2026 13:35" });
+        await MakeDraftsAsync();
+
+        var after = await ReportAsync(report);
+        Assert.Equal((theirs, Officer), (after.ReportedOnUtc, after.ModifiedBy));
+        Assert.Equal(InterfaceNoDraftReason.DecidedBefore,
+            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+    }
+
+    [Fact]
     public async Task One_correction_after_another_goes_in_and_dispatchs_first_word_again_too()
     {
         var (report, connection) = await ReportedAsync();
@@ -349,13 +375,14 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     [InlineData("restricted from them")]
     [InlineData("may not write reports")]
     [InlineData("no longer active")]
+    [InlineData("may write their unit's reports only")]
     [InlineData("a colleague who may")]
     [InlineData("a supervisor, whose unit is the agency")]
     public async Task A_file_changes_no_report_its_uploader_could_not_change_themselves(string uploader)
     {
         var (report, connection) = await ReportedAsync();
         // A records clerk works the queue and imports the day's file; a restricted report is not theirs to see.
-        var role = uploader.StartsWith("a supervisor", StringComparison.Ordinal) ? RoleNames.Supervisor : RoleNames.Records;
+        var role = uploader is "a supervisor, whose unit is the agency" or "may write their unit's reports only" ? RoleNames.Supervisor : RoleNames.Records;
         ChangeAccount(Investigator, u => u with { Roles = [role] });
         UserRoles[Investigator] = role;
         if (uploader == "restricted from them")
@@ -366,6 +393,11 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
             UserRoles[Investigator] = RoleNames.Auditor;
         if (uploader == "no longer active")
             ChangeAccount(Investigator, u => u with { IsActive = false });
+        if (uploader == "may write their unit's reports only")
+        {
+            await SettingAsync(ConfigurationKeys.OrganizationScope, OrganizationScopes.Units);
+            Provider.GetRequiredService<IUserOrganization>().Invalidate(AgencyA);
+        }
 
         await MakeDraftsAsync();
 
@@ -458,13 +490,19 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     [InlineData("in review", InterfaceNoDraftReason.ReportInReview)]
     [InlineData("approved", InterfaceNoDraftReason.ReportApproved)]
     [InlineData("amendment open", InterfaceNoDraftReason.ReportApproved)]
-    public async Task A_report_in_review_or_once_approved_is_never_changed_by_itself(string stands, InterfaceNoDraftReason why)
+    [InlineData("closed", InterfaceNoDraftReason.ReportFinished)]
+    public async Task A_report_in_review_once_approved_or_closed_is_never_changed_by_itself(string stands, InterfaceNoDraftReason why)
     {
         var (report, connection) = await ReportedAsync();
         As(Officer);
-        var review = await SubmitAsync(report);
+        if (stands == "closed")
+        {
+            await OpenAsync(report);
+            await Send(new CloseIncidentCommand(report, Force: true));
+        }
+        var review = stands == "closed" ? Guid.Empty : await SubmitAsync(report);
         As(Supervisor);
-        if (stands != "in review")
+        if (stands is "approved" or "amendment open")
             await Send(new ApproveIncidentReportCommand(report, review));
         if (stands == "amendment open")
         {
@@ -503,6 +541,41 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await MakeDraftsAsync();
         Assert.Equal((Corrected, Officer), ((await ReportAsync(report)).ReportedOnUtc, (await ReportAsync(report)).ModifiedBy));
         Assert.Equal(InterfaceSuggestionStatus.Withdrawn, (await StoredSuggestionAsync()).Status);
+    }
+
+    [Fact]
+    public async Task What_a_person_wrote_themselves_before_the_engines_turn_leaves_nothing_to_answer()
+    {
+        var (report, connection) = await ReportedAsync();
+        await ImportAsync(connection, Second);
+        As(Officer);
+        await SaveAsync(report, d => d, reportedOn: DateTime.SpecifyKind(Corrected, DateTimeKind.Utc));
+        Assert.Equal(InterfaceSuggestionStatus.Waiting, (await StoredSuggestionAsync()).Status);
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        Assert.Equal((InterfaceSuggestionStatus.Withdrawn, null), ((await StoredSuggestionAsync()).Status, (await StoredSuggestionAsync()).NoDraftReason));
+        Assert.Equal((Corrected, Officer), ((await ReportAsync(report)).ReportedOnUtc, (await ReportAsync(report)).ModifiedBy));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_report_voided_or_deleted_before_the_engines_turn_is_left_with_nothing_said_of_it(bool voided)
+    {
+        var (report, connection) = await ReportedAsync();
+        await ImportAsync(connection, Second);
+        if (voided)
+        {
+            await OpenAsync(report);
+            await Send(new VoidIncidentCommand(report, "Duplicate report"));
+        }
+        else
+            await Send(new SoftDeleteIncidentCommand(report));
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        await LeftAsync(report, null);
     }
 
     [Fact]

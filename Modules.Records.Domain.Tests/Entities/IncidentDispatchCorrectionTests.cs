@@ -113,6 +113,11 @@ public sealed class IncidentDispatchCorrectionTests
         closed.Close(By(Officer), Lifecycle());
         Assert.Equal(Incident.FinishedForDispatchCode, Refused(closed));
 
+        var voided = Draft();
+        voided.Open(By(Officer), Lifecycle());
+        voided.Void("Duplicate report.", By(Sergeant), LockTimeout);
+        Assert.Equal(Incident.FinishedForDispatchCode, Refused(voided));
+
         var deleted = Draft();
         deleted.Delete(By(Officer), LockTimeout);
         Assert.Equal(Incident.FinishedForDispatchCode, Refused(deleted));

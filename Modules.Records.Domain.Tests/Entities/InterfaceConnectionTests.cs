@@ -351,11 +351,11 @@ public sealed class InterfaceConnectionTests
         connection.AcceptAutomatically(true, secondPersonRequired: true, OtherAdmin, Now);
         Assert.Equal("interface.second-person", Code(() => connection.Activate(Activation(by: OtherAdmin, secondPerson: true))));
         connection.Activate(Activation(by: Admin, secondPerson: true));
-        connection.AcceptAutomatically(false, secondPersonRequired: true, OtherAdmin, Now);
+        connection.AcceptAutomatically(false, secondPersonRequired: true, Admin, Now);
 
         Assert.Equal((InterfaceConnectionStatus.Live, false), (connection.Status, connection.AcceptsAutomatically));
-        // Turning it off leaves nobody waiting for a second person.
-        Assert.NotEqual(Admin, connection.LastEditedByUserId);
+        // Turning it off is no edit: who did it can still put the connection live.
+        Assert.Equal(OtherAdmin, connection.LastEditedByUserId);
     }
 
     [Fact]
