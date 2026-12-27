@@ -325,8 +325,7 @@ by visitors accumulate.
 - **Nightly reset** of the demo data to the seeded set.
 - **Feature switches** that keep unfinished modules hidden for the demo agency.
 - **A landing page:** what the demo shows, a notice that all data is fictional, the demo
-  accounts, and an "About this project" page linking the architecture, the Terraform code
-  and this roadmap.
+  accounts, and an "About this demo" page saying what it shows, how to explore it and who built it.
 - Later stages: a "sign in as officer, supervisor or records clerk" switcher once 1.3 has
   default roles, and the "what's new" panel from 2.9.
 

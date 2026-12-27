@@ -3,6 +3,16 @@
 @{
     Layout = null;
 
+    // Messages that belong at the top of the page: the project panel's own button was refused, or the notice is to be read first.
+    var messagesFirst = Model.About.Enabled && (Model.DemoRefused || Model.NoticeRefused);
+
+    var cardFirst = Model.About.Enabled && Model.SignInRefused;
+
+    // Why the page came back, apart from what is said beside a field. Read out where the page opens at its top; after a refused
+    // sign-in the email field has the focus and names it as its description.
+    var hasMessage = ViewData.ModelState[string.Empty] is { Errors.Count: > 0 };
+    var messageRole = hasMessage ? "alert" : null;
+
     // The notice before every field and button (roadmap 1.5 PR 4, CJIS AC-8): across the top where the project panel is shown,
     // since that panel has a sign-in button of its own, otherwise in the card.
     void LogonNotice(string? place = null)
@@ -36,99 +46,22 @@
             <p class="ar-auth-notice-acknowledged" id="@id">Selecting @button acknowledges the notice above.</p>
         }
     }
-}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Authority Records — Law-enforcement RMS demo</title>
-    <meta name="description" content="Authority Records: a records management system for law-enforcement agencies, built with .NET 10, ASP.NET Core, Blazor and React on PostgreSQL. Try the live demo." />
-    <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="/css/app.css" />
-</head>
-<body class="ar-auth-body">
-    <div class="ar-auth-shell">
-      <div class="ar-auth-layout @(Model.About.Enabled ? "ar-auth-layout-split" : "")">
-        @if (Model.About.Enabled)
-        {
-            @* Why the panel's own button was refused, at the top: on a phone the card's messages are below the fold. *@
-            @if (Model.DemoRefused)
-            {
-                <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide"></div>
-            }
-            LogonNotice("ar-auth-logon-notice-wide");
-            <section class="ar-auth-about" aria-labelledby="about-title">
-                <span class="ar-auth-about-eyebrow">Live demo</span>
-                <h1 id="about-title" class="ar-auth-about-title">Authority Records</h1>
-                <p class="ar-auth-about-lead">
-                    A records management system for law-enforcement agencies, built around the paperwork an officer
-                    files and a supervisor reviews.
-                </p>
 
-                <ul class="ar-auth-about-list">
-                    <li><i class="bi bi-diagram-3"></i>Incidents with supervisor review, arrests, citations and investigative cases</li>
-                    <li><i class="bi bi-people"></i>Master name, location and property indices that link the records a person, place or item appears in</li>
-                    <li><i class="bi bi-shield-exclamation"></i>Warrants and protection orders, shown where an officer meets the person</li>
-                    <li><i class="bi bi-clipboard-data"></i>NIBRS reporting segments with a work queue, standard reports and analytics</li>
-                    <li><i class="bi bi-printer"></i>Printed reports and CSV exports, each one logged</li>
-                    <li><i class="bi bi-building-lock"></i>Per-agency settings, role-based access, juvenile record restrictions, and an audit of every view, search, print and change</li>
-                    <li><i class="bi bi-geo-alt"></i>Texas first, built to work in any state</li>
-                </ul>
-
-                @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
-                   Above the technology list, so that the button is in view on a laptop with the notice over it. *@
-                <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
-                    @{ NoticeFields("notice-tick-about"); }
-                    <button type="submit" class="btn btn-warning btn-lg fw-semibold" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
-                        <i class="bi bi-play-circle me-1"></i> Explore the live demo
-                    </button>
-                    <span class="ar-auth-about-cta-note">No sign-up. You'll be a supervisor at a fictional agency. All people and records are made up.</span>
-                    @{ SelectingAcknowledges("notice-by-about", "Explore the live demo"); }
-                </form>
-
-                <div class="ar-auth-about-stack" aria-label="Technology">
-                    <span>.NET 10</span><span>ASP.NET Core</span><span>Blazor Server</span><span>React</span><span>TypeScript</span>
-                    <span>HTTP API + OpenAPI</span><span>PostgreSQL</span><span>EF Core</span><span>CQRS + MediatR</span><span>Domain-driven design</span>
-                    <span>Docker &amp; Caddy on AWS Lightsail</span><span>xUnit</span><span>Vitest</span><span>Playwright</span><span>axe</span>
-                </div>
-
-                @if (Model.About.GitHubUrl is not null || Model.About.LinkedInUrl is not null || Model.About.WebsiteUrl is not null || Model.About.AuthorName is not null)
+    // The sign-in card: below the project panel, but above it after a refused sign-in, so that the reason is in view as the page opens.
+    async Task SignInCard()
+    {
+        <section class="ar-auth-card-panel @(cardFirst ? "ar-auth-card-panel-first" : "")">
+            <div class="ar-auth-card">
+                @if (!Model.About.Enabled)
                 {
-                    <div class="ar-auth-about-links">
-                        @if (Model.About.AuthorName is not null)
-                        {
-                            <span class="ar-auth-about-author">Built by @Model.About.AuthorName</span>
-                        }
-                        @if (Model.About.GitHubUrl is not null)
-                        {
-                            <a href="@Model.About.GitHubUrl" target="_blank" rel="noopener"><i class="bi bi-github"></i> Source code</a>
-                        }
-                        @if (Model.About.LinkedInUrl is not null)
-                        {
-                            <a href="@Model.About.LinkedInUrl" target="_blank" rel="noopener"><i class="bi bi-linkedin"></i> LinkedIn</a>
-                        }
-                        @if (Model.About.WebsiteUrl is not null)
-                        {
-                            <a href="@Model.About.WebsiteUrl" target="_blank" rel="noopener"><i class="bi bi-globe2"></i> Website</a>
-                        }
+                    <div class="ar-auth-brand ar-auth-brand-card">
+                        <span class="ar-auth-mark" aria-hidden="true">AR</span>
+                        <div>
+                            <div class="ar-auth-brand-title">Authority Records</div>
+                            <div class="ar-auth-brand-sub">Records Management Workspace</div>
+                        </div>
                     </div>
                 }
-            </section>
-        }
-
-        <section class="ar-auth-card-panel">
-            <div class="ar-auth-card">
-                <div class="ar-auth-brand ar-auth-brand-card">
-                    <span class="ar-auth-brand-icon-wrap">
-                        <img src="/favicon.svg" width="28" height="28" alt="Authority Records" />
-                    </span>
-                    <div>
-                        <div class="ar-auth-brand-title">Authority Records</div>
-                        <div class="ar-auth-brand-sub">Records Management Workspace</div>
-                    </div>
-                </div>
 
                 <div class="ar-auth-card-header">
                     <span class="ar-auth-eyebrow">Secure access</span>
@@ -143,15 +76,16 @@
 
                 @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
                 <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                    @if (!(Model.About.Enabled && Model.DemoRefused))
+                    @if (!messagesFirst)
                     {
-                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
                     }
 
                     <div class="mb-3">
                         <label asp-for="Input.Email" class="form-label">Email</label>
-                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" />
-                        <span asp-validation-for="Input.Email" class="text-danger small"></span>
+                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" autofocus="@Model.SignInRefused"
+                               aria-describedby="@(Model.SignInRefused ? (hasMessage ? "sign-in-message" : "Input_Email_error") : null)" />
+                        <span asp-validation-for="Input.Email" id="Input_Email_error" class="text-danger small"></span>
                     </div>
 
                     <div class="mb-3">
@@ -185,6 +119,124 @@
                 }
             </div>
         </section>
+    }
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Authority Records — Law-enforcement RMS demo</title>
+    <meta name="description" content="Authority Records: a police records management system. One app on a computer, a tablet and a phone, with screens that fit the role. Try the live demo." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body class="ar-auth-body">
+    <div class="ar-auth-shell @(Model.About.Enabled ? "ar-auth-shell-wide" : "")">
+      <div class="ar-auth-layout @(Model.About.Enabled ? "ar-auth-layout-split" : "")">
+        @if (Model.About.Enabled)
+        {
+            <header class="ar-auth-bar">
+                <span class="ar-auth-bar-brand">
+                    <span class="ar-auth-mark" aria-hidden="true">AR</span>
+                    Authority Records
+                </span>
+                @* The place for further public pages, such as one on the app's features. *@
+                <nav class="ar-auth-bar-links" aria-label="This site">
+                    @if (Model.DemoOffered)
+                    {
+                        <a href="/app/about">About<span class="ar-auth-bar-more"> this demo</span></a>
+                    }
+                    <a href="#Input_Email">Sign in</a>
+                </nav>
+            </header>
+
+            @* At the top: the card is far below the fold on a phone. *@
+            @if (messagesFirst)
+            {
+                <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide" id="sign-in-message" role="@messageRole"></div>
+            }
+            LogonNotice("ar-auth-logon-notice-wide");
+            @if (cardFirst)
+            {
+                await SignInCard();
+            }
+            <section class="ar-auth-about" aria-labelledby="about-title">
+                <div class="ar-auth-about-text">
+                    <h1 id="about-title" class="ar-auth-about-title">Police records in one app, at the desk and on the phone</h1>
+                    <p class="ar-auth-about-lead">
+                        Officers and records clerks work on the same report, each with the menu and actions their role needs.
+                    </p>
+
+                    @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
+                       Above the picture and the lists, so that the button is in view on a phone with the notice over it. *@
+                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
+                        @{ NoticeFields("notice-tick-about"); }
+                        <button type="submit" class="btn btn-primary btn-lg" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
+                            <i class="bi bi-play-circle me-1" aria-hidden="true"></i> Explore the live demo
+                        </button>
+                        <span class="ar-auth-about-cta-note">No sign-up. You'll be a supervisor at a fictional agency. All people and records are made up.</span>
+                        @{ SelectingAcknowledges("notice-by-about", "Explore the live demo"); }
+                    </form>
+                </div>
+
+                @* Taken from the seeded demo by scripts/demo-browser/first-page-pictures.js. *@
+                <figure class="ar-auth-picture">
+                    <div class="ar-auth-picture-stage">
+                        <img class="ar-auth-picture-desk" src="/images/first-page/report-desk.webp" width="1440" height="900" fetchpriority="high"
+                             alt="A burglary report on a computer, signed in as a records clerk: the side menu has Incoming review among the daily work, and the report opens with its number, status, place, people and review." />
+                        <img class="ar-auth-picture-phone" src="/images/first-page/report-phone.webp" width="780" height="1560"
+                             alt="The same burglary report on a phone, signed in as a patrol officer: the same facts in one column." />
+                    </div>
+                    <figcaption>The same report at a records clerk's desk and on a patrol officer's phone. The clerk's menu has work the officer's doesn't, such as Incoming review.</figcaption>
+                </figure>
+            </section>
+
+            <section class="ar-auth-about-more" aria-labelledby="about-more-title">
+                <h2 id="about-more-title" class="ar-auth-about-subtitle">What to look for</h2>
+                <ul class="ar-auth-about-list">
+                    <li><i class="bi bi-phone" aria-hidden="true"></i><span><strong>One app on every screen.</strong> A computer, a tablet and a phone open the same pages. There is no separate mobile program to install.</span></li>
+                    <li><i class="bi bi-person-badge" aria-hidden="true"></i><span><strong>Screens that fit the role.</strong> The menu and the actions on a report follow what a role may do, and each agency sets its own roles.</span></li>
+                    <li><i class="bi bi-diagram-3" aria-hidden="true"></i><span><strong>Connections you can see.</strong> Dispatch calls come in through field and code matching shown on screen, and can start a report.</span></li>
+                    <li><i class="bi bi-incognito" aria-hidden="true"></i><span><strong>Protected names.</strong> An agency can show a victim's pseudonym on reports and lists to the roles that may not see the name.</span></li>
+                    <li><i class="bi bi-file-earmark-lock" aria-hidden="true"></i><span><strong>Records requests.</strong> A copy for release is redacted in the app, and the request keeps what was withheld and why.</span></li>
+                    <li><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span><strong>Warrants and protection orders</strong> are shown where an officer meets the person.</span></li>
+                    <li><i class="bi bi-clipboard-data" aria-hidden="true"></i><span><strong>Crime reporting (NIBRS)</strong> is checked while the report is written. Texas first, built to work in any state.</span></li>
+                    <li><i class="bi bi-building-lock" aria-hidden="true"></i><span><strong>Accountability.</strong> The app keeps an audit of every view, search, print and change.</span></li>
+                </ul>
+
+                <div class="ar-auth-about-stack" aria-label="Technology">
+                    <span>.NET 10</span><span>ASP.NET Core</span><span>Blazor Server</span><span>React</span><span>TypeScript</span>
+                    <span>HTTP API + OpenAPI</span><span>PostgreSQL</span><span>EF Core</span><span>CQRS + MediatR</span><span>Domain-driven design</span>
+                    <span>Docker &amp; Caddy on AWS Lightsail</span><span>xUnit</span><span>Vitest</span><span>Playwright</span><span>axe</span>
+                </div>
+
+                @if (Model.About.NamesAnyone)
+                {
+                    <div class="ar-auth-about-links">
+                        @if (Model.About.AuthorName is not null)
+                        {
+                            <span class="ar-auth-about-author">Built by @Model.About.AuthorName</span>
+                        }
+                        @if (Model.About.LinkedInUrl is not null)
+                        {
+                            <a href="@Model.About.LinkedInUrl" target="_blank" rel="noopener"><i class="bi bi-linkedin" aria-hidden="true"></i> LinkedIn</a>
+                        }
+                        @if (Model.About.WebsiteUrl is not null)
+                        {
+                            <a href="@Model.About.WebsiteUrl" target="_blank" rel="noopener"><i class="bi bi-globe2" aria-hidden="true"></i> Website</a>
+                        }
+                    </div>
+                }
+            </section>
+        }
+
+        @if (!cardFirst)
+        {
+            await SignInCard();
+        }
       </div>
     </div>
 </body>

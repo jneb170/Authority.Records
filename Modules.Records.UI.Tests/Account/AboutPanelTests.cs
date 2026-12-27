@@ -11,12 +11,12 @@ public class AboutPanelTests
             .Build());
 
     [Fact]
-    public void Defaults_ShowPanelWithRepositoryLinkOnly()
+    public void Defaults_ShowThePanel_NamingNobody()
     {
         var about = From();
 
         Assert.True(about.Enabled);
-        Assert.Equal(LoginModel.AboutPanel.DefaultGitHubUrl, about.GitHubUrl);
+        Assert.False(about.NamesAnyone);
         Assert.Null(about.LinkedInUrl);
         Assert.Null(about.WebsiteUrl);
         Assert.Null(about.AuthorName);
@@ -28,13 +28,12 @@ public class AboutPanelTests
         var about = From(
             ("About:AuthorName", "  Jane Doe "),
             ("About:LinkedInUrl", "https://www.linkedin.com/in/jane"),
-            ("About:WebsiteUrl", "https://jane.example"),
-            ("About:GitHubUrl", "https://github.com/jane/rms"));
+            ("About:WebsiteUrl", "https://jane.example"));
 
         Assert.Equal("Jane Doe", about.AuthorName);
         Assert.Equal("https://www.linkedin.com/in/jane", about.LinkedInUrl);
         Assert.Equal("https://jane.example/", about.WebsiteUrl);
-        Assert.Equal("https://github.com/jane/rms", about.GitHubUrl);
+        Assert.True(about.NamesAnyone);
     }
 
     [Theory]
@@ -44,10 +43,11 @@ public class AboutPanelTests
     [InlineData("")]
     public void NonHttpLinks_AreDropped(string value)
     {
-        var about = From(("About:LinkedInUrl", value), ("About:GitHubUrl", value));
+        var about = From(("About:LinkedInUrl", value), ("About:WebsiteUrl", value));
 
         Assert.Null(about.LinkedInUrl);
-        Assert.Null(about.GitHubUrl);
+        Assert.Null(about.WebsiteUrl);
+        Assert.False(about.NamesAnyone);
     }
 
     [Fact]
