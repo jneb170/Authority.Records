@@ -55,7 +55,7 @@ import { vehicleReportRules, type ApprovalState, type VehicleReportRules } from 
 import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -395,11 +395,11 @@ function RecordedPerson({
   withheld: boolean;
   canRead: boolean;
 }) {
-  if (withheld) return <>{`${pseudonym ?? 'Name withheld'} (pseudonym)`}</>;
+  if (withheld) return <StandIn>{`${pseudonym ?? 'Name withheld'} (pseudonym)`}</StandIn>;
   if (!id) return null;
   return (
     <>
-      {canRead ? <NameLink id={id} /> : 'A person is recorded; your role cannot read names.'}
+      {canRead ? <NameLink id={id} /> : <StandIn>A person is recorded; your role cannot read names.</StandIn>}
       {pseudonym && ` (pseudonym on file: use ${pseudonym} on anything that leaves)`}
     </>
   );
@@ -430,7 +430,7 @@ function CopyFacts({ entry, zone, clock }: { entry: ReportVehicle; zone: string;
       </Fact>
       {entry.vehicleWithheld && (
         <Fact label="Why withheld" wide>
-          {vehicleWithheldHint}
+          <StandIn>{vehicleWithheldHint}</StandIn>
         </Fact>
       )}
       {warnings && (

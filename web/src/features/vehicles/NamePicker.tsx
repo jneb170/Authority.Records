@@ -13,6 +13,7 @@ import { useDebounced } from '../../components/useDebounced';
 import { tooManyNameWords, tooManyNameWordsText } from '../names/nameDisplay';
 import { personName } from './display';
 import { normalizeNumber } from './vin';
+import { StandIn } from '../../components/Value';
 import styles from './vehicles.module.css';
 
 type NameResult = components['schemas']['NameDto'];
@@ -44,8 +45,8 @@ export const nameByIdQuery = (id: string) => ({
 /** A person a record names, as a link to the name, once read. */
 export function NameLink({ id }: { id: string }) {
   const { data, error } = useQuery(nameByIdQuery(id));
-  if (error) return <>A person is recorded but could not be read.</>;
-  if (!data) return <>…</>;
+  if (error) return <StandIn>A person is recorded but could not be read.</StandIn>;
+  if (!data) return <StandIn>…</StandIn>;
   return (
     <Link to="/names/$nameId" params={{ nameId: id }}>
       {personName(data)}

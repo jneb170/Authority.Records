@@ -144,7 +144,7 @@ export function Parties({ order }: { order: ProtectionOrder }) {
                 {p.displayName ?? `Name #${p.nameRecordNumber}`}
               </Link>
             ) : (
-              'Name withheld'
+              <StandIn>Name withheld</StandIn>
             )}
             {p.nameAsOnOrder && <> (on the order: {p.nameAsOnOrder})</>}
             {p.relationshipLabel && <>, {p.relationshipLabel.toLowerCase()}</>}

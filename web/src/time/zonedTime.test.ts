@@ -123,4 +123,13 @@ describe('otherZoneLabel', () => {
     for (const own of ['CST', 'CDT', chicago, '', null, undefined])
       expect(otherZoneLabel(own, chicago), String(own)).toBeUndefined();
   });
+
+  it('knows its own zone by the server’s label, where the browser’s differs, and by its id', () => {
+    for (const own of ['AST', 'ADT', 'AKST', 'AKDT'])
+      expect(otherZoneLabel(own, 'America/Anchorage'), own).toBeUndefined();
+    expect(otherZoneLabel('CST', 'Pacific/Guam')).toBeUndefined();
+    expect(otherZoneLabel('CST', 'America/Anchorage')).toBe('CST');
+    expect(otherZoneLabel('UTC-06:00', chicago, chicago)).toBeUndefined();
+    expect(otherZoneLabel('EST', chicago, 'America/New_York')).toBe('EST');
+  });
 });

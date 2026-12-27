@@ -114,7 +114,7 @@ import {
 } from './incidentForm';
 import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import styles from './incidents.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 const formId = 'incident';
 
@@ -1343,11 +1343,11 @@ function Location({ id }: { id: string | null | undefined }) {
           {id ? (
             <>
               <p className={styles.locationLine}>
-                {!canRead
-                  ? 'A location is recorded; your role cannot read locations.'
-                  : data
-                    ? locationLine(data)
-                    : 'Loading…'}
+                {canRead && data ? (
+                  locationLine(data)
+                ) : (
+                  <StandIn>{canRead ? 'Loading…' : 'A location is recorded; your role cannot read locations.'}</StandIn>
+                )}
               </p>
               {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
             </>

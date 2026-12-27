@@ -158,14 +158,34 @@ export function formatInstantRange(from: number, to: number, timeZone: string, t
   return endDate ? `${startDate}, ${start} to ${endDate}, ${end}` : `${startDate}, ${start} to ${end}`;
 }
 
+/** The words' first letters, as the server names a zone (AgencyTimeZone.Abbreviation): "Alaska Standard Time" is AST. */
+const zoneInitials = (instant: number, timeZone: string) =>
+  (
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' })
+      .formatToParts(instant)
+      .find((p) => p.type === 'timeZoneName')?.value ?? ''
+  )
+    .split(' ')
+    .map((word) => word.charAt(0).toUpperCase())
+    .join('');
+
 /**
- * The zone a stored time carries ("EST") when it is not one of `timeZone`'s own short names: the record was entered on
- * another zone's clock. Undefined when it is this zone's, or none is stored.
+ * The zone a stored time carries ("EST") when it is not `timeZone`: the record was entered on another zone's clock.
+ * Undefined when it is this zone's, or none is stored. The label is the server's, which for a few zones is not the
+ * browser's (Alaska's is AST there and AKST here), so both are this zone's own; `storedId`, the stored zone's id,
+ * settles it where the record has one.
  */
-export function otherZoneLabel(stored: string | null | undefined, timeZone: string): string | undefined {
-  if (!stored || stored === timeZone) return undefined;
+export function otherZoneLabel(
+  stored: string | null | undefined,
+  timeZone: string,
+  storedId?: string | null,
+): string | undefined {
+  if (!stored || stored === timeZone || storedId === timeZone) return undefined;
   const year = new Date().getUTCFullYear();
-  const own = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map((t) => zoneAbbreviation(t, timeZone));
+  const own = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].flatMap((t) => [
+    zoneAbbreviation(t, timeZone),
+    zoneInitials(t, timeZone),
+  ]);
   return own.includes(stored) ? undefined : stored;
 }
 
