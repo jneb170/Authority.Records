@@ -159,8 +159,16 @@ public class MfaModel : PageModel
         // Enabling rotates the security stamp, so the current cookie would fail its next check:
         // re-issue it. The user has just proved possession of the authenticator, so the new
         // session is a multi-factor one.
-        await _signInManager.SignInWithClaimsAsync(user, isPersistent: false, [MfaClaim()]);
         _logger.LogInformation("User {UserId} enrolled an authenticator app.", user.Id);
+        try
+        {
+            await _signInManager.SignInWithClaimsAsync(user, isPersistent: false, [MfaClaim()]);
+        }
+        catch (AuditUnavailableException)
+        {
+            return await SessionNotRenewedAsync(
+                "Your authenticator app is set up, but your session could not be renewed, so your recovery codes were not shown. Sign in again, then generate new ones.");
+        }
 
         StatusMessage = "Your authenticator app is set up. Two-step sign-in is now on for your account.";
         await LoadAsync(user);
@@ -212,12 +220,20 @@ public class MfaModel : PageModel
         // recovery codes. The fresh session has no second factor, so with RequireMfa the user stays
         // on this page until the new app is enrolled. Both are one save, the key's, so neither happens without the other.
         const string asked = "a different authenticator app";
+        var renewed = true;
         var saved = await WithPasswordAsync(asked, async () =>
         {
             user.TwoFactorEnabled = false;
             if (!(await _userManager.ResetAuthenticatorKeyAsync(user)).Succeeded)
                 return false;
-            await _signInManager.SignInAsync(user, isPersistent: false);
+            try
+            {
+                await _signInManager.SignInAsync(user, isPersistent: false);
+            }
+            catch (AuditUnavailableException)
+            {
+                renewed = false;
+            }
             return true;
         });
         if (saved is null)
@@ -225,6 +241,9 @@ public class MfaModel : PageModel
         if (saved is false)
             return await NotSavedAsync(asked, "That change could not be saved. If this page still says two-step sign-in is on, try again.");
         _logger.LogWarning("User {UserId} reset their authenticator app.", user.Id);
+        if (!renewed)
+            return await SessionNotRenewedAsync(
+                "Your old authenticator app no longer works, but your session could not be renewed. Sign in again to set up the new one.");
 
         return RedirectToPage(new { returnUrl = ReturnUrl });
     }
@@ -265,6 +284,16 @@ public class MfaModel : PageModel
         return RedirectToPage(new { returnUrl = ReturnUrl });
     }
 
+    /// <summary>
+    /// The change was saved, but the audit row that would issue this session's cookie again could not be written, so it was not
+    /// issued and the old one is no longer good. The session ends here, and the sign-in page says what was changed.
+    /// </summary>
+    private async Task<RedirectToPageResult> SessionNotRenewedAsync(string message)
+    {
+        _logger.LogWarning("An authenticator was changed but its session could not be issued again; the user signs in again.");
+        return await SignInAgainAsync("its authenticator was changed, and the session could not be issued again", message);
+    }
+
     private async Task<PageResult> RefusedAsync(ApplicationUser user)
     {
         IsChangeRefused = true;
@@ -275,23 +304,38 @@ public class MfaModel : PageModel
     /// <summary>
     /// An account that already has an authenticator, in a session that never presented it (one
     /// that began before enrollment was enforced, say), must sign in again with the second factor
-    /// before it can see or change its authenticator settings (CJIS IA-5 n). So must a session that presented an
-    /// authenticator the account no longer has, replaced in another session or reset by an administrator: its cookie holds for
-    /// up to a minute more, in which it could otherwise read the new key and set the app up, with no password given.
+    /// before it can see or change its authenticator settings (CJIS IA-5 n). So must a session from before the account's
+    /// security stamp changed, as when its authenticator was replaced in another session or reset by an administrator: its
+    /// cookie holds for up to a minute more, in which it could otherwise read the new key and set the app up with no password
+    /// given, or undo the replacement and be issued again with the new stamp.
     /// </summary>
     private async Task<IActionResult?> MustReauthenticateAsync(ApplicationUser user)
     {
         var enabled = await _userManager.GetTwoFactorEnabledAsync(user);
-        if (enabled == SignInSecurityOptions.IsMultiFactorSession(User) || (!enabled && IsDemo(user)))
+        if (!enabled && IsDemo(user))
             return null;
 
-        if (!enabled)
-            TempData["LoginError"] = "Your authenticator app is no longer set up. Sign in again to set one up.";
+        var presented = SignInSecurityOptions.IsMultiFactorSession(User);
+        if (enabled && !presented)
+            return await SignInAgainAsync("the account's second factor was not presented in this session");
+        if (!enabled && presented)
+            return await SignInAgainAsync("the second factor this session presented is no longer the account's",
+                "Your authenticator app is no longer set up. Sign in again to set one up.");
+        var stamp = User.FindFirstValue(_userManager.Options.ClaimsIdentity.SecurityStampClaimType);
+        if (!await _signInManager.ValidateSecurityStampAsync(user, stamp))
+            return await SignInAgainAsync("the account changed after this session signed in",
+                "Your account changed after you signed in. Sign in again.");
+        return null;
+    }
+
+    /// <summary>Ends this session and leads to the sign-in page, which shows <paramref name="message"/>.</summary>
+    private async Task<RedirectToPageResult> SignInAgainAsync(string why, string? message = null)
+    {
         // The server ends this session, not the user (roadmap 1.4).
-        using (AuditingSignInManager.EndingSession(enabled
-                   ? "the account's second factor was not presented in this session"
-                   : "the second factor this session presented is no longer the account's"))
+        using (AuditingSignInManager.EndingSession(why))
             await _signInManager.SignOutAsync();
+        if (message is not null)
+            TempData["LoginError"] = message;
         return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
     }
 

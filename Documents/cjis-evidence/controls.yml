@@ -1581,6 +1581,7 @@ controls:
       - test: ReplaceAuthenticatorTests.A_change_sent_from_a_page_left_open_changes_nothing_and_is_recorded
       - test: ReplaceAuthenticatorTests.Long_after_the_password_the_page_asks_for_it_first_and_brings_the_person_back_to_the_change
       - test: ReplaceAuthenticatorTests.Another_open_session_can_not_finish_a_replacement
+      - test: ReplaceAuthenticatorTests.Another_open_session_can_not_undo_a_finished_replacement
       - test: UserSessionTests.Enrolling_an_authenticator_keeps_the_session_and_records_the_factor
       - test: SignInHardeningTests.ResettingTheAuthenticator_EndsExistingSessions_AndTurnsOffTheSecondFactor
 

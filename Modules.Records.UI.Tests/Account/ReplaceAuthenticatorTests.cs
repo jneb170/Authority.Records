@@ -91,7 +91,7 @@ public sealed partial class ReplaceAuthenticatorTests(RefusingAccountsHost host)
     }
 
     [Fact]
-    public async Task With_the_password_just_given_the_app_is_replaced_and_the_new_one_is_set_up_however_long_that_takes()
+    public async Task With_the_password_just_given_the_app_is_replaced_and_setting_up_the_new_one_never_asks_for_it()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
@@ -267,6 +267,91 @@ public sealed partial class ReplaceAuthenticatorTests(RefusingAccountsHost host)
         Assert.Contains("aria-label=\"Recovery codes\"", await enabled.Content.ReadAsStringAsync());
     }
 
+    /// <summary>
+    /// Once the new app is set up, the other session's second factor looks like the account's again. Its security stamp does not, so
+    /// the page neither replaces the app or the codes for it nor issues it again.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Reset)]
+    [InlineData(NewCodes)]
+    public async Task Another_open_session_can_not_undo_a_finished_replacement(string? change)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var other = await host.SignedInAsync(officer);
+        using var client = await host.SignedInAsync(officer);
+        var form = await SignInPageAuditTests.FormAsync(other, Page);
+        await SignInPageAuditTests.PostFormAsync(client, Reset);
+        await SignInPageAuditTests.PostFormAsync(client, Page + "?handler=Enable",
+            ("Input.Code", Totp.Code((await AuthenticatorAsync(officer)).Key!)));
+        var made = await AuthenticatorAsync(officer);
+        Assert.NotNull(made.RecoveryCodes);
+        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        var answer = change is null ? await other.Http.GetAsync(Page) : await other.Http.PostAsync(change, form);
+
+        Assert.StartsWith("/account/login", answer.Headers.Location?.OriginalString, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Your account changed after you signed in.", await other.Http.GetStringAsync(answer.Headers.Location!.OriginalString));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.True((await AccountAsync(officer)).TwoFactorEnabled);
+        Assert.Equal(made, await AuthenticatorAsync(officer));
+        // The one that made the replacement goes on, with the page as it was.
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Contains(ResetButton, await client.Http.GetStringAsync(Page));
+    }
+
+    /// <summary>
+    /// Two-step sign-in goes off and the new key is made in one save. With two, the second one refused would leave the account with
+    /// no second factor and the old key.
+    /// </summary>
+    [Fact]
+    public async Task A_replacement_is_one_save()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var form = await SignInPageAuditTests.FormAsync(client, Page);
+
+        host.RefuseSave(after: 1);
+        await client.Http.PostAsync(Reset, form);
+
+        Assert.True(host.StopRefusing(), "The replacement saved the account a second time.");
+        Assert.False((await AccountAsync(officer)).TwoFactorEnabled);
+        Assert.NotEqual(officer.AuthenticatorKey, (await AuthenticatorAsync(officer)).Key);
+    }
+
+    [Theory]
+    [InlineData(false, "Your old authenticator app no longer works, but your session could not be renewed.")]
+    [InlineData(true, "Your authenticator app is set up, but your session could not be renewed, so your recovery codes were not shown.")]
+    public async Task A_session_that_can_not_be_issued_again_ends_and_the_sign_in_page_says_what_was_changed(bool finishing, string said)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        if (finishing)
+            await SignInPageAuditTests.PostFormAsync(client, Reset);
+        var before = (await AuthenticatorAsync(officer)).Key!;
+        var form = finishing
+            ? await SignInPageAuditTests.FormAsync(client, Page, ("Input.Code", Totp.Code(before)))
+            : await SignInPageAuditTests.FormAsync(client, Page);
+
+        HttpResponseMessage answer;
+        host.RefuseReissues = true;
+        try
+        {
+            answer = await client.Http.PostAsync(finishing ? Page + "?handler=Enable" : Reset, form);
+        }
+        finally
+        {
+            host.RefuseReissues = false;
+        }
+
+        Assert.StartsWith("/account/login", answer.Headers.Location?.OriginalString, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(said, await client.Http.GetStringAsync(answer.Headers.Location!.OriginalString));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(finishing, (await AccountAsync(officer)).TwoFactorEnabled);
+        Assert.Equal(finishing, before == (await AuthenticatorAsync(officer)).Key);
+        Assert.All(await host.SessionsOfAsync(officer.UserId), session => Assert.NotNull(session.EndedUtc));
+    }
+
     [Theory]
     [InlineData(SessionGateStatus.Locked, "session locked")]
     [InlineData(SessionGateStatus.Ended, "session ended")]
@@ -344,8 +429,8 @@ public sealed partial class ReplaceAuthenticatorTests(RefusingAccountsHost host)
 
 /// <summary>
 /// A host where one save of an account can be refused, as Identity refuses it when another request saved the account first; where
-/// the session can be found locked or ended by a request that began before; and where one agency asks for the password before every
-/// privileged change.
+/// the session can be found locked or ended by a request that began before; where the audit row of a session issued again can be
+/// refused; and where one agency asks for the password before every privileged change.
 /// </summary>
 public sealed class RefusingAccountsHost : ApiTestHost, IAsyncLifetime
 {
@@ -365,6 +450,17 @@ public sealed class RefusingAccountsHost : ApiTestHost, IAsyncLifetime
     /// <summary>Refuses one save of an account, after <paramref name="after"/> more that go through.</summary>
     public void RefuseSave(int after = 0) => _allowed = after;
 
+    /// <summary>Refuses nothing from here on. True when what <see cref="RefuseSave"/> asked for never came.</summary>
+    public bool StopRefusing()
+    {
+        var waiting = _allowed >= 0;
+        _allowed = -1;
+        return waiting;
+    }
+
+    /// <summary>Whether the audit row of a session issued again can not be written.</summary>
+    public bool RefuseReissues { get; set; }
+
     /// <summary>What the next check of a session inside a request finds.</summary>
     public void FindSession(SessionGateStatus status) => _found = status;
 
@@ -378,6 +474,10 @@ public sealed class RefusingAccountsHost : ApiTestHost, IAsyncLifetime
             services.Remove(inner);
             services.AddScoped<ISessionGate>(sp => new Gate(
                 (ISessionGate)(inner.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, inner.ImplementationType!)), this));
+            var trail = services.Last(d => d.ServiceType == typeof(IAuditWriter));
+            services.Remove(trail);
+            services.Add(new ServiceDescriptor(typeof(IAuditWriter), sp => new Trail(
+                (IAuditWriter)(trail.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, trail.ImplementationType!)), this), trail.Lifetime));
         });
     }
 
@@ -387,6 +487,14 @@ public sealed class RefusingAccountsHost : ApiTestHost, IAsyncLifetime
             Task.FromResult(host._allowed >= 0 && host._allowed-- == 0
                 ? IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure())
                 : IdentityResult.Success);
+    }
+
+    private sealed class Trail(IAuditWriter inner, RefusingAccountsHost host) : IAuditWriter
+    {
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
+            host.RefuseReissues && entry.ActionType == AuthenticationActions.SessionReissued
+                ? throw new InvalidOperationException("The audit database is unavailable.")
+                : inner.WriteAsync(entry, cancellationToken);
     }
 
     private sealed class Gate(ISessionGate inner, RefusingAccountsHost host) : ISessionGate
