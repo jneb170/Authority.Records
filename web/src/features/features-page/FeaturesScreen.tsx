@@ -102,6 +102,11 @@ export function FeaturesScreen() {
           id="roles"
           title="Screens that fit the role"
           lead="Patrol and records do different work, so the system does not hand them the same screens."
+          see={
+            <Link className={styles.see} to="/">
+              Enter as a patrol officer, then switch role to records clerk
+            </Link>
+          }
         >
           <div className={styles.pair}>
             <Picture picture={pictures.homeOfficer}>A patrol officer’s Home</Picture>
@@ -246,7 +251,7 @@ export function FeaturesScreen() {
           lead="Some victims may choose a pseudonym. The system then uses it for them, on screen and on paper."
           see={
             <Link className={styles.see} to="/incidents/by-number/$recordNumber" params={{ recordNumber: '10014' }}>
-              The stalking report, where a supervisor sees the name
+              The stalking report: a supervisor sees the name, and a patrol officer reads “M.V.”
             </Link>
           }
         >
@@ -328,7 +333,7 @@ export function FeaturesScreen() {
         <Section
           id="workflows"
           title="Workflows"
-          lead="Each one can be followed in the demo with records that are already there."
+          lead="Each one can be followed in the demo as a supervisor, with records that are already there."
         >
           <div className={styles.workflows}>
             <Workflow
@@ -445,8 +450,8 @@ export function FeaturesScreen() {
         <section className={styles.end} aria-labelledby="try-it">
           <h2 id="try-it">See it for yourself</h2>
           <p>
-            Every person and record in the demo is made up. You start as a supervisor at a fictional agency, and there
-            is no sign-up.
+            Every person and record in the demo is made up. There is no sign-up: enter a fictional agency as a
+            supervisor, a patrol officer or a records clerk, and switch role inside.
           </p>
           <OpenDemo />
         </section>
