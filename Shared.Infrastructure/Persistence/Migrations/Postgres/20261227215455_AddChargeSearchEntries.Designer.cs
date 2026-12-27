@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261227180430_AddChargeSearchEntries")]
+    [Migration("20261227215455_AddChargeSearchEntries")]
     partial class AddChargeSearchEntries
     {
         /// <inheritdoc />
@@ -5749,6 +5749,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(10)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Words")
@@ -14950,6 +14951,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         {
                             t.HasCheckConstraint("CK_RecordAccessListEntries_UserOrUnit", "(\"UserId\" IS NULL) <> (\"UnitId\" IS NULL)");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordNumberInUse", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Occurrence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId")
+                        .HasDatabaseName("IX_RecordNumbersInUse_Shared")
+                        .HasFilter("\"Occurrence\" > 1");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RecordNumbersInUse_Number");
+
+                    b.ToTable("RecordNumbersInUse", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
