@@ -169,8 +169,8 @@ export function FeaturesScreen() {
                   'A connection in test mode shows what arrived and what was held, and nothing reaches live records.',
                 ],
                 [
-                  'A person decides.',
-                  'A call that needs a report waits in a review queue. Accepting it starts a draft, and that can be undone.',
+                  'A person decides, unless the agency says otherwise.',
+                  'A call that needs a report waits in a review queue. Accepting it starts a draft, and that can be undone. An agency can let a connection accept by itself; what is unclear still waits for a person.',
                 ],
               ]}
             />
