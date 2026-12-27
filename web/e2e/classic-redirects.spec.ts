@@ -114,6 +114,11 @@ test('an administration page the host serves shows the same menu, whose links op
   const entries = () => menu.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
   await page.goto('/app/admin/roles');
   await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute('aria-current', 'page');
+  // Administration starts folded, with the page's own entry alone; once opened it stays so, on the host's pages too.
+  const administration = menu.getByRole('button', { name: /^Administration/ });
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu.getByRole('link', { name: 'Logs', exact: true })).toHaveCount(0);
+  await administration.click();
   // The one entry that waits for an answer: whether this is a demo.
   await expect(menu.getByRole('link', { name: 'Added fields', exact: true })).toBeVisible();
   const ofTheApp = await entries();
@@ -126,6 +131,14 @@ test('an administration page the host serves shows the same menu, whose links op
   // Asked again until it holds: the circuit draws the menu afresh once it starts.
   await expect.poll(entries).toEqual(ofTheApp);
   await expect(logs).toBeInViewport({ ratio: 1 });
+
+  // Folded there, it keeps the page's own entry, and stays folded after the page is loaded again.
+  await administration.click();
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toBeHidden();
+  await page.reload();
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(logs).toBeVisible();
 
   for (const name of ['Home', 'Incidents']) {
     await page.goto('/admin/logs');
@@ -157,8 +170,9 @@ test('at phone width the menu of a page the host serves is a drawer, closed by E
   // The page behind is out of reach until it is closed.
   await expect(page.locator('.content-shell')).toHaveAttribute('inert', '');
   await expect(page.locator('.skip-link')).toHaveAttribute('inert', '');
+  await drawer.getByRole('button', { name: /^Administration/ }).click();
   // A tap on a heading keeps the focus inside, so Escape still closes it.
-  await drawer.getByRole('heading', { name: 'Operations' }).click();
+  await drawer.getByRole('heading', { name: 'People and access' }).click();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(open).toBeFocused();
@@ -261,7 +275,9 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   // for the evidence audits of roadmap 1.11), the menu's first entry an Auditor holds.
   await expect(auditor).toHaveURL(/\/app\/evidence$/);
   await expect(auditor.getByRole('heading', { level: 1, name: 'Evidence' })).toBeVisible();
-  await auditor.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /^Logs/ }).click();
+  const auditorMenu = auditor.getByRole('navigation', { name: 'Primary' });
+  await auditorMenu.getByRole('button', { name: /^Administration/ }).click();
+  await auditorMenu.getByRole('link', { name: /^Logs/ }).click();
   await expect(auditor).toHaveURL(/\/admin\/logs$/);
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   noErrors();

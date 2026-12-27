@@ -130,8 +130,12 @@
     padding: 0 var(--space-3) var(--space-4);
 }
 
-.menu-section + .menu-section {
+.menu-group + .menu-section {
     margin-top: var(--space-5);
+}
+
+.menu-group + .menu-group {
+    margin-top: var(--space-2);
 }
 
 .menu-title {
@@ -145,6 +149,62 @@
     line-height: 1.2;
     opacity: 0.85;
     text-transform: var(--label-transform);
+}
+
+/* A group's heading folds it: the whole row is the button. Folded, it still shows the page's own entry, and how much waits in
+   the entries it hides. */
+.menu-group > .menu-title {
+    padding: 0;
+    opacity: 1;
+}
+
+.menu-fold {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border: 0;
+    border-radius: var(--nav-item-radius);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: start;
+    text-transform: inherit;
+}
+
+.menu-fold:hover {
+    background: var(--color-nav-active-bg);
+    color: var(--color-nav-active-text);
+}
+
+.menu-fold > span:first-child {
+    flex: 1;
+}
+
+.menu-fold > .bi {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.menu-fold[aria-expanded="false"] > .bi {
+    transform: rotate(-90deg);
+}
+
+.menu-fold[aria-expanded="true"] > .menu-fold-count,
+.menu-group:has(> .menu-title > [aria-expanded="false"]) :is(.menu-part, li:not(:has([aria-current="page"]))) {
+    display: none;
+}
+
+.menu-part {
+    margin: 0;
+    padding: var(--space-3) var(--space-3) var(--space-1);
+    color: var(--color-nav-text);
+    font-family: inherit;
+    font-size: var(--font-size-200);
+    font-weight: 600;
 }
 
 .menu-list {
@@ -386,6 +446,7 @@
 }
 
 .app-shell .menu-link:focus-visible,
+.app-shell .menu-fold:focus-visible,
 .app-shell .menu-icon-button:focus-visible,
 .app-shell .top-header-action:focus-visible,
 .app-shell .menu-display select:focus-visible,

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openAdministration, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 interface Item {
   value: string;
@@ -67,6 +67,7 @@ test("an agency's administrator has no region picklists", async ({ page }) => {
     await page.goto(address);
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   }
+  await openAdministration(page);
   await expect(page.getByRole('link', { name: 'Region picklists' })).toHaveCount(0);
   noErrors();
 });
@@ -78,6 +79,7 @@ test('a region administrator adds a jail, locks the list and publishes it after 
   await signInAsVisitor(page);
   const sent = await asRegionAdmin(page);
   await page.reload();
+  await openAdministration(page);
   await page.getByRole('link', { name: 'Region picklists' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Region picklists' })).toBeVisible();
   await expect(page).toHaveTitle('Region picklists — Authority Records');

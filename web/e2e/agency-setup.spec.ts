@@ -5,7 +5,7 @@
 // Modules.Records.UI.Tests/Api/AgencySetupApiTests.cs.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openAdministration, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 const defaults = {
   fields: [
@@ -119,6 +119,7 @@ test("an agency's administrator is not offered setup, and its address is not fou
   await signInAsAdmin(page);
   await page.goto('/app/');
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+  await openAdministration(page);
   await expect(page.getByRole('link', { name: 'Set up an agency' })).toHaveCount(0);
   await page.goto('/app/agencies/setup');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
@@ -130,6 +131,7 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await signInAsVisitor(page);
   const sent = await asJurisdictionAdmin(page);
   await page.reload();
+  await openAdministration(page);
   await page.getByRole('link', { name: 'Set up an agency' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Set up an agency' })).toBeVisible();

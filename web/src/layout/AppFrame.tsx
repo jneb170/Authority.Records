@@ -158,16 +158,17 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
 /**
  * The navigation as a modal drawer (D12), over the whole viewport, header included: React Aria contains the focus,
  * closes it on Escape or a press outside, makes the page behind inert and keeps it from scrolling; `onClose` gives the
- * focus back to the Menu button. The head (the brand and Close) stays in view while the links scroll. Opening it puts the focus on its first link. A link followed to another page
+ * focus back to the Menu button. The head (the brand and Close) stays in view while the links scroll. Opening it puts the
+ * focus on the menu's first control. A link followed to another page
  * closes it, and that page's heading takes the focus, as after any navigation (useFocusOnNavigate).
  */
 function NavDrawerDialog({ brand, onClose, children }: { brand: ReactNode; onClose: () => void; children: ReactNode }) {
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    // Before React Aria's dialog focuses itself (a parent's effect runs after its child's), or once the links render.
-    const first = () => navRef.current?.querySelector<HTMLElement>('a[href]');
-    const link = first();
-    if (link) link.focus();
+    // Before React Aria's dialog focuses itself (a parent's effect runs after its child's), or once the menu renders.
+    const first = () => navRef.current?.querySelector<HTMLElement>('a[href], button');
+    const control = first();
+    if (control) control.focus();
     else focusWhenPresent(first);
   }, []);
   return (
