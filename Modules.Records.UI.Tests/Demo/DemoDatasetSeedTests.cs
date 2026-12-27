@@ -51,11 +51,28 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var opened = incidents.Where(i => i.Status is RecordStatus.Open or RecordStatus.Closed).ToList();
         Assert.NotEmpty(opened);
         Assert.All(opened, i => Assert.Equal(ReviewStatuses.Approved, i.ReviewStatus));
-        Assert.All(opened, i => Assert.True(i.ApprovalWasSelf));
+        // Each by somebody who did not write it, before its later edits: nothing on it reads as changed since.
+        Assert.All(opened, i =>
+        {
+            Assert.False(i.ApprovalWasSelf);
+            Assert.NotEqual(i.CreatedBy, i.ApprovedByUserId);
+            Assert.InRange(i.ApprovedAtUtc!.Value, i.CreatedAt, i.ModifiedAt ?? DateTime.MaxValue);
+            var review = Assert.Single(i.Reviews);
+            Assert.Equal((i.CreatedBy, i.ApprovedByUserId, i.ApprovedAtUtc), (review.SubmittedByUserId, review.DecidedByUserId, review.DecidedAtUtc));
+            Assert.InRange(review.SubmittedAtUtc, i.CreatedAt, i.ApprovedAtUtc.Value);
+        });
+        var approved = opened.ToDictionary(i => i.Id, i => i.ApprovedAtUtc!.Value);
+        Assert.All(await db.IncidentContributors.IgnoreQueryFilters().AsNoTracking().Where(c => approved.Keys.Contains(c.IncidentId)).ToListAsync(),
+            c => Assert.True(c.LastChangedAtUtc <= approved[c.IncidentId], $"{c.IncidentId} was changed after its approval."));
 
         var pending = incidents.Where(i => i.ReviewStatus == ReviewStatuses.Pending).ToList();
         Assert.Equal(2, pending.Count);
         Assert.All(pending, i => Assert.Equal(RecordStatus.Draft, i.Status));
+        Assert.All(pending, i => Assert.Equal(i.CreatedBy, Assert.Single(i.Reviews).SubmittedByUserId));
+        // The first of them is a crime with its offense named, so it is no "No offense listed yet".
+        var first = pending.MinBy(i => i.Reviews.Single().SubmittedAtUtc)!;
+        Assert.Equal("26-004590", first.IncidentNum);
+        Assert.True(await db.IncidentChargeLinks.IgnoreQueryFilters().AnyAsync(l => l.IncidentId == first.Id));
 
         Assert.Contains(incidents, i => i.Status == RecordStatus.Draft && i.ReviewStatus == ReviewStatuses.NotSubmitted);
         // Every opened report has its case, opened by the approval.
@@ -108,7 +125,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var officers = await DemoOfficers.FindAsync(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
-        Assert.Equal(["chen", "ramirez", "thompson"], officers.Keys.Order());
+        Assert.Equal(["chen", "okafor", "ramirez", "thompson"], officers.Keys.Order());
         var named = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         var ids = officers.Values.ToHashSet();
 
@@ -119,8 +136,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         // The seeded weeks' reports and arrests: the year of history is not written in this host (DemoHistoryTests).
         var weeksIncidents = DemoOfficers.ForIncidents.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
         var weeksArrests = DemoOfficers.ForArrests.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
-        // And the family violence report's, which is no report of the weeks (DemoFamilyViolence).
-        Assert.Equal(weeksIncidents.Count + 1,
+        // And the family violence report's and the stalking report's, which are no reports of the weeks (DemoFamilyViolence, DemoRelease).
+        Assert.Equal(weeksIncidents.Count + 2,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
@@ -138,6 +155,41 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .SingleAsync(w => w.WarrantNumber == "W-26-00871");
         var service = Assert.Single(served.Services);
         Assert.Equal((first.Id, DemoOfficers.WarrantServedBy), (service.ArrestId, service.ByText));
+    }
+
+    /// <summary>The burglary a visitor is walked through has its whole story: who, what, the arrest, the warrant, the evidence and the filing.</summary>
+    [Fact]
+    public async Task The_burglary_has_its_whole_story()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var burglary = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.IncidentNum == "26-004512");
+        Assert.Equal((10000L, RecordStatus.Open, ReviewStatuses.Approved), (burglary.RecordNumber, burglary.Status, burglary.ReviewStatus));
+
+        var persons = await db.NameInvolvements.IgnoreQueryFilters().AsNoTracking()
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == burglary.Id)
+            .Join(db.Names.IgnoreQueryFilters(), i => i.NameId, n => n.Id, (i, n) => new { i.RoleId, n.LastOrBusinessName })
+            .Join(db.PicklistItems.IgnoreQueryFilters(), x => x.RoleId, p => p.Id, (x, p) => new { p.Value, x.LastOrBusinessName })
+            .OrderBy(x => x.Value).ToListAsync();
+        Assert.Equal([("ReportingParty", "Alvarez"), ("Suspect", "Carter")], persons.Select(p => (p.Value, p.LastOrBusinessName)));
+        Assert.Equal(10000L, await db.Arrests.IgnoreQueryFilters().Where(a => a.PrimaryIncidentId == burglary.Id).Select(a => a.RecordNumber).SingleAsync());
+        var items = db.PropertyInvolvements.IgnoreQueryFilters()
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == burglary.Id).Select(i => i.PropertyItemId);
+        Assert.True(await db.EvidenceItems.IgnoreQueryFilters().AnyAsync(e => items.Contains(e.PropertyItemId)));
+        var caseId = await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == burglary.Id).Select(c => c.Id).SingleAsync();
+        var filing = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking().SingleAsync(f => f.CaseId == caseId);
+        Assert.Equal(CaseFilings.Filed, filing.Status);
+    }
+
+    /// <summary>The possible duplicate names queue has its pair at once, found by the scan the seed asks for.</summary>
+    [Fact]
+    public async Task One_person_is_entered_twice_for_the_duplicate_names_queue()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var pair = Assert.Single(await db.NameDuplicateCandidates.IgnoreQueryFilters().AsNoTracking().ToListAsync());
+        var names = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.LastOrBusinessName == DemoDuplicateNames.LastName).Select(n => n.Id).ToListAsync();
+        Assert.Equal(names.Order(), new[] { pair.FirstNameId, pair.SecondNameId }.Order());
     }
 
     /// <summary>
@@ -203,9 +255,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Contains(arrests, a => a.NibrsArrestee.TypeOfArrest is not null && a.NibrsArrestee.ArrestOffenseCode is not null);
     }
 
-    /// <summary>Post-MVP item 5, PR 4: a visitor always meets a clock that runs and one that is past, whenever the demo was reset.</summary>
+    /// <summary>
+    /// Post-MVP item 5, PR 4: a visitor always meets a clock that runs, whenever the demo was reset. The first arrest, the burglary's, shows
+    /// no limit passed; the juvenile's does (<see cref="One_juvenile_is_at_the_processing_office_with_nobody_told_yet"/>).
+    /// </summary>
     [Fact]
-    public async Task The_seeded_arrests_say_where_each_person_went_one_clock_running_and_one_past()
+    public async Task The_seeded_arrests_say_where_each_person_went_with_one_clock_running()
     {
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -219,8 +274,9 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(
             [ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.ReleasedWithoutCharges],
             arrests.Select(a => custody[a.Id].Answer));
-        // The burglary warrant's: nobody recorded that a magistrate saw him.
-        Assert.Equal(ArrestClockState.Past, clocks[0].Single(c => c.Kind == ArrestClockKind.Magistrate).State);
+        // The burglary warrant's: a magistrate saw him the next morning.
+        Assert.Equal(ArrestClockState.Met, clocks[0].Single(c => c.Kind == ArrestClockKind.Magistrate).State);
+        Assert.DoesNotContain(clocks[0], c => c.State == ArrestClockState.Past);
         // The robbery's, six hours old, for both limits.
         Assert.Equal([ArrestClockState.Running, ArrestClockState.Running], clocks[1].Select(c => c.State));
         Assert.All(clocks[2], c => Assert.Equal(ArrestClockState.Met, c.State));
@@ -292,7 +348,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .Join(db.Locations.IgnoreQueryFilters(), n => n.LocationId, l => l.Id, (n, l) => new { Note = n, l.CommonPlaceName }).ToListAsync();
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        Assert.Equal([("AccessCode", "Public Storage", true), ("Dog", "@15th Apartments", false)],
+        Assert.Equal([("AccessCode", "Juniper Gate Storage", true), ("Dog", "Alder Flats Apartments", false)],
             notes.OrderBy(n => n.Note.CategoryCode).Select(n => (n.Note.CategoryCode, n.CommonPlaceName!, PremiseNote.IsDueOn(n.Note.ReviewOn, today))));
         Assert.All(notes, n => Assert.True(n.Note.ReviewOn > PremiseNote.LastLapsedReviewDay(today, ConfigurationKeys.DefaultPremiseNoteLapseDays)));
         // The kinds are on the agency's own list, for a visitor's note.
@@ -342,21 +398,21 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var organizations = await db.Names.IgnoreQueryFilters().AsNoTracking()
-            .Where(n => n.NameType == NameTypes.Business && (n.OrganizationTypeCode != null || n.LastOrBusinessName == "Lone Star Credit Union"))
+            .Where(n => n.NameType == NameTypes.Business && (n.OrganizationTypeCode != null || n.LastOrBusinessName == "Cedar Elm Credit Union"))
             .ToDictionaryAsync(n => n.LastOrBusinessName);
 
         Assert.Equal(
             new Dictionary<string, string?>
             {
-                ["Walgreens"] = OrganizationTypes.Business,
-                ["7-Eleven"] = OrganizationTypes.Business,
-                ["Walmart Neighborhood Market"] = OrganizationTypes.Business,
-                ["City of Plano Library Services"] = OrganizationTypes.Government,
+                ["Cottonbell Pharmacy"] = OrganizationTypes.Business,
+                ["Redbud Corner Store"] = OrganizationTypes.Business,
+                ["Harvest Lane Market"] = OrganizationTypes.Business,
+                ["Cedar Elm Public Library"] = OrganizationTypes.Government,
                 ["Prairie Creek Community Bank"] = OrganizationTypes.FinancialInstitution,
-                ["Plano Senior High School"] = OrganizationTypes.School,
+                ["Prairie Creek High School"] = OrganizationTypes.School,
                 ["Grace Fellowship Church"] = OrganizationTypes.Religious,
                 ["Downtown Plano Video"] = OrganizationTypes.Business,
-                ["Lone Star Credit Union"] = null,
+                ["Cedar Elm Credit Union"] = null,
             }.OrderBy(p => p.Key, StringComparer.Ordinal),
             organizations.Select(p => KeyValuePair.Create(p.Key, p.Value.OrganizationTypeCode)).OrderBy(p => p.Key, StringComparer.Ordinal));
 
@@ -376,7 +432,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         });
 
         // The stores the reports name are at their seeded places.
-        foreach (var store in new[] { "Walgreens", "7-Eleven", "Walmart Neighborhood Market" })
+        foreach (var store in new[] { "Cottonbell Pharmacy", "Redbud Corner Store", "Harvest Lane Market" })
         {
             var premises = organizations[store].PrimaryLocationId;
             Assert.NotNull(premises);
@@ -384,7 +440,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         }
 
         // Their reports' business victims link them (roadmap 1.13 PR 6, D17), and read nothing from them.
-        foreach (var (number, store) in new[] { ("26-004512", "Walgreens"), ("26-004588", "7-Eleven"), ("26-004571", "Walmart Neighborhood Market") })
+        foreach (var (number, store) in new[] { ("26-004512", "Cottonbell Pharmacy"), ("26-004588", "Redbud Corner Store"), ("26-004571", "Harvest Lane Market") })
         {
             var incident = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.IncidentNum == number);
             var business = Assert.Single(incident.Victims, v => v.VictimType == "B");
@@ -394,21 +450,21 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         }
 
         // The review list's row: no type, and the suggestion a person can accept.
-        var reviewRow = await db.NameReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == organizations["Lone Star Credit Union"].Id);
+        var reviewRow = await db.NameReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == organizations["Cedar Elm Credit Union"].Id);
         Assert.Equal(OrganizationTypes.FinancialInstitution, reviewRow.ToDto().SuggestedOrganizationType);
 
         // The pharmacy's legal name and its dated trade name (roadmap 1.13 PR 3a, D6), of the agency's alias types.
-        var walgreens = organizations["Walgreens"].Id;
-        var otherNames = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == walgreens).SelectMany(n => n.Aliases)
+        var pharmacy = organizations["Cottonbell Pharmacy"].Id;
+        var otherNames = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == pharmacy).SelectMany(n => n.Aliases)
             .Join(db.PicklistItems.IgnoreQueryFilters(), a => a.AliasTypeId, t => (Guid?)t.Id, (a, t) => new { t.Value, a.LastOrBusinessName, a.FromDate, a.ToDate })
             .ToListAsync();
         Assert.Equal(
-            new[] { (AliasTypes.LegalName, "Walgreen Co.", (DateTime?)null, (DateTime?)null), (AliasTypes.TradeName, "Walgreens Pharmacy", new DateTime(2012, 4, 1), null) },
+            new[] { (AliasTypes.LegalName, "Cottonbell Pharmacy Co.", (DateTime?)null, (DateTime?)null), (AliasTypes.TradeName, "Cottonbell Drugs", new DateTime(2012, 4, 1), null) },
             otherNames.Select(a => (a.Value, a.LastOrBusinessName, a.FromDate, a.ToDate)).OrderBy(a => a.Value, StringComparer.Ordinal));
 
         // Its key holder, reviewed today, and its emergency contact, recorded fourteen months ago and so due for review under
         // the default twelve months (roadmap 1.13 PR 4, D11, D13), each a person of the index.
-        var contacts = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == walgreens).SelectMany(n => n.OrganizationContacts)
+        var contacts = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == pharmacy).SelectMany(n => n.OrganizationContacts)
             .Join(db.Names.IgnoreQueryFilters(), c => c.ContactNameId, p => p.Id,
                 (c, p) => new { c.RoleCode, c.ReviewedOn, c.RecordedAtUtc, c.RemovedAtUtc, p.NameType, p.LastOrBusinessName })
             .ToListAsync();
@@ -438,9 +494,9 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var (before, now) = (await BeatsOfPlacesAsync(beats[0].Id), await BeatsOfPlacesAsync(beats[1].Id));
 
         Assert.Equal(["11", "12", "21", "22"], now.Values.OfType<string>().Distinct().Order());
-        Assert.Equal(["Public Storage"], now.Where(p => p.Value is null).Select(p => p.Key));
-        Assert.Equal(["Junction 15 Apartments", "The Fillmore Pub"], now.Where(p => p.Value != before[p.Key]).Select(p => p.Key).Order());
-        Assert.Equal(("22", "21"), (before["The Fillmore Pub"], now["The Fillmore Pub"]));
+        Assert.Equal(["Juniper Gate Storage"], now.Where(p => p.Value is null).Select(p => p.Key));
+        Assert.Equal(["Marlow Court Apartments", "The Brass Finch Pub"], now.Where(p => p.Value != before[p.Key]).Select(p => p.Key).Order());
+        Assert.Equal(("22", "21"), (before["The Brass Finch Pub"], now["The Brass Finch Pub"]));
 
         async Task<Dictionary<string, string?>> BeatsOfPlacesAsync(Guid versionId)
         {
@@ -632,7 +688,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var before = await Places(db);
-        var (asText, asNumbers) = (before["Harrington Library"], before["Public Storage"]);
+        var (asText, asNumbers) = (before["Cedar Elm Library"], before["Juniper Gate Storage"]);
         // Before roadmap 1.12 an intersection was one street text.
         var corner = await db.Locations.IgnoreQueryFilters().AsNoTracking().SingleAsync(l => l.StreetAddress == "15th" && l.CrossStreetName == "K");
         await db.Locations.IgnoreQueryFilters().Where(l => l.Id == corner.Id).ExecuteUpdateAsync(s => s
@@ -667,12 +723,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             Assert.Equal((corner.Kind, corner.StreetAddress, corner.StreetTypeId, corner.CrossStreetName, corner.CrossStreetTypeId, corner.Address),
                 (moved.Kind, moved.StreetAddress, moved.StreetTypeId, moved.CrossStreetName, moved.CrossStreetTypeId, moved.Address));
         }
-        Assert.Equal(("Hays", "Behind the water tower"), (now["Harrington Library"].County, now["Harrington Library"].PlaceDescription));
-        Assert.Equal(before["Walgreens"].ContentVersion, now["Walgreens"].ContentVersion);
+        Assert.Equal(("Hays", "Behind the water tower"), (now["Cedar Elm Library"].County, now["Cedar Elm Library"].PlaceDescription));
+        Assert.Equal(before["Cottonbell Pharmacy"].ContentVersion, now["Cottonbell Pharmacy"].ContentVersion);
 
         static async Task<Dictionary<string, Location>> Places(AppDbContext context) =>
             await context.Locations.IgnoreQueryFilters().AsNoTracking()
-                .Where(l => l.CommonPlaceName == "Harrington Library" || l.CommonPlaceName == "Public Storage" || l.CommonPlaceName == "Walgreens")
+                .Where(l => l.CommonPlaceName == "Cedar Elm Library" || l.CommonPlaceName == "Juniper Gate Storage" || l.CommonPlaceName == "Cottonbell Pharmacy")
                 .ToDictionaryAsync(l => l.CommonPlaceName!);
     }
 

@@ -26,14 +26,14 @@ internal static class DemoPremiseNotes
             // A database seeded before the notes has no list of their kinds yet (idempotent).
             await sender.Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.PremiseHazard));
 
-            if (await PlaceAsync(db, jurisdictionId, "@15th Apartments", "214") is { } apartment)
+            if (await PlaceAsync(db, jurisdictionId, "Alder Flats Apartments", "214") is { } apartment)
                 await sender.Send(new WritePremiseNoteCommand(apartment, "Dog",
                     "Large dog, loose in the apartment. It goes for the door when somebody knocks: ask for it to be shut away first.", PremiseNoteSources.Officer));
 
-            if (await PlaceAsync(db, jurisdictionId, "Public Storage", null) is { } yard)
+            if (await PlaceAsync(db, jurisdictionId, "Juniper Gate Storage", null) is { } yard)
             {
                 var id = await sender.Send(new WritePremiseNoteCommand(yard, "AccessCode",
-                    "The K Ave gate locks at 9 PM. The manager gave dispatch the officers' code: ask for it on the radio.", PremiseNoteSources.Owner));
+                    "The Harrow Ave gate locks at 9 PM. The manager gave dispatch the officers' code: ask for it on the radio.", PremiseNoteSources.Owner));
                 var note = await db.PremiseNotes.IgnoreQueryFilters().SingleAsync(n => n.Id == id);
                 var written = DateTime.UtcNow.AddDays(-21).AddMonths(-ConfigurationKeys.DefaultPremiseNoteReviewMonths);
                 db.Entry(note).Property(nameof(PremiseNote.WrittenAtUtc)).CurrentValue = written;
@@ -48,10 +48,13 @@ internal static class DemoPremiseNotes
         }
     }
 
-    private static Task<Guid?> PlaceAsync(AppDbContext db, Guid jurisdictionId, string placeName, string? apartment) =>
-        db.Locations.AsNoTracking()
-            .Where(l => l.JurisdictionId == jurisdictionId && l.CommonPlaceName == placeName && l.AptSuite == apartment)
+    private static Task<Guid?> PlaceAsync(AppDbContext db, Guid jurisdictionId, string placeName, string? apartment)
+    {
+        var names = DemoPlaces.NamesOf(placeName);
+        return db.Locations.AsNoTracking()
+            .Where(l => l.JurisdictionId == jurisdictionId && names.Contains(l.CommonPlaceName!) && l.AptSuite == apartment)
             .OrderBy(l => l.RecordNumber)
             .Select(l => (Guid?)l.Id)
             .FirstOrDefaultAsync();
+    }
 }

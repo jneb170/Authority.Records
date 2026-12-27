@@ -176,7 +176,6 @@ internal static class DemoRelease
     private static async Task<(Guid IncidentId, Guid VictimInvolvementId)> EnsureStalkingReportAsync(
         IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
-        var sender = sp.GetRequiredService<ISender>();
         var details = new IncidentDetails
         {
             IncidentNum = string.Empty, // the agency's next number
@@ -188,11 +187,18 @@ internal static class DemoRelease
         // calendar days ago (nine business days, a holiday week included). Reported an hour later (post-MVP item 2).
         var occurredOn = TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone);
         var incident = await FindReportAsync(db, agencyId);
+        // Written by the officer who speaks in it, unless a start that failed part way (or an older one) had the demo admin make it.
+        var admin = sp.GetRequiredService<ISender>();
+        await using var chen = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Chen.Email);
+        await using var thompson = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Thompson.Email);
+        var (officer, sergeant) = (chen.ServiceProvider.GetRequiredService<ISender>(), thompson.ServiceProvider.GetRequiredService<ISender>());
+        var chenId = Guid.Parse((await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoOfficers.Chen.Email))!.Id);
+        var sender = incident is null || incident.CreatedBy == chenId ? officer : admin;
         if (incident is null)
         {
             var recordNumber = await sender.Send(new CreateIncidentCommand(details, ReportedOn: occurredOn.AddHours(1)));
             incident = await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == recordNumber && i.AgencyId == agencyId)
-                .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId)).SingleAsync();
+                .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId, i.CreatedBy)).SingleAsync();
         }
         var id = incident.Id;
         var victimRole = await RoleAsync(db, agencyId, "Victim");
@@ -236,7 +242,7 @@ internal static class DemoRelease
             var partner = await NameAsync(sender, db, jurisdictionId, agencyId, "Tolliver", "Garrick", "Dean", "M", new DateTime(1986, 9, 2), null);
             await sender.Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, id, victim, victimRole));
             await sender.Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, id, partner, await RoleAsync(db, agencyId, "Suspect")));
-            await sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true));
+            await DemoDataset.ApproveAsync(db, id, sender, sergeant);
         }
 
         var involvementId = await db.NameInvolvements.AsNoTracking()
@@ -245,13 +251,13 @@ internal static class DemoRelease
         return (id, involvementId);
     }
 
-    private sealed record Report(Guid Id, string IncidentNum, RecordStatus Status, string ReviewStatus, Guid? LocationId);
+    private sealed record Report(Guid Id, string IncidentNum, RecordStatus Status, string ReviewStatus, Guid? LocationId, Guid CreatedBy);
 
     private static Task<Report?> FindReportAsync(AppDbContext db, Guid agencyId) =>
         db.Incidents.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && i.CFSNum == StalkingCfs)
             .OrderBy(i => i.RecordNumber)
-            .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId))
+            .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId, i.CreatedBy))
             .FirstOrDefaultAsync();
 
     /// <summary>
@@ -302,7 +308,7 @@ internal static class DemoRelease
                 .Select(i => (Guid?)i.Id).FirstOrDefaultAsync();
             insurerId = (await sender.Send(new LogReleaseRequestCommand(
                 InsurerRequester, "Example Mutual Insurance", "claims@example.com", ReleaseRequests.Insurer, ReleaseRequests.Portal,
-                "The police report of the theft from our insured's vehicle at an apartment lot on E 15th St, for a claim.",
+                "The police report of the theft from our insured's vehicle at an apartment lot on E Marlow St, for a claim.",
                 ReceivedAt(settings, businessDaysAgo: 9), null, carBreakIn is { } id ? [id] : null, null))).Id;
         }
         await AssignAsync(sender, db, insurerId.Value, clerkId);

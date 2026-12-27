@@ -28,7 +28,7 @@ namespace Modules.Records.UI.Demo;
 /// <item>its first NIBRS month (<c>NibrsSubmissionStartMonth</c>): the month of the earliest seeded incident's DE 3, so every
 /// seeded report is the agency's to send and no month before it is owed;</item>
 /// <item>its first submission, closed: the file it sent thirteen days ago held the two reports old enough to be in it, the
-/// Haggard Park narcotics incident (26-004102) and Kevin Doyle's open-container citation, a Group B arrest report (90G). The
+/// Lantern Hill Park narcotics incident (26-004102) and Kevin Doyle's open-container citation, a Group B arrest report (90G). The
 /// state answered the next day. Its Error Data Set rejected the citation with FBI error 720, "Group B add cannot predate NIBRS
 /// start date": DPS had keyed the agency's base date as the day the file arrived rather than the first of its first month. The
 /// citation is right as it stands, so it waits in the work queue as rejected and unchanged, for the clerk to add to the next
@@ -58,7 +58,7 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static class DemoNibrsSubmissions
 {
-    /// <summary>The Haggard Park narcotics incident: accepted, with a warning.</summary>
+    /// <summary>The Lantern Hill Park narcotics incident: accepted, with a warning.</summary>
     internal const string NarcoticsIncident = "26-004102";
 
     /// <summary>The open-container citation's seed key: rejected.</summary>
@@ -101,7 +101,7 @@ internal static class DemoNibrsSubmissions
         {
             try
             {
-                await new Seeding(db, jurisdictionId, agencyId, userId, logger).RunAsync();
+                await new Seeding(db, jurisdictionId, agencyId, userId, await DemoOfficers.AuthorsAsync(sp, userId), logger).RunAsync();
             }
             finally
             {
@@ -130,12 +130,13 @@ internal static class DemoNibrsSubmissions
                 .AnyAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.NibrsSubmissionStartMonth))
             return;
 
-        // The seeded weeks' incidents only (the seed's user created them): a visitor's incident dated years back must not make every
+        // The seeded weeks' incidents only (the seed's user or a demo officer created them): a visitor's incident dated years back must not make every
         // month since then owed, nor must the year of history the demo agency wrote before (DemoDataset.History.cs), which is no report the
         // agency owes the state.
+        var authors = await DemoOfficers.AuthorsAsync(sp, userId);
         var seededWeeks = DemoDataset.SeededWeekIncidentNumbers;
         var incidents = await db.Incidents.AsNoTracking()
-            .Where(i => i.AgencyId == agencyId && i.CreatedBy == userId && i.OccurredOn != null && seededWeeks.Contains(i.IncidentNum))
+            .Where(i => i.AgencyId == agencyId && authors.Contains(i.CreatedBy) && i.OccurredOn != null && seededWeeks.Contains(i.IncidentNum))
             .ToListAsync();
         DateTime? earliest = null;
         foreach (var incident in incidents)
@@ -154,7 +155,7 @@ internal static class DemoNibrsSubmissions
         db.ChangeTracker.Clear();
     }
 
-    private sealed class Seeding(AppDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, ILogger logger)
+    private sealed class Seeding(AppDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, Guid[] authors, ILogger logger)
     {
         public async Task RunAsync()
         {
@@ -312,7 +313,7 @@ internal static class DemoNibrsSubmissions
         {
             var description = DemoDataset.CitationDescription(ContainerCitation);
             var citationId = await db.Citations.AsNoTracking()
-                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.CreatedBy == userId && c.Description == description)
+                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && authors.Contains(c.CreatedBy) && c.Description == description)
                 .Select(c => (Guid?)c.Id)
                 .FirstOrDefaultAsync();
             if (citationId is not { } id)

@@ -19,8 +19,8 @@ namespace Modules.Records.UI.Demo;
 /// <item>the stolen pickup <see cref="DemoProperty"/> made, with its plate, its registered owner and a Stolen status;</item>
 /// <item>the two cars in the collision at 15th St and K Ave, each with its driver and damage, one of them with a plate
 /// that changed (the old one ended, the new one current and seen on the report);</item>
-/// <item>the Honda Civic broken into at @15th Apartments, the victim vehicle;</item>
-/// <item>the car towed from Haggard Park after its driver's arrest, with its registered owner and a Towed status.</item>
+/// <item>the Honda Civic broken into at Alder Flats Apartments, the victim vehicle;</item>
+/// <item>the car towed from Lantern Hill Park after its driver's arrest, with its registered owner and a Towed status.</item>
 /// </list>
 /// The demo agency gets the NIEM vehicle make, style and plate type tables loaded (the colours have defaults), as an agency
 /// would load them from the picklist page. Everything goes through the same commands a user's entry does, so every rule

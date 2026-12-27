@@ -1,3 +1,4 @@
+using MediatR;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Domain.Common;
 
@@ -5,14 +6,14 @@ namespace Modules.Records.UI.Demo;
 
 /// <summary>
 /// What became of the demo's arrested people (post-MVP item 5, PR 4). Every time is counted from the arrest, and the arrests from the
-/// seeding, so the clocks are live after every reset: the robbery's still runs, and the burglary's is past, since nobody recorded that a
-/// magistrate saw him in the five days he has been in jail.
+/// seeding, so the clocks are live after every reset: the robbery's still runs, and the burglary's was met the morning after the arrest. The
+/// juvenile's (<see cref="DemoJuvenileCustody"/>) is the one that shows a limit passed.
 /// </summary>
 internal static partial class DemoDataset
 {
     internal const string CountyJail = "CollinCounty";
     private const string CityJail = "PlanoCity";
-    private const string Hospital = "Medical City Plano";
+    private const string Hospital = "Cedar Elm Medical Center";
     private const string DemoMagistrate = "Hon. Linda Marsh";
 
     /// <summary>The jails the demo agency books people into: the list has no defaults, since each agency names its own.</summary>
@@ -27,8 +28,8 @@ internal static partial class DemoDataset
 
     private static readonly Dictionary<string, CustodySeed> CustodySeeds = new()
     {
-        // Held on the warrant, given nine days ago. The magistrate is not recorded, so his limit is past.
-        ["carter-warrant"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.5, ProbableCause: -94),
+        // Held on the warrant, given nine days ago; a magistrate saw him the next morning, and no bond was posted.
+        ["carter-warrant"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.5, Magistrate: 15, ProbableCause: -94),
         ["reyes-robbery"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.2),
         ["doyle-assault"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1, Magistrate: 14, ProbableCause: 14, Released: 19, ReleaseMethod: "SuretyBond"),
         // The laboratory has to tell marijuana from hemp before the case is filed.
@@ -61,7 +62,7 @@ internal static partial class DemoDataset
 
     private sealed partial class Seeder
     {
-        private Task RecordCustodyAsync(Guid arrestId, CustodySeed s, TimeSpan arrestedAgo)
+        private Task RecordCustodyAsync(ISender sender, Guid arrestId, CustodySeed s, TimeSpan arrestedAgo)
         {
             CustodyTime? At(double? hoursAfter)
             {
@@ -69,7 +70,7 @@ internal static partial class DemoDataset
                 var time = AgoAgencyLocal(arrestedAgo - Hours(hours));
                 return new(time.Local, time.ChoiceIn(DemoZone));
             }
-            return _sender.Send(new SaveArrestCustodyCommand(
+            return sender.Send(new SaveArrestCustodyCommand(
                 arrestId, ExpectedVersion: null, s.Answer,
                 FacilityId: Pick(PicklistTypes.BookingFacility, s.Jail),
                 PlaceName: s.Place,

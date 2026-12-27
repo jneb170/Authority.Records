@@ -215,7 +215,7 @@ internal static class DemoCases
                 ("VictimImpact", CaseFilings.ChecklistPending, "Restitution figure requested from the store"),
                 ("OffenseForms", CaseFilings.ChecklistNotApplicable, null),
             ],
-            LoggedAfterFiling: new("VictimContact", 0, "Store manager emailed the written loss statement: $243 cash and $418 of medication, for restitution.")),
+            LoggedAfterFiling: new("VictimContact", 0, "Store manager emailed the written loss statement: $240 cash and $150 of medication, for restitution.")),
         new("26-004530", Who.Persons, "CountyAttorney", CaseFilings.OnBond, CaseFilings.Accepted, 1.6, 1.5, CaseFilings.HandDelivery,
             [
                 ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),

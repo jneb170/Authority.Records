@@ -27,9 +27,9 @@ namespace Modules.Records.UI.Demo;
 /// clerk);</item>
 /// <item>five items <see cref="DemoProperty"/> put on the seeded reports, taken in by the property detective, Dana
 /// Whitfield, each with its chain recorded by the person whose act it is, through the same commands as anyone's: the
-/// marijuana from Haggard Park submitted with a witness, witnessed, accepted into the drug vault, checked out to the crime
+/// marijuana from Lantern Hill Park submitted with a witness, witnessed, accepted into the drug vault, checked out to the crime
 /// laboratory and checked back in; the duffel bag from the burglary submitted, accepted onto general shelving and moved to bulk
-/// storage; the cash recovered from the 7-Eleven robbery (its recovered entry, not the stolen one) submitted with a witness,
+/// storage; the cash recovered from the Redbud Corner Store robbery (its recovered entry, not the stolen one) submitted with a witness,
 /// witnessed and accepted into the currency safe; the ring of keys and the expired pepper spray from the welfare check submitted
 /// and accepted onto general shelving. Each act is dated when it would have happened, before the seeding, so it is
 /// an honest late entry with its reason (D8); nothing writes a recorded time by hand. The seeder runs as the system (D19), as
@@ -546,14 +546,7 @@ internal static class DemoEvidence
     /// <summary>Runs <paramref name="work"/> in a scope signed in as the seeded account <paramref name="email"/>.</summary>
     private static async Task AsAsync(IServiceProvider sp, string email, Func<IServiceProvider, Task> work)
     {
-        var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = await userMgr.FindByEmailAsync(email)
-            ?? throw new InvalidOperationException($"The demo account {email} is missing.");
-        await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-        var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
-        if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        await using var scope = await DemoOfficers.SignedInAsync(sp, email);
         await work(scope.ServiceProvider);
     }
 }
