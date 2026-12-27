@@ -145,8 +145,8 @@ policy.
 
 Visitors may open the public demo at any time, with no warning and nobody watching. So what
 the demo runs must work and look presentable, even while the product is incomplete. (Since
-29 November 2026 nobody relies on it being current at every moment, so it deploys nightly rather than on every merge; see
-`Documents/dev-efficiency-plan.md`.) This is a second rule for every item:
+29 November 2026 nobody relies on it being current at every moment, so it deploys nightly
+rather than on every merge; see `Documents/dev-efficiency-plan.md`.) This is a second rule for every item:
 
 - **`master` is always demo-ready.** The demo deploys `master` nightly when it moved (or on demand).
   Unfinished features merge switched off for the demo agency (the "module switched off"
@@ -174,13 +174,13 @@ locally and in CI, and file storage has a disk version for local work and tests.
 
 Short version of the market research behind this roadmap (sources at the end):
 
-- **Officer time is the main buying criterion.** Reporting takes a large part of a shift,
-  and not retyping the same information matters.
-- **Reliability and security are screening criteria.** RFPs ask for CJIS-compliant cloud
+- **Officer time is the main buying criterion.** Officers should not have to type the same
+  information twice.
+- **Security and certification are screening criteria.** RFPs ask for CJIS-compliant cloud
   hosting, state NIBRS certification, mobile field reporting, full APIs and data export.
 - **Implementations fail on data migration and broken promises.** Bloomington, Illinois,
   Houston and New Orleans are recent examples.
-- **Other records systems compete on** entering data once, AI narrative drafting with
+- **Areas to hold up against other records systems:** entering data once, AI narrative drafting with
   officer review, universal search across NCIC, DMV and RMS, in-app CJIS audit logs,
   report expungement and redaction, and evidence ecosystems.
 - **Gaps nobody has fully closed:** agency-owned, portable data; migration tooling;
@@ -310,8 +310,8 @@ Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
 
-**Why.** Visitors open the demo without warning. Today a deploy that breaks the app fails the
-workflow but leaves the broken version running until someone notices, nothing alerts anyone when the site is down, and records created by visitors
+**Why.** Visitors open the demo without warning. Today a deploy that breaks the app
+fails the workflow but leaves the broken version running until someone notices, nothing alerts anyone when the site is down, and records created by visitors
 accumulate.
 
 **Scope.**
@@ -686,7 +686,7 @@ Effort L · Value 4 · Status: built (`Documents/specs/1.14-search-across-indice
 
 One search box across persons, locations, vehicles, property, organizations and report
 numbers, filtered by the viewer's permissions. When 1G.1 exists, NCIC and state results join
-it (universal search).
+it.
 
 ### 1.15 Texas NIBRS submission file and submission tracking
 
@@ -1066,7 +1066,7 @@ Not standard, each a small PR, each noticeable in a demo or to an officer.
 ## Tier 3: Marketability multipliers
 
 Not standard. These are the features that would make Authority.Records stand out, chosen
-because they address gaps the large vendors have not closed and because the existing
+because they address gaps other records systems have not closed and because the existing
 architecture (domain events, outbox, rebuildable read models, snapshots, outside services
 behind interfaces) suits them.
 
@@ -1106,7 +1106,7 @@ match the source, and rerunning it does not create duplicates.
 Effort M (after 1.20) · Value 5 · Status: specified with 1.20 (`Documents/specs/3.3-sealing-and-expunction.md`); the store catalog and the test that every table is classified are built; the certificate and the reach test suite are not · Depends on: 1.20; 4.10 for the second stage only
 
 **Why.** An expunction order has to reach every copy, including copies shared with other
-agencies, and few records systems can show that it did.
+agencies, and the agency has to be able to show that it did.
 
 **Scope**, in two stages:
 - **First, without 4.10:** a completion certificate listing each store checked and cleared;
