@@ -46,3 +46,28 @@ public sealed class DemoBuiltByTests(DemoBuiltByTests.NamedHost host) : IClassFi
         Assert.False(builtBy.TryGetProperty("websiteUrl", out var website) && website.ValueKind != JsonValueKind.Null);
     }
 }
+
+/// <summary>An agency's own server says nothing of who built the demo, whatever its settings hold.</summary>
+public sealed class BuiltByWithoutTheDemoTests(BuiltByWithoutTheDemoTests.AgencyHost host) : IClassFixture<BuiltByWithoutTheDemoTests.AgencyHost>
+{
+    public sealed class AgencyHost : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "false");
+            builder.UseSetting("About:Enabled", "true");
+            builder.UseSetting("About:AuthorName", "Jane Doe");
+        }
+    }
+
+    [Fact]
+    public async Task The_sign_in_options_name_nobody()
+    {
+        using var client = host.NewClient();
+
+        var options = await client.Http.GetFromJsonAsync<JsonElement>("/api/v1/auth/options", ApiClient.Json);
+
+        Assert.Equal(JsonValueKind.Null, options.GetProperty("builtBy").ValueKind);
+    }
+}

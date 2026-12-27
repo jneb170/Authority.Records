@@ -455,7 +455,8 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0 1rem;
     min-height: 3.5rem;
     margin-bottom: -0.5rem;
 }
@@ -470,6 +471,7 @@ html, body {
 
 .ar-auth-bar-links {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
 }
 

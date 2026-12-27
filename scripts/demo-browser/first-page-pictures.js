@@ -6,7 +6,7 @@
 //   node scripts/demo-browser/first-page-pictures.js
 //
 // It makes the two accounts itself, as the demo administrator on the Users screen, one holding only the Records clerk role and one
-// only the Patrol officer role, so run it on a local instance. The pictures are light, whatever the machine's theme, and hold only the
+// only the Patrol officer role, with a password anybody can read below, so it runs on a local instance only. The pictures are light, whatever the machine's theme, and hold only the
 // demo's made-up people.
 const fs = require('fs');
 const path = require('path');
@@ -82,6 +82,7 @@ async function picture({ account, file, width, height, scale, hasTouch = false, 
 }
 
 (async () => {
+  if (!['127.0.0.1', 'localhost'].includes(new URL(BASE).hostname)) throw new Error(`Runs on a local instance only, not ${BASE}`);
   const admin = await start({ login: ADMIN });
   let clerk, officer;
   try {

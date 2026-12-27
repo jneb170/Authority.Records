@@ -122,7 +122,32 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
             ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*autofocus", await response.Content.ReadAsStringAsync());
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*autofocus", html);
+        // The reason stands before the field that takes the focus, so the field names it for a screen reader.
+        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*aria-describedby=\"sign-in-message ", html);
+        Assert.Contains(LoginModel.FailedSignInMessage, MessageBox().Match(html).Value);
+    }
+
+    /// <summary>The notice is to be read first, so its message stands above it at the top of the page, which does not open on the card.</summary>
+    [Theory]
+    [InlineData("/account/login")]
+    [InlineData("/account/login?handler=Demo")]
+    public async Task A_form_without_the_present_notice_opens_the_page_at_its_top_with_the_message_above_the_notice(string form)
+    {
+        using var client = host.NewClient();
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, form,
+            ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"), ("NoticeVersion", "0123456789abcdef"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        var message = MessageBox().Match(html);
+        Assert.Contains(LoginModel.NoticeNotShownMessage, message.Value);
+        Assert.Contains("role=\"alert\"", message.Value);
+        Assert.True(message.Index < html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(html, "id=\"sign-in-message\""));
+        Assert.DoesNotContain("autofocus", html);
     }
 
     [Theory]
@@ -313,6 +338,9 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
             new KeyValuePair<string, string>("NoticeVersion", notice.Groups[1].Value),
         ]));
     }
+
+    [GeneratedRegex("<div[^>]*id=\"sign-in-message\".*?</div>", RegexOptions.Singleline)]
+    private static partial Regex MessageBox();
 
     [GeneratedRegex("<form[^>]*action=\"(?<action>[^\"]*handler=Demo[^\"]*)\"[^>]*>(?<body>.*?)</form>", RegexOptions.Singleline)]
     internal static partial Regex DemoForm();

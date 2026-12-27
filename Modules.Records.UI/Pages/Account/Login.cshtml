@@ -6,6 +6,9 @@
     // Messages that belong at the top of the page: the project panel's own button was refused, or the notice is to be read first.
     var messagesFirst = Model.About.Enabled && (Model.DemoRefused || Model.NoticeRefused);
 
+    // Read out where the page opens on it; a refused sign-in opens on the email field instead, which names it as its description.
+    var messageRole = ViewData.ModelState.IsValid ? null : "alert";
+
     // The notice before every field and button (roadmap 1.5 PR 4, CJIS AC-8): across the top where the project panel is shown,
     // since that panel has a sign-in button of its own, otherwise in the card.
     void LogonNotice(string? place = null)
@@ -75,7 +78,7 @@
             @* At the top: on a phone the card's messages are far below the fold. *@
             @if (messagesFirst)
             {
-                <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide"></div>
+                <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide" id="sign-in-message" role="@messageRole"></div>
             }
             LogonNotice("ar-auth-logon-notice-wide");
             <section class="ar-auth-about" aria-labelledby="about-title">
@@ -105,7 +108,7 @@
                         <img class="ar-auth-picture-phone" src="/images/first-page/report-phone.webp" width="780" height="1560"
                              alt="The same burglary report on a phone, signed in as a patrol officer: the same facts in one column." />
                     </div>
-                    <figcaption>The same report as a records clerk sees it at a desk and as a patrol officer sees it on a phone.</figcaption>
+                    <figcaption>The same report at a records clerk's desk and on a patrol officer's phone. The clerk's menu has work the officer's doesn't, such as Incoming review.</figcaption>
                 </figure>
             </section>
 
@@ -115,7 +118,7 @@
                     <li><i class="bi bi-phone" aria-hidden="true"></i><span><strong>One app on every screen.</strong> A computer, a tablet and a phone open the same pages. There is no separate mobile program to install.</span></li>
                     <li><i class="bi bi-person-badge" aria-hidden="true"></i><span><strong>Screens that fit the role.</strong> The menu and the actions on a report follow what a role may do, and each agency sets its own roles.</span></li>
                     <li><i class="bi bi-diagram-3" aria-hidden="true"></i><span><strong>Connections you can see.</strong> Dispatch calls come in through field and code matching shown on screen, and can start a report.</span></li>
-                    <li><i class="bi bi-incognito" aria-hidden="true"></i><span><strong>Protected names.</strong> A victim's pseudonym stands in for the name wherever a role may not see it.</span></li>
+                    <li><i class="bi bi-incognito" aria-hidden="true"></i><span><strong>Protected names.</strong> An agency can show a victim's pseudonym on reports and lists to the roles that may not see the name.</span></li>
                     <li><i class="bi bi-file-earmark-lock" aria-hidden="true"></i><span><strong>Records requests.</strong> A copy for release is redacted in the app, and the request keeps what was withheld and why.</span></li>
                     <li><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span><strong>Warrants and protection orders</strong> are shown where an officer meets the person.</span></li>
                     <li><i class="bi bi-clipboard-data" aria-hidden="true"></i><span><strong>Crime reporting (NIBRS)</strong> is checked while the report is written. Texas first, built to work in any state.</span></li>
@@ -176,13 +179,14 @@
                 <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
                     @if (!messagesFirst)
                     {
-                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation"></div>
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
                     }
 
                     <div class="mb-3">
                         <label asp-for="Input.Email" class="form-label">Email</label>
-                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" autofocus="@Model.SignInRefused" />
-                        <span asp-validation-for="Input.Email" class="text-danger small"></span>
+                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" autofocus="@Model.SignInRefused"
+                               aria-describedby="@(Model.SignInRefused ? "sign-in-message Input_Email_error" : null)" />
+                        <span asp-validation-for="Input.Email" id="Input_Email_error" class="text-danger small"></span>
                     </div>
 
                     <div class="mb-3">
