@@ -11,7 +11,7 @@ import {
 import { Dialog, Modal } from 'react-aria-components';
 import { Menu, X } from 'lucide-react';
 import { focusAfterDialog, focusWhenPresent } from '../components/focusAfterDialog';
-import { ActionSlot, GuideSlot, ModalOverlay, SectionSlot } from './actionSlot';
+import { ActionSlot, GuideSlot, ModalOverlay, NoticeSlot, SectionSlot } from './actionSlot';
 import { useMenuAtCurrentEntry } from './menuPlace';
 import styles from './AppFrame.module.css';
 
@@ -69,6 +69,7 @@ export function AppFrame({ nav, header, banner, side, children, currentPath }: A
   // The bar (roadmap 1.23 D14): main's last child, stuck to the bottom. SectionNav renders into its start (D18),
   // StickyActions into the rest; the demo's tour has the line after them.
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
   const [sectionSlot, setSectionSlot] = useState<HTMLDivElement | null>(null);
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [guideSlot, setGuideSlot] = useState<HTMLDivElement | null>(null);
@@ -149,10 +150,13 @@ export function AppFrame({ nav, header, banner, side, children, currentPath }: A
             <main id="main-content" tabIndex={-1} className={styles.main}>
               <SectionSlot.Provider value={sectionSlot}>
                 <ActionSlot.Provider value={actionSlot}>
-                  <GuideSlot.Provider value={guideSlot}>{children}</GuideSlot.Provider>
+                  <NoticeSlot.Provider value={noticeSlot}>
+                    <GuideSlot.Provider value={guideSlot}>{children}</GuideSlot.Provider>
+                  </NoticeSlot.Provider>
                 </ActionSlot.Provider>
               </SectionSlot.Provider>
               <div id="main-actions" ref={setSlot} className={styles.bar}>
+                <div ref={setNoticeSlot} className={styles.notice} />
                 <div ref={setSectionSlot} className={styles.sections} />
                 <div ref={setActionSlot} className={styles.actions} />
                 <div ref={setGuideSlot} className={styles.guide} />

@@ -20,7 +20,7 @@
   list-style: none;
 }
 
-.parts li {
+.part {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);

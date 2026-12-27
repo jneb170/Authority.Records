@@ -71,6 +71,8 @@ const text: [string, string][] = [
   ['--color-text-muted', '--color-danger-subtle'],
   ['--color-accent-text', '--color-danger-subtle'],
   ['--color-text', '--color-warning-subtle'],
+  // Undo in the phone's line for a record from the Recent panel (features/recent/recordFields.module.css).
+  ['--color-accent-text', '--color-success-subtle'],
   ['--color-nav-text', '--color-nav-bg'],
   ['--color-nav-active-text', '--color-nav-active-bg'],
   ['--status-draft-fg', '--status-draft-bg'],

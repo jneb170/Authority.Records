@@ -26,3 +26,25 @@ test('the Recent panel fills the screen, and a tapped record takes its place', a
   await expect(panel).toHaveCount(0);
   noErrors();
 });
+
+test('"Use" puts a recent person in the form behind the sheet, with Undo within reach', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/arrests/new');
+  await page.getByRole('button', { name: 'Recent', exact: true }).tap();
+  const panel = page.getByRole('dialog', { name: 'Recent' });
+  await panel.getByRole('button', { name: 'Use Carter, Marcus' }).tap();
+  await expect(panel).toHaveCount(0);
+  const arrestee = page.getByRole('region', { name: /^Arrestee/ });
+  await expect(arrestee).toContainText('Carter, Marcus');
+  await expect(arrestee).toBeInViewport();
+  const bar = page.locator('#main-actions');
+  await expect(bar).toContainText('Carter, Marcus James is the arrestee.');
+  // Nothing to drag with a finger: the row is pressed.
+  await page.getByRole('button', { name: 'Recent', exact: true }).tap();
+  await expect(panel.getByRole('button', { name: /^Drag / })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Close' }).tap();
+  await bar.getByRole('button', { name: 'Undo' }).tap();
+  await expect(arrestee).not.toContainText('Carter, Marcus');
+  noErrors();
+});

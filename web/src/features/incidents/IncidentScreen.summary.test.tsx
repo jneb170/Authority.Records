@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { goToSection } from '../../layout/screenSections';
+import { recentForm, recentRecord } from '../../test/recentFields';
 
 const state = vi.hoisted(() => ({
   mode: 'view' as 'view' | 'editing',
@@ -101,8 +102,8 @@ vi.mock('../../api/lookups', async (original) => ({
   locationQuery: answer('location'),
 }));
 const part = vi.hoisted(() => (name: string) => ({
-  [name]: ({ startAdding }: { startAdding?: boolean }) => (
-    <button type="button">{`${name}${startAdding ? ', adding' : ''}`}</button>
+  [name]: ({ startAdding, startWith }: { startAdding?: boolean; startWith?: { identifier: string } }) => (
+    <button type="button">{`${name}${startAdding ? ', adding' : ''}${startWith ? ` ${startWith.identifier}` : ''}`}</button>
   ),
 }));
 vi.mock('../evidence/DigitalEvidenceCard', async (original) => ({
@@ -203,12 +204,12 @@ afterEach(() => {
 });
 
 let client: QueryClient;
+let recent: ReturnType<typeof recentForm>;
 async function mount() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  recent = recentForm();
   const screenOf = () => (
-    <QueryClientProvider client={client}>
-      <IncidentScreen id={id} />
-    </QueryClientProvider>
+    <QueryClientProvider client={client}>{recent.around(<IncidentScreen id={id} />)}</QueryClientProvider>
   );
   const view = render(screenOf());
   const card = await screen.findByRole('region', { name: 'Not on this report' });
@@ -343,6 +344,29 @@ describe('the parts that are not on the report', () => {
     // Another opened after it leaves it where it is.
     await userEvent.click(within(card).getByRole('button', { name: 'Add person' }));
     expect(heading('Property')).toBeInTheDocument();
+  });
+
+  it('take a person or a vehicle from the Recent panel while the report is edited, and open with it (roadmap 5.1)', async () => {
+    const { again } = await mount();
+    await waitFor(() => expect(heading('People')).toBeNull());
+    expect([recent.offers('person'), recent.offers('vehicle')]).toEqual([[], []]);
+    state.mode = 'editing';
+    again();
+    await waitFor(() =>
+      expect([recent.offers('person'), recent.offers('vehicle')]).toEqual([['People'], ['Vehicles']]),
+    );
+    recent.use(recentRecord('Name', 'name-9', 'Carter, Marcus'), 'People');
+    expect(await screen.findByRole('button', { name: 'PeopleSection, adding Carter, Marcus' })).toBeInTheDocument();
+    // The next part opened by hand has nothing of the record.
+    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle' }));
+    expect(await screen.findByRole('button', { name: 'IncidentVehiclesSection, adding' })).toBeInTheDocument();
+  });
+
+  it('take none from the Recent panel from a user who may not add them', async () => {
+    state.denied = ['records.write'];
+    state.mode = 'editing';
+    await mount();
+    expect([recent.offers('person'), recent.offers('vehicle')]).toEqual([[], []]);
   });
 
   it('open without an Add form when gone to from the Sections menu, which then has the heading to focus', async () => {

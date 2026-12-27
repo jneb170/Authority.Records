@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import { setDateTime } from '../../test/dateTime';
+import { recentForm, recentRecord } from '../../test/recentFields';
 import { juvenileCustodyAnswers } from './custodyForm';
 
 const settings = {
@@ -165,15 +166,17 @@ const { arrestTypeDraftWarning } = await import('./arrestForm');
 const { peekHandover } = await import('./handover');
 
 let client: QueryClient;
+let recent: ReturnType<typeof recentForm>;
 /** The status of the incident a new arrest starts from. */
 let fromIncidentStatus = 'Open';
 let fromIncidentReview = 'None';
 
 function mount(incidentId?: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  recent = recentForm();
   return render(
     <QueryClientProvider client={client}>
-      <ArrestCreateScreen incidentId={incidentId} />
+      {recent.around(<ArrestCreateScreen incidentId={incidentId} />)}
     </QueryClientProvider>,
   );
 }
@@ -522,5 +525,82 @@ describe('a new arrest', () => {
     mount();
     expect(screen.queryByRole('heading', { name: 'Incidents' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Link an incident' })).toBeNull();
+  });
+
+  describe('from the Recent panel (roadmap 5.1)', () => {
+    const roe = (more?: object) => recentRecord('Name', created.nameId, 'Roe, Rick', more);
+
+    it('takes a person as the arrestee, and is created by the same request as from the search', async () => {
+      const first = mount();
+      await chooseArrestee();
+      await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+      await waitFor(() => expect(posted).toHaveLength(1));
+      first.unmount();
+      mount();
+      expect(recent.offers('person')).toEqual(['Arrestee']);
+      recent.use(roe(), 'Arrestee');
+      expect(screen.getByText(/Details are copied from the name record/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+      await waitFor(() => expect(posted).toHaveLength(2));
+      // The same in all but the time, which each form starts at its own now.
+      const now = { arrestedAt: expect.any(String) as string };
+      expect(posted[1]).toEqual({ ...(posted[0] as object), ...now });
+    });
+
+    it('offers a juvenile’s own custody answers by the date of birth, and Undo takes the person off again', async () => {
+      mount();
+      recent.use(roe({ dateOfBirth: '2011-03-01' }), 'Arrestee');
+      setDateTime('Arrested at', '2026-11-20T14:30');
+      expect(await screen.findByText(/this is a juvenile’s arrest/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(screen.queryByText(/this is a juvenile’s arrest/)).toBeNull();
+      expect(screen.queryByText(/Details are copied from the name record/)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+      expect(posted).toHaveLength(0);
+    });
+
+    it('lets go of what was typed in the search, as a choice there does', async () => {
+      mount();
+      await userEvent.type(screen.getByRole('combobox', { name: /^Arrestee/ }), 'Do');
+      recent.use(roe(), 'Arrestee');
+      expect(screen.getByRole('combobox', { name: 'Choose another arrestee' })).toHaveValue('');
+    });
+
+    it('takes the place of another person, and Undo brings them back', async () => {
+      mount();
+      await chooseArrestee();
+      recent.use(recentRecord('Name', 'dddddddd-cccc-4ccc-8ccc-cccccccccccc', 'Doe, John'), 'Arrestee');
+      const section = screen.getByRole('region', { name: /^Arrestee/ });
+      expect(section).toHaveTextContent('Doe, John is the arrestee.');
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(section).toHaveTextContent('Roe, Rick');
+      expect(section).not.toHaveTextContent('Doe, John');
+      await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).toMatchObject({ nameId: created.nameId });
+    });
+
+    it('says that a person is the arrestee already, and changes nothing', async () => {
+      mount();
+      await chooseArrestee();
+      recent.use(roe(), 'Arrestee');
+      const section = screen.getByRole('region', { name: /^Arrestee/ });
+      expect(section).toHaveTextContent(/Roe, Rick.* is already the arrestee\./);
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('offers only what the user may choose here', () => {
+      user = { ...user, permissions: ['arrest.read', 'arrest.write', 'name.read', 'location.read'] };
+      const { unmount } = mount();
+      expect([recent.offers('person'), recent.offers('place'), recent.offers('vehicle')]).toEqual([
+        ['Arrestee'],
+        ['Location'],
+        [],
+      ]);
+      unmount();
+      user = { ...user, permissions: ['arrest.read', 'arrest.write'] };
+      mount();
+      expect([recent.offers('person'), recent.offers('place')]).toEqual([[], []]);
+    });
   });
 });
