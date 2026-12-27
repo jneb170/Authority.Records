@@ -7,12 +7,11 @@ using Shared.Infrastructure.Identity;
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
-/// The notifications and to-dos a new demo visitor finds on Home (roadmap 4.4), so both boxes show what they are for: two or three of
-/// each, for the role they chose. They are the visitor's own rows, as the records' events and the visitor's own typing make them. The
-/// notifications lead to seeded reports and cases that stand as they are told, by whoever did it there, and are read under the
-/// visitor's own permissions like any other.
+/// The notifications a new demo visitor finds on Home (roadmap 4.4), so the box shows what it is for: two, for the role they chose.
+/// They are the visitor's own rows, as the records' events make them, lead to seeded reports and cases that stand as they are told, by
+/// whoever did it there, and are read under the visitor's own permissions like any other.
 /// </summary>
-public sealed class DemoHomeLists(IApplicationDbContextFactory contexts, TimeProvider timeProvider, ILogger<DemoHomeLists> logger)
+public sealed class DemoNotices(IApplicationDbContextFactory contexts, TimeProvider timeProvider, ILogger<DemoNotices> logger)
 {
     /// <summary>What each role is told, the latest first, with the report's number.</summary>
     internal static readonly IReadOnlyDictionary<string, IReadOnlyList<(string Kind, string IncidentNum)>> Notices =
@@ -23,17 +22,9 @@ public sealed class DemoHomeLists(IApplicationDbContextFactory contexts, TimePro
             [DemoVisitorRoles.Records.Key] = [(WorkNoticeKinds.TaskDone, "26-004588"), (WorkNoticeKinds.Approved, "26-004466")],
         };
 
-    internal static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ToDos =
-        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-        {
-            [DemoVisitorRoles.Supervisor.Key] = ["Look over the reports waiting for review before shift change", "Set next week's ride-along"],
-            [DemoVisitorRoles.Patrol.Key] = ["Drop the store video off at the evidence window", "Return the loaner radio"],
-            [DemoVisitorRoles.Records.Key] = ["Check the crime report errors before the monthly submission", "Order more citation paper"],
-        };
+    private static readonly TimeSpan[] Ago = [TimeSpan.FromMinutes(25), TimeSpan.FromHours(4)];
 
-    private static readonly TimeSpan[] Ago = [TimeSpan.FromMinutes(25), TimeSpan.FromHours(4), TimeSpan.FromHours(22)];
-
-    /// <summary>Adds them. A demo without the seeded records, or a failure, leaves the visitor empty boxes.</summary>
+    /// <summary>Adds them. A demo without the seeded records, or a failure, leaves the visitor an empty box.</summary>
     public async Task AddAsync(ApplicationUser visitor, DemoVisitorRole role, CancellationToken cancellationToken = default)
     {
         try
@@ -47,14 +38,12 @@ public sealed class DemoHomeLists(IApplicationDbContextFactory contexts, TimePro
                 if (await FindAsync(db, visitor.AgencyId, kind, number, cancellationToken) is { } found)
                     db.WorkNotices.Add(new WorkNotice(
                         visitor.JurisdictionId, visitor.AgencyId, userId, kind, found.RecordType, found.RecordId, found.AboutId, found.By, now - ago));
-            foreach (var (text, ago) in ToDos.GetValueOrDefault(role.Key, []).Zip(Ago.Reverse()))
-                db.OwnToDos.Add(new OwnToDo(visitor.JurisdictionId, visitor.AgencyId, userId, text, now - ago));
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Never in the way of the account.
-            logger.LogWarning(ex, "Could not give a new demo visitor their first notifications and to-dos.");
+            logger.LogWarning(ex, "Could not give a new demo visitor their first notifications.");
         }
     }
 

@@ -24,17 +24,3 @@ public sealed class WorkNoticeConfiguration : IEntityTypeConfiguration<WorkNotic
         builder.HasIndex(x => x.RecordId);
     }
 }
-
-/// <summary>Each user's own to-dos (roadmap 4.4).</summary>
-public sealed class OwnToDoConfiguration : IEntityTypeConfiguration<OwnToDo>
-{
-    public void Configure(EntityTypeBuilder<OwnToDo> builder)
-    {
-        builder.ToTable("OwnToDos");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.Text).HasMaxLength(OwnToDo.TextMaxLength).IsRequired();
-        builder.HasIndex(x => new { x.UserId, x.AgencyId, x.CreatedAtUtc });
-        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.CreatedAtUtc });
-    }
-}

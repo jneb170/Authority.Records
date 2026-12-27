@@ -1,5 +1,5 @@
-// The two lists at the top of home (roadmap 4.4) over a server that answers as the API does: clearing one or all, opening one, the
-// ones beyond the first few; adding, ticking off and taking the tick back; what each says when it is empty, refused or not offered.
+// The notifications on home (roadmap 4.4) over a server that answers as the API does: clearing one or all, opening one, the ones
+// beyond the first few; what the box says when it is empty or refused.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -13,10 +13,8 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { agencySettingsQuery } from '../../api/agency';
-import { unsavedChanges } from '../../components/useUnsavedGuard';
-import { HomeLists } from './HomeLists';
+import { Notifications } from './Notifications';
 import type { Notice } from './noticesApi';
-import type { ToDo } from './toDosApi';
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const notice = (n: number, more: Partial<Notice> = {}): Notice => ({
@@ -31,12 +29,9 @@ const notice = (n: number, more: Partial<Notice> = {}): Notice => ({
   happenedAtUtc: minutesAgo(n),
   ...more,
 });
-const toDo = (n: number, text = `To-do ${n}`): ToDo => ({ id: `t${n}`, text, createdAtUtc: minutesAgo(n) });
 
 /** What the server holds, what it is asked, and what it refuses. */
 let notices: Notice[] = [];
-let toDos: ToDo[] = [];
-let offered = true;
 let requests: string[] = [];
 let failing: string | undefined;
 /** Holds the answers to the requests that start with it until the test lets them go. */
@@ -50,12 +45,9 @@ const json = (status: number, body: unknown) =>
 
 beforeEach(() => {
   notices = [];
-  toDos = [];
-  offered = true;
   requests = [];
   failing = undefined;
   held = undefined;
-  let added = 0;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
     const { pathname, searchParams } = new URL(request.url);
@@ -67,33 +59,15 @@ beforeEach(() => {
     if (refused && `${request.method} ${path}`.startsWith(refused))
       return json(422, { title: 'Refused', status: 422, detail: 'The server said no.', code: 'refused' });
     const id = path.split('/')[2];
-    if (path.startsWith('/notices')) {
-      if (request.method === 'GET') {
-        const take = Number(searchParams.get('take') ?? 99);
-        return json(200, { items: notices.slice(0, take), totalCount: notices.length, keptDays: 30 });
-      }
-      const upTo = searchParams.get('upTo') ?? '';
-      notices = notices.filter((n) => (id && n.id !== id) || n.happenedAtUtc > upTo);
-      return new Response(null, { status: 204 });
+    if (request.method === 'GET') {
+      const take = Number(searchParams.get('take') ?? 99);
+      return json(200, { items: notices.slice(0, take), totalCount: notices.length, keptDays: 30 });
     }
-    if (request.method === 'GET') return json(200, { items: toDos, offered, keptDays: 90 });
-    const body = (await request.json()) as { text: string; done: boolean };
-    if (request.method === 'POST') {
-      const item: ToDo = { id: `added${++added}`, text: body.text, createdAtUtc: new Date().toISOString() };
-      toDos = [item, ...toDos];
-      return json(200, item);
-    }
-    const item = [...toDos, ...ticked].find((t) => t.id === id);
-    if (!item) return json(404, { title: 'Not found', status: 404, code: 'not-found' });
-    toDos = toDos.filter((t) => t !== item);
-    ticked = ticked.filter((t) => t !== item);
-    if (body.done) ticked.push(item);
-    else toDos = [item, ...toDos];
+    const upTo = searchParams.get('upTo') ?? '';
+    notices = notices.filter((n) => (id && n.id !== id) || n.happenedAtUtc > upTo);
     return new Response(null, { status: 204 });
   });
-  ticked = [];
 });
-let ticked: ToDo[] = [];
 afterEach(() => vi.unstubAllGlobals());
 
 function mount() {
@@ -106,7 +80,7 @@ function mount() {
         '/',
         <main>
           <h1>Home</h1>
-          <HomeLists />
+          <Notifications />
         </main>,
       ),
       page('/incidents/$id', <h1>The report</h1>),
@@ -134,7 +108,6 @@ const asked = (start: string) => requests.filter((r) => r.startsWith(start));
 describe('notifications', () => {
   it('lists the latest four, each a link to its record, says how many there are, and passes axe', async () => {
     notices = [1, 2, 3, 4, 5, 6].map((n) => notice(n));
-    toDos = [toDo(1)];
     const { container, user } = mount();
     const list = await box('Notifications');
     const links = await within(list).findAllByRole('link');
@@ -289,167 +262,5 @@ describe('notifications, slow or refused', () => {
     await user.click(within(list).getByRole('button', { name: 'Clear all' }));
     expect(await within(list).findByText('Nothing new.')).toBeInTheDocument();
     expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
-  });
-});
-
-describe('to-dos', () => {
-  const boxes = (list: HTMLElement) => within(list).queryAllByRole('checkbox');
-
-  it('says whose they are, adds a line with Enter at the top, and passes axe', async () => {
-    toDos = [toDo(1, 'Return the loaner radio')];
-    const { container, user } = mount();
-    const list = await box('To-dos');
-    expect(list).toHaveTextContent('Only you see these. Not part of any record.');
-    const field = within(list).getByRole('textbox', { name: 'Add a to-do' });
-    expect(within(list).getByRole('button', { name: 'Add' })).toBeDisabled();
-    await user.type(field, '  Call the lab back {Enter}');
-    await waitFor(() => expect(boxes(list)).toHaveLength(2));
-    expect(boxes(list)[0]).toHaveAccessibleName('Call the lab back');
-    expect(field).toHaveValue('');
-    expect(field).toHaveFocus();
-    expect(toDos.map((t) => t.text)).toEqual(['Call the lab back', 'Return the loaner radio']);
-    expect((await axe(container)).violations).toEqual([]);
-
-    await user.type(field, '   {Enter}');
-    expect(asked('POST')).toHaveLength(1);
-  });
-
-  it('adds a line with its button, and the keyboard goes on in the field', async () => {
-    const { user } = mount();
-    const list = await box('To-dos');
-    const field = within(list).getByRole('textbox');
-    await user.type(field, 'Call the lab back');
-    await user.tab();
-    expect(within(list).getByRole('button', { name: 'Add' })).toHaveFocus();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(boxes(list)).toHaveLength(1));
-    expect(field).toHaveValue('');
-    expect(field).toHaveFocus();
-  });
-
-  it('counts as editing while a line is typed and not added', async () => {
-    const { user } = mount();
-    const field = within(await box('To-dos')).getByRole('textbox');
-    await user.type(field, '  ');
-    expect(unsavedChanges.any()).toBe(false);
-    await user.type(field, 'Call');
-    expect(unsavedChanges.any()).toBe(true);
-    await user.type(field, '{Enter}');
-    await waitFor(() => expect(unsavedChanges.any()).toBe(false));
-  });
-
-  it('ticks a line off with one press and takes it back with another, and counts the open ones', async () => {
-    toDos = [toDo(1), toDo(2)];
-    const { user, client } = mount();
-    const list = await box('To-dos');
-    const first = within(list).getByRole('checkbox', { name: 'To-do 1' });
-    await user.click(first);
-    expect(first).toBeChecked();
-    expect(list).toHaveTextContent(/^To-dos1/);
-    await waitFor(() => expect(toDos.map((t) => t.id)).toEqual(['t2']));
-    // Still there, in its place, until the page is left.
-    expect(boxes(list).map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent)).toEqual([
-      'To-do 1',
-      'To-do 2',
-    ]);
-
-    // The very same box, with the keyboard on it: a line that goes and comes back loses the reader's place.
-    await user.keyboard(' ');
-    expect(first).not.toBeChecked();
-    expect(first).toHaveFocus();
-    await waitFor(() => expect(toDos).toHaveLength(2));
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(first).toBeInTheDocument();
-    expect(first).toHaveFocus();
-    expect(boxes(list)).toHaveLength(2);
-    expect(list).toHaveTextContent(/^To-dos2/);
-
-    // Once more, for the list the page holds now is the one with the line put back.
-    await user.keyboard(' ');
-    await waitFor(() => expect(toDos.map((t) => t.id)).toEqual(['t2']));
-    expect(first).toBeChecked();
-    expect(list).toHaveTextContent(/^To-dos1/);
-  });
-
-  it('keeps a line ticked off whose tick the server did not take back, and says why', async () => {
-    toDos = [toDo(1)];
-    const { user } = mount();
-    const list = await box('To-dos');
-    const only = within(list).getByRole('checkbox', { name: 'To-do 1' });
-    await user.click(only);
-    await waitFor(() => expect(toDos).toEqual([]));
-    failing = 'PUT';
-    await user.click(only);
-    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
-    expect(only).toBeInTheDocument();
-    expect(only).toBeChecked();
-  });
-
-  it('says that one line was refused though the next line went through', async () => {
-    toDos = [toDo(1), toDo(2)];
-    const { user } = mount();
-    const list = await box('To-dos');
-    const [first, second] = boxes(list) as [HTMLElement, HTMLElement];
-    let release: () => void = () => {};
-    held = { start: 'PUT /to-dos/t1', until: new Promise<void>((resolve) => (release = resolve)) };
-    failing = 'PUT /to-dos/t1';
-    await user.click(first);
-    await user.click(second);
-    release();
-    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
-    await waitFor(() => expect(toDos.map((t) => t.id)).toEqual(['t1']));
-    expect(first).not.toBeChecked();
-    expect(second).toBeChecked();
-    expect(within(list).getByText('The server said no.')).toBeInTheDocument();
-
-    // What is pressed next is a new try.
-    failing = undefined;
-    await user.click(first);
-    await waitFor(() => expect(toDos).toEqual([]));
-    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
-  });
-
-  it('keeps the box small: five, and the rest on asking', async () => {
-    toDos = [1, 2, 3, 4, 5, 6, 7].map((n) => toDo(n));
-    const { user } = mount();
-    const list = await box('To-dos');
-    expect(boxes(list)).toHaveLength(5);
-    await user.click(within(list).getByRole('button', { name: 'Show all 7' }));
-    expect(boxes(list)).toHaveLength(7);
-  });
-
-  it('says why a line was not taken, keeps what was typed, and puts back a tick that failed', async () => {
-    toDos = [toDo(1)];
-    const { user } = mount();
-    const list = await box('To-dos');
-    failing = 'POST';
-    const field = within(list).getByRole('textbox');
-    await user.type(field, 'One more{Enter}');
-    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
-    expect(field).toHaveValue('One more');
-    failing = 'PUT';
-    await user.click(within(list).getByRole('checkbox'));
-    await waitFor(() => expect(within(list).getAllByText('The server said no.')).toHaveLength(2));
-    expect(within(list).getByRole('checkbox')).not.toBeChecked();
-  });
-
-  it('shows the list with the line that was added where it could not be read before', async () => {
-    toDos = [toDo(1)];
-    failing = 'GET /to-dos';
-    const { user } = mount();
-    const list = await box('To-dos');
-    expect(within(list).getByText('The server said no.')).toBeInTheDocument();
-    failing = undefined;
-    await user.type(within(list).getByRole('textbox'), 'One more{Enter}');
-    await waitFor(() => expect(boxes(list)).toHaveLength(2));
-    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
-  });
-
-  it('is not there where the agency keeps no lists', async () => {
-    offered = false;
-    mount();
-    await box('Notifications');
-    await waitFor(() => expect(asked('GET /to-dos')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: 'To-dos' })).not.toBeInTheDocument();
   });
 });

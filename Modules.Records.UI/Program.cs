@@ -82,7 +82,7 @@ builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorO
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
 builder.Services.AddScoped<DemoRecentRecords>();
-builder.Services.AddScoped<DemoHomeLists>();
+builder.Services.AddScoped<DemoNotices>();
 builder.Services.AddSingleton<DemoRoleChoice>();
 builder.Services.AddScoped<DemoEntry>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
@@ -109,8 +109,8 @@ builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicle
 // processes never move one file.
 builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
 
-// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records, notifications,
-// to-dos). Here, in the one deployed host.
+// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records and
+// notifications). Here, in the one deployed host.
 builder.Services.Configure<Shared.Infrastructure.OwnLists.OwnListCleanerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.OwnLists.OwnListCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.OwnLists.OwnListCleaner>();

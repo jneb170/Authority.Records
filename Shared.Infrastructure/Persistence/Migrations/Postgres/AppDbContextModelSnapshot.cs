@@ -13886,40 +13886,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Shifts", (string)null);
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.OwnToDo", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DoneAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Text")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("JurisdictionId", "AgencyId", "CreatedAtUtc");
-
-                    b.HasIndex("UserId", "AgencyId", "CreatedAtUtc");
-
-                    b.ToTable("OwnToDos", (string)null);
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.PermissionConflict", b =>
                 {
                     b.Property<Guid>("Id")

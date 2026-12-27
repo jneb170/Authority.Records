@@ -426,11 +426,9 @@ public sealed class SettingsCatalogTests
         // Roadmap 5.1: how long a user's own recent list goes back, read by the list and by the daily pass.
         { ConfigurationKeys.RecentRecordsDays, null }, { ConfigurationKeys.RecentRecordsDays, " 07 " }, { ConfigurationKeys.RecentRecordsDays, "0" },
         { ConfigurationKeys.RecentRecordsDays, "91" }, { ConfigurationKeys.RecentRecordsDays, "ever" },
-        // Roadmap 4.4: how long the home page keeps a notification and an open to-do, and 0 for no to-dos, read by both and by the daily pass.
+        // Roadmap 4.4: how long the home page keeps a notification, read by the page and by the daily pass.
         { ConfigurationKeys.WorkNoticeDays, null }, { ConfigurationKeys.WorkNoticeDays, " 07 " }, { ConfigurationKeys.WorkNoticeDays, "0" },
         { ConfigurationKeys.WorkNoticeDays, "91" }, { ConfigurationKeys.WorkNoticeDays, "ever" },
-        { ConfigurationKeys.OwnToDoDays, null }, { ConfigurationKeys.OwnToDoDays, " 0 " }, { ConfigurationKeys.OwnToDoDays, "365" },
-        { ConfigurationKeys.OwnToDoDays, "366" }, { ConfigurationKeys.OwnToDoDays, "-1" }, { ConfigurationKeys.OwnToDoDays, "ever" },
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
@@ -871,7 +869,6 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationContactReviewMonths:
             case ConfigurationKeys.RecentRecordsDays:
             case ConfigurationKeys.WorkNoticeDays:
-            case ConfigurationKeys.OwnToDoDays:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
             case ConfigurationKeys.PrivilegedReauthenticationMinutes:
