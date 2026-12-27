@@ -1,0 +1,127 @@
+/* The reader's notifications on home (roadmap 4.4): small, across the page, a line each where there is room. */
+.box {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-height: var(--link-target);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-400);
+  outline: none;
+}
+
+.title:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+/* Small buttons of the box, over the button's own height and padding whatever order the stylesheets load in. */
+.head .action,
+.box > .more,
+.row .clear {
+  min-height: var(--link-target);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-200);
+}
+
+.head .action {
+  margin-inline-start: auto;
+}
+
+.row .clear {
+  flex: none;
+  min-width: var(--link-target);
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.rows {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--link-target);
+  color: var(--color-text-muted);
+}
+
+.icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* The whole line is the link, its time too, so it is as tall as a pointer or a finger needs; the padding alone rounds to a hair less.
+   The times stand under one another at the end of the lines. */
+.text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--link-target);
+  padding-block: calc((var(--link-target) - 1.4em) / 2);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.sentence {
+  flex: 1;
+  min-width: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.text:hover .sentence {
+  text-decoration-color: currentcolor;
+}
+
+.value {
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+.when {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  white-space: nowrap;
+}
+
+/* No room for that: the time comes after the last word, on its line. */
+@container page (max-width: 52rem) {
+  .text {
+    display: block;
+  }
+}

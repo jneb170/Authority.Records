@@ -543,6 +543,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
     public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;
     public DbSet<RecentRecord> RecentRecords { get; set; } = null!;
+    public DbSet<WorkNotice> WorkNotices { get; set; } = null!;
     public DbSet<UserSetting> UserSettings { get; set; } = null!;
     public IQueryable<RestrictedRecord> RestrictedRecords => Set<RestrictedRecord>().AsNoTracking();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();

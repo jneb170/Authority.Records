@@ -218,11 +218,15 @@ public abstract class FieldContactDisposalHarness : FieldContactRetentionHarness
             [.. stored.Persons.Select(p => p.Id), .. stored.Vehicles.Select(v => v.Id), hold.HoldId], [report]);
     }
 
-    /// <summary>What the contact leaves that takes another part of the system to write: its areas, and events of it that were not delivered.</summary>
+    /// <summary>
+    /// What the contact leaves that takes another part of the system to write: its areas, the notice that it was returned (roadmap 4.4), and events
+    /// of it that were not delivered.
+    /// </summary>
     private async Task PlantBesideAsync(Guid contactId, long number)
     {
         foreach (var table in new[] { "ReportAreaStamps", "ReportAreaStampHistory" })
             await PlantAsync(table, ("OwnerType", RestrictableRecordTypes.FieldContact), ("OwnerId", contactId));
+        await PlantAsync("WorkNotices", ("RecordType", RestrictableRecordTypes.FieldContact), ("RecordId", contactId), ("AboutId", contactId));
         var said = $$"""{"AggregateId":"{{contactId}}","RecordNumber":{{number}},"Reason":"{{Typed}} asked"}""";
         await PlantAsync("OutboxMessages", ("Type", "FieldContactReturnedDomainEvent"), ("Content", said), ("ProcessedOnUtc", null));
         await PlantAsync("DeadLetterMessages", ("Type", "FieldContactReturnedDomainEvent"), ("Content", said));

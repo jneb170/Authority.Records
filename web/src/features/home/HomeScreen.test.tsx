@@ -39,6 +39,8 @@ const askedPins: string[] = [];
 // What the user opened lately, as the server lists it, and how many each read asked for.
 let opened: unknown[] = [];
 const askedRecent: number[] = [];
+// Their notifications (roadmap 4.4) have a test of their own, Notifications.test.tsx.
+let askedNotices = 0;
 // The user's open locks are likewise counted apart from the reads above.
 let locks: unknown[] = [];
 const askedLocks: string[] = [];
@@ -171,6 +173,20 @@ vi.mock('../recent/api', async (original) => {
       queryFn: () => {
         askedRecent.push(take);
         return Promise.resolve({ items: opened, pinnedItems: [], keptDays: 30 });
+      },
+    }),
+  };
+});
+
+vi.mock('./noticesApi', async (original) => {
+  const actual = await original<typeof import('./noticesApi')>();
+  return {
+    ...actual,
+    noticesQuery: (take?: number) => ({
+      ...actual.noticesQuery(take),
+      queryFn: () => {
+        askedNotices++;
+        return Promise.resolve({ items: [], totalCount: 0, keptDays: 30 });
       },
     }),
   };
@@ -322,6 +338,7 @@ beforeEach(() => {
   askedPins.length = 0;
   opened = [];
   askedRecent.length = 0;
+  askedNotices = 0;
   locks = [];
   askedLocks.length = 0;
   work = {};
@@ -411,6 +428,15 @@ describe('the home page', () => {
       expect(screen.queryByRole('heading', { name: 'Recently opened' })).toBeNull();
       expect(askedRecent).toEqual([]);
     });
+  });
+
+  it('asks for no notifications for a role without records.read (roadmap 4.4)', async () => {
+    permissions = ['name.read'];
+    mount();
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('heading', { name: 'Notifications' })).toBeNull();
+    expect(askedNotices).toBe(0);
   });
 
   describe('my open locks (roadmap 2.2)', () => {
@@ -509,7 +535,8 @@ describe('the home page', () => {
       permissions = ['records.read', 'incident.read', 'incident.write', 'citation.read', 'citation.write'];
       mount();
       await screen.findByText('Nothing is waiting for you.');
-      expect(titles().slice(0, 2)).toEqual(['Start', 'Waiting for you']);
+      await screen.findByText('Nothing new.');
+      expect(titles().slice(0, 3)).toEqual(['Start', 'Notifications', 'Waiting for you']);
     });
 
     it('puts the queues first for someone whose permissions make other people’s records their work', async () => {
@@ -517,7 +544,8 @@ describe('the home page', () => {
       permissions = ['records.read', 'incident.read', 'incident.write', 'name.read', 'name.merge'];
       mount();
       await screen.findByText('Nothing is waiting for you.');
-      expect(titles().slice(0, 2)).toEqual(['Waiting for you', 'Start']);
+      await screen.findByText('Nothing new.');
+      expect(titles().slice(0, 3)).toEqual(['Notifications', 'Waiting for you', 'Start']);
     });
   });
 
