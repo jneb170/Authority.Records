@@ -33,18 +33,18 @@ test('the queues: a tab chosen from the counts, tabs opened from the keyboard, t
   // A typed search goes in the request body, never in the address.
   await page.getByRole('tab', { name: /^All open \d+/ }).click();
   await expect(page.locator('[role="row"][data-href]').first()).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Case number or summary' }).fill('Fillmore');
+  await page.getByRole('searchbox', { name: 'Case number or summary' }).fill('Brass Finch');
   const searched = page.waitForRequest(
     (r) =>
-      r.url().endsWith('/api/v1/cases/search') && r.method() === 'POST' && (r.postData() ?? '').includes('Fillmore'),
+      r.url().endsWith('/api/v1/cases/search') && r.method() === 'POST' && (r.postData() ?? '').includes('Brass Finch'),
   );
   await page.getByRole('button', { name: 'Search' }).click();
   await searched;
   // Every row left is a match: a search that did nothing would leave the other open cases on screen.
   const rows = page.locator('[role="row"][data-href]');
-  await expect(rows.filter({ hasNotText: 'Fillmore' })).toHaveCount(0);
-  await expect(rows.first()).toContainText('Fillmore');
-  await expect(page).not.toHaveURL(/Fillmore/);
+  await expect(rows.filter({ hasNotText: 'Brass Finch' })).toHaveCount(0);
+  await expect(rows.first()).toContainText('Brass Finch');
+  await expect(page).not.toHaveURL(/Brass Finch/);
   noErrors();
 });
 

@@ -15,7 +15,7 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
-/// One arrest at Haggard Park of a person nobody else in the demo knows, on a paper another officer was given, so no incident goes with
+/// One arrest at Lantern Hill Park of a person nobody else in the demo knows, on a paper another officer was given, so no incident goes with
 /// it: seeded through the commands a user's screens send, after the weeks' arrests, whose record numbers the demo's guides name.
 /// </summary>
 /// <param name="Name">The person, from the agency's picks.</param>
@@ -49,7 +49,8 @@ internal sealed record DemoWarrantArrest(
 
         var name = await sender.Send(Name(picks));
         var nameId = await db.Names.AsNoTracking().Where(n => n.RecordNumber == name.RecordNumber).Select(n => n.Id).SingleAsync();
-        var place = await db.Locations.AsNoTracking().Where(l => l.CommonPlaceName == "Haggard Park").Select(l => (Guid?)l.Id).FirstOrDefaultAsync();
+        var parks = DemoPlaces.NamesOf("Lantern Hill Park");
+        var place = await db.Locations.AsNoTracking().Where(l => parks.Contains(l.CommonPlaceName!)).Select(l => (Guid?)l.Id).FirstOrDefaultAsync();
 
         var at = picks.After(0);
         var recordNumber = await sender.Send(new CreateArrestCommand(

@@ -63,7 +63,8 @@ Q&A cheat sheet (six likely questions):
 
 ### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the
-   register cash and medication stolen, a duffel bag as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
+   register cash and medication stolen, a duffel bag as evidence), **People** (the store manager who called it in, the suspect, and the arrestee from
+   the linked arrest), the linked arrest, and **Supervisor review** (written by Ofc. Ramirez, approved by Sgt. Thompson).
 2. Press **Print report**: a PDF downloads with persons, the charge and statute (PC 30.02(c)(1)), a
    **Property** section, the narrative, the arrest and the case.
    *Why:* what the officer enters is what the prosecutor receives.
@@ -72,15 +73,15 @@ Q&A cheat sheet (six likely questions):
    *Why:* a report is not part of the record until a supervisor opens it. (It then says "You submitted a report you
    didn't write, so someone else must approve it": you cannot approve this one.)
 4. Open **26-004593** (`10013`, found property, waiting for review). Press **Approve**, then **Confirm
-   approval** in the dialog. (A Supervisor may approve their own report: an agency setting, shown as
-   "self-approved" on other records.)
+   approval** in the dialog. (Whether a Supervisor may approve their own report is an agency setting; one approved that way
+   says "self-approved". None of the seeded reports is.)
 5. Optional, if time allows: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
    asks for a reason. Press Cancel.
 
 ### 3. Names (3 min)
 1. Names → **Carter, Marcus James** (`10000`). Show the **Photos** card: two pictures, the primary one large,
-   each marked "DEMO - NOT A PHOTO". Show the **Protection orders** card: order #50003, terminated, with the line
-   to confirm in TCIC or NCIC before acting.
+   each marked "DEMO - NOT A PHOTO". (**Kim, Jason** (`10011`) has the **Protection orders** card with a terminated order, #50003,
+   and the line to confirm in TCIC or NCIC before acting.)
    *Why:* one master index serves every record.
 2. Back on the **Names** list. Five rows carry an **ACTIVE WARRANT** marker beside the last name: Morales `10012`,
    Foster `10010`, Simmons `10009`, Doyle `10008` and Nguyen `10002`; Kim `10011` reads **RESTRICTED WARRANT ON
@@ -199,18 +200,18 @@ Q&A cheat sheet (six likely questions):
    cannot be named as custodian or witness (visitor accounts are left out of the people directory).
 
 ### 10. Organizations (2.5 min)
-1. **Organizations** in the sidebar (the Names list narrowed to businesses and other organizations). Rows: Walgreens, 7-Eleven, Walmart
-   Neighborhood Market, City of Plano Library Services, Prairie Creek Community Bank, Plano Senior High School, Grace Fellowship Church,
-   Downtown Plano Video (closed last year) and Lone Star Credit Union (no type yet). The type is a column and a filter.
+1. **Organizations** in the sidebar (the Names list narrowed to businesses and other organizations). Rows: Cottonbell Pharmacy, Redbud Corner Store, Harvest
+   Lane Market, Cedar Elm Public Library, Prairie Creek Community Bank, Prairie Creek High School, Grace Fellowship Church,
+   Downtown Plano Video (closed last year) and Cedar Elm Credit Union (no type yet). The type is a column and a filter.
    *Why:* the burglary's victim is the store, not a person.
-2. Open **Walgreens**. Show the type and closed date card, the other names (Walgreen Co., Walgreens Pharmacy), the premises and
+2. Open **Cottonbell Pharmacy**. Show the type and closed date card, the other names (Cottonbell Pharmacy Co., Cottonbell Drugs), the premises and
    identifiers, and **People**: the key holder Marisol Ybarra (reviewed) and the emergency contact Glen Hutchins, due for review
    because he was recorded fourteen months ago. Reviewing a contact needs the lock, so Edit first; do not save a change you will not
    explain.
-3. **Classify** (Organizations list → the classify screen): Lone Star Credit Union is the "type not recorded" row. Optional, not saved.
-4. Open a location (Locations → the Walgreens address): **Organizations here** lists the store. Open **26-004512** and show that its
+3. **Classify** (Organizations list → the classify screen): Cedar Elm Credit Union is the "type not recorded" row. Optional, not saved.
+4. Open a location (Locations → the Cottonbell Pharmacy address): **Organizations here** lists the store. Open **26-004512** and show that its
    victim is the organization, not a pseudonymised person (NIBRS victim type Business, linked to the profile).
-5. Search: type "Walgreens" in the search box. The organization is found with its type, closed date and a type filter in the
+5. Search: type "Cottonbell Pharmacy" in the search box. The organization is found with its type, closed date and a type filter in the
    organizations view. *Why:* one index, found by any name it has gone by.
 
 ### 11. A supplement from the incident (1.5 min)
@@ -311,7 +312,7 @@ Q&A cheat sheet (six likely questions):
   palette. Don't enter a new warrant live (about twenty fields). Validating `60005` (step 8.2) empties the
   worklist until the reset; if it is already empty, say it was done, and show the history on `60005`.
 - **Sprint additions (steps 9 to 14)**: evidence and organizations are shared data on the live site. Do not accept intakes or edit
-  Walgreens in front of an audience unless you will say it stays until the reset. The year of history appears only when the
+  Cottonbell Pharmacy in front of an audience unless you will say it stays until the reset. The year of history appears only when the
   host's `app.env` has `Demo__History__Enabled=true`, a few minutes after a reset.
 - **Recording a NIBRS acceptance or deletion** removes a row from the queue until the nightly reset.
 - **Admin pages** (Users, Roles, Logs) are not in the visitor's sidebar; a typed address shows "You don't

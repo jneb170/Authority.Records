@@ -52,7 +52,9 @@ internal static class DemoFamilyViolence
 
     private static async Task ReportAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
-        var sender = sp.GetRequiredService<ISender>();
+        // Written by its reporting officer.
+        await using var scope = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Ramirez.Email);
+        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
         var zone = AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId);
         // 9:20 PM yesterday on the agency's clock, an hour no clock change skips or repeats.
         var occurredOn = TimeZoneInfo.ConvertTimeToUtc(
@@ -61,15 +63,16 @@ internal static class DemoFamilyViolence
         {
             IncidentNum = string.Empty, // the agency's next number
             LocalNum = string.Empty,
-            Description = "Family violence assault at @15th Apartments: a resident reports that her husband grabbed her by the neck. He had left before officers arrived.",
+            Description = "Family violence assault at Alder Flats Apartments: a resident reports that her husband grabbed her by the neck. He had left before officers arrived.",
             CFSNum = Cfs,
         };
         var recordNumber = await sender.Send(new CreateIncidentCommand(details, ReportedOn: occurredOn.AddMinutes(9)));
         var incident = await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == recordNumber && i.AgencyId == agencyId)
             .Select(i => new { i.Id, i.IncidentNum, i.ContentVersion }).SingleAsync();
 
+        var homes = DemoPlaces.NamesOf("Alder Flats Apartments");
         var home = await db.Locations.AsNoTracking()
-            .Where(l => l.JurisdictionId == jurisdictionId && l.CommonPlaceName == "@15th Apartments")
+            .Where(l => l.JurisdictionId == jurisdictionId && homes.Contains(l.CommonPlaceName!))
             .OrderBy(l => l.RecordNumber).Select(l => (Guid?)l.Id).FirstOrDefaultAsync();
         var charge = await db.Charges.AsNoTracking()
             .Where(c => c.DpsListVersion != null && c.StatuteCode == "PC" && c.StatuteCitation == "22.01(b)(2)(B)")
@@ -92,7 +95,7 @@ internal static class DemoFamilyViolence
                 Officers: reporting));
 
         await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Initial report",
-            $"I (Ofc. J. Ramirez #214) was sent to @15th Apartments for a disturbance. {VictimFirstName} {LastName} met me at the door. She said that her " +
+            $"I (Ofc. J. Ramirez #214) was sent to Alder Flats Apartments for a disturbance. {VictimFirstName} {LastName} met me at the door. She said that her " +
             $"husband, {SuspectFirstName} {LastName}, came home angry, pushed her against the kitchen wall and held her by the neck with one hand for " +
             "several seconds. She said she could not breathe while he did. I saw red marks on both sides of her neck. She refused medical care.\n\n" +
             $"Their son, 6, was in the next room and heard it. {SuspectFirstName} {LastName} left on foot before I arrived and was not found in the area. " +

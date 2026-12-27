@@ -153,7 +153,7 @@ internal static class DemoHistory
             ["a 2016 Honda Accord", "a 2019 Ford F-150", "a 2014 Toyota Camry", "a 2018 Chevrolet Silverado", "a 2012 Nissan Altima", "a 2020 Kia Sportage"],
             ["NoSolvabilityFactors", "NoSolvabilityFactors"]),
 
-        new("vandalism", 7, ["290"], null, "*", [], ["park", "library", "mall", "pecan610", "taproom", "lakeview88"], (20, 9), 0.02, ["OnView"], "Property",
+        new("vandalism", 7, ["290"], null, "*", ["dps:29990042|Criminal Mischief Under $100"], ["park", "library", "mall", "pecan610", "taproom", "lakeview88"], (20, 9), 0.02, ["OnView"], "Property",
             ["Criminal mischief at {P}: {I}.",
              "Vandalism reported at {P}: {I}."],
             ["I ({O}) responded to {P} and photographed the damage: {I}. The owner estimated the repair at several hundred dollars.\n\nThere were no witnesses and no camera coverage. The report was made for the owner's claim."],

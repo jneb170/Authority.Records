@@ -54,18 +54,18 @@ test('finds a report by number, a vehicle by plate and a person by name, and ope
 });
 
 // 1.14 PR 6: an organization is found by another form of its name (the legal-form word left out) and by a trade name of
-// several words, and its row says its type and whether it closed (DemoOrganizations.cs: Walgreens, and the video store that closed last year).
+// several words, and its row says its type and whether it closed (DemoOrganizations.cs: Cottonbell Pharmacy, and the video store that closed last year).
 test('finds an organization by another form of its name, with its type and the day it closed', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/search');
 
-  await searchFor(page, 'Walgreen Company');
+  await searchFor(page, 'Cottonbell Pharmacy Company');
   const organizations = page.getByRole('region', { name: /^Organizations,/ });
-  await expect(organizations.getByRole('link', { name: 'Walgreens', exact: true })).toBeVisible();
+  await expect(organizations.getByRole('link', { name: 'Cottonbell Pharmacy', exact: true })).toBeVisible();
   // Its trade name of two words, typed whole.
-  await searchFor(page, 'Walgreens Pharmacy');
-  await expect(organizations.getByRole('link', { name: 'Walgreens', exact: true })).toBeVisible();
+  await searchFor(page, 'Cottonbell Drugs');
+  await expect(organizations.getByRole('link', { name: 'Cottonbell Pharmacy', exact: true })).toBeVisible();
 
   await searchFor(page, 'Downtown Plano Video');
   const store = page

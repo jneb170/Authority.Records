@@ -105,8 +105,8 @@ internal static partial class DemoDataset
     /// </summary>
     internal static readonly Dictionary<string, string> PlaceOrganizations = new()
     {
-        ["pharmacy"] = "Walgreens", ["quickstop"] = "7-Eleven", ["mall"] = "Walmart Neighborhood Market",
-        ["library"] = "City of Plano Library Services",
+        ["pharmacy"] = "Cottonbell Pharmacy", ["quickstop"] = "Redbud Corner Store", ["mall"] = "Harvest Lane Market",
+        ["library"] = "Cedar Elm Public Library",
     };
 
     private static readonly Dictionary<string, string> OfficerTexts = new()
@@ -146,6 +146,7 @@ internal static partial class DemoDataset
             await DemoNibrs.EnsureHistorySafelyAsync(sp, db, jurisdictionId, logger, HistoryNibrs, Arrests.Values.ToList(), stop);
             await ApplyLifecycleAsync();
             await ApplyIncidentReviewAsync();
+            await SignOutAsync();
             await Step("backdate the history", () => BackdateRecordsAsync(_now - Days(DemoHistory.OldestDaysAgo + 5) + Hours(13 * People.Length)));
             // After the approval, which opened each report's case.
             await DemoCases.PlayHistorySafelyAsync(sp, db, agencyId, HistoryCases, logger, stop);
@@ -259,7 +260,7 @@ internal static partial class DemoDataset
                 Times: new SeedTimes(plan.From, plan.To, plan.Reported));
         }
 
-        /// <summary>"Walgreens, 2300 E Park Blvd", or the intersection.</summary>
+        /// <summary>"Cottonbell Pharmacy, 2300 E Wrenfield Blvd", or the intersection.</summary>
         private static string PlaceText(PlaceSeed p)
         {
             return p.PlaceName is null ? p.StreetLine : $"{p.PlaceName}, {p.StreetLine}";

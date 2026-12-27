@@ -227,7 +227,7 @@ test('find a contact by a person, a plate or a place, and from the person’s ow
   // The seeded encounter with Priya Patel: typed as an officer would, found by her, and nowhere in the address.
   await form.getByRole('textbox', { name: 'Person' }).fill('patel, priya');
   await form.getByRole('button', { name: 'Search', exact: true }).click();
-  const row = page.locator('[role="row"][data-href]').filter({ hasText: '1501 18th St' }).first();
+  const row = page.locator('[role="row"][data-href]').filter({ hasText: '1501 Quillwood St' }).first();
   await expect(row).toContainText('Patel');
   expect(page.url()).toMatch(/\/app\/field-contacts\/search$/);
   const number = /\d+/.exec(await row.innerText())?.[0] ?? '';
