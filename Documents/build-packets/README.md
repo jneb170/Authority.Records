@@ -603,7 +603,7 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 Facts gathered ahead of a specification, so its author spends its time on design. They are not packets: they have no
 files or tests list, and the PR that writes the specification deletes them.
 
-- [1G.0 PRs 18 and 19, NCIC, TCIC and TLETS](1G.0-pr18-19-sources.md)
+None at present: both notes were deleted by the specifications they served (1G.1 and 4.13 PR 7).
 
 ## Not packeted, and why
 
@@ -656,7 +656,7 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   (Sonnet 5.5 `medium`, or Opus 5.5 `xhigh` if it touches `deploy/` or a workflow) plus the owner's
   monitor; the owner should confirm that the remaining scope is still wanted.
 - **#211** (tier 0, parked): nothing to build until other work lands (a real agency's data, 3.2).
-- **Tier 1G (1G.1 to 1G.6).** None has a specification, and each is gated by an outside party. What we
+- **Tier 1G (1G.1 to 1G.6).** Only 1G.1 has a specification, and each is gated by an outside party. What we
   control now is a port, a fake and the data shape; a specification for one must settle the port's
   interface and what the fake returns, the code tables, the fields the RMS must already hold, and what
   the outside party's test cycle will ask for.
@@ -665,8 +665,9 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
     produce.
   - **1G.4 Criminal history reporting** has the TRN and TRS on arrests (arrest to court PR 1; the
     `texas-arrest-to-court` skill); fingerprints come through a Livescan interface, and booking is 1.22.
-  - **1G.1 NCIC, TCIC and TLETS** needs the message switch port and its audit rules (the `ncic-cjis`
-    skill), and 1.16 and 1.18 already hold the entry fields.
+  - **1G.1 NCIC, TCIC and TLETS** is specified (`Documents/specs/1G.1-state-and-national-lookups.md`): lookups
+    against a simulated state switch, as 1G.0's PRs 18a, 18b and 19, with no packet yet. Entry waits; 1.16 and 1.18
+    already hold its fields.
   - **1G.2 CAD** starts with 4.6 (file import) over the HTTP API (1.25).
   - **1G.5 CRIS** is a crash identifier on the incident.
   - **1G.6 Electronic filing** builds on the filing packet, which carries the report's and the case's files since 1.8 PR 7b.
