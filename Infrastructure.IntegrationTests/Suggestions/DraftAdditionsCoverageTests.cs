@@ -52,6 +52,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         [typeof(CourtOrderCopyLeft)] = "what an order's list says left the agency (3.3), written by the system; refusing for it would tell its reader there is one",
         [typeof(PinnedRecord)] = "a user's bookmark (5.5), which drops out when the record goes",
         [typeof(RecentRecord)] = "that a user opened the draft lately (5.1), which drops out when the record goes",
+        [typeof(RecordNumberInUse)] = "that the draft has its number (3.10), written with it by the save",
         [typeof(WorkNotice)] = "what a user was told of the draft (4.4), written by its own events, which drops out when the record goes",
         [typeof(RestrictedRecord)] = "kept from the restriction ledger, which is asked about",
         [typeof(RecordAccessGrant)] = "kept from who took part in the record: its author, and those the other questions find",

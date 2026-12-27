@@ -14938,6 +14938,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         });
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordNumberInUse", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Occurrence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId")
+                        .HasDatabaseName("IX_RecordNumbersInUse_Shared")
+                        .HasFilter("\"Occurrence\" > 1");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RecordNumbersInUse_Number");
+
+                    b.ToTable("RecordNumbersInUse", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
                 {
                     b.Property<Guid>("Id")
