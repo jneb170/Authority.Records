@@ -319,6 +319,8 @@ skips `[data-info-tip]`.
   at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
   the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
   breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
+  A screen's grids fall to fewer columns by the page's own room, `@container page (max-width: 52rem)`, never by the window's
+  64 rem: the Recent panel can stand beside the page.
   Playwright's touch projects: `phone`, `tablet` and `laptop` run `layout.spec.ts`, `phone` and `tablet` the field
   tests (`field-*.spec.ts`), `laptop` the keyboard paths; a test that depends on the drawer keys on
   the viewport's width (52 rem and below), not on `isMobile`.

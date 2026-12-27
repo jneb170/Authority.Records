@@ -141,7 +141,7 @@ who may write none of them.
 
 ### What folds
 
-The three lower sections (pinned records, my recent work, my open locks) keep their one line of help when empty, on
+The four lower sections (pinned records, recently opened, my recent work, my open locks) keep their one line of help when empty, on
 one line each with the title beside it, in place of a heading block over an empty space.
 
 ### Not on the page
@@ -209,3 +209,4 @@ user, agency and jurisdiction come from the session.
   changes (Brief Z of the demo preparation, 30 November 2026).
 - [x] Pinned records (roadmap 5.5): `GET /api/v1/me/pins` and the "Pinned records" block beside "My recent work", for `records.read`; each row links to the record's React page (a vehicle, which has none yet, is named, not linked). The block says only "Nothing pinned" when the list is empty, never why a pin is missing.
 - [x] The page by what the person may do (27 December 2026): "Waiting for you", the agency's numbers, Start, the order by permission, and the folded empty sections. No new server request and no migration. The demo's records clerks start on Home (the dispatchers have Search in their place).
+- [x] Recently opened (roadmap 5.1): the latest five records the user opened, after the pinned records, for `records.read`: `GET /api/v1/me/recent?take=5` ([5.1](5.1-recent-records.md)).

@@ -176,6 +176,23 @@
   min-width: 0;
 }
 
+/* Under the header: the page, and what stands beside it. */
+.body {
+  display: flex;
+  flex: 1;
+}
+
+/* The page's own room, which the menu and the Recent panel beside it (roadmap 5.1) take from: a screen's layout for less
+   room asks `@container page (max-width: 52rem)`, which is what a window of 64 rem leaves beside the menu, and a little
+   more, so that a page beside the open panel is laid out as in a window that narrow. */
+.page {
+  container: page / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .header {
   position: sticky;
   top: 0;
@@ -442,6 +459,21 @@
 }
 
 @media (max-width: 40rem) {
+  /* Menu, Go to, Recent and Sign out as icons, and the agency's name in what they leave, on the narrowest phone too. */
+  .header {
+    gap: calc(var(--space-1) / 2);
+    padding-inline: var(--space-2);
+  }
+
+  .agency {
+    min-width: 0;
+  }
+
+  .agencyName {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
   .sections {
     padding-bottom: calc(var(--space-2) + var(--border-width));
   }

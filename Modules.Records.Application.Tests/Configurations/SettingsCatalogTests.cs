@@ -420,6 +420,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PremiseNoteLapseDays, "366" }, { ConfigurationKeys.PremiseNoteLapseDays, "-1" }, { ConfigurationKeys.PremiseNoteLapseDays, "never" },
         { ConfigurationKeys.PremiseNotesSharedInJurisdiction, null }, { ConfigurationKeys.PremiseNotesSharedInJurisdiction, " on " },
         { ConfigurationKeys.PremiseNotesSharedInJurisdiction, "yes" },
+        // Roadmap 5.1: how long a user's own recent list goes back, read by the list and by the daily pass.
+        { ConfigurationKeys.RecentRecordsDays, null }, { ConfigurationKeys.RecentRecordsDays, " 07 " }, { ConfigurationKeys.RecentRecordsDays, "0" },
+        { ConfigurationKeys.RecentRecordsDays, "91" }, { ConfigurationKeys.RecentRecordsDays, "ever" },
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
@@ -855,6 +858,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PremiseNoteReviewMonths:
             case ConfigurationKeys.PremiseNoteLapseDays:
             case ConfigurationKeys.OrganizationContactReviewMonths:
+            case ConfigurationKeys.RecentRecordsDays:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
             case ConfigurationKeys.PrivilegedReauthenticationMinutes:

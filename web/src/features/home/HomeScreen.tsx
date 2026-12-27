@@ -39,6 +39,7 @@ import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
 import { FeaturesLink } from '../features-page/FeaturesLink';
 import { PinnedRecords } from '../pins/PinnedRecords';
+import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
 import { TourStartPanel } from '../tour/TourStartPanel';
 import { leadOf } from './workCards';
@@ -117,6 +118,8 @@ export function HomeScreen() {
       )}
       {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
       {can(Permissions.recordsRead) && <PinnedRecords />}
+      {/* The latest five the user opened, by the same rules; the Recent button in the header has them all (roadmap 5.1). */}
+      {can(Permissions.recordsRead) && <RecentlyOpened />}
       {readsRecords && (
         <MyRecentWork
           timeZone={settings?.timeZoneId}

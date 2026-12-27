@@ -366,7 +366,7 @@
   color: var(--color-danger);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }

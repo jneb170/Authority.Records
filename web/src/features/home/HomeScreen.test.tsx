@@ -35,10 +35,13 @@ let recentWork: { drafts: unknown[]; draftCount: number; toFinishCount: number; 
 let failRecentWork = false;
 // The pinned records (roadmap 5.5) are counted apart from the reads above, which tests list exactly.
 let pinned: unknown[] = [];
+const askedPins: string[] = [];
+// What the user opened lately, as the server lists it, and how many each read asked for.
+let opened: unknown[] = [];
+const askedRecent: number[] = [];
 // The user's open locks are likewise counted apart from the reads above.
 let locks: unknown[] = [];
 const askedLocks: string[] = [];
-const askedPins: string[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -156,6 +159,20 @@ vi.mock('../pins/api', async (original) => {
         return Promise.resolve({ items: pinned });
       },
     },
+  };
+});
+
+vi.mock('../recent/api', async (original) => {
+  const actual = await original<typeof import('../recent/api')>();
+  return {
+    ...actual,
+    latestRecentQuery: (take: number) => ({
+      ...actual.latestRecentQuery(take),
+      queryFn: () => {
+        askedRecent.push(take);
+        return Promise.resolve({ items: opened, pinnedItems: [], keptDays: 30 });
+      },
+    }),
   };
 });
 
@@ -303,6 +320,8 @@ beforeEach(() => {
   failRecentWork = false;
   pinned = [];
   askedPins.length = 0;
+  opened = [];
+  askedRecent.length = 0;
   locks = [];
   askedLocks.length = 0;
   work = {};
@@ -356,6 +375,41 @@ describe('the home page', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'Pinned records' })).toBeNull();
       expect(askedPins).toEqual([]);
+    });
+  });
+
+  describe('recently opened (roadmap 5.1)', () => {
+    it('lists the latest five after the pinned records, and passes axe', async () => {
+      opened = [
+        {
+          recordType: 'Name',
+          recordId: 'n1',
+          recordNumber: 7,
+          identifier: 'Carter, Marcus',
+          detail: 'born 03/12/1994',
+          nameType: 'Person',
+          status: null,
+          pinned: false,
+          lastAtUtc: '2026-12-06T10:00:00Z',
+        },
+      ];
+      const { container } = mount();
+      const heading = await screen.findByRole('heading', { name: 'Recently opened' });
+      const section = heading.closest('section') as HTMLElement;
+      expect(within(section).getByRole('link', { name: /Carter, Marcus/ })).toHaveAttribute('href', '/app/names/n1');
+      expect(askedRecent).toEqual([5]);
+      const pins = await screen.findByRole('heading', { name: 'Pinned records' });
+      expect(pins.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('is neither shown nor asked for by a role without records.read', async () => {
+      permissions = ['name.read'];
+      mount();
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'Recently opened' })).toBeNull();
+      expect(askedRecent).toEqual([]);
     });
   });
 

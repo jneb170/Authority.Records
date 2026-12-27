@@ -364,7 +364,7 @@
 }
 
 /* Too narrow for both: the list, or the one that is open with the way back. */
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .queue {
     grid-template-columns: minmax(0, 1fr);
   }

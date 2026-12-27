@@ -214,7 +214,7 @@
   margin-right: var(--space-2);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -581,7 +581,7 @@
   gap: var(--space-4);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .besideCall {
     grid-template-columns: minmax(0, 1fr);
   }

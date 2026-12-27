@@ -30169,6 +30169,32 @@
         ],
         "type": "object"
       },
+      "MyRecentRecordsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecentRecordItemDto"
+            },
+            "type": "array"
+          },
+          "keptDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pinnedItems": {
+            "items": {
+              "$ref": "#/components/schemas/RecentRecordItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "pinnedItems",
+          "keptDays"
+        ],
+        "type": "object"
+      },
       "MyRecentWorkDto": {
         "properties": {
           "draftCount": {
@@ -36065,6 +36091,17 @@
           "totalCount",
           "tableCount",
           "activeCount"
+        ],
+        "type": "object"
+      },
+      "NoteRecentRecordRequest": {
+        "properties": {
+          "act": {
+            "$ref": "#/components/schemas/RecentRecordAct"
+          }
+        },
+        "required": [
+          "act"
         ],
         "type": "object"
       },
@@ -43069,6 +43106,70 @@
           "vehiclesRebuilt",
           "fieldContactsRebuilt",
           "elapsed"
+        ],
+        "type": "object"
+      },
+      "RecentRecordAct": {
+        "enum": [
+          "Opened",
+          "Used"
+        ]
+      },
+      "RecentRecordItemDto": {
+        "properties": {
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "lastAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "detail",
+          "nameType",
+          "status",
+          "pinned",
+          "lastAtUtc"
         ],
         "type": "object"
       },
@@ -82321,6 +82422,56 @@
         ]
       }
     },
+    "/api/v1/me/recent": {
+      "delete": {
+        "description": "Needs records.read. In this agency only. Your pins stay, and so does the audit log.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Empty your recent list",
+        "tags": [
+          "My work"
+        ]
+      },
+      "get": {
+        "description": "Needs records.read. The records whose page you opened, or that you put into a form, in this agency, the latest first; take asks for the first so many. At most 30 of each type, for the agency's number of days (keptDays). Only the ones you may see now: a record that was deleted, restricted or put out of your reach is left out, and nothing says why. A name merged into another is listed as the one that was kept. detail tells a record from others of its kind (a date of birth, an address, a plate). pinned=true gives your pinned records as pinnedItems too, newest pin first, opened lately or not (lastAtUtc is null where not). Nobody else can read your list. recordType is one of Incident, Arrest, Citation, Case, Name, Location, PropertyItem, Vehicle, Warrant.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "take",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pinned",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRecentRecordsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records you opened or used lately",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
     "/api/v1/me/recent-work": {
       "get": {
         "description": "Needs records.read. drafts: reports returned to you (newest return first), then the incidents, arrests and citations you started that are still drafts (an unissued citation is one), at most 10; draftCount says how many there are in all. recent: the other records you created or changed (incidents, arrests, citations, names), one a colleague changed after you included, at most 10. Only your own work: never a colleague's records, and no row names a colleague or says what they did. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. activityAtUtc is when you last did what activity says.",
@@ -82337,6 +82488,80 @@
           }
         },
         "summary": "Your drafts, the reports returned to you, and the records you last created or changed",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/recent/{recordType}/{recordId}": {
+      "delete": {
+        "description": "Needs records.read. 204 whether or not the record was on it. It comes back when you open it again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take a record off your recent list",
+        "tags": [
+          "My work"
+        ]
+      },
+      "put": {
+        "description": "Needs records.read. act is Opened when you opened the record's page, Used when you put it into a form. 404 for a record you may not see (or that is not there), as opening it. The oldest of its type goes when there are more than 30.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteRecentRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Put a record at the top of your recent list",
         "tags": [
           "My work"
         ]
