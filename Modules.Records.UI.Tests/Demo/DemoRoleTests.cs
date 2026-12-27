@@ -441,12 +441,12 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         // The records queue, and administration, which none of the three has.
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/court-orders")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/users")).StatusCode);
-        foreach (var role in new[] { "records", "supervisor" })
+        foreach (var (role, orders) in new[] { ("records", HttpStatusCode.OK), ("supervisor", HttpStatusCode.Forbidden) })
         {
             await ChangeAsync(client, role);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/users")).StatusCode);
+            Assert.Equal(orders, (await client.GetAsync("/api/v1/court-orders")).StatusCode);
         }
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/court-orders")).StatusCode);
     }
 
     // ----- Helpers -----------------------------------------------------------------------------------------------------------
@@ -494,7 +494,7 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         InAuthAsync(db => db.UserClaims.CountAsync(c => c.ClaimType == Modules.Records.Application.Common.DemoUserMatching.DemoVisitorClaimType));
 
     /// <summary>What <paramref name="response"/> does to the browser's session cookie: nothing, a new one, or its deletion.</summary>
-    private static IEnumerable<string> SessionCookiesSet(HttpResponseMessage response) =>
+    internal static IEnumerable<string> SessionCookiesSet(HttpResponseMessage response) =>
         (response.Headers.TryGetValues("Set-Cookie", out var all) ? all : []).Where(c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal));
 
     /// <summary>The session cookie <paramref name="client"/> holds, as a thief would copy it.</summary>
@@ -507,6 +507,66 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         var back = await client.PutAsync(RolePath, new { role = "patrol" });
         Assert.Equal(HttpStatusCode.OK, back.StatusCode);
         return back.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).Single(c => c.Contains("Identity", StringComparison.OrdinalIgnoreCase) || c.StartsWith("__Host-", StringComparison.Ordinal));
+    }
+}
+
+/// <summary>
+/// An answer to the session a visitor left, arriving after the change of role, must not touch the browser's cookie, the new session's
+/// by then: not delete it, and not put the old one back, as the check of the account every minute does for any other user. This host
+/// makes that check on every request.
+/// </summary>
+public sealed class DemoRoleLateAnswerTests(DemoRoleLateAnswerTests.CheckingHost host) : IClassFixture<DemoRoleLateAnswerTests.CheckingHost>
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task No_answer_sets_the_cookie_of_the_session_left(bool sharedAccount)
+    {
+        using var client = host.NewClient();
+        var entered = sharedAccount ? await SignInToTheSharedAccountAsync(client) : await DemoRoleTests.EnterAsync(client, "supervisor");
+        using var late = host.NewClient();
+        late.Http.DefaultRequestHeaders.Add("Cookie", Assert.Single(DemoRoleTests.SessionCookiesSet(entered)).Split(';')[0]);
+
+        // One the server had already let in when the role changed.
+        var during = await late.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.OK, during.StatusCode);
+        Assert.Empty(DemoRoleTests.SessionCookiesSet(during));
+
+        await DemoRoleTests.ChangeAsync(client, "records");
+
+        // And one it refuses, because the session has ended.
+        var after = await late.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        Assert.Empty(DemoRoleTests.SessionCookiesSet(after));
+        Assert.Equal("records", (await DemoRoleTests.MeAsync(client)).GetProperty("demoRole").GetString());
+    }
+
+    [Fact]
+    public async Task An_account_of_an_agency_s_own_still_has_its_cookie_issued_again()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var answer = await client.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.NotEmpty(Assert.Single(DemoRoleTests.SessionCookiesSet(answer)).Split(';')[0].Split('=', 2)[1]);
+    }
+
+    private async Task<HttpResponseMessage> SignInToTheSharedAccountAsync(ApiClient client)
+    {
+        using var scope = host.Services.CreateScope();
+        var shared = await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.AsNoTracking().SingleAsync(u => u.Email == DemoUserDefaults.Email);
+        var response = await client.SignInAsync(new TestAccount(Guid.Parse(shared.Id), DemoUserDefaults.Email, shared.FullName, null), DemoUserDefaults.Password);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return response;
+    }
+
+    public sealed class CheckingHost : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+            builder.ConfigureServices(services => services.PostConfigure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero));
+        }
     }
 }
 

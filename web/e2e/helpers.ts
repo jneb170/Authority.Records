@@ -14,9 +14,7 @@ export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Rec
   // The name beside the radio button, as a user would press it.
   if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
-  // The clerk's starting screen is a setting of the role, so only that the visitor is in.
-  if (role === 'Records clerk') await expect(page.getByRole('button', { name: 'Switch role' })).toBeVisible();
-  else await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }

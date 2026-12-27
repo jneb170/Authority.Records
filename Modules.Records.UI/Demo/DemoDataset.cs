@@ -399,8 +399,8 @@ internal static partial class DemoDataset
         // The prosecutor's intake deadline for a defendant in custody; unanswered checklist items warn.
         (ConfigurationKeys.CaseFilingInCustodyDays, "3"),
         (ConfigurationKeys.CaseFilingChecklistMode, CaseFilingChecklistModes.Warn),
-        // Report review (roadmap 1.1): self-approval, because every demo visitor is a Supervisor working alone and could
-        // otherwise never open a report they wrote. The report types stay at the recommended default (not written, so not
+        // Report review (roadmap 1.1): self-approval, because every demo visitor works alone, and one who enters as a
+        // supervisor could otherwise never open a report they wrote. The report types stay at the recommended default (not written, so not
         // pinned). The seeded submissions give a visitor someone else's reports to approve or return.
         (ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval),
         // Where to make a compliment or complaint, printed on the Texas citation (CCP art. 2B.0053(b)(4)). Made up so that

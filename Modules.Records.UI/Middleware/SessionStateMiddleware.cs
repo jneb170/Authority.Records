@@ -19,7 +19,7 @@ namespace Modules.Records.UI.Middleware;
 /// handler, not <see cref="SignInManager{TUser}.SignOutAsync"/>, which would write a sign-out row for each request that
 /// sends it; <see cref="SessionValidator"/> writes the session's one end row (D21). It is not deleted for a session that ended because
 /// a visitor of the public demo changed role: the browser holds the new session's cookie, of the same name, by the time the answer
-/// arrives (<see cref="SessionCheck.CookieIsAnothers"/>).
+/// arrives (<see cref="SessionCheck.CookieIsAnothers"/>). Nor is it issued again (<see cref="ActiveUserSecurityStampValidator"/>).
 /// </para>
 /// <para>
 /// A session locked for inactivity (PR 3a, D5) is answered only <see cref="AllowedWhileLocked"/>: the session status,

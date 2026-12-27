@@ -598,7 +598,9 @@ visitor did in a role stays under that account's name, so changing back finds it
 `Api/DemoRoleApi.cs`); both go through `Demo/DemoEntry.cs`, the one place that signs a visitor in without a password. A change of role
 is a new session: the one held ends, the new one ends when that one would have (12 hours after the visitor came in), and the audit has
 a row for each that says the visitor changed role. A request still on its way with the cookie of the one that ended is refused without
-deleting the browser's cookie (`SessionEndReasons.DemoRoleChanged`), which is the new session's by then. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
+deleting the browser's cookie (`SessionEndReasons.DemoRoleChanged`), which is the new session's by then. For the same reason a demo
+visitor's cookie is never issued again, as other users' are by the check of the account each minute
+(`ActiveUserSecurityStampValidator`): a late answer would put the old one back. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
 
 - Anybody but a demo visitor gets 404, and so does everyone where the choice is not offered.
 - A role not on the list: 400. The page is shown again with a message, on the way in.
