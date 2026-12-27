@@ -43,7 +43,7 @@ export function MyRecentWork({
   const draftCount = work.data?.draftCount ?? 0;
   const nothing = work.data !== undefined && drafts.length === 0 && recent.length === 0;
   return (
-    <section className={styles.section} aria-labelledby="home-my-work-title">
+    <section className={nothing ? styles.sectionFolded : styles.section} aria-labelledby="home-my-work-title">
       <div className={styles.sectionHeader}>
         <span className={styles.kicker}>My work</span>
         <h2 id="home-my-work-title" className={styles.sectionTitle}>

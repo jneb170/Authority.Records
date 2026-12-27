@@ -63,6 +63,31 @@ public sealed class ArrestReviewApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(("Open", false), (arrest.GetProperty("status").GetString(), arrest.GetProperty("isFinalized").GetBoolean()));
     }
 
+    /// <summary>The home page's own work (GET /me/recent-work): an arrest its reviewer has, or one returned, is a draft but not one to finish.</summary>
+    [Fact]
+    public async Task An_arrest_in_review_says_so_among_its_authors_drafts_and_is_not_one_to_finish()
+    {
+        var agency = Guid.NewGuid();
+        await ReviewArrestsAsync(agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var draft = await CreateArrestAsync(officer);
+        var id = await CreateArrestAsync(officer);
+        async Task<(int Drafts, int ToFinish, string? Review, string? DraftsReview)> WorkAsync()
+        {
+            var work = await JsonAsync(await officer.GetAsync("/api/v1/me/recent-work"));
+            string? ReviewOf(Guid arrest) => work.GetProperty("drafts").EnumerateArray()
+                .Single(d => d.GetProperty("recordId").GetGuid() == arrest).GetProperty("review").GetString();
+            return (work.GetProperty("draftCount").GetInt32(), work.GetProperty("toFinishCount").GetInt32(), ReviewOf(id), ReviewOf(draft));
+        }
+
+        Assert.Equal((2, 2, null, null), await WorkAsync());
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/review/submit", new { }))).GetProperty("pendingReviewId").GetGuid();
+        Assert.Equal((2, 1, "Pending", null), await WorkAsync());
+        await JsonAsync(await sergeant.PostAsync($"/api/v1/arrests/{id}/review/return", new { reviewId, comments = "Name the arresting officer." }));
+        Assert.Equal((2, 1, "Returned", null), await WorkAsync());
+    }
+
     [Fact]
     public async Task A_return_needs_comments_and_the_author_sees_them()
     {

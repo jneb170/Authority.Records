@@ -311,7 +311,7 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/roles', admin: true, clicks: ['a:has-text("Reserve officer")', 'button:has-text("Reset to the default")'], waitFor: '[role="alertdialog"]', as: 'role reset question' },
     // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
     { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
-    { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
+    { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Dispatcher")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
     // What was sent to other systems (roadmap 1G.0 PRs 14 to 16), a line of each kind opened, a monthly report to the state among them, and its print. The demo's
     // arrests for the simulated jail (Demo/DemoCountyJail.cs) are sent and held back half a minute after the start.
     { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="row"]:has-text("Arrest for booking") [role="rowheader"] a' },

@@ -3,7 +3,7 @@
 //   const { start } = require('./lib');
 //   const t = await start();                 // signs in via "Explore the live demo" (lands on /app/)
 //   await t.go('/app/arrests/by-number/10000'); await t.shot('arrest');
-//   console.log(t.events);                   // console errors, page errors, HTTP >= 400
+//   console.log(t.events);                   // console errors, page errors, HTTP >= 400; t.unavailable: the 503s with their problem codes
 //   await t.browser.close();
 //
 // Handles the cloud-session quirks:
@@ -40,7 +40,15 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
     const events = [];
     page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) events.push(`console.${m.type()}: ${m.text().slice(0, 300)}`); });
     page.on('pageerror', (e) => events.push(`pageerror: ${e.message.slice(0, 300)}`));
-    page.on('response', (r) => { if (r.status() >= 400) events.push(`http${r.status()}: ${r.url()}`); });
+    // Each 503 with the problem code its body gives (null when it is no problem document, such as a proxy's page), so a
+    // check can tell an answer the app documents from an outage. `event` is its line in `events`.
+    const unavailable = [];
+    page.on('response', (r) => {
+      if (r.status() < 400) return;
+      const event = `http${r.status()}: ${r.url()}`;
+      events.push(event);
+      if (r.status() === 503) unavailable.push({ event, code: r.json().then((body) => body?.code ?? null).catch(() => null) });
+    });
     page.on('dialog', (d) => { events.push(`dialog: ${d.message()}`); d.accept(); });
 
     await page.goto(`${BASE}/Account/Login`);
@@ -69,7 +77,7 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
     const go = async (p, wait = 2000) => { await page.goto(BASE + p, { waitUntil: 'load' }); await page.waitForTimeout(wait); };
     const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
     const blazorError = () => page.evaluate(() => { const e = document.getElementById('blazor-error-ui'); return !!e && getComputedStyle(e).display !== 'none'; });
-    return { browser, ctx, page, events, go, shot, blazorError, BASE, SHOTS };
+    return { browser, ctx, page, events, unavailable, go, shot, blazorError, BASE, SHOTS };
   } catch (e) {
     await browser.close().catch(() => {});
     throw e;
