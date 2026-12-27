@@ -19,6 +19,7 @@ const state = vi.hoisted(() => {
     incident: {} as Record<string, unknown>,
     denied: new Set<string>(),
     locationReads: 0,
+    readiness: null as object | null,
     lockAnswer: undefined as Promise<void> | undefined,
     lock: {
       get: () => mode,
@@ -104,7 +105,7 @@ vi.mock('./api', async (original) => ({
   incidentQuery: () => ({ queryKey: ['incident-under-test'], queryFn: () => state.incident }),
   incidentReviewQuery: () => ({ queryKey: ['review'], queryFn: () => null, enabled: false }),
   incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
-  incidentReadinessQuery: () => ({ queryKey: ['readiness'], queryFn: () => null, enabled: false }),
+  incidentReadinessQuery: () => ({ queryKey: ['readiness'], queryFn: () => state.readiness, enabled: false }),
 }));
 vi.mock('./nibrs/api', async (original) => ({
   ...(await original<typeof import('./nibrs/api')>()),
@@ -241,11 +242,11 @@ const incident = (over: Record<string, unknown> = {}) => ({
 
 const setLock = (mode: Mode) => act(() => state.lock.set(mode));
 
-async function mount() {
+async function mount({ startEditing = false } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <IncidentScreen id="11111111-1111-4111-8111-111111111111" />
+      <IncidentScreen id="11111111-1111-4111-8111-111111111111" startEditing={startEditing} />
     </QueryClientProvider>,
   );
   await screen.findByTestId('loaded');
@@ -271,6 +272,7 @@ beforeEach(() => {
   state.incident = incident();
   state.denied.clear();
   state.locationReads = 0;
+  state.readiness = null;
   state.lockAnswer = undefined;
 });
 
@@ -431,6 +433,37 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     await user.keyboard('said he saw');
     expect(supplement).toHaveValue('The caller said he saw');
     expect(cfs).toHaveValue('CFS-26-018834');
+  });
+
+  it('leaves the focus with somebody who goes on typing while an Add waits for the lock', async () => {
+    const user = userEvent.setup();
+    state.incident = incident({ details: { incidentNum: '26-004101', description: '', cfsNum: '', localNum: '' } });
+    state.readiness = { isComplete: true, missing: [], missingText: '' };
+    await mount();
+    let take = () => {};
+    state.lockAnswer = new Promise((resolve) => (take = resolve));
+    const notOnReport = await screen.findByRole('region', { name: 'Not on this report' });
+    await user.click(within(notOnReport).getByRole('button', { name: /description/i }));
+    const supplement = screen.getByRole('textbox', { name: 'A supplement half written' });
+    await user.type(supplement, 'The caller ');
+    await act(async () => {
+      take();
+      await state.lockAnswer;
+    });
+    const description = await screen.findByRole('textbox', { name: /^Description/ });
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    await user.keyboard('said he saw');
+    expect(supplement).toHaveValue('The caller said he saw');
+    expect(description).toHaveValue('');
+  });
+
+  it('keeps the focus on the page’s heading for an arrival that starts editing', async () => {
+    await mount({ startEditing: true });
+    const heading = screen.getByRole('heading', { level: 1 });
+    act(() => heading.focus());
+    await screen.findByRole('textbox', { name: /^CFS number/ });
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(heading).toHaveFocus();
   });
 
   it.each([

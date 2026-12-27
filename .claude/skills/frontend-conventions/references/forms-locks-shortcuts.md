@@ -150,7 +150,7 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
     refusal (and to `useOpenedRow`, which keeps whether it is open), and `opens={false}` to draw the same content as a card while editing. A closed row keeps every warning and
     every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
   - The form leaves the page when editing ends, so give the focus of a field in it a place to go: the heading of the same
-    part in the reading order. Never move the focus while somebody is typing (`isFocusInForm`): a lock takes a moment.
+    part in the reading order. Never move the focus while somebody is typing (`isTyping`): a lock takes a moment.
   - A form that adds something and is not needed by most readers is a button until asked for (`foldAddLabel` on
     `NarrativesSection`); it never folds while it holds text.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is

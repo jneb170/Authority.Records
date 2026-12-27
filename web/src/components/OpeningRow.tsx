@@ -3,7 +3,7 @@
 // a form, a question or a message is `held` open, so nothing typed is ever behind a closed row. While the record is
 // edited the same element is a card that is always open (`opens` false): the entry keeps its place in the tree, so what
 // is typed in its slot survives the change of layout.
-import { useEffect, useId, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useId, useState, type ReactNode, type Ref } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from './Button';
 import styles from './OpeningRow.module.css';
@@ -71,7 +71,14 @@ export function OpeningRow({
   children,
 }: OpeningRowProps) {
   const slotId = useId();
-  const shown = !opens || open || held;
+  // Where the focus is in the card when the cards become rows (Save or Release by its shortcut, a lapsed lock), the row is
+  // open: closed, it would take the button that has the focus off the page.
+  const [focusInCard, setFocusInCard] = useState(false);
+  const shown = !opens || open || held || focusInCard;
+  const keepOpen = useEffectEvent(() => onOpenChange(true));
+  useEffect(() => {
+    if (opens && focusInCard) keepOpen();
+  }, [opens, focusInCard]);
   const title = (
     <h3
       id={headingId}
@@ -83,24 +90,22 @@ export function OpeningRow({
     </h3>
   );
   return (
+    // It only notes whether the focus is in it: the controls inside are what is worked.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li
       className={opens ? [styles.row, shown ? styles.open : ''].filter(Boolean).join(' ') : cardClassName}
       aria-labelledby={headingId}
+      onFocus={() => setFocusInCard(!opens)}
+      onBlur={() => setFocusInCard(false)}
     >
       <div className={opens ? styles.head : headClassName}>
-        {opens ? (
-          // The heading, its tags and the short facts wrap among themselves; the button keeps the end of the first line.
-          <div className={styles.words}>
-            {title}
-            {marks}
-            {!shown && facts != null && <p className={styles.facts}>{facts}</p>}
-          </div>
-        ) : (
-          <>
-            {title}
-            {marks}
-          </>
-        )}
+        {/* The heading, its tags and the short facts wrap among themselves; the button keeps the end of the first line. The
+            heading has one parent in both looks, so it keeps the focus when the look changes. */}
+        <div className={opens ? styles.words : styles.cardWords}>
+          {title}
+          {marks}
+          {!shown && facts != null && <p className={styles.facts}>{facts}</p>}
+        </div>
         {opens && !held && (
           <Button
             variant="quiet"

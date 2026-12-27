@@ -90,6 +90,29 @@ describe('OpeningRow', () => {
     expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('keeps the focus when the card becomes a row: on its heading, or on a button in it, whose row is open', () => {
+    const { rerender } = render(<Rows opens={false} />);
+    const heading = screen.getByRole('heading', { level: 3 });
+    act(() => heading.focus());
+    rerender(<Rows />);
+    expect(heading).toHaveFocus();
+
+    rerender(<Rows opens={false} />);
+    const reason = screen.getByRole('textbox', { name: 'Reason' });
+    act(() => reason.focus());
+    rerender(<Rows />);
+    expect(reason).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toBeInTheDocument();
+  });
+
+  it('is closed as a row when nothing in the card had the focus', () => {
+    const { rerender } = render(<Rows opens={false} />);
+    act(() => screen.getByRole('textbox', { name: 'Reason' }).focus());
+    act(() => screen.getByRole('textbox', { name: 'Reason' }).blur());
+    rerender(<Rows />);
+    expect(screen.getByRole('button', { name: 'Open Victim: Doe, Jane' })).toBeInTheDocument();
+  });
+
   it('opens when a link in the page names it, and not for another row’s', () => {
     render(<Rows />);
     const follow = (hash: string) =>

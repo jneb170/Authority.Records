@@ -48,6 +48,11 @@
   min-height: var(--control-height);
 }
 
+/* While the row is a card its heading and tags are laid out by the card's head, as if this were not there. */
+.cardWords {
+  display: contents;
+}
+
 .title {
   margin: 0;
   font-size: var(--font-size-300);

@@ -62,7 +62,7 @@ import {
   focusAfterDialog,
   focusIfLost,
   focusWhenPresent,
-  isFocusInForm,
+  isTyping,
 } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
@@ -525,7 +525,8 @@ function IncidentEditor({
   };
   // The arrival with ?edit=1 (above) goes through Modify, from an effect.
   const modifyOnArrival = useEffectEvent(() => void modify(undefined, true));
-  const addOnceEditing = useEffectEvent((part: PartKey) => startAdding(part));
+  // Somebody typing elsewhere by then keeps the focus: the part is on the page, and its Add waits for them.
+  const addOnceEditing = useEffectEvent((part: PartKey) => (isTyping() ? folding.keep(part) : startAdding(part)));
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
     if (!editing) return;
@@ -543,7 +544,7 @@ function IncidentEditor({
     // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
     if (amended) focusAfterDialog(() => firstEditableField(formId));
     // The lock takes a moment: somebody who has gone back to a supplement or a hold's reason meanwhile keeps typing there.
-    else if (formIsNew && !isFocusInForm()) focusWhenPresent(() => firstEditableField(formId));
+    else if (formIsNew && !isTyping()) focusWhenPresent(() => firstEditableField(formId));
   }, [editing]);
   const amend = async (reason: string) => {
     let refusal: unknown;
