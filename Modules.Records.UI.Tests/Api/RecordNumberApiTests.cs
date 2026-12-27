@@ -15,8 +15,9 @@ public sealed class RecordNumberApiTests(ApiTestHost host) : IClassFixture<ApiTe
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
-        var first = await CreateArrestAsync(officer);
-        var second = await CreateArrestAsync(officer);
+        var nameId = await CreatePersonAsync(officer);
+        var first = await CreateArrestAsync(officer, nameId);
+        var second = await CreateArrestAsync(officer, nameId);
         await host.ShareArrestNumberAsync(first, second);
 
         var page = await JsonAsync(await clerk.GetAsync("/api/v1/record-numbers/duplicates?pageSize=10"));
@@ -30,7 +31,8 @@ public sealed class RecordNumberApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal("Draft", records[1].GetProperty("status").GetString());
         Assert.True(records[1].GetProperty("recordNumber").GetInt64() > 0);
 
-        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{second}", new { arrestNum = "26-ONLY", arrestedAt = "2026-11-20T14:30:00" }));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{second}/lock")).StatusCode);
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{second}", new { nameId, arrestNum = "26-ONLY", arrestedAt = "2026-11-20T14:30:00" }));
         Assert.Equal(0, (await JsonAsync(await clerk.GetAsync("/api/v1/record-numbers/duplicates"))).GetProperty("totalCount").GetInt32());
     }
 
