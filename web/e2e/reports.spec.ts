@@ -4,7 +4,7 @@ import { signInAsVisitor, watchForErrors } from './helpers';
 
 // Reports (roadmap 1.21 PR 6) on the seeded demo agency, read only and without fixed counts, since other tests change
 // the seeded records: the catalog, a standard report with its filters in the URL, a figure's drill-down whose rows add
-// up to it, Print and Export, the daily activity report, and the analytics page's tiles and map list.
+// up to it, Print and Export, the daily activity report, and the analytics page's tiles, charts, drawing and map list.
 
 test('a standard report runs from its URL, and a figure lists exactly the rows it counted', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -95,8 +95,17 @@ test('the analytics page shows its figures with their reports, and the records o
   // An open count has no comparison and no report of its own.
   await expect(page.getByRole('listitem', { name: 'Open incidents' }).getByRole('link')).toHaveCount(0);
 
+  // The charts are runs of the standard reports: where the period's offenses happened, drawn on the agency's own beats
+  // with the count in each, and the last twelve months.
+  const where = page.getByRole('region', { name: 'Where it happened' });
+  await expect(where.getByRole('img', { name: /^Offenses by area: Patrol beats, Last 7 days/ })).toBeVisible();
+  await expect(where.getByRole('link', { name: 'See the report by area' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'The last 12 months' })).toBeVisible();
+
   const map = page.getByRole('grid', { name: /Records on the activity map/ });
   await expect(map.locator('[role="row"][data-href]').first()).toBeVisible();
+  // The records are drawn over the beats at once, with no map key and no call to anybody.
+  await expect(page.getByRole('img', { name: /^Drawing of [\d,]+ records?, last 7 days, over Patrol beats$/ })).toBeVisible();
   await page.getByRole('button', { name: /Window/ }).click();
   await page.getByRole('option', { name: 'Last 90 days' }).click();
   await expect(page).toHaveURL(/window=Last90Days/);

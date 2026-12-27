@@ -1,8 +1,9 @@
 /// <reference types="google.maps" />
 // The analytics page's activity map (D21): a point for each record the reader may open, clustered at agency zoom, on
 // Google's map with the jurisdiction's key. It is a view of the list beside it, which holds every point and is the way
-// a keyboard or screen reader reads them; the map adds where. It loads only when opened ("Show map"), since every load
-// sends the points' coordinates to Google, as the location's map does. A cluster zooms in when chosen; a record, or
+// a keyboard or screen reader reads them; the map adds where. It loads only when opened ("Show map", or "Show on the
+// street map" where the page draws the agency's own boundaries first), since every load sends the points' coordinates
+// to Google, as the location's map does. A cluster zooms in when chosen; a record, or
 // several at one place, is handed to the page, which lists them with their links beside the map.
 import { useEffect, useRef, useState } from 'react';
 import { MapPin } from 'lucide-react';
@@ -29,10 +30,16 @@ export interface ActivityMapProps {
    * points. The page lists the same squares with their counts, so the shading is never the only way to read one.
    */
   heat?: HotSpotCell[];
+  /**
+   * Where the page has shown its own drawing first and the user has asked for the street map: the map loads at once,
+   * and closing it goes back to the drawing (`onClosed`) rather than to "Show map".
+   */
+  opened?: { onClosed: () => void; closeLabel: string };
 }
 
 export function ActivityMap(props: ActivityMapProps) {
-  const [open, setOpen] = useState(false);
+  const { opened } = props;
+  const [open, setOpen] = useState(opened !== undefined);
   if (!open)
     return (
       <Button onPress={() => setOpen(true)}>
@@ -40,7 +47,13 @@ export function ActivityMap(props: ActivityMapProps) {
         Show map
       </Button>
     );
-  return <LoadedMap {...props} onClose={() => setOpen(false)} />;
+  return (
+    <LoadedMap
+      {...props}
+      closeLabel={opened?.closeLabel ?? 'Hide map'}
+      onClose={() => (opened ? opened.onClosed() : setOpen(false))}
+    />
+  );
 }
 
 function LoadedMap({
@@ -51,8 +64,9 @@ function LoadedMap({
   fitKey,
   onSelect,
   onClose,
+  closeLabel,
   heat,
-}: ActivityMapProps & { onClose: () => void }) {
+}: ActivityMapProps & { onClose: () => void; closeLabel: string }) {
   const canvas = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | undefined>(undefined);
   const maps = useRef<typeof google.maps | undefined>(undefined);
@@ -180,7 +194,7 @@ function LoadedMap({
         <div ref={canvas} className={styles.mapCanvas} role="region" aria-label={label} />
       )}
       <Button variant="quiet" onPress={onClose}>
-        Hide map
+        {closeLabel}
       </Button>
     </div>
   );
