@@ -11,6 +11,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
     /// carried this one.
     ///
     /// The lines go now: what people typed for themselves alone is not left where no screen, no daily pass and no court order reaches it.
+    /// Only the previous image, put back on this database, can add one after that, and it goes with the table.
     /// </summary>
     public partial class StopUsingOwnToDos : Migration
     {

@@ -85,10 +85,13 @@ test('a notification leads to its record and is then gone', async ({ page }) => 
   await expect(notices.getByRole('listitem')).toHaveCount(1);
   await expect(back).toHaveCount(0);
 
+  // The line goes before the server has answered, and a reload would cut the request off.
+  const cleared = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/me/notices/'));
   await notices.getByRole('button', { name: /^Clear: The task you gave on case/ }).click();
   await expect(notices.getByText('Nothing new.')).toBeVisible();
   await expect(notices.getByRole('heading', { name: 'Notifications' })).toBeFocused();
 
+  expect((await cleared).ok()).toBe(true);
   await page.reload();
   await expect(notices.getByText('Nothing new.')).toBeVisible();
   noErrors();
