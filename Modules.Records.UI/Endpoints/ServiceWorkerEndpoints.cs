@@ -30,8 +30,13 @@ public static class ServiceWorkerEndpoints
     public const string FilesPath = WebAppEndpoints.BasePath + "/offline";
     public const string TrialPath = FilesPath + "/trial.json";
 
-    /// <summary>The worker as the front end's build wrote it. Only ever served as <see cref="WorkerPath"/>.</summary>
-    internal const string BuiltWorkerPath = FilesPath + "/worker.js";
+    /// <summary>
+    /// The worker as the front end's build wrote it, served only as <see cref="WorkerPath"/>. The static files know it by more names
+    /// (compressed, and with a fingerprint, cached for a year), so everything that begins with <see cref="WorkerFiles"/> is refused.
+    /// </summary>
+    internal const string BuiltWorkerPath = WorkerFiles + "js";
+
+    private const string WorkerFiles = FilesPath + "/worker.";
 
     /// <summary>The worker that removes itself, held in the assembly: it must be there even where the front end's build is not.</summary>
     internal static string RemovingWorker { get; } = ReadRemovingWorker();
@@ -48,7 +53,7 @@ public static class ServiceWorkerEndpoints
 
         return app.Use(async (context, next) =>
         {
-            var path = context.Request.Path;
+            var path = SingleSlashes(context.Request.Path);
             if (path.Equals(WorkerPath, StringComparison.OrdinalIgnoreCase))
             {
                 if (ReadsOnly(context))
@@ -58,7 +63,7 @@ public static class ServiceWorkerEndpoints
             {
                 await next(context);
             }
-            else if (!trial || path.Equals(BuiltWorkerPath, StringComparison.OrdinalIgnoreCase))
+            else if (!trial || path.Value!.StartsWith(WorkerFiles, StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
             }
@@ -75,6 +80,17 @@ public static class ServiceWorkerEndpoints
                 await next(context);
             }
         });
+    }
+
+    /// <summary>The path as the static files behind this read it: to them <c>/app//offline</c> is the same folder.</summary>
+    private static PathString SingleSlashes(PathString path)
+    {
+        var value = path.Value;
+        if (value is null || !value.Contains("//", StringComparison.Ordinal))
+            return path;
+        while (value.Contains("//", StringComparison.Ordinal))
+            value = value.Replace("//", "/", StringComparison.Ordinal);
+        return new PathString(value);
     }
 
     private static bool ReadsOnly(HttpContext context)

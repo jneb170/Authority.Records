@@ -123,6 +123,8 @@ const DEFAULT_PAGES = [
     { route: '/app/about', who: 'anon' },
     { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
+    // The offline unlock trial (roadmap 3.10, PR 4), before its set-up; "not found" on a host that has it switched off, as a local one has.
+    { route: '/app/offline-trial', admin: true, waitFor: 'h1' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.

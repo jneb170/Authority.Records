@@ -57,6 +57,8 @@ public sealed class ServiceWorkerSwitchedOffTests(ServiceWorkerSwitchedOffTests.
     [InlineData("/app/offline/manifest.webmanifest")]
     [InlineData("/app/offline/worker.js")]
     [InlineData("/APP/Offline/Manifest.webmanifest")]
+    [InlineData("/app//offline/manifest.webmanifest")]
+    [InlineData("/app///offline//worker.js")]
     public async Task NothingElseOfTheTrial_IsThere(string path)
     {
         using var client = host.NewClient();
@@ -123,8 +125,26 @@ public sealed class ServiceWorkerSwitchedOnTests(ServiceWorkerSwitchedOnTests.Ho
         Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("no-cache", response.Headers.CacheControl?.ToString());
         Assert.Equal(ServiceWorkerHost.BuiltWorker, await response.Content.ReadAsStringAsync());
-        // Under its other name it would have another scope and an ordinary file's caching.
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/app/offline/worker.js")).StatusCode);
+    }
+
+    /// <summary>
+    /// Under another name it would have an ordinary file's caching, up to a year. The compressed and the fingerprinted ones are the
+    /// published app's (<c>MapStaticAssets</c>), which this host has none of: here only that they are refused before it.
+    /// </summary>
+    [Theory]
+    [InlineData("/app/offline/worker.js")]
+    [InlineData("/app/offline/worker.js/")]
+    [InlineData("/app//offline/worker.js")]
+    [InlineData("/app/offline/worker.js.gz")]
+    [InlineData("/app/offline/worker.fh2nrk5hf5.js")]
+    public async Task TheWorker_HasNoOtherName(string path)
+    {
+        using var client = host.NewClient();
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.DoesNotContain(ServiceWorkerHost.BuiltWorker, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>Asked by anybody, signed in or not, so it says which build runs, as <c>/health</c> does, and nothing else.</summary>
