@@ -15,7 +15,7 @@ using Modules.Records.Application.RecentRecords;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
-using Shared.Infrastructure.RecentRecords;
+using Shared.Infrastructure.OwnLists;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -370,8 +370,8 @@ public sealed class RecentRecordsTests : MasterIndexHarness
         ActAs(Guid.Empty, Guid.Empty);
         try
         {
-            using var cleaner = new RecentRecordCleaner(
-                Provider, Options.Create(new RecentRecordCleanerOptions()), _clock, NullLogger<RecentRecordCleaner>.Instance);
+            using var cleaner = new OwnListCleaner(
+                Provider, Options.Create(new OwnListCleanerOptions()), _clock, NullLogger<OwnListCleaner>.Instance);
             return await cleaner.RunOnceAsync(CancellationToken.None);
         }
         finally

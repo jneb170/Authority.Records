@@ -12,7 +12,9 @@ using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.WorkNotices;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -210,6 +212,28 @@ public sealed class AgencyModulesTests : IDisposable
         var off = await SearchAsOfficerAsync();
         Assert.DoesNotContain(SearchKinds.FieldContact, off.Groups.Select(g => g.Kind));
         Assert.DoesNotContain(SearchKinds.FieldContact, off.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Homes_notification_about_a_field_contact_goes_with_its_module()
+    {
+        ActAs(RoleNames.Officer, AgencyA);
+        await using (var db = CreateDb())
+        {
+            var location = new LocationFactory().Create(JurisdictionId, "Module St", "Plano", streetNumber: "5");
+            db.Locations.Add(location);
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyA, location.Id, Guid.NewGuid(), TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.Add(contact);
+            db.WorkNotices.Add(new WorkNotice(JurisdictionId, AgencyA, _actor.UserId, WorkNoticeKinds.Returned, RestrictableRecordTypes.FieldContact,
+                contact.Id, contact.Id, Guid.NewGuid(), DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(1, (await Send(new GetMyNoticesQuery())).TotalCount);
+
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, Enabled: false, ExpectedVersion: 0));
+        ActAs(RoleNames.Officer, AgencyA);
+        Assert.Equal(0, (await Send(new GetMyNoticesQuery())).TotalCount);
     }
 
     [Fact]

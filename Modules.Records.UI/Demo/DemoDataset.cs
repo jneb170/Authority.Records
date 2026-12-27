@@ -409,6 +409,11 @@ internal static partial class DemoDataset
         (ConfigurationKeys.CitationComplaintPhone, "972-555-0100"),
         (ConfigurationKeys.CitationComplaintMailingAddress, "Office of Professional Standards, 100 Example Street, Demo City, TX 00000"),
         (ConfigurationKeys.CitationComplaintEmail, "compliments.complaints@police.example"),
+        // Hot spots (roadmap 2.8): the demo writes about ten reports a month, so at the recommended 250 m, 28 days and 5
+        // records no square ever showed. A real agency's month fills them.
+        (ConfigurationKeys.HotSpotCellMeters, "400"),
+        (ConfigurationKeys.HotSpotWindowDays, "90"),
+        (ConfigurationKeys.HotSpotMinimumCount, "3"),
     ];
 
     /// <summary>
@@ -949,6 +954,9 @@ internal static partial class DemoDataset
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.FirstOpenedAtUtc, approved));
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId && i.ApprovedAtUtc != null)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.ApprovedAtUtc, approved));
+        // What its writer was told of it (roadmap 4.4), so an officer's home page is not full of approvals from months ago.
+        await db.WorkNotices.IgnoreQueryFilters().Where(n => n.RecordId == incidentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.HappenedAtUtc, approved));
     }
 
     // ------------------------------------------------------------------

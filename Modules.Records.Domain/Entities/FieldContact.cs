@@ -410,13 +410,14 @@ public sealed partial class FieldContact : LockableAggregateRoot<FieldContact>, 
         if (ContactStatus != FieldContactStatus.Submitted)
             throw new DomainException(StatusCode, "Only a submitted contact is returned.");
 
+        var submittedBy = SubmittedByUserId;
         ContactStatus = FieldContactStatus.Draft;
         SubmittedAtUtc = null;
         SubmittedByUserId = null;
         ReviewedAtUtc = null;
         ReviewedByUserId = null;
         ReturnReason = text;
-        AddDomainEvent(new FieldContactReturnedDomainEvent(Id, text, context.UserId));
+        AddDomainEvent(new FieldContactReturnedDomainEvent(Id, text, context.UserId, submittedBy));
     }
 
     /// <summary>

@@ -71,6 +71,37 @@ async function reactProblem(page) {
   return h1 ? `: the page shows "${h1}"` : ' (no heading: is the front end built?)';
 }
 
+/**
+ * Prints what the demo holds as a visitor sees it, for whoever reads the log: after a reset with the year of history on, whether
+ * it is written yet (runbook, "Reset the demo data"), and whether the optional host settings a visitor can notice are set. Yes or
+ * no only for those, never a value: others may read the log, and one is a key. Fails nothing.
+ */
+async function printContents(t) {
+  const read = async (path) => {
+    const res = await t.page.request.get(`${BASE}/api/v1/${path}`);
+    if (!res.ok()) throw new Error(`HTTP ${res.status()} for ${path.split('?')[0]}`);
+    return res.json();
+  };
+  const part = async (name, value) => {
+    try {
+      return `${name} ${await value()}`;
+    } catch (e) {
+      return `${name} not read (${e.message.split('\n')[0]})`;
+    }
+  };
+  const yes = (value) => (value ? 'yes' : 'no');
+  const old = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+  const parts = await Promise.all([
+    part('incidents', async () => (await read('incidents?Page=1&PageSize=1')).page.totalCount),
+    part('of them over 90 days old', async () => (await read(`incidents?Page=1&PageSize=1&CreatedTo=${old}`)).page.totalCount),
+    part('arrests', async () => (await read('arrests?Page=1&PageSize=1')).totalCount),
+    part('closed cases', async () => (await read('cases/counts')).closed),
+    part('maps key set:', async () => yes((await read('locations/map-settings')).mapsApiKey)),
+    part('author named:', async () => yes((await read('auth/options')).builtBy?.authorName)),
+  ]);
+  console.log(`note: the demo holds ${parts.join(', ')}`);
+}
+
 async function checkVisitorFlow() {
   const t = await start();
   // The home page's two number reads answer 503 report-facts-building until the agency's report figures are first built,
@@ -283,6 +314,7 @@ async function checkVisitorFlow() {
     const failures = await fatal();
     const other = t.events.filter((e) => !failures.includes(e));
     if (other.length) console.log(`note: ${other.length} console message(s) or 4xx response(s):\n  ${other.join('\n  ')}`);
+    await printContents(t);
   } finally {
     await t.browser.close();
   }

@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { AreaLayer } from '../../api/areaLayers';
+import { ApiProblem } from '../../api/problems';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import type { Area } from '../geofile/api';
 import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
@@ -53,9 +54,22 @@ vi.mock('../../maps/mapSettings', () => ({
 }));
 // Google's map is not loaded in a test: what matters here is when the page asks for it.
 vi.mock('./ActivityMap', () => ({
-  ActivityMap: ({ label, opened }: { label: string; opened?: { onClosed: () => void; closeLabel: string } }) => (
+  ActivityMap: ({
+    label,
+    instead,
+  }: {
+    label: string;
+    instead?: { onClosed: () => void; onFailed: (reason: string) => void; closeLabel: string };
+  }) => (
     <div role="region" aria-label={label}>
-      {opened ? <button onClick={opened.onClosed}>{opened.closeLabel}</button> : 'Show map'}
+      {instead ? (
+        <>
+          <button onClick={instead.onClosed}>{instead.closeLabel}</button>
+          <button onClick={() => instead.onFailed('Google refused the key.')}>Fail the map</button>
+        </>
+      ) : (
+        'Hide map'
+      )}
     </div>
   ),
 }));
@@ -199,7 +213,7 @@ const map: AnalyticsMap = {
   ],
 };
 
-const hotSpots: AnalyticsHotSpots = {
+const usualHotSpots: AnalyticsHotSpots = {
   cellMeters: 250,
   windowDays: 28,
   from: '2026-11-04',
@@ -222,10 +236,11 @@ const hotSpots: AnalyticsHotSpots = {
   ],
 };
 
+let hotSpots = usualHotSpots;
 const mapsAsked: string[] = [];
 let hotAsked = 0;
 const hotFlags: boolean[][] = [];
-let mapFails = false;
+let mapFails: boolean | Error = false;
 let hotHold = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -246,7 +261,9 @@ vi.mock('./api', async (original) => ({
     queryKey: ['analytics', 'map', window],
     queryFn: () => {
       mapsAsked.push(window);
-      return mapFails ? Promise.reject(new Error('too large')) : Promise.resolve(map);
+      return mapFails
+        ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
+        : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
     },
   }),
 }));
@@ -272,6 +289,7 @@ beforeEach(() => {
   answers = {};
   runs.length = 0;
   mapsAsked.length = 0;
+  hotSpots = usualHotSpots;
   hotAsked = 0;
   hotFlags.length = 0;
   mapFails = false;
@@ -793,24 +811,133 @@ it('draws no squares over the beats until they are read, and leaves the records 
   expect(screen.queryByRole('img', { name: /^Drawing of/ })).toBeNull();
 });
 
-it('with a map key, draws the beats first and opens the street map only from its button', async () => {
+it('with a map key, opens the street map by itself, and the drawing from its button', async () => {
   const user = userEvent.setup();
   mapsApiKey = 'a-key';
   layers = [beatLayer];
   areas = twoBeats;
   mount();
-  expect(await screen.findByRole('img', { name: /^Drawing of 3 records/ })).toBeInTheDocument();
-  expect(screen.queryByRole('region', { name: /^Map of 3 records/ })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Show on the street map' }));
-  expect(screen.getByRole('region', { name: 'Map of 3 records, last 7 days' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Map of 3 records, last 7 days' })).toBeInTheDocument();
   expect(screen.queryByRole('img', { name: /^Drawing of 3 records/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Show the drawing' }));
   expect(screen.getByRole('img', { name: /^Drawing of 3 records/ })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Show on the street map' }));
+  expect(screen.getByRole('region', { name: 'Map of 3 records, last 7 days' })).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /^Drawing of 3 records/ })).toBeNull();
 });
 
-it('with a map key and no boundaries, offers the street map as before', async () => {
+it('goes to the drawing, and says why, when the street map cannot load', async () => {
+  const user = userEvent.setup();
+  mapsApiKey = 'a-key';
+  layers = [beatLayer];
+  areas = twoBeats;
+  mount();
+  await screen.findByRole('region', { name: /^Map of 3 records/ });
+  await user.click(screen.getByRole('button', { name: 'Fail the map' }));
+  expect(screen.getByRole('img', { name: /^Drawing of 3 records/ })).toBeInTheDocument();
+  expect(screen.getByText(/Google refused the key\. The drawing below shows the same records/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Show on the street map' }));
+  expect(screen.queryByText(/Google refused the key/)).toBeNull();
+});
+
+it("lists a square's own records when it is chosen, from the window that holds its days", async () => {
+  const user = userEvent.setup();
+  layers = [beatLayer];
+  areas = twoBeats;
+  // Of the points map's records, this square holds the first incident and the arrest.
+  hotSpots = {
+    ...hotSpots,
+    cells: [{ south: 33.019, west: -96.711, north: 33.031, east: -96.699, count: 1 }],
+    minimumCount: 1,
+  };
+  mount();
+  await screen.findByRole('img', { name: /^Drawing of 3 records/ });
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await user.click(await screen.findByRole('button', { name: '1 record in this square: press to list them' }));
+  const chosen = await screen.findByRole('region', {
+    name: '1 incident in the square chosen, Nov 4, 2026 to Dec 1, 2026',
+  });
+  // The arrest inside the square is not listed: arrests are not counted.
+  expect(await within(chosen).findAllByRole('link')).toHaveLength(1);
+  expect(within(chosen).getByRole('link', { name: 'Incident 26-000001' })).toBeInTheDocument();
+  expect(within(chosen).getByRole('heading')).toHaveFocus();
+  expect(mapsAsked).toEqual(['Last7Days', 'Last28Days']);
+  // Refresh counts the squares again and reads the chosen one's records with them.
+  await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
+  await vi.waitFor(() => expect(mapsAsked).toEqual(['Last7Days', 'Last28Days', 'Last28Days']));
+  expect(hotAsked).toBe(2);
+  // The list's own button chooses a square too, for whoever cannot press it on the map, and brings the records back.
+  const list = await screen.findByRole('button', { name: 'List the 1 incident' });
+  await user.click(list);
+  expect(screen.getByRole('heading', { name: /^1 incident in the square chosen/ })).toHaveFocus();
+});
+
+// A square holding the points map's first incident, shown where one record is enough.
+const oneSquare: AnalyticsHotSpots = {
+  ...usualHotSpots,
+  cells: [{ south: 33.019, west: -96.711, north: 33.031, east: -96.699, count: 1 }],
+  minimumCount: 1,
+};
+
+it('takes the focus to a list only when a choice makes it, not when the list comes back', async () => {
+  const user = userEvent.setup();
+  layers = [beatLayer];
+  areas = twoBeats;
+  hotSpots = oneSquare;
+  mount();
+  await user.click(await screen.findByRole('button', { name: 'Arrest AR-2026-000002' }));
+  const heat = screen.getByRole('checkbox', { name: 'Heat map (hot spots)' });
+  await user.click(heat);
+  await user.click(heat);
+  expect(await screen.findByRole('region', { name: 'The record chosen on the map' })).toBeInTheDocument();
+  expect(heat).toHaveFocus();
+  await user.click(heat);
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  const arrests = screen.getByRole('checkbox', { name: 'Arrests' });
+  await user.click(arrests);
+  await user.click(arrests);
+  expect(await screen.findByRole('region', { name: /^1 incident in the square chosen/ })).toBeInTheDocument();
+  expect(arrests).toHaveFocus();
+});
+
+it("reads a square's records again where they were read before the squares were counted", async () => {
+  const user = userEvent.setup();
+  hotSpots = oneSquare;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['analytics', 'map', 'Last28Days'], { ...map, window: 'Last28Days' }, { updatedAt: 1 });
+  mount({}, client);
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  await vi.waitFor(() => expect(mapsAsked).toContain('Last28Days'));
+});
+
+it("says a square's records cannot be listed where the days hold more than the map lists", async () => {
+  const user = userEvent.setup();
+  hotSpots = oneSquare;
+  mapFails = new ApiProblem(422, { code: 'report-too-large', detail: 'Choose a shorter window.' });
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  expect(await screen.findByText(/The square's records cannot be listed: the last 28 days/)).toBeInTheDocument();
+  expect(screen.queryByText(/Choose a shorter window/)).toBeNull();
+});
+
+it('says why no square shows, how many were left out and what changes it', async () => {
+  const user = userEvent.setup();
+  hotSpots = { ...hotSpots, cells: [], recordsInCells: 0, cellsSuppressed: 9 };
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  expect(await screen.findByText('No hot spots to show')).toBeInTheDocument();
+  expect(screen.getByText(/No square of about 250 m held 5 or more incidents/)).toHaveTextContent(
+    /9 squares held fewer and are left out.*An administrator can choose larger squares/,
+  );
+  expect(screen.queryByRole('grid', { name: /Hot-spot squares/ })).toBeNull();
+  expect(screen.queryByText(/Press a square/)).toBeNull();
+});
+
+it('with a map key and no boundaries, opens the street map with no drawing to go to', async () => {
   mapsApiKey = 'a-key';
   mount();
-  expect(await screen.findByRole('region', { name: 'Map of 3 records, last 7 days' })).toHaveTextContent('Show map');
+  expect(await screen.findByRole('region', { name: 'Map of 3 records, last 7 days' })).toHaveTextContent('Hide map');
   expect(screen.queryByText(/listed without a map/)).toBeNull();
 });

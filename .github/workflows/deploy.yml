@@ -476,7 +476,7 @@ jobs:
           test -n "$AUTHORITY_TEST_POSTGRES"
           python3 scripts/ci/run-test-shard.py \
             Modules.Records.UI.Tests/bin/Release/net10.0/Modules.Records.UI.Tests.dll \
-            ${{ matrix.shard }} 3 --strategy=round-robin
+            ${{ matrix.shard }} 3 --strategy=balanced
 
   # ─────────────────────────────────────────────
   # Job 1 – Build & Test gate (required status check on master and gate for Publish Image)
