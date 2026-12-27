@@ -10,7 +10,7 @@ type Match = readonly [sent: string, value: string, how: string, lands: string, 
 const report: readonly Match[] = [
   ['EventNumber', 'N104404', 'Copied as it is', 'CFS number', 'N104404'],
   ['CallReceived', 'The time of the call', 'Read as a date and time', 'Reported on', 'The time of the call'],
-  ['Address', '930 E Marlow St', 'A person picks the place', 'Location', 'One of the agency’s places'],
+  ['Address', '930 E Marlow St', 'A person can pick the place', 'Location', 'One of the agency’s places'],
 ];
 
 const call: readonly Match[] = [

@@ -124,8 +124,8 @@ export function FeaturesScreen() {
               ],
               [
                 'On a report',
-                'Change their own reports, and take an item into evidence',
-                'Change other people’s reports, correct the report number, and write a supplement',
+                'Change their own reports, write a supplement, and take an item into evidence',
+                'All of that on other people’s reports too, and correct the report number',
               ],
             ]}
           />
@@ -270,7 +270,7 @@ export function FeaturesScreen() {
               ],
               [
                 'On a protection order.',
-                'The order still names the person it protects, because officers have to enforce it. That person’s addresses, phones, workplaces and schools are kept apart, for the roles allowed to open them, and each view is logged. If a report hides their name from someone, the order doesn’t show that person its link to the report.',
+                'The order still names the person it protects, because officers have to enforce it. The addresses, phones, workplaces and schools the order records for that person are kept apart, for the roles allowed to open them, and each view is logged. If a report hides their name from someone, the order doesn’t show that person its link to the report.',
               ],
             ]}
           />
@@ -338,7 +338,7 @@ export function FeaturesScreen() {
                   A call arrives from the simulated dispatch system. Open <Link to="/incoming">Incoming review</Link>.
                 </>,
                 'Accept it, and a draft report starts with the call’s details.',
-                'The officer adds people, property and the narrative, then submits it.',
+                'Its reporting officer adds people, property and the narrative, then submits it.',
                 <>
                   The supervisor sees what is missing or doubtful, then approves it or returns it. Try 26-004590 on{' '}
                   <Link to="/">Home</Link>.
