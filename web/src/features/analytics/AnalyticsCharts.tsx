@@ -116,7 +116,7 @@ export function AreaCountsChart({
     ...reportRunQuery(reports.offenses, parameters ?? areaParameters(period, '')),
     enabled: allowed && parameters !== undefined,
   });
-  const { list, shapes } = useAreaShapes(layer, allowed);
+  const { list, shapes, state } = useAreaShapes(layer, allowed);
 
   if (allowed && layers.error && !layers.data)
     return <ProblemMessage error={layers.error} action="Could not read the agency's areas" />;
@@ -143,7 +143,10 @@ export function AreaCountsChart({
         : [[a.code, { text: figure(value), share: counts.most > 0 ? value / counts.most : 0 }] as const];
     }),
   );
-  const written = (shapes?.length ?? 0) <= mostFigures ? 'a drawing with the count written in each area' : 'a drawing';
+  const written =
+    figures.size > 0 && figures.size === shapes?.length && figures.size <= mostFigures
+      ? 'a drawing with the count written in each area'
+      : 'a drawing of the areas';
   const meta = run.data.metadata;
   const title = `Offenses by area: ${layer.name}`;
   const span = `${periodLabels[period]}, ${formatDay(meta.from)} to ${formatDay(meta.to)}`;
@@ -187,8 +190,12 @@ export function AreaCountsChart({
         />
       </div>
       <p className={styles.chartNotes}>
-        {counts.unplaced && (
-          <span>Some offenses are not placed in an area yet, so an area with no figure here may still have some.</span>
+        {counts.unplaced && <span>Some offenses are not placed in an area yet, so any area's count may be low.</span>}
+        {state === 'failed' && (
+          <span>
+            The agency&rsquo;s areas could not be read, so there is no drawing and an area with no offenses may be
+            missing.
+          </span>
         )}
         <span>{asOfText(meta.asOfUtc, settings)}</span>
         {ownCaptions(run.data).map((caption) => (
@@ -232,6 +239,7 @@ export function YearCharts({ can, settings }: { can: Can; settings: AgencySettin
     enabled: known && readsCases,
   });
   const runs = [offenses, clearance, arrests, cases];
+  const asked = incidents || (known && (can(Permissions.arrestRead) || readsCases));
   const failures = [
     { what: 'offenses', error: offenses.error },
     { what: 'offenses cleared', error: clearance.error },
@@ -325,7 +333,7 @@ export function YearCharts({ can, settings }: { can: Can; settings: AgencySettin
           Counting…
         </p>
       )}
-      {!loading && !drawn && failures.length === 0 && !building && known && withheld.length < 3 && (
+      {!loading && !drawn && failures.length === 0 && !building && asked && (
         <p className={styles.note}>Nothing was counted in the last 12 months.</p>
       )}
       {drawn && metas.some((m) => m.refreshing) && (

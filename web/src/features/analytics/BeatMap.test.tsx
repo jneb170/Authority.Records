@@ -73,7 +73,11 @@ it('keeps the beats in view when a record lies far away, and counts it under the
   const label = 'Drawing of 2 records over Patrol beats';
   const near = marker('Incident', 1, 33.05, -96.75);
   const width = () => {
-    const path = screen.getByRole('img', { name: label }).querySelector('path')?.getAttribute('d') ?? '';
+    const path =
+      screen
+        .getByRole('img', { name: new RegExp(`^${label}`) })
+        .querySelector('path')
+        ?.getAttribute('d') ?? '';
     const xs = [...path.matchAll(/[ML]([\d.]+) /g)].map((m) => Number(m[1]));
     return Math.max(...xs) - Math.min(...xs);
   };
@@ -84,6 +88,7 @@ it('keeps the beats in view when a record lies far away, and counts it under the
     <BeatMap areas={areas} markers={[near, marker('Arrest', 2, 29.76, -95.37)]} label={label} onSelect={() => {}} />,
   );
   expect(width()).toBe(alone);
+  expect(screen.getByRole('img', { name: `${label}, 1 of them too far away to draw` })).toBeInTheDocument();
   expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(
     screen.getByText('1 record lies too far from the boundaries to draw; the list below has it.'),

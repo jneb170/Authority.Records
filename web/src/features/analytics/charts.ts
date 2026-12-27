@@ -5,6 +5,7 @@
 // request of its own: what is here picks the parameters and shapes the answers. The offenses of the year, by month and
 // by offense, are the run the home page makes (features/home/numbers.ts), shaped by its functions, so the two pages
 // show the same line and the same bars and read them once between them.
+import { mostLabels } from '../geofile/BoundaryDrawing';
 import type { BarItem } from '../reports/BarChart';
 import type { components } from '../../api/schema.gen';
 import type { AnalyticsPeriod } from './api';
@@ -121,6 +122,8 @@ export interface AreaCounts {
   elsewhere: AreaCount[];
   /** Some records are not placed in an area yet, so an area the report left out cannot be said to have none. */
   unplaced: boolean;
+  /** The same of last year's days, whose figures by area may then be low and are not written. */
+  unplacedEarlier: boolean;
   total: number | null;
   /** The largest figure of an area, for the shade and the bars. */
   most: number;
@@ -142,6 +145,7 @@ export function areaCountsOf(result: ReportResult, listed: readonly { code: stri
   const inReport = new Set(rows.map((r) => r.key));
   const waiting = rows.find((r) => r.key === notPlacedRow);
   const unplaced = waiting !== undefined && cellOf(waiting.cells)?.value !== 0;
+  const unplacedEarlier = (cellOf(waiting?.cells)?.samePeriodLastYear?.value ?? 0) > 0;
   const areas = [
     ...counted.filter((r) => !rowsOfNoArea.has(r.code)),
     ...(unplaced ? [] : listed)
@@ -150,15 +154,23 @@ export function areaCountsOf(result: ReportResult, listed: readonly { code: stri
   ];
   return {
     areas,
-    elsewhere: counted.filter((r) => rowsOfNoArea.has(r.code) && r.value > 0),
+    elsewhere: counted.filter((r) => rowsOfNoArea.has(r.code)),
     unplaced,
+    unplacedEarlier,
     total: cellOf(result.total?.cells)?.value ?? null,
     most: Math.max(0, ...areas.map((a) => a.value)),
   };
 }
 
-/** Whether any area's comparison holds a figure: without one (an agency's first year) last year's is not written. */
-export const hasEarlierAreas = (counts: AreaCounts) => counts.areas.some((a) => (a.earlier ?? 0) > 0);
+/**
+ * Whether last year's figures are written: some area has one (an agency's first year has none), and every record of last
+ * year's days is placed.
+ */
+export const hasEarlierAreas = (counts: AreaCounts) =>
+  !counts.unplacedEarlier && counts.areas.some((a) => (a.earlier ?? 0) > 0);
+
+/** With more areas than are ever drawn (census tracts), this many have a bar and the rest are one. */
+const mostBars = 24;
 
 /** The areas as bars, the most first, then the records in no area, by why, so the bars add up to the total. */
 export function areaBars(counts: AreaCounts): BarItem[] {
@@ -166,7 +178,16 @@ export function areaBars(counts: AreaCounts): BarItem[] {
   const mostFirst = [...counts.areas].sort(
     (a, b) => b.value - a.value || a.label.localeCompare(b.label, undefined, { numeric: true }),
   );
-  return [...mostFirst, ...counts.elsewhere].map((a) => ({
+  const shown = mostFirst.length > mostLabels ? mostBars : mostFirst.length;
+  const rest = mostFirst.slice(shown);
+  const others = {
+    code: 'other-areas',
+    label: `All other areas (${count(rest.length)})`,
+    value: rest.reduce((sum, a) => sum + a.value, 0),
+    earlier: rest.reduce((sum, a) => sum + (a.earlier ?? 0), 0),
+  };
+  const elsewhere = counts.elsewhere.filter((a) => a.value > 0 || (compared && (a.earlier ?? 0) > 0));
+  return [...mostFirst.slice(0, shown), ...(rest.length > 0 ? [others] : []), ...elsewhere].map((a) => ({
     key: a.code,
     label: a.label,
     value: a.value,

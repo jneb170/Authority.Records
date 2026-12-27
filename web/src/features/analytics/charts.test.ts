@@ -134,6 +134,36 @@ describe('the counts by area', () => {
     expect(waiting(0).areas).toHaveLength(3);
   });
 
+  it('writes no last year while records of last year wait to be placed', () => {
+    const run = (placed: boolean) =>
+      areaCountsOf(
+        result([
+          { key: '12', label: '12', cells: [cell('offenses', 2, null, 7)] },
+          { key: placed ? 'outside' : 'not-placed', label: 'Not in one', cells: [cell('offenses', 0, null, 3)] },
+        ]),
+        listed,
+      );
+    expect(areaBars(run(false)).map((b) => [b.text, b.note])).toEqual([
+      ['2', undefined],
+      ['0', undefined],
+      ['0', undefined],
+    ]);
+    // Placed, but outside every area: last year's keeps its row though this year has none.
+    expect(areaBars(run(true)).at(-1)).toMatchObject({ label: 'Not in one', text: '0', note: '3 last year' });
+  });
+
+  it('gives a layer of more areas than are drawn its first bars, and the rest one', () => {
+    const tracts = (n: number) => Array.from({ length: n }, (_, i) => ({ code: `T${i}`, name: `T${i}` }));
+    const counted = result(
+      tracts(30).map((t) => ({ key: t.code, label: t.name, cells: [cell('offenses', 2)] })),
+      [cell('offenses', 60)],
+    );
+    const bars = areaBars(areaCountsOf(counted, tracts(300)));
+    expect(bars).toHaveLength(25);
+    expect(bars.at(-1)).toMatchObject({ label: 'All other areas (276)', text: '12' });
+    expect(areaBars(areaCountsOf(counted, tracts(60)))).toHaveLength(60);
+  });
+
   it('matches an area by its code in capitals, as the reports key it', () => {
     const counts = areaCountsOf(result([{ key: 'N1', label: 'n1 (North)', cells: [cell('offenses', 5)] }]), [
       { code: 'n1', name: 'North' },

@@ -160,14 +160,14 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
     [nearHeat, near],
   );
   const perPx = sheet.width / width;
-  const most = Math.max(1, ...(heat ?? []).map((c) => c.count));
+  const most = Math.max(1, ...(nearHeat ?? []).map((c) => c.count));
 
   return (
     <div ref={frame} className={styles.beatMap}>
       <BoundaryDrawing
         areas={areas}
         chosen={undefined}
-        label={label}
+        label={farOff > 0 ? `${label}, ${farOff.toLocaleString()} of them too far away to draw` : label}
         also={also}
         overlay={(project) =>
           nearHeat

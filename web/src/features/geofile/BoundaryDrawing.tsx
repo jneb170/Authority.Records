@@ -24,7 +24,7 @@ const shadeTo = 0.75;
 /** With more areas than this, a code is written on the one chosen only: they would cover each other. */
 export const mostLabels = 60;
 
-/** The same where each area has a figure under its code, which takes twice the room on a smaller sheet. */
+/** With more areas than this, only the codes are written, not each area's figure under it: the two take twice the room. */
 export const mostFigures = 24;
 
 export function BoundaryDrawing({
@@ -65,9 +65,8 @@ export function BoundaryDrawing({
   }, [areas, before, also]);
   if (!drawn) return null;
   const labelled =
-    drawn.shapes.length <= (figures ? mostFigures : mostLabels)
-      ? drawn.shapes
-      : drawn.shapes.filter((s) => s.area.code === chosen);
+    drawn.shapes.length <= mostLabels ? drawn.shapes : drawn.shapes.filter((s) => s.area.code === chosen);
+  const writesFigures = figures !== undefined && drawn.shapes.length <= mostFigures;
   // The one chosen last, so that its line is over its neighbors'.
   const inOrder = [...drawn.shapes].sort((a, b) => Number(a.area.code === chosen) - Number(b.area.code === chosen));
   return (
@@ -104,7 +103,9 @@ export function BoundaryDrawing({
             style={{ left, top }}
           >
             {area.code}
-            {figures?.get(area.code) && <span className={styles.codeFigure}>{figures.get(area.code)?.text}</span>}
+            {writesFigures && figures.get(area.code) && (
+              <span className={styles.codeFigure}>{figures.get(area.code)?.text}</span>
+            )}
           </span>
         ))}
         {overlay?.(drawn.project)}

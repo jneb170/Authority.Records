@@ -587,7 +587,7 @@ it('writes no figure on a beat while offenses wait to be placed, and finds a bea
   const drawing = await within(where).findByRole('img', { name: /^Offenses by area: Patrol beats/ });
   expect(within(drawing).getByText('n1 North one: 5')).toBeInTheDocument();
   expect(within(drawing).getByText('n2 North two')).toBeInTheDocument();
-  expect(within(where).getByText(/^Some offenses are not placed in an area yet/)).toBeInTheDocument();
+  expect(within(where).getByText(/any area's count may be low\.$/)).toBeInTheDocument();
   expect(
     within(where)
       .getAllByRole('listitem')
@@ -700,6 +700,14 @@ it('asks for no share cleared without both arrests and citations, nor for cases 
     await screen.findByText(/open cases \(your role cannot read the incidents they belong to\)/),
   ).toBeInTheDocument();
   expect(runs).toEqual([]);
+});
+
+it('says that nothing was counted to a reader of incidents alone', async () => {
+  permissions = ['reports.run', 'incident.read'];
+  answers = { 'offenses of the year': table([], [], months) };
+  mount();
+  expect(await screen.findByText('Nothing was counted in the last 12 months.')).toBeInTheDocument();
+  expect(screen.getByText(/^Not included: arrests .*; clearances .*; open cases /)).toBeInTheDocument();
 });
 
 it('names the chart that could not be counted and still draws the others', async () => {
