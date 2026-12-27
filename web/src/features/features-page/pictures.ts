@@ -38,12 +38,12 @@ export const pictures = {
   homeOfficer: {
     src: homeOfficer,
     ...desk,
-    alt: 'The first screen of a patrol officer: Home, with the menu entries patrol uses.',
+    alt: 'A patrol officer’s Home: buttons for a new incident report, arrest, citation or field contact, then the calls that need a report and the agency’s numbers.',
   },
   homeClerk: {
     src: homeClerk,
     ...desk,
-    alt: 'The first screen of a records clerk, with Incoming review and the records desk’s other queues in the menu.',
+    alt: 'A records clerk’s Home: what waits, from incoming data and crime reports to duplicate names and records requests, then the agency’s numbers.',
   },
   matches: {
     src: matches,

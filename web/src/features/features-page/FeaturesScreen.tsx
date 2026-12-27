@@ -103,14 +103,18 @@ export function FeaturesScreen() {
           lead="Patrol and records do different work, so the system does not hand them the same screens."
         >
           <div className={styles.pair}>
-            <Picture picture={pictures.homeOfficer}>A patrol officer’s first screen</Picture>
-            <Picture picture={pictures.homeClerk}>A records clerk’s first screen</Picture>
+            <Picture picture={pictures.homeOfficer}>A patrol officer’s Home</Picture>
+            <Picture picture={pictures.homeClerk}>A records clerk’s Home</Picture>
           </div>
           <Compare
             caption="What each role gets"
             columns={['Patrol officer', 'Records clerk']}
             rows={[
-              ['Starts on', 'Home', 'Search'],
+              [
+                'Home opens with',
+                'Buttons to start a report, then the calls that need one',
+                'What waits: incoming data, crime reports the state sent back, duplicate names and records requests',
+              ],
               [
                 'Menu',
                 '22 entries, without the records desk’s queues',

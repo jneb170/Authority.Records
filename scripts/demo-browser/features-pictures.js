@@ -5,7 +5,8 @@
 //   Authentication__RequireMfa=false scripts/run-local-demo.sh --fresh
 //   node scripts/demo-browser/features-pictures.js            # or only some: features-pictures.js home-clerk matches
 //
-// The dispatch calls come in some seconds after a fresh start. It makes its two accounts itself, on a local instance only
+// The dispatch calls come in some seconds after a fresh start, and the year of history, which Home counts, in about five
+// minutes: wait for it, since the first sign-in as the administrator, which this does, can stop it. It makes its two accounts itself, on a local instance only
 // (pictures.js).
 const path = require('path');
 const { clerkAndOfficer, loaded, picture } = require('./pictures');
