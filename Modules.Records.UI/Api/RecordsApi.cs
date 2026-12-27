@@ -281,6 +281,7 @@ public static class RecordsApi
         api.MapAttachmentApi();
         api.MapNameIndexApi();
         api.MapLocationApi();
+        api.MapRecordNumberApi();
         api.MapAreaApi();
         api.MapPropertyApi();
         api.MapEvidenceApi();

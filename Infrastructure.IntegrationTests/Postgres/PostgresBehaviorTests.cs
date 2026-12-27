@@ -8,6 +8,7 @@ using Modules.Records.Application.Charges.Commands.CreateCharge;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -131,6 +132,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_LocationInvolvements_OwnerType_OwnerId_LocationId_RoleId"]);
         // Incidents with no number yet are not compared with each other.
         Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
+        // The records whose number another record of their type had first: what the clerk's list looks for (roadmap 3.10).
+        Assert.Equal("(\"Occurrence\" > 1)", predicates["IX_RecordNumbersInUse_Shared"]);
         // At most one victim pseudonym in force per person on a report; withdrawn ones are kept beside it (roadmap 1.19).
         Assert.Equal("(\"WithdrawnAtUtc\" IS NULL)", predicates["IX_VictimPseudonyms_InvolvementId"]);
         // At most one request to reopen a closed report waits at a time; decided ones are kept beside it (roadmap 1.1 PR 8).
@@ -224,6 +227,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
             "(\"CompletedAtUtc\" IS NULL)",
             "(\"ReleasedAtUtc\" IS NULL)",
+            "(\"Occurrence\" > 1)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
@@ -290,8 +294,10 @@ public sealed class PostgresBehaviorTests : IDisposable
         await using var duplicate = Database.CreateAppContext();
         duplicate.Incidents.Add(NewIncident(Database.AgencyId, "26-000001"));
 
-        var error = await Assert.ThrowsAsync<DbUpdateException>(() => duplicate.SaveChangesAsync());
-        Assert.Contains("IX_Incidents_JurisdictionId_AgencyId_IncidentNum", error.InnerException?.Message);
+        // The reports' own index stays beside the list of numbers in use (roadmap 3.10), for the image before it; it answers in the list's words.
+        var error = await Assert.ThrowsAsync<DomainException>(() => duplicate.SaveChangesAsync());
+        Assert.Equal("incident.number.taken", error.Code);
+        Assert.Contains("IX_Incidents_JurisdictionId_AgencyId_IncidentNum", error.InnerException?.InnerException?.Message);
     }
 
     [PostgresFact]

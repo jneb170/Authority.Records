@@ -443,7 +443,7 @@ function TimeStep({ defaults, control, labels }: StepProps) {
           digits look like a social security or telephone number, which the audit trail masks.
         </p>
         {numberFields.map((name) => (
-          <NumberFormatField key={name} name={name} control={control} label={labels[name]} now={now} />
+          <NumberFormatField key={name} name={name} control={control} label={labels[name]} now={now} zone={value} />
         ))}
       </fieldset>
     </div>
@@ -455,14 +455,16 @@ function NumberFormatField({
   control,
   label,
   now,
+  zone,
 }: {
   name: (typeof numberFields)[number];
   control: Control<SetupValues>;
   label: string;
   now: Date;
+  zone: string;
 }) {
   const { field } = useController({ name, control });
-  const preview = field.value.trim() ? previewNumber(field.value.trim(), now) : '';
+  const preview = field.value.trim() ? previewNumber(field.value.trim(), now, zone) : '';
   return (
     <FormTextField
       formId={formId}

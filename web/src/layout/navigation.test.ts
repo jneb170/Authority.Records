@@ -167,6 +167,7 @@ describe('menuGroups', () => {
               'NIBRS work queue',
               'NIBRS submissions',
               'Possible duplicate names',
+              'Duplicate numbers',
               'Location review',
             ],
           ],

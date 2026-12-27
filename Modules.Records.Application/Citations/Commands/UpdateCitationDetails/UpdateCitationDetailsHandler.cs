@@ -1,6 +1,7 @@
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -71,8 +72,11 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
         var entered = !RecordTimeZone.IsSameWallClock(request.IssueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || request.IssueDateChoice is not null
             ? EnteredRecordTime.Read(request.IssueDate, entryZone, request.IssueDateChoice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
+        var numberBefore = citation.CitationNum;
         changed |= citation.UpdateDetails(request.Description, request.IssueDate, request.CourtId, request.CitationNum, defendantNameId, _modificationContext,
             entryZone, enteredTime: entered);
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
+            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

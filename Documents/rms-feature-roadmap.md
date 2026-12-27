@@ -253,7 +253,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data is captured on stop contacts (1.17 PR 5, screens PR 8a) and not yet reported; OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
-| 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
+| 3.10 | Offline field reporting | 3 | XL | 4 | Partly done: record numbers (`Documents/specs/3.10-record-numbers.md`); the offline work itself not started |
 | 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, nineteen build PRs); PRs 1 to 8 built (layers in the catalog, the rule reader, "Set by", the reads of a setting's value on that reader, the exceptions on a closed list, the region's table, and the region's own values and locks with their permission, over the API and on the Region settings screen, and in setup, export and import; each user's theme and density kept on the server for a device where they chose nothing), the region's old columns out of use (PR 4b-1) and, with the old table of people's shortcuts, deleted once their copies are checked (PR 4b-2), and My settings, where a person sets their theme, density and shortcuts, with a region's lock reaching the shortcuts (PR 9a), and the role layer (PR 10: a role's own values, the order of the roles, and the agency's and a role's locks, over the API and on the shortcuts page), with its screens (PR 11: Settings by role, and the starting screen by person, role and agency, where a sign-in lands), and a region's picklists, copied into each agency's own and locked where the region says so (PR 12), and narrative templates of a region, a role and a person beside the agency's, over the API and in the writer's list (PR 13a), with their screens and the clearing of a departed person's (PR 13b), and each person's own list columns and starting filters in My settings (PR 9b), and a Super user's page that clears the templates of a jurisdiction administrator who has left (PR 13c); PR 14, state packs, waits for a second state. The citation close rule waits until citations can be closed |
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
@@ -1204,8 +1204,12 @@ Effort XL · Value 4 · Depends on: builds on decision D1, 1.23, 1.25
 
 For rural areas without coverage: write reports offline on a laptop or tablet and sync
 when connected, with conflict handling against record locks. Blazor Server cannot do this,
-so it needs a separate field client that talks to the API (1.25). Decide D1 before
-building more field screens.
+so it needs a separate field client that talks to the API (1.25).
+
+**Decided 27 December 2026** (`Documents/rulings/3.10.md`): the React app itself, kept on the device (D1), not a second
+client. Its first three PRs are useful with a connection too, and are specified in `Documents/specs/3.10-record-numbers.md`:
+one list of numbers in use, so two arrests or two citations of an agency can't share one (PR 1), then books of numbers held
+in advance (PRs 2 and 3). The offline work itself has no start date and no specification yet.
 
 ### 3.11 Customization layers
 
@@ -1280,7 +1284,7 @@ These choices affect many items above. Making them late means rework.
 | ID | Decision | Options | Affects | Recommendation |
 |---|---|---|---|---|
 | D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
-| D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
+| D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it. **Decided 27 December 2026:** the React app, kept on the device (a progressive web app), Windows laptops first, then iPhone and Android (`Documents/rulings/3.10.md`) |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
 | D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6 (`Documents/specs/1.6-production-readiness.md`, question 1, which recommends it): GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | **Decided 2026-12-25:** the demo, on made-up data only, uses Anthropic's API, capped at $20 a month; real records use AWS GovCloud with no retention of text and a Sonnet or Haiku class model, checked again when building starts. Send the minimum data needed and audit every request. See `Documents/rulings/3.5.md` |

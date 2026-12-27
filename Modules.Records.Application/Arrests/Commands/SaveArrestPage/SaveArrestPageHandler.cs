@@ -10,6 +10,7 @@ using Modules.Records.Application.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
@@ -138,6 +139,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var entered = !RecordTimeZone.IsSameWallClock(arrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(arrestedAt, entryZone, choice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
+        var numberBefore = arrest.ArrestNum;
         arrest.UpdateDetails(
             name.Id,
             arrestedAt,
@@ -157,6 +159,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         arrest.EnsureVersion(addresses.Version(arrest.ContentVersion, request.ExpectedVersion), "arrest");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, arrest.AgencyId, InvolvementOwnerTypes.Arrest,
+            arrest.ArrestNum, numberBefore, arrest.Id, nameof(request.ArrestNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.

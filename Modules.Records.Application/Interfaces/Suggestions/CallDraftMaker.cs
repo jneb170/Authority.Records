@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents;
@@ -74,7 +75,7 @@ public sealed class CallDraftMaker(
         if (officer is null || !access.CanReadIncidents || !await access.SeesUnlinkedCallAsync(db, call, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerCannotStart, cancellationToken);
 
-        var number = await IncidentNumbers.TakeNextAsync(db, jurisdictionId, agencyId, Now, cancellationToken);
+        var number = await RecordNumbers.TakeNextAsync(db, jurisdictionId, agencyId, InvolvementOwnerTypes.Incident, Now, cancellationToken);
         var incident = incidents.Create(new CreateIncidentRequest
         {
             JurisdictionId = jurisdictionId,
