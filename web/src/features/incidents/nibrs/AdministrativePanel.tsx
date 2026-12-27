@@ -14,6 +14,7 @@ import { useContainHotkeys } from '../../../layout/containHotkeys';
 import { formatCalendarDate } from '../people';
 import type { NibrsAdministrative, NibrsCodeLists } from './api';
 import { CodeSelect, SaveProblem } from './NibrsFields';
+import { useHold, type HoldReporter } from './NibrsPart';
 import styles from './nibrs.module.css';
 import { Dd, StandIn } from '../../../components/Value';
 
@@ -38,7 +39,17 @@ export interface AdministrativePanelProps {
   hotkeys?: AgencySettings['hotkeys'] | undefined;
   /** Whether the clearance form holds input that is not saved: leaving asks first. */
   onDraft?: (hasInput: boolean) => void;
+  /** Whether the panel holds a form, an answer being sent or a refusal: the section then stays open. */
+  onHold?: HoldReporter;
 }
+
+/** Why the incident's case refuses changing the exceptional clearance here, for whoever may change it; null when it does not. */
+export const clearanceRefusal = (admin: NibrsAdministrative) =>
+  admin.clearanceSetRefusal &&
+  admin.clearanceRemoveRefusal &&
+  admin.clearanceRemoveRefusal !== admin.clearanceSetRefusal
+    ? `${admin.clearanceSetRefusal} ${admin.clearanceRemoveRefusal}`
+    : (admin.clearanceSetRefusal ?? (admin.exceptionalClearance ? admin.clearanceRemoveRefusal : null));
 
 type Form =
   { kind: 'set'; code: string; date: string; confirmed: boolean; reason: string } | { kind: 'remove'; reason: string };
@@ -54,6 +65,8 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   const [form, setForm] = useState<Form>();
   const [problem, setProblem] = useState<unknown>();
   const [cargoProblem, setCargoProblem] = useState<unknown>();
+  // How many answers are on their way: another can be picked before the first is back.
+  const [cargoSending, setCargoSending] = useState(0);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
   const lineRef = useRef<HTMLParagraphElement>(null);
@@ -68,17 +81,13 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
     onDraft?.(form !== undefined && touched);
     return () => onDraft?.(false);
   }, [form, touched, onDraft]);
+  useHold(props.onHold, 'administrative', form !== undefined || cargoProblem !== undefined || cargoSending > 0);
 
   // DE 2A is asked only where the agency reports it, for the offenses it applies to, or to clear an answer left from an
   // offense since removed (the classic page's rule, from the view's flags).
   const showCargoTheft = admin.reportsCargoTheft && (admin.usesCargoTheft || admin.cargoTheft != null);
   const cargoValue = admin.cargoTheft == null ? '' : admin.cargoTheft ? 'Y' : 'N';
-  const refusal =
-    admin.clearanceSetRefusal &&
-    admin.clearanceRemoveRefusal &&
-    admin.clearanceRemoveRefusal !== admin.clearanceSetRefusal
-      ? `${admin.clearanceSetRefusal} ${admin.clearanceRemoveRefusal}`
-      : (admin.clearanceSetRefusal ?? (admin.exceptionalClearance ? admin.clearanceRemoveRefusal : null));
+  const refusal = clearanceRefusal(admin);
 
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
   const open = (next: Form) => {
@@ -161,9 +170,11 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
             selectedKey={cargoValue}
             onSelectionChange={(key) => {
               setCargoProblem(undefined);
+              setCargoSending((n) => n + 1);
               props
                 .setCargoTheft(key === 'Y' ? true : key === 'N' ? false : null)
-                .catch((e: unknown) => shown(e) && setCargoProblem(e));
+                .catch((e: unknown) => shown(e) && setCargoProblem(e))
+                .finally(() => setCargoSending((n) => n - 1));
             }}
           />
         </div>

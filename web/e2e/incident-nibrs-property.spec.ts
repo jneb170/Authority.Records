@@ -5,7 +5,7 @@
 // the item. Every code and rule on screen is the server's.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 async function headers(page: Page): Promise<Record<string, string>> {
   const t = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -110,6 +110,9 @@ test('the derived None of an attempted burglary, answered None, then gone once i
   // Completed, with a stolen item on the report: what is reported is the item, nothing derived.
   await completeWithStolenItem(page, id, offenseId);
   await page.reload();
+  // Reloaded, the report is read, and its state report is one line that opens (roadmap 4.13, D5).
+  await expect(nibrs.getByText(/^\d+ to fix$/)).toBeVisible();
+  await openRow(nibrs);
   await expect(property.getByRole('heading', { name: '7 = Stolen/Etc.' })).toBeVisible();
   await expect(property.getByText(/07 = Computer Hardware\/Software: \$900 · item 1/)).toBeVisible();
   await expect(property.getByText('Derived', { exact: true })).toHaveCount(0);

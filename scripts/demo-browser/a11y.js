@@ -156,8 +156,9 @@ const DEFAULT_PAGES = [
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
-    // seeded Redbud Corner Store robbery, whose arrestee is linked to the arrest.
-    { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // seeded Redbud Corner Store robbery, whose arrestee is linked to the arrest. While a report is read the section is
+    // one line that opens (roadmap 4.13, D5); the other read reports here are crawled with it closed.
+    { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]', 'button[aria-label="Open NIBRS"]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
     // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
     { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
     { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
@@ -420,7 +421,7 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Hold this report’s evidence")'], waitFor: 'button:has-text("Place the hold")', as: 'incident evidence hold' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
-    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
+    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'button[aria-label="Open NIBRS"]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
     // The vehicle index (roadmap 1.9): the list, a vehicle, a vehicle in Modify, the new-vehicle form, the Vehicles panel
     // of the seeded collision (DemoVehicles.cs puts two cars on 26-004377), and its add dialog on the seeded draft no
     // review holds (26-004595): the collision report is approved, so its vehicles change only under an amendment.
