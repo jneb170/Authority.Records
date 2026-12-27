@@ -1,0 +1,180 @@
+/* The guided tour (demo only): the bar at the end of the frame's own, the Start here panel on Home, and the outline on the
+   part of a screen a stop is about. In the demo notice's colours, so it reads as the demo speaking, not the product. */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: var(--border-width) solid var(--color-info);
+  border-left-width: calc(var(--border-width) + var(--space-1));
+  border-radius: var(--radius-md);
+  background: var(--color-info-subtle);
+  color: var(--color-text);
+}
+
+.stop {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-400);
+  line-height: 1.25;
+  outline: none;
+}
+
+.stop:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.count {
+  margin-right: var(--space-2);
+  color: var(--color-info);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* What the visitor is looking at: over the page's corner, above the whole bar the frame keeps at the bottom (which is
+   what it is placed against: layout/AppFrame.module.css, .bar), and not part of its height. */
+.words {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  width: min(34rem, 100%);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-info);
+  border-radius: var(--radius-md);
+  background: var(--color-info-subtle);
+  box-shadow: var(--shadow-popover);
+}
+
+.text {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-300);
+  line-height: 1.45;
+}
+
+.buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* An icon alone: no wider than a target. */
+.buttons > [aria-label]:not(:has(span)) {
+  padding: 0;
+}
+
+/* The part of the screen the stop is about. Set on the screen's own element (TourGuide.tsx), so not a module class. */
+:global([data-tour-stop]) {
+  outline: var(--focus-ring-width) solid var(--color-accent-text);
+  outline-offset: var(--space-1);
+  border-radius: var(--radius-md);
+  /* Clear of the header, outline and all, when the tour scrolls to it. */
+  scroll-margin-top: var(--space-3);
+}
+
+/* The Start here panel. */
+.panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-info);
+  border-left-width: calc(var(--border-width) + var(--space-1));
+  border-radius: var(--radius-lg);
+  background: var(--color-info-subtle);
+  color: var(--color-text);
+}
+
+.panelWords {
+  flex: 1;
+  min-width: 0;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+.panelText {
+  max-width: 70ch;
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-300);
+  line-height: 1.45;
+}
+
+.route {
+  margin: var(--space-2) 0 0;
+  color: var(--color-info);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.panelButtons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Set aside or finished: one line. */
+.line {
+  padding-block: var(--space-2);
+}
+
+.line .panelTitle {
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .bar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-left: var(--space-3);
+  }
+
+  /* Where the buttons leave less than this (a small phone, or a page enlarged four times), they go under the name. */
+  .stop {
+    flex-basis: 5.5rem;
+    font-size: var(--font-size-300);
+  }
+
+  .buttons {
+    margin-left: auto;
+  }
+
+  .count {
+    display: block;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .words {
+    bottom: 100%;
+    left: 0;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    width: auto;
+    padding: var(--space-3) var(--space-3) var(--space-1);
+  }
+
+  .panel {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-3) var(--space-4);
+  }
+}
