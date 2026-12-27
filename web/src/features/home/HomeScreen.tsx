@@ -37,6 +37,7 @@ import {
 import { AgencyNumbers } from './AgencyNumbers';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
+import { FeaturesLink } from '../features-page/FeaturesLink';
 import { PinnedRecords } from '../pins/PinnedRecords';
 import { StartActions } from './StartActions';
 import { TourStartPanel } from '../tour/TourStartPanel';
@@ -125,6 +126,7 @@ export function HomeScreen() {
       )}
       {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
       {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
+      <FeaturesLink />
     </>
   );
 }

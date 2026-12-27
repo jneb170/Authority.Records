@@ -98,6 +98,21 @@ public sealed class NavMenuAuthorizationTests
         Assert.Equal(entries.Count, entries.Select(e => e.Address).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
+    /// <summary>
+    /// The public features page says how many entries each role's menu has. A new entry or a changed default role makes that untrue:
+    /// correct <c>web/src/features/features-page/FeaturesScreen.tsx</c> with the number here, and retake its pictures of Home.
+    /// </summary>
+    [Theory]
+    [InlineData(RoleNames.Officer, 22)]
+    [InlineData(RoleNames.Records, 27)]
+    public void The_features_page_counts_each_role_s_menu_right(string role, int entries)
+    {
+        var held = RolePermissions.For(role);
+
+        Assert.Equal(entries, HostMenu.Sections.SelectMany(s => s.Entries).Count(e =>
+            e.Everyone || (e.AnyOf.Any(held.Contains) && (e.AndAnyOf is null || e.AndAnyOf.Any(held.Contains)))));
+    }
+
     [Fact]
     public void Every_page_the_host_serves_shows_in_the_menu()
     {

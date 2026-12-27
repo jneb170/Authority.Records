@@ -45,7 +45,7 @@ describe('the About this demo page', () => {
 
     expect(container).not.toHaveTextContent(/night/i);
     expect(screen.queryByText(/Built by/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/sign-in']);
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/features', '/sign-in']);
   });
 
   it('tells of the choice of role only where the server offers one', () => {

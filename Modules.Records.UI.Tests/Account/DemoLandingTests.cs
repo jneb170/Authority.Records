@@ -77,6 +77,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.DoesNotContain("offline", list, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("expun", list, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Explore the live demo", html);
+        Assert.Contains("href=\"/app/features\"", html);
         Assert.Contains("href=\"/app/about\"", html);
     }
 
