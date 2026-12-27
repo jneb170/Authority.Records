@@ -75,6 +75,7 @@ import type { EvidenceListItem } from '../evidence/api';
 import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd, StandIn } from '../../components/Value';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -440,7 +441,11 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
         </Fact>
       ) : (
         // Roadmap 1.27: an owner who is a victim with a pseudonym, whose name the user may not see.
-        entry.ownerWithheld && <Fact label="Owner">{`${entry.ownerPseudonym ?? 'Name withheld'} (pseudonym)`}</Fact>
+        entry.ownerWithheld && (
+          <Fact label="Owner">
+            <StandIn>{`${entry.ownerPseudonym ?? 'Name withheld'} (pseudonym)`}</StandIn>
+          </Fact>
+        )
       )}
       {entry.locationId && (
         <Fact label="Where">
@@ -485,7 +490,7 @@ function Fact({
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
@@ -505,9 +510,9 @@ const nameByIdQuery = (id: string) => ({
 
 function OwnerName({ id, canRead }: { id: string; canRead: boolean }) {
   const { data, error } = useQuery({ ...nameByIdQuery(id), enabled: canRead });
-  if (!canRead) return <>An owner is recorded; your role cannot read names.</>;
-  if (error) return <>An owner is recorded but could not be read.</>;
-  if (!data) return <>…</>;
+  if (!canRead) return <StandIn>An owner is recorded; your role cannot read names.</StandIn>;
+  if (error) return <StandIn>An owner is recorded but could not be read.</StandIn>;
+  if (!data) return <StandIn>…</StandIn>;
   return (
     <Link to="/names/$nameId" params={{ nameId: id }}>
       {nameLabel(data)}
@@ -517,9 +522,9 @@ function OwnerName({ id, canRead }: { id: string; canRead: boolean }) {
 
 function LocationName({ id, canRead }: { id: string; canRead: boolean }) {
   const { data, error } = useQuery({ ...locationQuery(id), enabled: canRead });
-  if (!canRead) return <>A place is recorded; your role cannot read locations.</>;
-  if (error) return <>A place is recorded but could not be read.</>;
-  if (!data) return <>…</>;
+  if (!canRead) return <StandIn>A place is recorded; your role cannot read locations.</StandIn>;
+  if (error) return <StandIn>A place is recorded but could not be read.</StandIn>;
+  if (!data) return <StandIn>…</StandIn>;
   return (
     <Link to="/locations/$locationId" params={{ locationId: id }}>
       {[locationLine(data), locationSub(data)].filter(Boolean).join(', ')}

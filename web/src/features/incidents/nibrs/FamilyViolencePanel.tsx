@@ -9,6 +9,7 @@ import { SaveProblem } from './NibrsFields';
 import { familyViolenceDerivedLabel, familyViolenceValue } from './texas';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
+import { Dd } from '../../../components/Value';
 
 export function FamilyViolencePanel({
   indicator,
@@ -39,7 +40,7 @@ export function FamilyViolencePanel({
       <dl className={styles.facts}>
         <div className={styles.fact}>
           <dt>Family violence (T2)</dt>
-          <dd>
+          <Dd>
             {effective == null ? (
               <strong>A choice is needed</strong>
             ) : (
@@ -50,7 +51,7 @@ export function FamilyViolencePanel({
                 </span>
               </>
             )}
-          </dd>
+          </Dd>
         </div>
       </dl>
       <p className={styles.muted}>{indicator.reason}</p>

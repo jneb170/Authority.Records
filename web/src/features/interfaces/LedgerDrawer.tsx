@@ -33,6 +33,7 @@ import { LedgerOutcomeMark, LineRecord } from './LedgerParts';
 import { Facts } from './MessageParts';
 import { count } from './messages';
 import styles from './messages.module.css';
+import { Dd } from '../../components/Value';
 
 export function LedgerDrawer({
   line,
@@ -304,9 +305,9 @@ function Values({ values }: { values: SentContent['fields'] }) {
       {values.map((v) => (
         <div key={v.name}>
           <dt>{v.name}</dt>
-          <dd className={styles.value}>
+          <Dd className={styles.value}>
             {v.value === null || v.value === '' ? <span className={styles.note}>Empty</span> : v.value}
-          </dd>
+          </Dd>
         </div>
       ))}
     </dl>

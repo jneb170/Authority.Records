@@ -197,7 +197,7 @@ function Offense({
           id={fieldId(formId, 'stop.offenseChargeId')}
           label={stopLabels.offenseChargeId}
           effectiveOn={onDay}
-          description="Search the charge list. An arrest linked to the stop with its charges answers this too."
+          description="A linked arrest’s charges answer this too."
           onChoose={(c) => onChange({ offenseChargeId: c.id, offenseCharge: chargeSummary(c), offenseText: '' })}
         />
       )}

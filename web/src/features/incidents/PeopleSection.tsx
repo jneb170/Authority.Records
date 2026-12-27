@@ -77,6 +77,7 @@ import {
   type UnidentifiedValues,
 } from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd, StandIn } from '../../components/Value';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -412,7 +413,7 @@ function PersonCard({
             </>
           ) : (
             <Fact label="Copied" wide>
-              No copy: the person was put on the report before reports kept one.
+              <StandIn>No copy: the person was put on the report before reports kept one.</StandIn>
             </Fact>
           )}
         </dl>
@@ -1215,7 +1216,7 @@ function Fact({ label, children, wide }: { label: string; children: React.ReactN
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

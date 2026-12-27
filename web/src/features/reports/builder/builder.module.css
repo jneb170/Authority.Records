@@ -263,7 +263,6 @@ button.barRowButton:focus-visible {
 .summary dt {
   color: var(--color-text-muted);
   font-size: var(--font-size-200);
-  font-weight: 600;
 }
 
 .summary dd {

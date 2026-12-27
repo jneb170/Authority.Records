@@ -11,6 +11,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { locationAreasQuery, refreshLocations, unlessDeleted, verifyLocation, type Location } from './api';
 import styles from './locations.module.css';
+import { Dd } from '../../components/Value';
 
 export const isVerified = (location: Pick<Location, 'verificationStatus'>) =>
   location.verificationStatus === 'Verified';
@@ -80,12 +81,12 @@ export function PlaceFacts({
         {areaFacts(areas ?? []).map((a) => (
           <div key={a.key}>
             <dt>{a.label}</dt>
-            <dd className={a.isKnown ? styles.areaKnown : styles.muted}>{a.text}</dd>
+            <Dd className={a.isKnown ? styles.areaKnown : styles.muted}>{a.text}</Dd>
           </div>
         ))}
         <div>
           <dt>Checked</dt>
-          <dd className={verified ? undefined : styles.muted}>
+          <Dd className={verified ? undefined : styles.muted}>
             {verified ? (
               <>
                 <VerifiedMark />
@@ -95,7 +96,7 @@ export function PlaceFacts({
             ) : (
               'Not verified'
             )}
-          </dd>
+          </Dd>
         </div>
       </dl>
       {canVerify && (

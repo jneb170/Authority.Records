@@ -125,6 +125,7 @@ export function caseSummary(detail: CaseDetail, sources: CaseSources, words: Cas
       {
         label: 'What',
         lines: [s.primaryInvestigatorName ?? 'Unassigned'],
+        muted: !s.primaryInvestigatorName,
         notes: [...(s.primaryInvestigatorName ? ['Primary investigator'] : []), taskNote(detail)],
       },
       {

@@ -25,6 +25,7 @@ import {
   type PersonForm,
 } from './forms';
 import type { ReportPersonChoice } from './reportPeople';
+import { StandIn } from '../../../components/Value';
 import styles from './nibrs.module.css';
 
 /** A save the screen refuses itself: the entry changed or went since the editor opened (NibrsSection's check). */
@@ -234,7 +235,7 @@ export function NameLink({
       <div className={styles.block}>
         <p className={styles.chosen}>
           <span>Person in the name index:</span>
-          <span>{form.nameLabel ?? 'Name withheld'}</span>
+          <StandIn>{form.nameLabel ?? 'Name withheld'}</StandIn>
         </p>
         <p className={styles.muted}>
           A victim with a pseudonym is linked here. Their name is withheld from you, and only a user who may see it can
@@ -373,7 +374,7 @@ export function OrganizationLink({
       <div className={styles.block}>
         <p className={styles.chosen}>
           <span>Organization in the name index:</span>
-          <span>{organizationLabel ?? 'Name withheld'}</span>
+          <StandIn>{organizationLabel ?? 'Name withheld'}</StandIn>
         </p>
         <p className={styles.muted}>
           The victim linked here has a pseudonym. Its name is withheld from you, and only a user who may see it can

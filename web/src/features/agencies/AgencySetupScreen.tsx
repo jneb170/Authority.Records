@@ -47,6 +47,7 @@ import {
 } from './setupForm';
 import { zoneLabel } from '../../time/zoneLabels';
 import styles from './agencies.module.css';
+import { Dd } from '../../components/Value';
 
 const otherZone = '__other__';
 
@@ -510,24 +511,24 @@ function ReviewStep({
         {rows.map(({ name, mono }) => (
           <div key={name} className={styles.reviewRow}>
             <dt>{labels[name]}</dt>
-            <dd>
+            <Dd>
               <span className={mono ? styles.mono : undefined}>
                 {name === 'code' ? values.code.trim().toUpperCase() : choice(name)}
               </span>
               {name !== 'name' && name !== 'code' && isDefault(name) && (
                 <span className={styles.muted}> (the default)</span>
               )}
-            </dd>
-            <dd>
+            </Dd>
+            <Dd>
               <Button variant="quiet" onPress={() => onChange(stepOf(name))}>
                 Change<span className="sr-only"> {labels[name]}</span>
               </Button>
-            </dd>
+            </Dd>
           </div>
         ))}
         <div className={styles.reviewRow}>
           <dt>First administrator</dt>
-          <dd>
+          <Dd>
             {values.addAdministrator ? (
               <>
                 {values.firstName.trim()} {values.lastName.trim()}, {values.email.trim()}
@@ -536,12 +537,12 @@ function ReviewStep({
             ) : (
               'Not now: add them on the Users page'
             )}
-          </dd>
-          <dd>
+          </Dd>
+          <Dd>
             <Button variant="quiet" onPress={() => onChange(stepOf('addAdministrator'))}>
               Change<span className="sr-only"> First administrator</span>
             </Button>
-          </dd>
+          </Dd>
         </div>
       </dl>
       <FromRegion defaults={defaults} heading="h3" />

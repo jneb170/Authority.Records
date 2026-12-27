@@ -23,6 +23,7 @@ import {
 } from './custodyForm';
 import { PicklistSelect } from './PicklistField';
 import styles from './arrests.module.css';
+import { Dd } from '../../components/Value';
 
 /** The parts in the order they are asked, under the headings both the record and the form have. */
 const groups = [
@@ -83,7 +84,7 @@ const Rows = ({ rows }: { rows: { key: string; label: string; value: string }[] 
 const Row = ({ label, value }: { label: string; value: string }) => (
   <>
     <dt>{label}</dt>
-    <dd>{value}</dd>
+    <Dd>{value}</Dd>
   </>
 );
 

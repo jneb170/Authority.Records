@@ -2,6 +2,7 @@
 // drawn here: the record's own area composes the words from answers it already has (incidentSummary.ts, arrestSummary.ts and the like).
 import { AlertTriangle } from 'lucide-react';
 import styles from './RecordSummary.module.css';
+import { Dd } from './Value';
 
 /** A line that warns: what its mark and color say is in its words too ("Past the limit"), before the line. */
 export interface SummaryWarning {
@@ -33,33 +34,33 @@ export function RecordSummary({ cells }: { cells: readonly SummaryCell[] }) {
         <div key={cell.label} className={styles.cell}>
           <dt>{cell.label}</dt>
           {!cell.loading && cell.image && (
-            <dd className={styles.image}>
+            <Dd className={styles.image}>
               <img src={cell.image.src} alt={cell.image.alt} />
-            </dd>
+            </Dd>
           )}
           {cell.loading ? (
-            <dd aria-busy="true" className={styles.muted}>
+            <Dd aria-busy="true" className={styles.muted}>
               Loading…
-            </dd>
+            </Dd>
           ) : (
             <>
               {cell.lines.map((line, i) => (
-                <dd key={i} className={cell.muted ? styles.muted : styles.line}>
+                <Dd key={i} className={cell.muted ? styles.muted : styles.line}>
                   {line}
-                </dd>
+                </Dd>
               ))}
               {cell.notes?.map((note, i) =>
                 typeof note === 'string' ? (
-                  <dd key={i} className={styles.note}>
+                  <Dd key={i} className={styles.note}>
                     {note}
-                  </dd>
+                  </Dd>
                 ) : (
-                  <dd key={i} className={`${styles.warning} ${styles[note.tone] ?? ''}`}>
+                  <Dd key={i} className={`${styles.warning} ${styles[note.tone] ?? ''}`}>
                     <AlertTriangle aria-hidden="true" />
                     <span>
                       <strong>{note.flag}:</strong> {note.text}
                     </span>
-                  </dd>
+                  </Dd>
                 ),
               )}
             </>

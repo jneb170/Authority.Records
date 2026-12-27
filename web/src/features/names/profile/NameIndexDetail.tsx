@@ -32,6 +32,7 @@ import {
   type Provenance,
 } from './profileApi';
 import styles from '../names.module.css';
+import { Dd } from '../../../components/Value';
 
 interface Removal {
   kind: ProfileKind;
@@ -514,7 +515,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

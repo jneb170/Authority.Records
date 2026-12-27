@@ -381,7 +381,7 @@ function RecordStop({
             <DateTimeField
               id={fieldId(formId, 'contactedAt')}
               label="When the stop was made"
-              description={`In ${zone}. The ${noun} has no time of day.`}
+              description={`The ${noun} has no time of day.`}
               timeZone={zone}
               isRequired
               value={time}

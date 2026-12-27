@@ -57,6 +57,7 @@ import { propertySummary } from './propertySummary';
 import { calendarDate } from './reportFacts';
 import styles from './property.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 const formId = 'property';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -480,25 +481,25 @@ function PropertyEditor({
             <dl className={styles.facts}>
               <div className={styles.fact}>
                 <dt>Record number</dt>
-                <dd className={styles.mono}>{item.recordNumber}</dd>
+                <Dd className={styles.mono}>{item.recordNumber}</Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Index</dt>
-                <dd>
+                <Dd>
                   {item.isIdentifiable
                     ? 'Shared with the agencies of your jurisdiction'
                     : 'Your agency only: it cannot be told apart from others like it'}
-                </dd>
+                </Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Entered</dt>
-                <dd>
+                <Dd>
                   {item.enteredByYourAgency
                     ? item.createdAtUtc
                       ? `${when(item.createdAtUtc)}${item.createdBy ? (item.createdBy === user.userId ? ' by you' : ' by your agency') : ''}`
                       : 'By your agency'
                     : 'By another agency in your jurisdiction'}
-                </dd>
+                </Dd>
               </div>
             </dl>
           </section>

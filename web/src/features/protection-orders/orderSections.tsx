@@ -21,6 +21,7 @@ import {
   terminationKindLabel,
 } from './labels';
 import styles from './protectionOrders.module.css';
+import { Dd, StandIn } from '../../components/Value';
 
 type Schemas = components['schemas'];
 type Names = Record<string, string> | undefined;
@@ -46,7 +47,7 @@ export function Fact({ label, mono, children }: { label: string; mono?: boolean;
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</dd>
+      <Dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</Dd>
     </div>
   );
 }
@@ -87,11 +88,18 @@ export function OrderFacts({ order }: { order: ProtectionOrder }) {
         <Fact label="Expires">{expiryText(order.expiryKind, order.expiresOn, order.expiresAtTime)}</Fact>
         <Fact label="Received">{`${order.receivedOn}, from ${sourceLabel(order.receivedFrom).toLowerCase()}`}</Fact>
         <Fact label="Restrained person's address">
-          {order.restrainedJuvenileDetailsWithheld
-            ? 'Withheld: the restrained person was a juvenile when the order was issued. Only users who may see juvenile records read it.'
-            : order.restrainedAddressWithheld
-              ? "Withheld: it is a protected person's address. It is read with the confidential details."
-              : addressText(order.restrainedAddress)}
+          {order.restrainedJuvenileDetailsWithheld ? (
+            <StandIn>
+              Withheld: the restrained person was a juvenile when the order was issued. Only users who may see juvenile
+              records read it.
+            </StandIn>
+          ) : order.restrainedAddressWithheld ? (
+            <StandIn>
+              Withheld: it is a protected person&apos;s address. It is read with the confidential details.
+            </StandIn>
+          ) : (
+            addressText(order.restrainedAddress)
+          )}
         </Fact>
         <Fact label="Other terms">{order.otherTerms}</Fact>
         {canReadIncidents && (
@@ -136,7 +144,7 @@ export function Parties({ order }: { order: ProtectionOrder }) {
                 {p.displayName ?? `Name #${p.nameRecordNumber}`}
               </Link>
             ) : (
-              'Name withheld'
+              <StandIn>Name withheld</StandIn>
             )}
             {p.nameAsOnOrder && <> (on the order: {p.nameAsOnOrder})</>}
             {p.relationshipLabel && <>, {p.relationshipLabel.toLowerCase()}</>}
