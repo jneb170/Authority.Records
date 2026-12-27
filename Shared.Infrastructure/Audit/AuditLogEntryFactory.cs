@@ -1363,6 +1363,9 @@ internal static partial class AuditLogEntryFactory
                 if (applied.DraftedForUserId is not null) // Nobody accepted it (D17): the row names no person, and the payload names the officer, by id.
                     return new AuditLogMetadata("Information", "Incident", "DraftMadeFromCall",
                         "Draft report made automatically from a call dispatch marked as needing one, for the call's first officer to finish.");
+                if (applied.AcceptedByUserId == Guid.Empty) // Nor this change: its connection accepts by itself (D17).
+                    return new AuditLogMetadata("Information", "Incident", "SuggestionAppliedAutomatically",
+                        $"Dispatch's correction written automatically, by an interface connection set to accept incoming data: {SuggestedFields(applied.Fields)}.");
                 return new AuditLogMetadata("Information", "Incident", "SuggestionAccepted", applied.MadeReport
                     ? "Report made by accepting a suggestion from an interface connection."
                     : $"Suggestion from an interface connection accepted: {SuggestedFields(applied.Fields)}.");

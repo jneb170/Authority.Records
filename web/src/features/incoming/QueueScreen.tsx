@@ -30,8 +30,9 @@ import { queueKeyOf, setKeysEnabled, useKeysEnabled } from './keys';
 import {
   changedText,
   emptyViews,
+  isAutomatic,
   kindLabels,
-  noDraftLabels,
+  leftLabel,
   rejectionLabels,
   reportName,
   titleOf,
@@ -175,7 +176,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
       <PageHeader
         eyebrow="Dispatch"
         title="Incoming review"
-        meta="Nothing from another system changes a report until a person accepts it"
+        meta="What other systems sent, for a person to accept or reject"
         actions={
           <Link className={styles.secondaryLink} to="/calls/import" search={{}} onClick={stayWhileAnswering}>
             Import a file
@@ -317,14 +318,16 @@ function ItemText({ item: s, view, now }: { item: SuggestionItem; view: View; no
   const waited = waitedFor(utcInstant(s.madeUtc), now);
   let last: ReactNode;
   if (view === 'Open')
-    last = s.lastRefusal ? 'Tried before, not accepted' : s.noDraft ? noDraftLabels[s.noDraft] : undefined;
+    last = s.lastRefusal ? 'Tried before, not accepted' : leftLabel(s);
   else if (view === 'Rejected') last = s.rejection ? rejectionLabels[s.rejection] : undefined;
   else if (view === 'Accepted')
     last = s.answeredBy
       ? `By ${s.answeredBy}`
-      : s.draftedFor
-        ? `Draft started automatically for ${s.draftedFor}`
-        : undefined;
+      : !isAutomatic(s)
+        ? undefined
+        : s.draftedFor
+          ? `Draft started automatically for ${s.draftedFor}`
+          : 'Changed automatically';
   else if (view === 'Undone') last = s.undoneBy ? `By ${s.undoneBy}` : undefined;
   return (
     <>
