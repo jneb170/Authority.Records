@@ -104,8 +104,14 @@
 /* A sheet on a phone (roadmap 1.23 D13): full width, at the top edge rather than the bottom, so the field stays put
    while the choices under it change and stays above the on-screen keyboard. The overlay scrolls a tall list. */
 @media (max-width: 40rem) {
-  .kbd {
+  .kbd,
+  .triggerText {
     display: none;
+  }
+
+  /* The icon alone, over the button's own padding whatever order the stylesheets load in. */
+  .trigger.trigger {
+    padding: 0;
   }
 
   .overlay {

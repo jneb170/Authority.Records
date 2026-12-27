@@ -19,4 +19,8 @@
   .signOutText {
     display: none;
   }
+
+  .signOut.signOut {
+    padding: 0;
+  }
 }

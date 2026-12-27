@@ -65,7 +65,13 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
 
   return (
     <>
-      <Button variant="quiet" onPress={() => setOpen(true)} aria-keyshortcuts="Control+K Meta+K">
+      <Button
+        variant="quiet"
+        className={styles.trigger ?? ''}
+        onPress={() => setOpen(true)}
+        aria-label="Go to…"
+        aria-keyshortcuts="Control+K Meta+K"
+      >
         <Search aria-hidden="true" />
         <span className={styles.triggerText}>Go to…</span>
         <kbd className={styles.kbd}>{hint}</kbd>
