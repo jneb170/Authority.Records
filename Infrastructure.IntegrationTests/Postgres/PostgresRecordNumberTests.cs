@@ -1,3 +1,4 @@
+using System.Globalization;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +75,18 @@ public sealed class PostgresRecordNumberTests : IDisposable
         Assert.Equal(3, await RecordNumberList.SyncAsync(after, CancellationToken.None));
         Assert.Equal(listed.Select(n => (n.RecordId, n.Occurrence)).Order(),
             (await after.RecordNumbersInUse.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Select(n => (n.RecordId, n.Occurrence)).Order());
+    }
+
+    [PostgresFact]
+    public async Task The_first_fill_reads_the_list_once_and_not_for_each_record()
+    {
+        // A subquery PostgreSQL runs for each record made the first start take minutes at 100,000 records, past what a deploy waits for. It shows in the plan.
+        await MigrateAsync();
+        var plans = RecordNumberList.Statements(postgres: true)
+            .Select(statement => string.Join('\n', Database.Query("EXPLAIN " + string.Format(CultureInfo.InvariantCulture, statement, "E' \\t\\n\\r\\u00A0'")))).ToList();
+
+        Assert.Equal(3, plans.Count);
+        Assert.All(plans, plan => Assert.DoesNotContain("SubPlan", plan, StringComparison.Ordinal));
     }
 
     [PostgresFact]

@@ -233,7 +233,8 @@ const DEFAULT_PAGES = [
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },
-    { route: '/app/record-numbers/duplicates' },
+    // Roadmap 3.10: the numbers records share, for whoever may correct a report's number (empty on a fresh demo).
+    { route: '/app/record-numbers/duplicates', admin: true, waitFor: 'h1:has-text("Duplicate numbers")' },
     { route: '/app/names/duplicates', clicks: ['button:has-text("Scan now")'], waitFor: '[role="status"]:has-text("Scan finished"), [role="status"]:has-text("already running")', as: 'duplicate scan' },
     { route: '/app/names/merge' },
     { route: '/app/names/merge?first=10000&second=10001', waitFor: 'button:has-text("Merge No.")', as: 'merge compare' },

@@ -172,7 +172,7 @@ public static class RecordNumberList
         }
     }
 
-    private static IEnumerable<string> Statements(bool postgres)
+    internal static IEnumerable<string> Statements(bool postgres)
     {
         // The key of RecordNumberKey.Of: {0} is its blanks, and both databases put only a to z in capitals here (SQLite always, PostgreSQL by the "C" collation).
         string Key(string column) => postgres ? $"""upper(btrim("{column}", {"{0}"}) COLLATE "C")""" : $"""upper(trim("{column}", {"{0}"}))""";
@@ -191,14 +191,18 @@ public static class RecordNumberList
                 SELECT 1 FROM ({numbered}) AS b WHERE a."RecordId" = b."RecordId" AND {sameNumber})
             """;
 
-        // Records without a row, after those that have the number already, the oldest first.
+        // Records without a row, after those that have the number already, the oldest first. The highest occurrences are read once, before the first row goes in:
+        // asked for each record, the first fill would read, for each, all that this statement has written before it (minutes at 100,000 records).
         yield return
             $"""
             INSERT INTO "{Table}" ("RecordId", "JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence")
             SELECT a."RecordId", a."JurisdictionId", a."AgencyId", a."RecordType", a."Number",
-                COALESCE((SELECT MAX(b."Occurrence") FROM "{Table}" AS b WHERE {sameNumber}), 0)
+                COALESCE(b."Last", 0)
                 + ROW_NUMBER() OVER (PARTITION BY a."JurisdictionId", a."AgencyId", a."RecordType", a."Number" ORDER BY a."CreatedAt", a."RecordNumber", a."RecordId")
             FROM ({numbered}) AS a
+            LEFT JOIN (
+                SELECT "JurisdictionId", "AgencyId", "RecordType", "Number", MAX("Occurrence") AS "Last" FROM "{Table}"
+                GROUP BY "JurisdictionId", "AgencyId", "RecordType", "Number") AS b ON {sameNumber}
             WHERE NOT EXISTS (SELECT 1 FROM "{Table}" AS c WHERE c."RecordId" = a."RecordId")
             ON CONFLICT DO NOTHING
             """;
