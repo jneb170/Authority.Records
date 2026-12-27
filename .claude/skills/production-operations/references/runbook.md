@@ -272,6 +272,10 @@ needs must come from migrations or the seeder, because the reset tests the first
 path every night; and a visitor's session survives the reset while the records they
 created do not.
 
+To see whether the year of history is in, run **Demo check** from the Actions tab ten minutes after the reset. Its log ends with a
+line saying what the demo holds. A finished year has about 110 incidents over 90 days old and about 110 closed cases; until then one
+of the two is much lower.
+
 ## The demo's maps
 
 Set `Demo__GoogleMapsApiKey='<key>'` in `app.env` and deploy (or reset): each start writes it to the demo region, on a kept
