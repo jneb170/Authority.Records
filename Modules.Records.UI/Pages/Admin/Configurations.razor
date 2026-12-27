@@ -267,7 +267,6 @@ else if (_view is not null)
 
     protected override async Task OnInitializedAsync()
     {
-        _examplePreview = IncidentNumFormatter.Preview("yyyy-mmdd-xxxxxx");
         await LoadAsync();
     }
 
@@ -279,6 +278,7 @@ else if (_view is not null)
         {
             Clock.Reset();         // a TimeZoneId change must show up immediately
             await Clock.EnsureLoadedAsync();
+            _examplePreview = IncidentNumFormatter.Preview("yyyy-mmdd-xxxxxx", Clock.Today);
             AgencyState.Reset();   // likewise AgencyState and the settings that default from it
             _view = await ConfigService.GetSettingsAsync();
         }
@@ -481,9 +481,9 @@ else if (_view is not null)
         return value;
     }
 
-    private static string TryPreview(string template)
+    private string TryPreview(string template)
     {
-        try { return IncidentNumFormatter.Preview(template); }
+        try { return IncidentNumFormatter.Preview(template, Clock.Today); }
         catch { return "(invalid format)"; }
     }
 

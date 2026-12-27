@@ -13689,6 +13689,62 @@
         ],
         "type": "object"
       },
+      "DuplicateNumberDto": {
+        "properties": {
+          "recordCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateNumberRecordDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordCount",
+          "records"
+        ],
+        "type": "object"
+      },
+      "DuplicateNumberRecordDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "on": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "number",
+          "on",
+          "status"
+        ],
+        "type": "object"
+      },
       "EffectiveAccessDto": {
         "properties": {
           "affiliation": {
@@ -37011,6 +37067,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/DemoVisitDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfDuplicateNumberDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateNumberDto"
             },
             "type": "array"
           },
@@ -89625,6 +89722,45 @@
         ]
       }
     },
+    "/api/v1/record-numbers/duplicates": {
+      "get": {
+        "description": "Needs incident.correct-number. Records of different types may have the same number; only two of one type are listed. They are from before the server refused a second use of a number, and nothing changes them but a person: an incident's by POST /incidents/{id}/correct-number, an arrest's or a citation's by saving it with another. A number is listed when you may open at least two records that have it, within your permission's scope, with those alone, so none says that there is one you may not; recordCount is how many those are, and records the first 25 of them. Letter case and blanks around a number make no difference. The page counts numbers; pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfDuplicateNumberDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The numbers that two or more incidents, arrests or citations of the agency share, each with those records, a page at a time",
+        "tags": [
+          "Record numbers"
+        ]
+      }
+    },
     "/api/v1/records/access-list-choices": {
       "get": {
         "description": "The agency's active users, by name, with their badge or ID number, demo visitor accounts left out, and its active units in tree order. Needs record.restrict.",
@@ -96422,6 +96558,9 @@
     },
     {
       "name": "Attachments"
+    },
+    {
+      "name": "Record numbers"
     },
     {
       "name": "Area layers"

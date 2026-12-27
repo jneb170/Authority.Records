@@ -249,7 +249,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         "AddedFields", "Attachments", "EvidenceHoldReleases", "EvidenceHolds", "EvidenceItems", "InterfaceLedgerEntries", "InterfaceMessageRecords",
         "InterfaceOutsideReferences", "InterfaceRecordSources", "InterfaceSendStates", "InterfaceSentContents", "InterfaceSuggestions",
         "InvolvementReadModels", "IssuedPublicOutputRecords", "LocationInvolvements", "MugshotLinkReadModels", "MugshotLinks", "NameInvolvements",
-        "NarrativeLinkReadModels", "NarrativeLinks", "PinnedRecords", "PropertyInvolvements", "PropertyReportItemNumbers", "RecentRecords", "RecordOutputSubjects",
+        "NarrativeLinkReadModels", "NarrativeLinks", "PinnedRecords", "PropertyInvolvements", "PropertyReportItemNumbers", "RecentRecords", "RecordNumbersInUse", "RecordOutputSubjects",
         "ReleaseCopies", "ReleaseRequestRecordLinks", "ReportFactAreas", "ReportFactsQueue", "ReportVehicleNumbers", "UserRecordChanges",
         "VehicleInvolvements", "VictimPseudonyms",
     ];

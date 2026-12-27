@@ -27,6 +27,7 @@ import {
   FileUp,
   Gavel,
   Globe,
+  Hash,
   Home,
   Inbox,
   KeyRound,
@@ -246,6 +247,13 @@ export const navigation: NavSection[] = [
         icon: icon(UsersRound),
         anyOf: [Permissions.nameMerge],
         to: '/names/duplicates',
+      },
+      {
+        // Roadmap 3.10: numbers shared since before the server refused a second use.
+        label: 'Duplicate numbers',
+        icon: icon(Hash),
+        anyOf: [Permissions.incidentCorrectNumber],
+        to: '/record-numbers/duplicates',
       },
       // Roadmap 1.12 PR 8b (D28). No count beside it: each count would read the whole index and be a row of the audit log.
       {

@@ -5,7 +5,7 @@
 // one of the row's records ("Enter the arrest offense (DE 45) on Arrest AR-2026-000002") links that name too. A row
 // whose records the reader may not open shows its sequence number and DE 44 only, as the view gives it.
 import { AlertTriangle, XCircle } from 'lucide-react';
-import type { IncidentNibrs } from './api';
+import type { IncidentNibrs, NibrsArrestRecord } from './api';
 import { arresteeFindings, arresteeLine, arrestRecordHref, arrestRecordLabel, messageParts } from './arrestees';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
@@ -57,15 +57,7 @@ export function ArresteesPanel({ nibrs }: { nibrs: IncidentNibrs }) {
                             <span className={[styles.tag, error ? styles.tagDanger : styles.tagWarning].join(' ')}>
                               {error ? 'Error' : 'Warning'}
                             </span>{' '}
-                            {messageParts(f.message, records).map((part, j) =>
-                              part.record ? (
-                                <a key={j} href={arrestRecordHref(part.record)}>
-                                  {part.text}
-                                </a>
-                              ) : (
-                                <span key={j}>{part.text}</span>
-                              ),
-                            )}
+                            <WithRecordLinks text={f.message} records={records} />
                           </p>
                           <p className={styles.source}>{f.sourceLabel ?? f.errorNumber}</p>
                         </div>
@@ -84,5 +76,18 @@ export function ArresteesPanel({ nibrs }: { nibrs: IncidentNibrs }) {
           : 'Arrestees come from the linked arrests and citations, and are corrected on those records.'}
       </p>
     </section>
+  );
+}
+
+/** A finding's words, with each of the arrestee's records named in them linked to its NIBRS section, where it is fixed. */
+export function WithRecordLinks({ text, records }: { text: string; records: readonly NibrsArrestRecord[] }) {
+  return messageParts(text, records).map((part, i) =>
+    part.record ? (
+      <a key={i} href={arrestRecordHref(part.record)}>
+        {part.text}
+      </a>
+    ) : (
+      <span key={i}>{part.text}</span>
+    ),
   );
 }
