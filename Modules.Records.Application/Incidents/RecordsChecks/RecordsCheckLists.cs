@@ -211,9 +211,9 @@ public sealed class GetReportsForRecordsCheckHandler(
 /// <summary>
 /// The reports Records sent back to the current user (decision 5): they are its reporting officer, its creator or whoever
 /// submitted its approved version, and nothing has changed and nobody has answered since. Each carries Records' note.
-/// For the officer's Home page; a report the user may no longer see is not listed.
+/// For the officer's Home page; a report the user may no longer see, or change, is not listed.
 /// </summary>
-[ScopeCheckedInHandler("Lists only reports the user may see and is the reporting officer, creator or submitter of.")]
+[ScopeCheckedInHandler("Lists only reports the user may see, their incident.write scope covers, and they are the reporting officer, creator or submitter of.")]
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.List)]
 public sealed record GetReportsSentBackByRecordsToMeQuery(int PageNumber = 1, int PageSize = 25) : IRequest<RecordsCheckListDto>;
@@ -243,8 +243,11 @@ public sealed class GetReportsSentBackByRecordsToMeHandler(
 
         // The reports that may be the user's: they made it, are its reporting officer, or submitted a version that was
         // approved. Which approved version is the latest is read from the report's own history below, as OfficersAsync does.
+        // Only those their incident.write reaches, as the reports a supervisor returned to them are: one they could neither
+        // correct nor answer is not theirs to act on (somebody who has moved to another unit).
         var mine = db.Incidents.AsNoTracking()
             .WhereVisibleTo(db.Access)
+            .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.IncidentWrite), i => i.Id, i => i.OwningUnitId)
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId)
             .Where(i => i.CreatedBy == me
                         || i.Reviews.Any(r => r.Outcome == ReviewOutcomes.Approved && r.SubmittedByUserId == me)

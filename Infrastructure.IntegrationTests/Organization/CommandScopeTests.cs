@@ -455,6 +455,11 @@ public sealed class CommandScopeTests : OrganizationHarness
         Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items).IncidentId);
         ActAs(OfficerA3, AgencyA, RoleNames.Officer);
         Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+
+        // Whose incident.write no longer reaches the report can neither correct nor answer it, so it is not on their list.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite).ToList());
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
     }
 
     [Fact]

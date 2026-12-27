@@ -23,9 +23,13 @@ public sealed record GetIncidentRecordsCheckQuery(Guid IncidentId) : IRequest<In
 
 /// <param name="On">The agency has Records check approved reports. False: every other member is empty.</param>
 /// <param name="State">One of <c>RecordsCheckStates</c>: NotCovered, Due, WithOfficer, Checked.</param>
-/// <param name="BasisUtc">The time of the report's latest change: send it back unchanged with a check or a send-back, so
-/// the server can refuse one made on an older reading (<c>records-review.changed</c>).</param>
+/// <param name="BasisUtc">The time of the report's latest change: send it back unchanged with a check or a send-back, and
+/// the id of <paramref name="Last"/> with every step, so the server can refuse one made on an older reading
+/// (<c>records-review.changed</c>).</param>
 /// <param name="BeingChanged">Somebody is changing the report now, so it cannot be checked until they finish.</param>
+/// <param name="BeingCorrected">Records sent the report back and it was taken back for the correction (reopened, or changed
+/// where that needs approval again), so it is not approved now and the check does not cover it: the note still says what to
+/// correct, and the report returns to Records once it is approved again.</param>
 /// <param name="Last">The latest step, if any.</param>
 /// <param name="NewSinceLast">What changed on the report since the latest step looked at it, oldest first; every change when there is no step.</param>
 /// <param name="History">Every step, newest first.</param>
@@ -35,13 +39,14 @@ public sealed record IncidentRecordsCheckDto(
     string State,
     DateTime? BasisUtc,
     bool BeingChanged,
+    bool BeingCorrected,
     RecordsCheckEntryDto? Last,
     IReadOnlyList<RecordsCheckChangeDto> NewSinceLast,
     IReadOnlyList<RecordsCheckEntryDto> History,
     RecordsCheckActionsDto Actions)
 {
     public static IncidentRecordsCheckDto Off(Guid incidentId) => new(
-        incidentId, false, RecordsCheckStates.NotCovered, null, false, null, [], [],
+        incidentId, false, RecordsCheckStates.NotCovered, null, false, false, null, [], [],
         new RecordsCheckActionsDto(false, null, false, null, false, null, null));
 }
 
@@ -131,10 +136,16 @@ public sealed class GetIncidentRecordsCheckHandler(
             CanAnswer: cannotAnswer is null,
             CannotAnswerReason: reading.State == RecordsCheckStates.WithOfficer && isOfficer ? cannotAnswer : null,
             HowToCorrect: reading.State == RecordsCheckStates.WithOfficer && isOfficer
-                ? incident.Status == RecordStatus.Closed
-                    ? "This report is closed. Write a supplement, or ask for it to be reopened; either returns it to Records."
-                    : "Modify the report and say why, or write a supplement; either returns it to Records."
+                ? (incident.Status == RecordStatus.Closed
+                      ? "This report is closed: write a supplement, or ask for it to be reopened and correct it."
+                      : "Modify the report and say why, or write a supplement.")
+                  + " It then returns to Records by itself, once approved where that needs approval."
                 : null);
+        // Taken back for the correction, the report is not approved and so not covered; whoever corrects it still needs the note.
+        var beingCorrected = reading.State == RecordsCheckStates.NotCovered
+                             && reading.Last?.Outcome == RecordsCheckOutcomes.SentBack
+                             && ReviewStatuses.AwaitsApproval(incident.ReviewStatus)
+                             && incident.Status is RecordStatus.Draft or RecordStatus.Open;
 
         var newSince = reading.State == RecordsCheckStates.NotCovered ? [] : reading.NewSinceLast;
         var userIds = reading.Rows.Select(r => r.ByUserId)
@@ -160,6 +171,7 @@ public sealed class GetIncidentRecordsCheckHandler(
             reading.State,
             reading.State == RecordsCheckStates.NotCovered ? null : reading.LatestChangeUtc,
             reading.BeingChanged,
+            beingCorrected,
             reading.Last is null ? null : Entry(reading.Last),
             [.. newSince.Select(c => new RecordsCheckChangeDto(c.Kind, c.AtUtc, c.ByUserId, NameOf(c.ByUserId), screen.Text(c.Reason)))],
             [.. reading.Rows.OrderByDescending(r => r.AtUtc).Select(Entry)],

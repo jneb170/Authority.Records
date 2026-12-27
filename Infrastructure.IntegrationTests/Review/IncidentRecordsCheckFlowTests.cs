@@ -7,6 +7,7 @@ using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReopenIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -66,14 +67,21 @@ public sealed partial class IncidentReviewFlowTests
     {
         ActAsClerk();
         var check = await Send(new GetIncidentRecordsCheckQuery(incidentId));
-        await Send(new CheckIncidentForRecordsCommand(incidentId, check.BasisUtc!.Value));
+        await Send(new CheckIncidentForRecordsCommand(incidentId, check.BasisUtc!.Value, check.Last?.Id));
+    }
+
+    /// <summary>The acting user answers the send-back their page shows.</summary>
+    private async Task AnswerAsync(Guid incidentId, string answer, string note)
+    {
+        var check = await Send(new GetIncidentRecordsCheckQuery(incidentId));
+        await Send(new AnswerRecordsCheckCommand(incidentId, answer, note, check.Last?.Id));
     }
 
     private async Task SendBackAsync(Guid incidentId, string note = "The victim's date of birth is missing.")
     {
         ActAsClerk();
         var check = await Send(new GetIncidentRecordsCheckQuery(incidentId));
-        await Send(new SendIncidentBackFromRecordsCommand(incidentId, check.BasisUtc!.Value, note));
+        await Send(new SendIncidentBackFromRecordsCommand(incidentId, check.BasisUtc!.Value, note, check.Last?.Id));
     }
 
     /// <summary>The acting user amends the approved report: says why, changes its description and lets go of it.</summary>
@@ -200,7 +208,7 @@ public sealed partial class IncidentReviewFlowTests
         // Sent back and answered too, the report itself never moves: its version, review, lock, amendments and contributors.
         await SendBackAsync(incident.Id);
         ActAsOfficer();
-        await Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.NothingToChange, "It was never given."));
+        await AnswerAsync(incident.Id, RecordsCheckAnswers.NothingToChange, "It was never given.");
 
         var after = await StoredAsync(incident.Id);
         Assert.Equal(
@@ -480,7 +488,7 @@ public sealed partial class IncidentReviewFlowTests
 
         ActAsOfficer();
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new AnswerRecordsCheckCommand(incident.Id, "Maybe", "Words.")));
-        await Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.NothingToChange, "The victim would not give it."));
+        await AnswerAsync(incident.Id, RecordsCheckAnswers.NothingToChange, "The victim would not give it.");
         Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
         Assert.Equal("records-review.not-with-officer",
             await RefusedAsync(() => Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.Fixed, "Again."))));
@@ -557,6 +565,92 @@ public sealed partial class IncidentReviewFlowTests
 
         await CheckAsync(incident.Id);
         await StandsAsync(incident.Id, RecordsCheckStates.Checked);
+    }
+
+    /// <summary>
+    /// Two clerks work the same list, oldest first, so both may have the same report open. A step moves nothing on the report, so
+    /// the basis alone cannot tell an older page from a new one: the latest step the page showed does.
+    /// </summary>
+    [Fact]
+    public async Task A_step_from_a_page_read_before_a_colleagues_step_is_refused()
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ApprovedAsync();
+        ActAsClerk();
+        var before = await Send(new GetIncidentRecordsCheckQuery(incident.Id));
+
+        // A colleague sends it back; the first clerk's page still offers "Records checked".
+        ActAs(OtherClerk, AgencyA, RoleNames.Records);
+        await Send(new SendIncidentBackFromRecordsCommand(incident.Id, before.BasisUtc!.Value, "The victim's date of birth is missing.", before.Last?.Id));
+        ActAsClerk();
+        Assert.Equal("records-review.changed", await RefusedAsync(() => Send(new CheckIncidentForRecordsCommand(incident.Id, before.BasisUtc!.Value, before.Last?.Id))));
+        var first = await StandsAsync(incident.Id, RecordsCheckStates.WithOfficer);
+        Assert.Equal(before.BasisUtc, first.BasisUtc);
+
+        // The officer answers: a clerk who has not read the answer neither checks the report nor sends it back again.
+        ActAsOfficer();
+        await AnswerAsync(incident.Id, RecordsCheckAnswers.NothingToChange, "She would not give it.");
+        ActAsClerk();
+        Assert.Equal("records-review.changed", await RefusedAsync(() => Send(new CheckIncidentForRecordsCommand(incident.Id, first.BasisUtc!.Value, first.Last!.Id))));
+        Assert.Equal("records-review.changed",
+            await RefusedAsync(() => Send(new SendIncidentBackFromRecordsCommand(incident.Id, first.BasisUtc!.Value, "Ask her again.", first.Last!.Id))));
+
+        // Sent back again with another note: the officer's page of the first note does not answer the second.
+        await SendBackAsync(incident.Id, "The time it occurred is missing too.");
+        ActAsOfficer();
+        Assert.Equal("records-review.changed",
+            await RefusedAsync(() => Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.Fixed, "Added.", first.Last!.Id))));
+        Assert.Equal("records-review.changed", await RefusedAsync(() => Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.Fixed, "Added."))));
+        await StandsAsync(incident.Id, RecordsCheckStates.WithOfficer);
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.IncidentRecordsChecks.CountAsync(c => c.IncidentId == incident.Id));
+
+        ActAsOfficer();
+        await AnswerAsync(incident.Id, RecordsCheckAnswers.Fixed, "Added the time.");
+        await CheckAsync(incident.Id);
+        await StandsAsync(incident.Id, RecordsCheckStates.Checked);
+    }
+
+    /// <summary>
+    /// A closed report sent back is reopened to be corrected, and then is not approved, so the check does not cover it: whoever
+    /// corrects it still reads what Records asked for, until it is approved again.
+    /// </summary>
+    [Fact]
+    public async Task Reopened_for_the_correction_the_report_keeps_Records_note_until_it_is_approved_again()
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ClosedReportAsync();
+        await SendBackAsync(incident.Id, "The victim's date of birth is missing.");
+        Assert.False((await StandsAsync(incident.Id, RecordsCheckStates.WithOfficer)).BeingCorrected);
+
+        ActAsSergeant();
+        await Send(new ReopenIncidentCommand(incident.Id, "Records asked for a correction."));
+        Assert.True((await StandsAsync(incident.Id, RecordsCheckStates.NotCovered)).BeingCorrected);
+        ActAsOfficer();
+        var reopened = await Send(new GetIncidentRecordsCheckQuery(incident.Id));
+        Assert.True(reopened.BeingCorrected);
+        Assert.Equal("The victim's date of birth is missing.", reopened.Last!.Note);
+        Assert.False(reopened.Actions.CanAnswer);
+        Assert.Equal("records-review.not-with-officer",
+            await RefusedAsync(() => Send(new AnswerRecordsCheckCommand(incident.Id, RecordsCheckAnswers.Fixed, "Done.", reopened.Last.Id))));
+
+        await Send(new AcquireIncidentLockCommand(incident.Id));
+        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "Burglary of a business, corrected")));
+        await Send(new ReleaseIncidentLockCommand(incident.Id));
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        Assert.True((await Send(new GetIncidentRecordsCheckQuery(incident.Id))).BeingCorrected);
+        ActAsSergeant();
+        await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
+
+        Assert.False((await StandsAsync(incident.Id, RecordsCheckStates.Due)).BeingCorrected);
+
+        // A report that Records checked and that is reopened later is nobody's correction.
+        await CheckAsync(incident.Id);
+        ActAsOfficer();
+        await Send(new CloseIncidentCommand(incident.Id));
+        ActAsSergeant();
+        await Send(new ReopenIncidentCommand(incident.Id, "A new lead."));
+        Assert.False((await StandsAsync(incident.Id, RecordsCheckStates.NotCovered)).BeingCorrected);
     }
 
     // ---- Who may check ----
@@ -643,6 +737,63 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task Where_an_amendment_needs_approval_again_whoever_amended_the_report_is_still_not_one_of_its_writers()
+    {
+        await RecordsCheckOnAsync();
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var incident = await ApprovedAsync();
+
+        // The clerk's first change sends the report back for approval; the second is saved while it waits for it.
+        ActAsClerk();
+        await AmendAsync(incident, "Burglary of a business, spelling corrected", release: false);
+        Assert.Equal(ReviewStatuses.Amended, (await StoredAsync(incident.Id)).ReviewStatus);
+        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "Burglary of a business, spelling corrected twice")));
+        await Send(new ReleaseIncidentLockCommand(incident.Id));
+        await using (var db = CreateDb())
+            Assert.Null((await db.IncidentContributors.AsNoTracking().SingleAsync(c => c.IncidentId == incident.Id && c.UserId == Clerk)).WroteAtUtc);
+
+        // The officer submits it and it is approved again: the clerk who corrected it checks it.
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        ActAsSergeant();
+        await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
+        Assert.True((await StandsAsync(incident.Id, RecordsCheckStates.Due)).Actions.CanCheck);
+        await CheckAsync(incident.Id);
+        await StandsAsync(incident.Id, RecordsCheckStates.Checked);
+    }
+
+    /// <summary>A report a court has sealed is on nobody's list and counted for nobody, but for whoever may open sealed records.</summary>
+    [Fact]
+    public async Task A_sealed_report_leaves_both_lists_their_counts_and_the_officers_own()
+    {
+        await RecordsCheckOnAsync();
+        var due = await ApprovedAsync();
+        var sentBack = await ApprovedAsync();
+        await SendBackAsync(sentBack.Id);
+        await using (var db = CreateDb())
+        {
+            foreach (var id in new[] { due.Id, sentBack.Id })
+                db.Set<RestrictedRecord>().Add(RestrictedRecord.HeldForCourtOrder(id, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == due.Id || r.RecordId == sentBack.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)RecordRestrictions.Sealed));
+        }
+
+        ActAsClerk();
+        foreach (var list in RecordsCheckLists.All)
+        {
+            var read = await Send(new GetReportsForRecordsCheckQuery(list));
+            Assert.Empty(read.Items);
+            Assert.Empty(read.Officers);
+            Assert.Equal((0, 0, 0), (read.TotalCount, read.ToCheckCount, read.WithOfficerCount));
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIncidentRecordsCheckQuery(sentBack.Id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CheckIncidentForRecordsCommand(due.Id, DateTime.UtcNow)));
+        ActAsOfficer();
+        Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+    }
+
+    [Fact]
     public async Task Without_the_permission_or_from_another_agency_nothing_is_listed_or_done()
     {
         await RecordsCheckOnAsync();
@@ -678,6 +829,52 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     // ---- The setting ----
+
+    /// <summary>The day starts at midnight where the agency is, on the day its clocks change too (8 March 2026, 1 November 2026).</summary>
+    [Theory]
+    [InlineData("2026-03-08", "2026-03-08T06:00:00Z")]
+    [InlineData("2026-03-09", "2026-03-09T05:00:00Z")]
+    [InlineData("2026-11-02", "2026-11-02T06:00:00Z")]
+    public async Task The_day_starts_at_midnight_in_the_agencys_time_zone(string day, string startsAt)
+    {
+        await SetAsync(ConfigurationKeys.TimeZoneId, "America/Chicago");
+        await SetAsync(ConfigurationKeys.RecordsReviewFrom, day);
+        var incident = await ApprovedAsync();
+        var start = DateTime.Parse(startsAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+        async Task ApprovedAtAsync(DateTime at)
+        {
+            await using var db = CreateDb();
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident.Id).ExecuteUpdateAsync(s => s.SetProperty(i => i.ApprovedAtUtc, at));
+        }
+
+        await ApprovedAtAsync(start.AddSeconds(-1));
+        await StandsAsync(incident.Id, RecordsCheckStates.NotCovered);
+        await ApprovedAtAsync(start);
+        await StandsAsync(incident.Id, RecordsCheckStates.Due);
+    }
+
+    [Fact]
+    public async Task On_typed_where_the_check_already_runs_keeps_its_day_and_the_reports_still_waiting()
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ApprovedAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RecordsReviewFrom, "On"));
+        async Task<string> StoredDayAsync()
+        {
+            await using var db = CreateDb();
+            return await db.AgencyConfigurations.AsNoTracking().Where(c => c.Key == ConfigurationKeys.RecordsReviewFrom).Select(c => c.Value).SingleAsync();
+        }
+        Assert.Equal("2020-01-01", await StoredDayAsync());
+        await StandsAsync(incident.Id, RecordsCheckStates.Due);
+
+        // Set to start later, "On" brings it forward to today.
+        ActAs(Sergeant, AgencyA, RoleNames.Admin);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RecordsReviewFrom, "2090-01-01"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RecordsReviewFrom, "On"));
+        var today = DateOnly.ParseExact(await StoredDayAsync(), "yyyy-MM-dd");
+        Assert.InRange(today.DayNumber - DateOnly.FromDateTime(DateTime.UtcNow).DayNumber, -1, 1);
+    }
 
     [Fact]
     public async Task Switched_on_the_check_starts_today_a_past_day_is_refused_and_off_keeps_the_rows()

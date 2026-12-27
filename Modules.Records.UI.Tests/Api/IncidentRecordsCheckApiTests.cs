@@ -89,6 +89,11 @@ public sealed class IncidentRecordsCheckApiTests(ApiTestHost host) : IClassFixtu
         var sent = await JsonAsync(await clerk.PostAsync($"/api/v1/incidents/{id}/records-check/send-back",
             new { basisUtc, note = "The victim's date of birth is missing." }));
         Assert.Equal("WithOfficer", sent.GetProperty("state").GetString());
+        var sentBackId = sent.GetProperty("last").GetProperty("id").GetGuid();
+        // A page read before it was sent back does not check it: the basis is the same, the latest step is not.
+        var stale = await Problem.ReadAsync(
+            await clerk.PostAsync($"/api/v1/incidents/{id}/records-check/check", new { basisUtc }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("records-review.changed", Problem.Code(stale));
         Assert.Equal("Approved", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
         Assert.Equal(id, Assert.Single((await JsonAsync(await clerk.GetAsync($"{Checks}?list=WithOfficer"))).GetProperty("items").EnumerateArray())
             .GetProperty("incidentId").GetGuid());
@@ -101,7 +106,7 @@ public sealed class IncidentRecordsCheckApiTests(ApiTestHost host) : IClassFixtu
             await officer.PostAsync($"/api/v1/incidents/{id}/records-check/answer", new { answer = "Maybe", note = "Words." }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(unknown));
         var answered = await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/records-check/answer",
-            new { answer = "NothingToChange", note = "She would not give it." }));
+            new { latestStepId = sentBackId, answer = "NothingToChange", note = "She would not give it." }));
         Assert.Equal("Due", answered.GetProperty("state").GetString());
         var notWaiting = await Problem.ReadAsync(
             await officer.PostAsync($"/api/v1/incidents/{id}/records-check/answer", new { answer = "Fixed", note = "Again." }), HttpStatusCode.UnprocessableEntity);
@@ -110,7 +115,8 @@ public sealed class IncidentRecordsCheckApiTests(ApiTestHost host) : IClassFixtu
         // Back on Records' list, checked, and then checked already.
         var back = Assert.Single((await JsonAsync(await clerk.GetAsync(Checks))).GetProperty("items").EnumerateArray());
         Assert.Equal("Answered", back.GetProperty("dueReason").GetString());
-        var done = await JsonAsync(await clerk.PostAsync($"/api/v1/incidents/{id}/records-check/check", new { basisUtc }));
+        var done = await JsonAsync(await clerk.PostAsync($"/api/v1/incidents/{id}/records-check/check",
+            new { basisUtc, latestStepId = answered.GetProperty("last").GetProperty("id").GetGuid() }));
         Assert.Equal("Checked", done.GetProperty("state").GetString());
         Assert.Equal(3, done.GetProperty("history").GetArrayLength());
         var again = await Problem.ReadAsync(

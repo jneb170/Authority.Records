@@ -22765,6 +22765,9 @@
           "beingChanged": {
             "type": "boolean"
           },
+          "beingCorrected": {
+            "type": "boolean"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/RecordsCheckEntryDto"
@@ -22804,6 +22807,7 @@
           "state",
           "basisUtc",
           "beingChanged",
+          "beingCorrected",
           "last",
           "newSinceLast",
           "history",
@@ -44612,6 +44616,13 @@
               "string"
             ]
           },
+          "latestStepId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "note": {
             "type": [
               "null",
@@ -44620,6 +44631,7 @@
           }
         },
         "required": [
+          "latestStepId",
           "answer",
           "note"
         ],
@@ -44932,10 +44944,18 @@
               "null",
               "string"
             ]
+          },
+          "latestStepId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
-          "basisUtc"
+          "basisUtc",
+          "latestStepId"
         ],
         "type": "object"
       },
@@ -44943,6 +44963,13 @@
         "properties": {
           "basisUtc": {
             "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestStepId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -44957,6 +44984,7 @@
         },
         "required": [
           "basisUtc",
+          "latestStepId",
           "note"
         ],
         "type": "object"
@@ -74727,7 +74755,7 @@
     },
     "/api/v1/incidents/records-check/sent-back": {
       "get": {
-        "description": "Reports you made, are the reporting officer of, or submitted the approved version of, that Records sent back and nobody has changed or answered since.",
+        "description": "Reports you made, are the reporting officer of, or submitted the approved version of, and may change, that Records sent back and nobody has changed or answered since.",
         "parameters": [
           {
             "in": "query",
@@ -77515,7 +77543,7 @@
     },
     "/api/v1/incidents/{id}/records-check": {
       "get": {
-        "description": "state is NotCovered, Due, WithOfficer or Checked. basisUtc is the time of the report's latest change: send it back unchanged with a check or a send-back. Notes are given to holders of incident.records-check and to the report's officers; others see noteHidden.",
+        "description": "state is NotCovered, Due, WithOfficer or Checked. basisUtc is the time of the report's latest change: send it back unchanged with a check or a send-back, and the id of last as latestStepId with every step. Notes are given to holders of incident.records-check and to the report's officers; others see noteHidden.",
         "parameters": [
           {
             "in": "path",
@@ -77547,7 +77575,7 @@
     },
     "/api/v1/incidents/{id}/records-check/answer": {
       "post": {
-        "description": "By the report's reporting officer, its creator or whoever submitted its approved version, who needs incident.write. The report returns to Records' list.",
+        "description": "By the report's reporting officer, its creator or whoever submitted its approved version, who needs incident.write. latestStepId is the send-back it answers: refused (422 records-review.changed) when Records sent the report back again since. The report returns to Records' list.",
         "parameters": [
           {
             "in": "path",
@@ -77592,7 +77620,7 @@
     },
     "/api/v1/incidents/{id}/records-check/check": {
       "post": {
-        "description": "Needs incident.records-check. Refused (422) for the report's writers, the submitter of its approved version and its approver unless the agency allows self-approval (records-review.own-report), when something changed after basisUtc (records-review.changed), while somebody is changing the report (records-review.being-changed), and when it is already checked (records-review.checked). Checking a report that is with the officer takes the request back.",
+        "description": "Needs incident.records-check. Refused (422) for the report's writers, the submitter of its approved version and its approver unless the agency allows self-approval (records-review.own-report), when something changed after basisUtc or somebody took a step after latestStepId (records-review.changed), while somebody is changing the report (records-review.being-changed), and when it is already checked (records-review.checked). Checking a report that is with the officer takes the request back.",
         "parameters": [
           {
             "in": "path",

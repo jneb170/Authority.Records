@@ -16,12 +16,14 @@ namespace Modules.Records.Application.Incidents.RecordsChecks;
 
 /// <summary>
 /// Records checked the report as it stood at <paramref name="BasisUtc"/>, the time of its latest change the screen showed
-/// (decision 4). Refused with <c>records-review.changed</c> when something newer is on the report, so nobody checks what
-/// they did not see. Also takes back a request for a correction: a report that is with the officer may be checked.
+/// (decision 4), <paramref name="LatestStepId"/> being the latest step it showed (null for none). Refused with
+/// <c>records-review.changed</c> when something newer is on the report or somebody took a step since, so nobody checks what
+/// they did not see or undoes a colleague's send-back without knowing of it. Also takes back a request for a correction: a
+/// report that is with the officer may be checked.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRecordsCheck)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record CheckIncidentForRecordsCommand(Guid IncidentId, DateTime BasisUtc) : IRequest, ITargetsRecords
+public sealed record CheckIncidentForRecordsCommand(Guid IncidentId, DateTime BasisUtc, Guid? LatestStepId = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -29,7 +31,7 @@ public sealed record CheckIncidentForRecordsCommand(Guid IncidentId, DateTime Ba
 
 /// <summary>
 /// Records sends the report back to its officer with what to correct (decision 5). The report stays approved; it leaves
-/// Records' list until it changes or the officer answers.
+/// Records' list until it changes or the officer answers. The basis and the latest step as for a check.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRecordsCheck)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -37,7 +39,8 @@ public sealed record SendIncidentBackFromRecordsCommand(
     Guid IncidentId,
     DateTime BasisUtc,
     // Typed by the user: kept on the row, shown to the officer and to Records.
-    [property: AuditRedact(AuditMask.FreeText)] string Note) : IRequest, ITargetsRecords
+    [property: AuditRedact(AuditMask.FreeText)] string Note,
+    Guid? LatestStepId = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -46,7 +49,8 @@ public sealed record SendIncidentBackFromRecordsCommand(
 /// <summary>
 /// The officer answers a report Records sent back (decision 5): <paramref name="Answer"/> is "NothingToChange" or "Fixed",
 /// with a few words. Only one of the people it was sent to, with <c>incident.write</c> over the report. It returns the
-/// report to Records' list.
+/// report to Records' list. <paramref name="LatestStepId"/> is the send-back they read: an answer to an earlier note is
+/// refused with <c>records-review.changed</c>.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -54,7 +58,8 @@ public sealed record AnswerRecordsCheckCommand(
     Guid IncidentId,
     [property: AuditKeep] string Answer,
     // Typed by the user: kept on the row, shown to Records and to the report's officers.
-    [property: AuditRedact(AuditMask.FreeText)] string Note) : IRequest, ITargetsRecords
+    [property: AuditRedact(AuditMask.FreeText)] string Note,
+    Guid? LatestStepId = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -131,13 +136,19 @@ internal static class RecordsCheckSteps
         return null;
     }
 
-    public static void EnsureUnchangedSince(DateTime basisUtc, RecordsCheckReading reading)
+    public static void EnsureUnchangedSince(DateTime basisUtc, Guid? latestStepId, RecordsCheckReading reading)
     {
         // The read's own value, sent back unchanged: a later one was never shown by any read, so it is refused as well and
         // nobody checks a report over changes their screen did not show by sending a time of their own.
         if (reading.LatestChangeUtc != basisUtc)
-            throw new DomainException("records-review.changed", "This report changed since you opened it. Read what is new, then check it.");
+            throw new DomainException(ChangedCode, "This report changed since you opened it. Read what is new, then check it.");
+        // A step moves nothing on the report, so the basis alone would let a check from an older page undo a colleague's
+        // send-back, or pass over the officer's answer.
+        if (reading.Last?.Id != latestStepId)
+            throw new DomainException(ChangedCode, "Somebody sent this report back, checked it or answered since you opened it. Read the latest step, then decide.");
     }
+
+    public const string ChangedCode = "records-review.changed";
 }
 
 public sealed class CheckIncidentForRecordsHandler(
@@ -155,7 +166,7 @@ public sealed class CheckIncidentForRecordsHandler(
             throw new DomainException("records-review.checked", "Records has already checked this report, and nothing has changed since.");
         if (await RecordsCheckDue.CannotCheckReasonAsync(db, incident, modificationContext.UserId, cancellationToken) is { } own)
             throw new DomainException("records-review.own-report", own);
-        RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, reading);
+        RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, request.LatestStepId, reading);
 
         db.IncidentRecordsChecks.Add(IncidentRecordsCheck.Checked(incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value));
         await db.SaveChangesAsync(cancellationToken);
@@ -178,7 +189,7 @@ public sealed class SendIncidentBackFromRecordsHandler(
             throw new DomainException("records-review.with-officer", "This report is already with the officer for a correction.");
         if (await RecordsCheckDue.CannotCheckReasonAsync(db, incident, modificationContext.UserId, cancellationToken) is { } own)
             throw new DomainException("records-review.own-report", own);
-        RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, reading);
+        RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, request.LatestStepId, reading);
 
         db.IncidentRecordsChecks.Add(IncidentRecordsCheck.SentBack(
             incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Note));
@@ -201,6 +212,8 @@ public sealed class AnswerRecordsCheckHandler(
             throw new DomainException("records-review.not-with-officer", "Records is not waiting for an answer on this report.");
         if (!(await RecordsCheckDue.OfficersAsync(db, incident, cancellationToken)).Contains(modificationContext.UserId))
             throw new DomainException("records-review.not-yours", "Only the report's officer, its creator or whoever submitted it answers Records.");
+        if (reading.Last?.Id != request.LatestStepId)
+            throw new DomainException(RecordsCheckSteps.ChangedCode, "Records sent this report back again since you opened it. Read the new note, then answer.");
 
         db.IncidentRecordsChecks.Add(IncidentRecordsCheck.Answered(
             incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Answer, request.Note));

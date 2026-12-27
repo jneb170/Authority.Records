@@ -65,13 +65,14 @@ public static class RecordsReviewSetting
     /// <summary>
     /// The value the set command stores for <paramref name="given"/> (canonical), or why it is refused (decision 1): "On" is
     /// today; a day before today is refused, since reports approved before the check was switched on are never listed. The
-    /// day already in use is kept as it is, so saving the page again changes nothing.
+    /// day already in use is kept as it is, so saving the page again changes nothing, and so is "On" typed where the check
+    /// already runs: moving its day would take the reports still waiting off the list without a word.
     /// </summary>
     public static (string? Value, string? Refusal) ForStoring(string given, AgencySettings settings, DateTime utcNow)
     {
         var today = Today(settings, utcNow);
         if (IsOn(given))
-            return (today.ToString(DateFormat, CultureInfo.InvariantCulture), null);
+            return ((From(settings) is { } inUse && inUse <= today ? inUse : today).ToString(DateFormat, CultureInfo.InvariantCulture), null);
         if (TryParseDay(given) is { } day && day < today && day != From(settings))
             return (null, $"Records' check can start today ({today.ToString(DateFormat, CultureInfo.InvariantCulture)}) or later. " +
                           "Reports approved before it was switched on are never listed.");

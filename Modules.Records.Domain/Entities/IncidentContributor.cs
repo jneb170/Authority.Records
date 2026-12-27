@@ -21,8 +21,9 @@ public sealed class IncidentContributor : IMultiTenant, IAgencyOwned
     /// <summary>
     /// When they last changed the report as one of its writers: while it was not approved (a draft, returned, reopened, or
     /// back in review). Null for someone who only ever changed it in an amendment of the approved report, such as Records
-    /// correcting it, and on a row from before this was kept (post-MVP item 14). Who wrote the report may not check it for
-    /// Records; who amended it may.
+    /// correcting it (post-MVP item 14). A row from before this was kept has its <see cref="LastChangedAtUtc"/>: the migration
+    /// counts everybody then on a report as one of its writers. Who wrote the report may not check it for Records; who amended
+    /// it may.
     /// </summary>
     public DateTime? WroteAtUtc { get; private set; }
 

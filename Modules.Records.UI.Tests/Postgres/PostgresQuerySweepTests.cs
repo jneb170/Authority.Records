@@ -987,14 +987,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var read = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
             Assert.Equal(RecordsCheckStates.Due, read.State);
-            await SendAsync(RecordsClerkEmail, new SendIncidentBackFromRecordsCommand(report.IncidentId, read.BasisUtc!.Value, "The victim's date of birth is missing."));
+            await SendAsync(RecordsClerkEmail, new SendIncidentBackFromRecordsCommand(report.IncidentId, read.BasisUtc!.Value, "The victim's date of birth is missing.", read.Last?.Id));
             var waiting = await SendAsync(RecordsClerkEmail, new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer, PageSize: 100));
             Assert.Contains(waiting.Items, i => i.IncidentId == report.IncidentId);
             Assert.Equal(toCheck.ToCheckCount - 1, waiting.ToCheckCount);
             var marks = await InApiScopeAsync(RecordsClerkEmail, services => RecordsCheckMarks.ForAsync(
                 services.GetRequiredService<AppDbContext>(), clerk.AgencyId, [report.IncidentId], TimeProvider.System, CancellationToken.None));
             Assert.Equal(RecordsCheckStates.WithOfficer, marks[report.IncidentId].State);
-            await SendAsync(RecordsClerkEmail, new CheckIncidentForRecordsCommand(report.IncidentId, read.BasisUtc!.Value));
+            var sentBack = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
+            await SendAsync(RecordsClerkEmail, new CheckIncidentForRecordsCommand(report.IncidentId, sentBack.BasisUtc!.Value, sentBack.Last!.Id));
             Assert.Equal(RecordsCheckStates.Checked, (await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId))).State);
         }
 
