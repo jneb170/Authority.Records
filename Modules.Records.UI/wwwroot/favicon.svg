@@ -1,8 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Shield body -->
-  <path fill="#1a3a5c" d="M16 2 L4 7 L4 18 C4 25 9 30 16 31 C23 30 28 25 28 18 L28 7 Z"/>
-  <!-- Shield highlight -->
-  <path fill="#2a5080" d="M16 4 L6 8.5 L6 18 C6 24 10 28 16 29 C22 28 26 24 26 18 L26 8.5 Z"/>
-  <!-- Star -->
-  <polygon fill="#f5c518" points="16,9 17.5,13.5 22.5,13.5 18.5,16.5 20,21 16,18 12,21 13.5,16.5 9.5,13.5 14.5,13.5"/>
+  <!-- The app's mark (web/src/layout/AppFrame.tsx, brandMark): AR in IBM Plex Mono, drawn as outlines, on the accent colour. -->
+  <rect width="32" height="32" rx="5" fill="#f0a91c"/>
+  <path fill="#1b1300" d="M13.31 22.65 12.38 19.28H8.43L7.52 22.65H5L8.74 9.35H12.21L15.96 22.65ZM10.49 11.81H10.34L8.87 17.24H11.96ZM20.21 22.65H17.72V9.35H22.77Q24.71 9.35 25.74 10.45Q26.77 11.56 26.77 13.46Q26.77 14.93 26.09 15.93Q25.42 16.93 24.16 17.2L27 22.65H24.25L21.72 17.49H20.21ZM22.25 15.54Q23.26 15.54 23.7 15.13Q24.14 14.72 24.14 13.83V13.1Q24.14 12.21 23.7 11.8Q23.26 11.39 22.25 11.39H20.21V15.54Z"/>
 </svg>

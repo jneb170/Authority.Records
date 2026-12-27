@@ -63,7 +63,7 @@ public static class AuthApiEndpoints
             .WithSummary("How this server offers sign-in")
             .WithDescription("Anonymous. The notice a client shows before it asks for any credential (its text, its version and whether the " +
                 "user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the " +
-                "server would accept it.");
+                "server would accept it. For the demo's own pages, who built it, where the server names them.");
 
         auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().Produces<SignInResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -150,7 +150,7 @@ public static class AuthApiEndpoints
     {
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
         return TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration), notice.Text, notice.Version,
-            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn));
+            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn, Demo.DemoSignIn.BuiltBy(configuration)));
     }
 
     private static async Task<IResult> SignInAsync(

@@ -191,7 +191,12 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
   the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
   percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`).
-- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and links the architecture, roadmap and deployment code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
+- **The first page** (`/account/login`, with the project panel): the notice, one line on the app and the demo button, all
+  in view on a phone; then a picture of one report at a desk and on a phone, what to look for, and the sign-in card, which
+  the bar's "Sign in" link opens on; after a refused sign-in the card comes first, with the reason. The bar's links are the
+  place for further public pages. The mark, type and colours are this app's, set for every sign-in page in `wwwroot/css/app.css` (`.ar-auth-body`). The pictures are
+  in `wwwroot/images/first-page/`, retaken with `scripts/demo-browser/first-page-pictures.js` when the report's page changes.
+- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and, where the server's `About` settings name them, who built it (`builtBy` of the same options). It links to no code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
 - **Token handling**: the antiforgery token is held in memory only, fetched again after
   sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
   400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;
