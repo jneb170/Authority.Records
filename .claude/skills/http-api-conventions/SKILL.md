@@ -133,8 +133,9 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   session (403 `mfa-required`); `Middleware/MfaEnforcementMiddleware.cs` refuses any other
   API request from a session without one, except the routes in
   `AuthApiEndpoints.SecondFactorExemptPaths`. An account that must set a new password first
-  (a temporary password, a reset second factor; roadmap 1.5 PR 6b-1) is refused before any
-  second factor, without a session (403 `password-change-required`), and
+  (a temporary password, a reset second factor; roadmap 1.5 PR 6b) is refused before any
+  second factor, without a session (403 `password-change-required`); one whose password is on
+  the banned list or too old is refused the same way, but only after a right code. And
   `Middleware/MustChangePasswordMiddleware.cs` refuses the same routes to a session the web
   app's sign-in confined to `/account/set-password`.
 - **Signed in by default.** `MapRecordsApi` puts `.RequireAuthorization()` on the whole

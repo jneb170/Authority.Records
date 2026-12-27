@@ -566,7 +566,15 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
-    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync() =>
+        RowsAsync(a => a.Category == AuditCategories.Authentication);
+
+    /// <summary>Test check only: the rows of changes to a user's account (roadmap 1.4), whoever made them, oldest first.</summary>
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AccountRowsAboutAsync(Guid userId) =>
+        RowsAsync(a => a.Category == AuditCategories.Account && a.AggregateId == userId);
+
+    private async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> RowsAsync(
+        System.Linq.Expressions.Expression<Func<Modules.Records.Application.ReadModels.AuditLogReadModel, bool>> which)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -577,7 +585,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new NoDispatch());
         return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
-                .Where(a => a.Category == AuditCategories.Authentication).OrderBy(a => a.OccurredOnUtc));
+                .Where(which).OrderBy(a => a.OccurredOnUtc));
     }
 
     /// <summary>

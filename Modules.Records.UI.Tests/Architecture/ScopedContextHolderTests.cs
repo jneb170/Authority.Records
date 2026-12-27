@@ -54,6 +54,9 @@ public sealed class ScopedContextHolderTests
         [typeof(RecordsAuthenticatorTokenProvider)] =
             "Checks an authenticator code for the UserManager that made it (roadmap 1.5 PR 5a), which reads the key through the "
             + "same context: at sign-in, enrolment and an unlock, each inside one request; never from a circuit.",
+        [typeof(PasswordRecheck)] =
+            "Looks again at the password of a sign-in for the sign-in manager (roadmap 1.5 PR 6b, D14) and saves what it found "
+            + "on that account, inside the sign-in's one request; never from a circuit.",
         [typeof(RecordsUserClaimsPrincipalFactory)] =
             "Builds the principal at sign-in and on the cookie's revalidation, each inside one request.",
         [typeof(ActiveUserSecurityStampValidator)] =

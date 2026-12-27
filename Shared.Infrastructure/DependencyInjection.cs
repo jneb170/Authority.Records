@@ -494,6 +494,8 @@ public static class DependencyInjection
         // row (locked or ended is refused), and the one rule for unlocking and re-authenticating.
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.ISessionGate, SessionGate>());
         services.AddScoped<SessionReauthenticator>();
+        // Roadmap 1.5 (D14): a password that signs in, compared again with the banned list and with the agency's oldest age.
+        services.AddScoped<PasswordRecheck>();
         // Roadmap 1.5 (D15): a user's own password change, for /account/set-password.
         services.AddScoped<OwnPasswordChange>();
         // Classic B0 (D4 to D8): the agency each signed-in request works in, and the one way to change it.
@@ -573,6 +575,16 @@ public static class DependencyInjection
                 options.SlidingExpiration = false;
                 options.ExpireTimeSpan = TimeSpan.FromHours(ConfigurationKeys.MaxSessionAbsoluteLimitHours);
             }));
+
+        // Roadmap 1.5 (D14): the cookie that carries a sign-in to its second step also says whether its password was on the banned
+        // list, which the account is told only once the code was right. It lasts Identity's five minutes from the password, however
+        // often the page that asks for the code is loaded.
+        services.Configure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme,
+            options =>
+            {
+                options.SlidingExpiration = false;
+                options.Events.OnSigningIn = context => PasswordRecheck.Carry(context.HttpContext, context.Principal);
+            });
 
         // Roadmap 1.5 (D3): __Host- cookies, Secure on every networked host (SessionCookies).
         services.AddHttpContextAccessor();

@@ -205,7 +205,8 @@ export function mustEnrol(error: unknown): boolean {
 
 /**
  * True when a sign-in was refused because the account must first set a new password (no session was made): a temporary
- * password from an administrator, or a reset second factor (roadmap 1.5, D14).
+ * password from an administrator, a reset second factor, or a password that is too old or on the list of leaked ones
+ * (roadmap 1.5, D14).
  */
 export function mustSetPassword(error: unknown): boolean {
   return error instanceof ApiProblem && error.code === ProblemCodes.passwordChangeRequired;
