@@ -108,7 +108,7 @@ describe('the headline', () => {
       'Your role cannot read charges, so the offense is not shown.',
     ],
     ['a failed read', failed, 'Incident report', 'The offense could not be read.'],
-    ['a read on its way', loading, 'Loading the offense…', /^At /],
+    ['a read on its way', loading, 'Incident report', /^At /],
   ])('says so with %s', (_, charges, headline, sentence) => {
     const said = summary({ charges });
     expect(said.headline).toBe(headline);

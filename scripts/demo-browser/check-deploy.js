@@ -74,11 +74,23 @@ async function reactProblem(page) {
 async function checkVisitorFlow() {
   const t = await start();
   // The home page's two number reads answer 503 report-facts-building until the agency's report figures are first built,
-  // which a reset's new database has not done yet when this check runs. The page says the figures are being prepared and
-  // nothing is broken, so that answer, on those two addresses only, does not fail the check.
-  const figuresBeingBuilt = (e) =>
-    /^http503: \S+\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/.test(e);
-  const fatal = () => t.events.filter((e) => /^pageerror|^http5\d\d/.test(e) && !figuresBeingBuilt(e));
+  // which a reset's new database has not done yet when this check runs; a database whose figures were ever built never
+  // gives it again. The page says the figures are being prepared and nothing is broken, so that answer, known by its
+  // problem code and on those two addresses only, does not fail the check. Any other 503 there does.
+  const numberReads = /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/;
+  const fatal = async () => {
+    const beingBuilt = [];
+    for (const { event, code } of t.unavailable)
+      if (numberReads.test(event) && (await code) === 'report-facts-building') beingBuilt.push(event);
+    return t.events.filter((e) => {
+      if (!/^pageerror|^http5\d\d/.test(e)) return false;
+      // One answer excuses one event: the same address may have failed another way as well.
+      const known = beingBuilt.indexOf(e);
+      if (known < 0) return true;
+      beingBuilt.splice(known, 1);
+      return false;
+    });
+  };
   const step = async (name, fn) => {
     try {
       await fn();
@@ -87,7 +99,8 @@ async function checkVisitorFlow() {
       throw new Error(`${name}: ${e.message.split('\n')[0]}`);
     }
     if (await t.blazorError()) throw new Error(`${name}: the Blazor error banner is showing`);
-    if (fatal().length) throw new Error(`${name}: ${fatal().join('; ')}`);
+    const failures = await fatal();
+    if (failures.length) throw new Error(`${name}: ${failures.join('; ')}`);
     console.log(`ok  ${name}`);
   };
 
@@ -105,6 +118,8 @@ async function checkVisitorFlow() {
         await t.page.getByRole('heading', { level: 1 }).filter({ hasNotText: /not found|sign in|went wrong/i }).first().waitFor({ timeout: 20000 }).catch(() => {
           throw new Error(`landed on ${landing}, but the React app did not render (is the front end built?)`);
         });
+      // Home's reads end before the next step leaves it: the body of an answer cut off by leaving cannot be read.
+      await settleReact(t.page);
     });
 
     // The React incident list: the first row a visitor sees, its React address and its ID (record
@@ -265,7 +280,8 @@ async function checkVisitorFlow() {
       if (answer !== 'ok') throw new Error(`the Blazor hub over a WebSocket: ${answer}`);
     });
 
-    const other = t.events.filter((e) => !fatal().includes(e));
+    const failures = await fatal();
+    const other = t.events.filter((e) => !failures.includes(e));
     if (other.length) console.log(`note: ${other.length} console message(s) or 4xx response(s):\n  ${other.join('\n  ')}`);
   } finally {
     await t.browser.close();

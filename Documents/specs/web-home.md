@@ -33,7 +33,7 @@ the map stay off home: the map is on the Analytics page.
 | --- | --- | --- |
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
 | The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped on 29 November; since 27 December **The agency's numbers** (below), the reports' own measures | `GET /analytics/summary`, `POST /reports/standard/offenses-by-period-and-area/run` |
-| A tile per area (incidents, arrests, citations, names) with View all and New | Until 27 December the same. Now **Start** (below): a button for each record the person may write, and Search; the lists are in the menu | the React routes |
+| A tile per area (incidents, arrests, citations, names) with View all and New | Until 27 December the same. Now **Start** (below): a small button for each record the person may write, and Search; the lists are in the menu | the React routes |
 | Report review queues: awaiting my review, supplements awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report. Supplements were added in classic retirement A1b, when the classic home went: each opened its case, where it is decided; since post-MVP item 3 each opens its report, whose narratives carry the supplement's review (a supplement written on the incident may be on a report with no case) | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/supplements/awaiting`, `GET /incidents/reviews/returned` |
 | (none) | **Arrest reports awaiting my review** (roadmap 1.1 PR 7), for `arrest.approve` only, in the same section (10 rows, with the total), each linked to its arrest. Empty unless the agency reviews arrest reports. **Arrest reports returned to me** (#499), for `arrest.write`, in the same section: what to fix, who returned it and when, each linked to its arrest (the server gives each row's comments only to the author it was returned to) | `GET /arrests/reviews/awaiting`, `GET /arrests/reviews/returned` |
 | (none) | **My supplements to finish** (post-MVP item 3 PR 2, `Documents/specs/supplements-from-the-incident.md`), for `records.write` with `incident.read`, in the same section (10 rows, with the total): the supplements the user wrote that are not submitted, and those returned to them (as writer, or as the submitter of the returned round while they may still submit it) with what to fix, oldest first, each linked to its report, whose narratives carry the supplement's review. Only a supplement written while the agency reviewed supplements is ever owed (it stays owed if the agency stops: it may still be submitted) | `GET /incidents/reviews/supplements/to-finish` |
@@ -63,28 +63,29 @@ a record. A part with nothing in it takes no room.
 roles, and a person may hold several. Somebody who holds any permission that makes other people's records their work
 (`incident.approve`, `arrest.approve`, `incident.reopen`, `fieldcontact.review`, `case.supervise`, `nibrs.report`,
 `name.merge`, `release.read`, `interface.review`) works from a desk: their queues come first, then the numbers, then
-Start as a row of ordinary buttons. Anybody else writes their own reports: Start comes first, as buttons large enough
-for a thumb (two to a row on a phone), then their own work, then the numbers. Document order is screen order at every
-width. There is no setting for it: the order is derived, so a new role gets a sensible page with nothing to set up.
+Start. Anybody else writes their own reports: Start comes first, then their own work, then the numbers. Start is one
+row of small buttons for everybody ("New", then Incident report, Arrest, Citation, Field contact, then Search; two short
+rows on a phone): the owner asked on 27 December for no large boxes that take the room of the work. Document order is
+screen order at every width. There is no setting for it: the order is derived, so a new role gets a sensible page with nothing to set up.
 
 Directly under the page header is the place of the demo's guided tour panel (`features/tour`, a later PR).
 
 ### Waiting for you (`WorkWaiting.tsx`, `workCards.ts`, `workQueries.ts`)
 
 A card for each queue that holds something: its count, its name as a link to the queue's own screen, and the one to
-take first, on one line. A queue is read only by somebody its route admits, so nobody is sent a refusal. With no card,
-the section says "Nothing is waiting for you."
+take first. A queue is read only by somebody its route admits, so nobody is sent a refusal. With no card,
+the section says "Nothing is waiting for you.", but only when every read answered: with one that failed it says so.
 
 | Card | For | Read | The one named |
 | --- | --- | --- | --- |
 | Reports to review, Supplements to review, Arrest reports to review, Requests to reopen a report | as the review tables further down, whose reads these are | the same queries, fetched once | the oldest |
 | Field contacts to review | `fieldcontact.review` | `GET /field-contacts/review-queue`, one row | the oldest |
 | Incoming from other systems | `interface.review` | `GET /suggestions/counts` (the menu's own count) | none; how many are overdue |
-| NIBRS reports to send again, NIBRS reports the state rejected | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted?Kind=Rejected`, one row each | the latest change; the first rejected |
+| NIBRS reports to resubmit or delete, NIBRS reports the state rejected, NIBRS reports rejected after acceptance | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted` with `Kind=Rejected` and with `Kind=RejectedAfterAcceptance`, one row each | the latest change; the latest rejected |
 | Possible duplicate names | `name.merge` | `GET /names/duplicates?Status=Open`, one row | the strongest match, by the two record numbers and the reason, never by a person's name |
-| Records requests open | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words |
+| Records requests open | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words. One with no date left to meet (its response is recorded) is named with its status |
 | Reports returned to you, Arrest reports returned to you, Supplements to finish | as the review tables | the same queries | the first of its list, with what to fix |
-| Drafts to finish | a reader of incidents, arrests or citations | `GET /me/recent-work` (the block's own read) | the first of the drafts listed |
+| Drafts to finish | a reader of incidents, arrests or citations | `GET /me/recent-work` (the block's own read): its `toFinishCount`, which leaves out a report returned to the person (it has its own card) and one a reviewer has | the one last worked on |
 | Your calls that need a report | `call.read` with `incident.write` | `POST /calls/search` (mine, report needed, none written), one row | the longest waiting |
 | Calls that need a report | the same, **only when the person has none of their own** | the same search without "mine" | the longest waiting |
 | Your cases, Your open tasks, Your requests returned; Cases waiting | `case.read` with `incident.read`; the last for `case.supervise` | `GET /cases/counts` | none |
@@ -99,7 +100,10 @@ the section says "Nothing is waiting for you."
   screen does not.
 - The case queues of a supervisor are one card across the grid, a count and a link per queue. A case can wait in two
   of them, so the card has no single figure.
-- Read again whenever home is shown, and not on window focus (a queue's read is audited).
+- The queues' one-row reads are made again whenever home is shown, and not on window focus (each is audited), but the
+  two rejected ones are kept five minutes: to answer the first, the server builds each rejected report again. The reads shared with
+  the sections further down, and the counts of cases and incoming items, keep the app's usual rules (read again on focus
+  once older than their stale time).
 
 ### The agency's numbers (`AgencyNumbers.tsx`, `numbers.ts`)
 
@@ -114,9 +118,10 @@ For `reports.run`, as the Analytics page; the two charts also need `incident.rea
 - **Trend.** The offenses of the last twelve months by month, a run of the standard report "Offenses by period and
   area" with the same months a year earlier, as a line with the earlier year behind it in the muted ink, a legend
   naming both, and each point's two figures in its tooltip and its accessible name. The earlier year starts at its
-  first month that counted anything and is drawn, and the total compared with it, only when at least six of its
-  months have figures: an agency in its first months on the system has no year to compare with, and a year of zeros
-  would read as a year without crime.
+  first month that counted anything and is drawn only when at least six of its months have figures; the total is
+  compared with last year's only when all twelve have: an agency in its first year on the system has no whole year to
+  compare with, and a year of zeros would read as a year without crime. The last month reads "Dec 2026 so far" until it
+  is over, and its earlier figure is of the same days.
 - **Mix.** The five most reported offenses of the same twelve months and "All other offenses (n)", so the bars add
   up to the total.
 - Under them: the report's own captions ("Counts include only the records you may open."), that the newest figures

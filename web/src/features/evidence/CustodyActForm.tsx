@@ -744,7 +744,7 @@ export function CustodyActForm({
                 <DateTimeField
                   id={id('when')}
                   label="When it happened"
-                  description={`Leave blank for now. In ${zone}.${whenNote ? ` ${whenNote}` : ''}`}
+                  description={`Leave blank for now.${whenNote ? ` ${whenNote}` : ''}`}
                   value={v.when ?? ''}
                   onChange={(x) => {
                     set('when', x);

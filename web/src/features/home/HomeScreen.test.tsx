@@ -1,7 +1,7 @@
 // The home page with the session, the settings and its reads replaced: what each role is shown, and that a record type
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -26,9 +26,10 @@ let failToFinish = false;
 const askedToFinish: string[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
-let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
+let recentWork: { drafts: unknown[]; draftCount: number; toFinishCount: number; recent: unknown[] } = {
   drafts: [],
   draftCount: 0,
+  toFinishCount: 0,
   recent: [],
 };
 let failRecentWork = false;
@@ -46,15 +47,18 @@ vi.mock('@tanstack/react-router', () => ({
     params,
     search,
     className,
+    'aria-label': label,
   }: {
     children: ReactNode;
     to: string;
     params?: Record<string, string>;
     search?: object;
     className?: string;
+    'aria-label'?: string;
   }) => (
     <a
       className={className}
+      aria-label={label}
       href={`/app${to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '')}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
     >
       {children}
@@ -190,7 +194,10 @@ vi.mock('./workQueries', async (original) => {
       queryFn: answer(mine ? 'my-calls' : 'agency-calls'),
     }),
     nibrsToFixQuery: { ...actual.nibrsToFixQuery, queryFn: answer('nibrs') },
-    nibrsRejectedQuery: { ...actual.nibrsRejectedQuery, queryFn: answer('nibrs-rejected') },
+    nibrsRejectedQuery: (kind: 'Rejected' | 'RejectedAfterAcceptance') => ({
+      ...actual.nibrsRejectedQuery(kind),
+      queryFn: answer(kind === 'Rejected' ? 'nibrs-rejected' : 'nibrs-rejected-after'),
+    }),
     duplicateNamesQuery: { ...actual.duplicateNamesQuery, queryFn: answer('duplicates') },
     openReleaseRequestsQuery: { ...actual.openReleaseRequestsQuery, queryFn: answer('release') },
     fieldContactsToReviewQuery: { ...actual.fieldContactsToReviewQuery, queryFn: answer('field-contacts') },
@@ -290,7 +297,7 @@ beforeEach(() => {
   askedToFinish.length = 0;
   failAwaiting = false;
   caseCounts = {};
-  recentWork = { drafts: [], draftCount: 0, recent: [] };
+  recentWork = { drafts: [], draftCount: 0, toFinishCount: 0, recent: [] };
   failRecentWork = false;
   pinned = [];
   askedPins.length = 0;
@@ -442,7 +449,7 @@ describe('the home page', () => {
   describe('the order of the page', () => {
     const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
-    it('puts starting a report first for someone who writes their own, large enough for a thumb', async () => {
+    it('puts starting a report first for someone who writes their own', async () => {
       permissions = ['records.read', 'incident.read', 'incident.write', 'citation.read', 'citation.write'];
       mount();
       await screen.findByText('Nothing is waiting for you.');
@@ -486,6 +493,10 @@ describe('the home page', () => {
           items: [{ item: { reportNumber: 'CT2026000006', sourceRecordNumber: 30006 }, sentOn: '2026-12-13' }],
           totalCount: 1,
         },
+        'nibrs-rejected-after': {
+          items: [{ item: { reportNumber: 'CT2026000009', sourceRecordNumber: 30009 }, sentOn: null }],
+          totalCount: 2,
+        },
         duplicates: {
           items: [
             {
@@ -497,7 +508,16 @@ describe('the home page', () => {
           totalCount: 4,
         },
         release: {
-          items: [{ id: 'q1', number: 'R-2026-000002', dueOn: '2026-12-29', businessDaysLeft: 2, flag: 'DueSoon' }],
+          items: [
+            {
+              id: 'q1',
+              number: 'R-2026-000002',
+              dueOn: '2026-12-29',
+              nextDate: '2026-12-29',
+              businessDaysLeft: 2,
+              flag: 'DueSoon',
+            },
+          ],
           totalCount: 2,
         },
       };
@@ -517,12 +537,17 @@ describe('the home page', () => {
       // The count is in the card's name, for a reader who does not see the large figure.
       expect(incomingCard).toHaveAccessibleName(/Incoming from other systems, 5/);
 
-      expect(within(await card('NIBRS reports to send again')).getByText(/26-004530: Changed since/)).toBeVisible();
+      expect(
+        within(await card('NIBRS reports to resubmit or delete')).getByText(/26-004530: Changed since/),
+      ).toBeVisible();
       expect(
         within(await card('NIBRS reports the state rejected')).getByRole('link', {
           name: 'NIBRS reports the state rejected',
         }),
       ).toHaveAttribute('href', '/app/nibrs/queue?queue=rejected');
+      const rejectedAfter = await card('NIBRS reports rejected after acceptance');
+      expect(rejectedAfter).toHaveAccessibleName(/, 2$/);
+      expect(within(rejectedAfter).getByRole('link')).toHaveAttribute('href', '/app/nibrs/queue?queue=rejectedAfter');
       // A possible duplicate is named by its record numbers, never by the people's names.
       expect(within(await card('Possible duplicate names')).getByText(/Names #10005 and #10031/)).toBeVisible();
       const requests = await card('Records requests open');
@@ -531,7 +556,14 @@ describe('the home page', () => {
         within(requests).getByRole('link', { name: /R-2026-000002: Dec 29, 2026, 2 business days left/ }),
       ).toHaveAttribute('href', '/app/release/q1');
 
-      expect([...new Set(askedWork)].sort()).toEqual(['duplicates', 'incoming', 'nibrs', 'nibrs-rejected', 'release']);
+      expect([...new Set(askedWork)].sort()).toEqual([
+        'duplicates',
+        'incoming',
+        'nibrs',
+        'nibrs-rejected',
+        'nibrs-rejected-after',
+        'release',
+      ]);
       expect((await axe(container)).violations).toEqual([]);
     });
 
@@ -543,7 +575,7 @@ describe('the home page', () => {
       const agency = (await within(await waiting()).findByRole('link', {
         name: 'Calls that need a report',
       })) as HTMLElement;
-      expect(agency).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false');
+      expect(agency).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false&desc=false');
       expect(screen.getByRole('link', { name: 'N104402: THEFT, 2200 Harrow Ave' })).toHaveAttribute(
         'href',
         '/app/calls/c1',
@@ -556,7 +588,7 @@ describe('the home page', () => {
       mount();
       expect(
         await within(await waiting()).findByRole('link', { name: 'Your calls that need a report' }),
-      ).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false&mine=true');
+      ).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false&desc=false&mine=true');
       // With calls of their own, the agency's are not read.
       expect(askedWork).toEqual(['my-calls']);
     });
@@ -576,6 +608,24 @@ describe('the home page', () => {
     it('says nothing is waiting when no queue holds anything', async () => {
       mount();
       expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+    });
+
+    it('never says that nothing is waiting while the browser is offline and nothing was read', async () => {
+      onlineManager.setOnline(false);
+      try {
+        mount();
+        expect(await screen.findByText('Checking what is waiting…')).toBeInTheDocument();
+        expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    });
+
+    it('never says that nothing is waiting when a review queue could not be read', async () => {
+      failAwaiting = true;
+      mount();
+      expect(await screen.findByText(/Some of what may be waiting could not be loaded/)).toBeInTheDocument();
+      expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
     });
 
     it('says so when a queue could not be read, beside the cards that could', async () => {
@@ -646,6 +696,12 @@ describe('the home page', () => {
           { key: '13B', label: '13B Simple Assault', cells: cells([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], []) },
         ],
         total: { cells: cells(year, yearBefore) },
+        metadata: {
+          asOfUtc: '2026-12-27T05:23:00Z',
+          to: '2026-12-26',
+          provisional: false,
+          captions: ['Counts include only the records you may open.'],
+        },
       };
     };
 
@@ -675,6 +731,8 @@ describe('the home page', () => {
       expect(within(trend).getByText('52 in the last 12 months. Up 20.0% from 44 last year')).toBeInTheDocument();
       expect(within(trend).getByText('The 12 months before')).toBeInTheDocument();
       expect(within(trend).getByText('Sep 2026: 9, the 12 months before 4')).toBeInTheDocument();
+      // The month is not over, so its point is not read beside eleven whole ones as a fall.
+      expect(within(trend).getByText('Dec 2026 so far: 3, the 12 months before 2')).toBeInTheDocument();
 
       const mix = within(block).getByText('Most reported offenses').closest('figure') as HTMLElement;
       expect(
@@ -700,6 +758,15 @@ describe('the home page', () => {
       expect(within(trend).queryByText('The 12 months before')).toBeNull();
     });
 
+    it('draws an earlier year of six months or more, and compares no total with a part of a year', async () => {
+      withNumbers();
+      (offenses as { total: { cells: unknown[] } }).total.cells = cells(year, [0, 0, 0, 0, 2, 3, 5, 3, 4, 6, 3, 2]);
+      mount();
+      const trend = (await screen.findByText('Offenses by month')).closest('figure') as HTMLElement;
+      expect(within(trend).getByText('52 in the last 12 months')).toBeInTheDocument();
+      expect(within(trend).getByText('The 12 months before')).toBeInTheDocument();
+    });
+
     it('reads the offenses only with incident.read, and shows the counts without the charts', async () => {
       withNumbers();
       permissions = ['records.read', 'arrest.read', 'reports.run'];
@@ -721,8 +788,9 @@ describe('the home page', () => {
       failNumbers = new Error('down');
       mount();
       expect(await screen.findByText(/Could not load the agency's numbers/)).toBeInTheDocument();
-      // The charts came, so they are shown.
+      // The charts came, so they are shown, with what they say of whose records they count.
       expect(await screen.findByText('Offenses by month')).toBeInTheDocument();
+      expect(screen.getByText('Counts include only the records you may open.')).toBeInTheDocument();
     });
 
     it('says the figures are being prepared, not that something failed, until they are first built', async () => {
@@ -1181,6 +1249,7 @@ describe('the home page', () => {
           item('Citation', 'cit-1', { identifier: '#88', description: 'Speeding' }),
         ],
         draftCount: 3,
+        toFinishCount: 2,
         recent: [
           item('Incident', 'inc-2', { identifier: '26-000099', status: 'Open', activity: 'Changed' }),
           item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null }),
@@ -1222,6 +1291,7 @@ describe('the home page', () => {
       recentWork = {
         drafts: [],
         draftCount: 0,
+        toFinishCount: 0,
         recent: [item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null })],
       };
       mount();
@@ -1233,7 +1303,12 @@ describe('the home page', () => {
     });
 
     it('says a draft was started for me from a dispatch call, not that I made it', async () => {
-      recentWork = { drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })], draftCount: 1, recent: [] };
+      recentWork = {
+        drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })],
+        draftCount: 1,
+        toFinishCount: 1,
+        recent: [],
+      };
       mount();
       const drafts = within(await section()).getByRole('grid', { name: 'My drafts' });
       expect(within(drafts).getByText(/^Started from a dispatch call .*09:00/)).toBeInTheDocument();
@@ -1243,6 +1318,7 @@ describe('the home page', () => {
       recentWork = {
         drafts: Array.from({ length: 10 }, (_, n) => item('Incident', `inc-${n}`)),
         draftCount: 14,
+        toFinishCount: 14,
         recent: [],
       };
       mount();
@@ -1266,7 +1342,7 @@ describe('the home page', () => {
 
     it('is neither shown nor asked for by a role that reads none of incidents, arrests, citations and names', async () => {
       permissions = ['records.read', 'case.read'];
-      recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, recent: [] };
+      recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, toFinishCount: 1, recent: [] };
       mount();
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();

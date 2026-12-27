@@ -69,6 +69,7 @@ import { incidentPersonsQuery, personName } from './people';
 import { nibrsKey } from './nibrs/api';
 import cards from './incidents.module.css';
 import styles from './familyViolence.module.css';
+import { Dd } from '../../components/Value';
 
 const optionsOf = (choices: readonly { code: string; label: string }[]) =>
   choices.map((c) => ({ id: c.code, label: c.label }));
@@ -335,7 +336,7 @@ function Facts({
 const Fact = ({ label, value }: { label: string; value: string | null }) => (
   <>
     <dt>{label.replace(/\?$/, '')}</dt>
-    <dd>{value ?? 'Not recorded'}</dd>
+    <Dd>{value ?? 'Not recorded'}</Dd>
   </>
 );
 
@@ -688,8 +689,7 @@ function SectionForm({
               <p className={styles.muted}>
                 {concerns
                   ? 'List each one. A person who is not here is added to the report under People first.'
-                  : 'List a person only to record their notice. One with no answer about it is not kept.'}{' '}
-                Times are on the clock in {zone}.
+                  : 'List a person only to record their notice. One with no answer about it is not kept.'}
               </p>
               {errors.victims && <p className={styles.error}>{errors.victims}</p>}
               {people.length === 0 && (

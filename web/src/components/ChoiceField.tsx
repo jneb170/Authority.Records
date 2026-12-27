@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Radio, RadioGroup } from 'react-aria-components';
 import { FieldLabel } from './fields';
 import styles from './ChoiceField.module.css';
+import { isStandIn } from './Value';
 
 export interface ChoiceFieldProps {
   label: string;
@@ -65,7 +66,13 @@ export function ChoiceField({
         <FieldLabel label={label} isRequired={isRequired} help={help} />
         <div className={styles.options}>
           {options.map((o) => (
-            <Radio key={o.id} value={o.id} className={styles.option ?? ''}>
+            <Radio
+              key={o.id}
+              value={o.id}
+              className={styles.option ?? ''}
+              // "Not answered" chosen is still the app's word for no answer (ChoiceField.module.css).
+              data-stand-in={isStandIn(o.label) ? true : undefined}
+            >
               <span className={styles.dot} aria-hidden="true" />
               {o.label}
             </Radio>

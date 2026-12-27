@@ -185,6 +185,12 @@ const shortMonth = (label: string) => {
   return m ? `${m[1]} ${m[2]}` : label;
 };
 
+/** Whether a date ("2026-12-31") is the last day of its month. */
+const endsAMonth = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year ?? 0, month ?? 0, 0)).getUTCDate() === day;
+};
+
 const cellOf = (cells: readonly ReportCell[] | undefined, column: string) => cells?.find((c) => c.column === column);
 
 /** The column key of a period table's total (ReportTable.TotalColumn). */
@@ -193,17 +199,19 @@ const totalColumn = 'total';
 /**
  * The trend: the total of each month, with the same month a year earlier. The earlier line starts at the first month
  * that counted anything: an agency in its first year on the system has no records from before it, and a year of zeros
- * would read as a year without crime.
+ * would read as a year without crime. The last month says "so far" until the period (`to`) reaches its end: a few days
+ * beside eleven whole months would otherwise read as a fall. Its earlier figure is of the same days (the server's).
  */
-export function trendOf(result: ReportResult): TrendPoint[] {
+export function trendOf(result: ReportResult, to: string): TrendPoint[] {
   const months = (result.columns ?? []).filter((c) => c.key !== totalColumn);
-  const points = months.map((month) => {
+  const partial = !endsAMonth(to);
+  const points = months.map((month, i) => {
     const cell = cellOf(result.total?.cells, month.key);
     const value = cell?.value ?? null;
     const before = cell?.samePeriodLastYear?.value ?? null;
     return {
       key: month.key,
-      label: shortMonth(month.label),
+      label: `${shortMonth(month.label)}${partial && i === months.length - 1 ? ' so far' : ''}`,
       value,
       text: figure(value),
       earlier: { value: before, text: figure(before) },
@@ -218,10 +226,14 @@ const earlierMonths = 6;
 
 /**
  * Whether the trend has an earlier year to set this one against: at least half of it. A month or two of an agency's
- * first weeks on the system is neither a line nor a fair total to compare a whole year with.
+ * first weeks on the system is no line worth reading.
  */
 export const hasEarlier = (points: readonly TrendPoint[]) =>
   points.filter((p) => p.earlier.value !== null).length >= earlierMonths;
+
+/** Whether every month of the earlier year has a figure: a part of a year is no total to compare a whole one with. */
+export const hasWholeEarlier = (points: readonly TrendPoint[]) =>
+  points.length > 0 && points.every((p) => p.earlier.value !== null);
 
 export interface MixItem {
   key: string;

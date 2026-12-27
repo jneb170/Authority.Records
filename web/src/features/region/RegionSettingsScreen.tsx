@@ -17,6 +17,7 @@ import { regionSettingsQuery, type RegionSetting } from './api';
 import { loadReview, RegionSettingDialog, type Review } from './RegionSettingDialog';
 import { agencyGroups, agencySummary, byArea, lockName, shown } from './regionSettings';
 import styles from './region.module.css';
+import { Dd } from '../../components/Value';
 
 const changeButtonId = (key: string) => `change-${key}`;
 
@@ -161,9 +162,9 @@ function SettingCard({
       {s.legalBasis && <p className={styles.text}>{s.legalBasis}</p>}
       <dl className={styles.facts}>
         <dt>Region&rsquo;s value</dt>
-        <dd>{shown(s, s.value)}</dd>
+        <Dd>{shown(s, s.value)}</Dd>
         <dt>Default</dt>
-        <dd>{shown(s, s.defaultValue)}</dd>
+        <Dd>{shown(s, s.defaultValue)}</Dd>
       </dl>
       {s.problem && (
         <p className={styles.text}>
@@ -181,7 +182,7 @@ function SettingCard({
             {agencyGroups(s).map((g) => (
               <div key={g.many}>
                 <dt>{g.many.charAt(0).toUpperCase() + g.many.slice(1)}</dt>
-                <dd>{g.agencies.map((a) => a.name).join(', ')}</dd>
+                <Dd>{g.agencies.map((a) => a.name).join(', ')}</Dd>
               </div>
             ))}
           </dl>

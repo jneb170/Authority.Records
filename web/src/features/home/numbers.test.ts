@@ -134,7 +134,7 @@ const result = (rows: [string, number[]][], before: (number | null)[] = [0, 0, 2
 
 describe('the trend', () => {
   it('has a point a month with last year’s, and starts the earlier year at its first month that counted', () => {
-    const trend = trendOf(result([['23C Shoplifting', [3, 4, 2, 6]]]));
+    const trend = trendOf(result([['23C Shoplifting', [3, 4, 2, 6]]]), '2026-12-31');
     expect(trend.map((p) => [p.label, p.value, p.earlier.value])).toEqual([
       ['Sep 2026', 3, null],
       ['Oct 2026', 4, null],
@@ -145,8 +145,17 @@ describe('the trend', () => {
   });
 
   it('keeps a zero inside the earlier year: a month without crime is not a month without records', () => {
-    const trend = trendOf(result([['23C Shoplifting', [3, 4, 2, 6]]], [4, 0, 2, 5]));
+    const trend = trendOf(result([['23C Shoplifting', [3, 4, 2, 6]]], [4, 0, 2, 5]), '2026-12-31');
     expect(trend.map((p) => p.earlier.value)).toEqual([4, 0, 2, 5]);
+  });
+
+  it('says the last month is so far until its last day', () => {
+    const last = (to: string) => trendOf(result([['23C Shoplifting', [3, 4, 2, 6]]]), to).map((p) => p.label);
+    expect(last('2026-12-30')).toEqual(['Sep 2026', 'Oct 2026', 'Nov 2026', 'Dec 2026 so far']);
+    expect(last('2026-12-31')[3]).toBe('Dec 2026');
+    // The day before a leap day is not the end of February.
+    expect(last('2028-02-28')[3]).toBe('Dec 2026 so far');
+    expect(last('2028-02-29')[3]).toBe('Dec 2026');
   });
 
   it('sets the year against the one before only with half of it or more', () => {

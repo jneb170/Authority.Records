@@ -1,9 +1,9 @@
 // The queues home counts beside the review queues (Documents/specs/web-home.md, "Waiting for you"): each is the read its
-// own screen makes, asked for one row, the one that screen lists first. Home shows that row with the queue's total, so
+// own screen makes, asked for one row, the one to take first (the first of that screen's list; for calls, the longest waiting). Home shows that row with the queue's total, so
 // each read's audit row (a List naming the records on the page) names exactly what the page shows; nothing is counted
 // from a list the user never saw. Each is asked only of a user whose permissions its route admits (WorkWaiting.tsx).
 //
-// Read again whenever home is shown, so Back from a queue just worked does not show its old count, but not on window
+// Read again whenever home is shown (the two rejected reads excepted, below), so Back from a queue just worked does not show its old count, but not on window
 // focus: a tab left open would add a row to the audit log each time its window is clicked.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
@@ -16,6 +16,9 @@ export type DuplicatePage = components['schemas']['NameDuplicatePageDto'];
 export type ReleaseRequestItem = components['schemas']['ReleaseRequestListItemDto'];
 export type FieldContactItem = components['schemas']['FieldContactListItemDto'];
 
+/** Rejected as first sent, or by an error the state passed on after accepting the report. */
+type RejectedKind = 'Rejected' | 'RejectedAfterAcceptance';
+
 const whenShown = { refetchOnMount: 'always', refetchOnWindowFocus: false } as const;
 
 const first = { Page: 1, PageSize: 1 } as const;
@@ -23,7 +26,7 @@ const first = { Page: 1, PageSize: 1 } as const;
 export const homeWorkKeys = {
   calls: (mine: boolean) => ['calls', 'list', 'home', 'report-needed', mine] as const,
   nibrs: ['nibrs', 'queue', 'home'] as const,
-  nibrsRejected: ['nibrs', 'queue-submitted', 'home', 'Rejected'] as const,
+  nibrsRejected: (kind: RejectedKind) => ['nibrs', 'queue-submitted', 'home', kind] as const,
   duplicates: ['names', 'duplicates', 'home'] as const,
   release: ['release', 'list', 'home'] as const,
   fieldContacts: ['field-contacts', 'review-queue', 'home'] as const,
@@ -61,15 +64,19 @@ export const nibrsToFixQuery = queryOptions({
   ...whenShown,
 });
 
-/** The reports the state rejected (nibrs.report), as the work queue's Rejected tab lists them. */
-export const nibrsRejectedQuery = queryOptions({
-  queryKey: homeWorkKeys.nibrsRejected,
-  queryFn: ({ signal }) =>
-    unwrap(() =>
-      api.GET('/api/v1/nibrs/queue/submitted', { signal, params: { query: { Kind: 'Rejected', ...first } } }),
-    ),
-  ...whenShown,
-});
+/**
+ * The reports the state rejected (nibrs.report), as the work queue's two rejected tabs list them. For the first, the
+ * server builds each rejected report again to say whether it changed since, so an answer is kept five minutes rather than read on every
+ * return to home; a change made on the NIBRS screens drops it (their keys start with 'nibrs').
+ */
+export const nibrsRejectedQuery = (kind: RejectedKind) =>
+  queryOptions({
+    queryKey: homeWorkKeys.nibrsRejected(kind),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/nibrs/queue/submitted', { signal, params: { query: { Kind: kind, ...first } } })),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
 
 /** The possible duplicate names still open (name.merge), the strongest match first. */
 export const duplicateNamesQuery = queryOptions({

@@ -26,9 +26,17 @@
   outline: none;
 }
 
+/* The answer chosen is the record's data (tokens.css, --value-weight); the others stay the app's words. */
 .option[data-selected] {
   border-color: var(--color-accent);
   box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+.option[data-selected][data-stand-in] {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .option[data-focus-visible] {

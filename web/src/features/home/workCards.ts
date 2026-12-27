@@ -8,6 +8,7 @@
 // screens that do apply the rules for protected names, and home does not repeat them.
 import { Permissions } from '../../auth/permissions';
 import type { CaseCounts } from '../cases/api';
+import { kindLabel } from '../field-contacts/labels';
 import { formatDate } from '../reports/format';
 import type { components } from '../../api/schema.gen';
 import type {
@@ -18,7 +19,7 @@ import type {
   SupplementQueueItem,
   SupplementToFinish,
 } from './api';
-import { recordHref, reviewLabel } from './recentWork';
+import { recordHref } from './recentWork';
 import type {
   CallItem,
   DuplicatePage,
@@ -78,6 +79,7 @@ export interface WorkAnswers {
   incoming?: SuggestionCounts | undefined;
   nibrs?: Paged<NibrsQueueItem> | undefined;
   nibrsRejected?: Paged<NibrsSubmittedItem> | undefined;
+  nibrsRejectedAfter?: Paged<NibrsSubmittedItem> | undefined;
   duplicates?: DuplicatePage | undefined;
   release?: Paged<ReleaseRequestItem> | undefined;
   /** The person's own calls that need a report, and the agency's, asked for only when they have none of their own. */
@@ -100,6 +102,13 @@ const reportNumber = (i: { incidentNum?: string | null; recordNumber: number | s
 
 const arrestNumber = (i: { arrestNum?: string | null; recordNumber: number | string }) =>
   i.arrestNum?.trim() || `#${i.recordNumber}`;
+
+/** The two names of a possible duplicate by their numbers; one deleted since has none, as the queue's own screen says. */
+const pairNumbers = (first: number | null | undefined, second: number | null | undefined) => {
+  const known = [first, second].filter((n) => n !== null && n !== undefined).map((n) => `#${n}`);
+  if (known.length === 2) return `Names ${known.join(' and ')}`;
+  return known.length === 1 ? `Name ${known[0]} and a deleted name` : 'Two deleted names';
+};
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -159,7 +168,7 @@ function reviewCards(a: WorkAnswers): WorkCard[] {
       href: '/app/field-contacts/review',
       next: {
         lead: 'Oldest',
-        text: withDetail(`#${contact.recordNumber}`, contact.kind),
+        text: withDetail(`#${contact.recordNumber}`, kindLabel(contact.kind)),
         href: `/app/field-contacts/${contact.id}`,
       },
     });
@@ -182,26 +191,44 @@ function recordsCards(a: WorkAnswers): WorkCard[] {
     cards.push({
       key: 'nibrs-to-fix',
       group: 'records',
-      label: 'NIBRS reports to send again',
+      label: 'NIBRS reports to resubmit or delete',
       count: a.nibrs.totalCount,
       href: '/app/nibrs/queue',
       next: { lead: 'Latest', text: withDetail(changed.acceptedNumber, changed.changeSummary) },
     });
-  const rejected = a.nibrsRejected?.items[0];
-  if (a.nibrsRejected && rejected)
-    cards.push({
-      key: 'nibrs-rejected',
-      group: 'records',
-      label: 'NIBRS reports the state rejected',
-      count: a.nibrsRejected.totalCount,
-      href: '/app/nibrs/queue?queue=rejected',
-      next: {
-        lead: 'First',
-        text: rejected.item.reportNumber
-          ? withDetail(rejected.item.reportNumber, rejected.sentOn ? `sent ${formatDate(rejected.sentOn)}` : null)
-          : `Record #${rejected.item.sourceRecordNumber}`,
+  const rejectedCard = (
+    key: string,
+    label: string,
+    queue: string,
+    page: Paged<NibrsSubmittedItem> | undefined,
+  ): WorkCard[] => {
+    const rejected = page?.items[0];
+    if (!page || !rejected) return [];
+    return [
+      {
+        key,
+        group: 'records',
+        label,
+        count: page.totalCount,
+        href: `/app/nibrs/queue?queue=${queue}`,
+        next: {
+          lead: 'Latest',
+          text: rejected.item.reportNumber
+            ? withDetail(rejected.item.reportNumber, rejected.sentOn ? `sent ${formatDate(rejected.sentOn)}` : null)
+            : `Record #${rejected.item.sourceRecordNumber}`,
+        },
       },
-    });
+    ];
+  };
+  cards.push(
+    ...rejectedCard('nibrs-rejected', 'NIBRS reports the state rejected', 'rejected', a.nibrsRejected),
+    ...rejectedCard(
+      'nibrs-rejected-after',
+      'NIBRS reports rejected after acceptance',
+      'rejectedAfter',
+      a.nibrsRejectedAfter,
+    ),
+  );
   const pair = a.duplicates?.items[0];
   if (a.duplicates && pair)
     cards.push({
@@ -212,15 +239,14 @@ function recordsCards(a: WorkAnswers): WorkCard[] {
       href: '/app/names/duplicates',
       next: {
         lead: 'Strongest',
-        text: withDetail(
-          `Names #${pair.first.recordNumber} and #${pair.second.recordNumber}`,
-          pair.evidence[0]?.description,
-        ),
+        text: withDetail(pairNumbers(pair.first.recordNumber, pair.second.recordNumber), pair.evidence[0]?.description),
       },
     });
   const request = a.release?.items[0];
   if (a.release && request) {
-    const date = request.nextDate ?? request.dueOn;
+    // The next date is the server's: a request with none (its response is recorded, or it has no clock) has nothing left to
+    // meet, and its due date is then one already met.
+    const date = request.nextDate;
     const left = request.businessDaysLeft;
     cards.push({
       key: 'records-requests',
@@ -229,7 +255,7 @@ function recordsCards(a: WorkAnswers): WorkCard[] {
       count: a.release.totalCount,
       href: '/app/release',
       next: {
-        lead: 'Next due',
+        lead: date ? 'Next due' : 'First',
         text: withDetail(
           request.number,
           date
@@ -311,18 +337,18 @@ function yourCards(a: WorkAnswers): WorkCard[] {
         href: `/app/incidents/${owed.incidentId}`,
       },
     });
-  const draft = a.recentWork?.drafts[0];
-  if (a.recentWork && draft && a.recentWork.draftCount > 0)
+  // Not the reports returned to the person, which have a card of their own, nor one a reviewer has: neither is a draft to
+  // finish. "My recent work" lists all of them.
+  const draft = a.recentWork?.drafts.find((d) => !d.review);
+  if (a.recentWork && a.recentWork.toFinishCount > 0)
     cards.push({
       key: 'drafts',
       group: 'yours',
       label: 'Drafts to finish',
-      count: a.recentWork.draftCount,
-      next: {
-        lead: 'First',
-        text: withDetail(draft.identifier, reviewLabel(draft.review) ?? draft.description),
-        href: recordHref(draft),
-      },
+      count: a.recentWork.toFinishCount,
+      ...(draft
+        ? { next: { lead: 'Latest', text: withDetail(draft.identifier, draft.description), href: recordHref(draft) } }
+        : {}),
     });
   // The person's own calls first; with none of their own, the agency's, so the card is never empty for someone new
   // while reports are owed (the agency's are asked for only then).
@@ -335,7 +361,8 @@ function yourCards(a: WorkAnswers): WorkCard[] {
       group: mine ? 'yours' : 'agency',
       label: mine ? 'Your calls that need a report' : 'Calls that need a report',
       count: calls.totalCount,
-      href: `/app/calls?need=Needed&hasReport=false${mine ? '&mine=true' : ''}`,
+      // The longest waiting first, as the card names it: the list's own order is the newest first.
+      href: `/app/calls?need=Needed&hasReport=false&desc=false${mine ? '&mine=true' : ''}`,
       next: {
         lead: 'Oldest',
         text: withDetail(

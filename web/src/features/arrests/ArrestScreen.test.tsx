@@ -781,6 +781,17 @@ describe('the arrest record', () => {
     expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
   });
 
+  it('shows an arrest recorded in another zone under that zone until the time is changed', async () => {
+    record = { ...base, arrestedAtZone: 'EST' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(dateTimeParts('Arrested at').time).toHaveAccessibleDescription(/^EST .*Recorded in EST\./);
+    expect(screen.getByText('A cleared number is not generated again.')).toBeVisible();
+    setDateTime('Arrested at', '2026-11-20T10:15');
+    expect(dateTimeParts('Arrested at').time).toHaveAccessibleDescription(/^CST /);
+  });
+
   it('asks again which of a repeated hour once the time is changed, never reusing the old answer', async () => {
     saved.length = 0;
     record = { ...base, arrestedAt: '2026-11-01T01:30:00', arrestedAtZone: 'CDT' };

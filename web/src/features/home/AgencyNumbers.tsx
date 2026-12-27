@@ -17,6 +17,7 @@ import { LineChart } from '../reports/builder/LineChart';
 import {
   agencyToday,
   hasEarlier,
+  hasWholeEarlier,
   homeNumbersKeys,
   homeOffensesQuery,
   homeTiles,
@@ -50,10 +51,11 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
   });
 
   const shown = tiles.data ? homeTiles(tiles.data) : [];
-  const trend = offenses.data ? trendOf(offenses.data) : [];
+  const trend = offenses.data ? trendOf(offenses.data, offenses.data.metadata?.to ?? today ?? '') : [];
   const mix = offenses.data ? mixOf(offenses.data) : [];
   const total = offenses.data ? totalOf(offenses.data) : null;
   const compared = hasEarlier(trend);
+  const against = hasWholeEarlier(trend) ? total?.against?.text : null;
   const counted = shown.some((t) => t.figure !== '0' && t.figure !== 'n/a') || mix.length > 0;
   const loading = tiles.isLoading || offenses.isLoading;
   // Until an agency's figures are first built (a new database), every report is refused rather than answered with
@@ -63,7 +65,8 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
   // Nothing counted, nothing loading and nothing failed: an agency with no records yet has no numbers to show.
   if (!counted && !loading && !error && !building) return null;
 
-  const meta = tiles.data?.metadata;
+  // What both answers say of themselves; the charts' own when the counts could not be read, so no figure stands without it.
+  const meta = tiles.data?.metadata ?? offenses.data?.metadata;
   const asOf = meta && timeZone ? formatInstant(utcInstant(meta.asOfUtc), timeZone, clock ?? '24h') : null;
   const reading = tiles.isFetching || offenses.isFetching;
 
@@ -114,9 +117,7 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
         <div className={styles.charts}>
           <LineChart
             title="Offenses by month"
-            subtitle={[`${total.figure} in the last 12 months`, compared ? total.against?.text : null]
-              .filter(Boolean)
-              .join('. ')}
+            subtitle={[`${total.figure} in the last 12 months`, against].filter(Boolean).join('. ')}
             name="Last 12 months"
             points={trend.map((p) => ({ key: p.key, label: p.label, value: p.value, text: p.text }))}
             earlier={compared ? { name: 'The 12 months before', points: trend.map((p) => p.earlier) } : undefined}
@@ -132,10 +133,13 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
         {(meta?.captions ?? []).map((caption) => (
           <span key={caption}>{caption}</span>
         ))}
-        {meta?.provisional && <span>The newest figures may still change as reports are approved.</span>}
+        {(tiles.data?.metadata.provisional || offenses.data?.metadata?.provisional) && (
+          <span>The newest figures may still change as reports are approved.</span>
+        )}
         {asOf && <span>As of {asOf}.</span>}
         {mix.length > 0 && period && (
           <Link
+            className="standaloneLink"
             to="/reports/standard/$key"
             params={{ key: offensesReport }}
             search={reportSearchOf(offensesParameters(period.from, period.to))}

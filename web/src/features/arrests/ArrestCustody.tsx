@@ -62,6 +62,7 @@ import { PicklistSelect, unlistedLabel } from './PicklistField';
 import { useCustodyClocks } from './useCustodyClocks';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
+import { Dd } from '../../components/Value';
 
 const formId = 'arrest-custody';
 const headingId = 'arrest-sec-custody';
@@ -246,7 +247,7 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
     <>
       <dl className={styles.facts}>
         <dt>{labels.answer}</dt>
-        <dd>{record.answers.find((a) => a.code === record.answer)?.label ?? 'Not recorded'}</dd>
+        <Dd>{record.answers.find((a) => a.code === record.answer)?.label ?? 'Not recorded'}</Dd>
         {facts
           .filter(([key, value, always]) => asked.has(key) && (value || always))
           .map(([key, value]) => (
@@ -262,7 +263,7 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <>
     <dt>{label}</dt>
-    <dd>{value}</dd>
+    <Dd>{value}</Dd>
   </>
 );
 
@@ -547,7 +548,6 @@ function CustodyForm({
         )}
         {asked.has('affidavitWritten') && (
           <>
-            <p className={styles.asideNote}>Times are on the clock in {zone}.</p>
             <div className={styles.custodyFields}>
               {asked.has('facilityId') && (
                 <PicklistSelect

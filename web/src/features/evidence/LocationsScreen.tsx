@@ -37,6 +37,7 @@ import { asFieldErrors, placeServerErrors, without, type Errors } from './formEr
 import { facilityKind, locationKindLabels } from './labels';
 import { childrenOf, fieldsOf, maxLevels, mergeFields, moveTargets, type LocationFields } from './locationTree';
 import styles from './evidence.module.css';
+import { Dd } from '../../components/Value';
 
 /** What the panel beside the tree shows: a location, a new one under a parent (null: at the top), or nothing yet. */
 type Panel = { kind: 'location'; id: string } | { kind: 'new'; parentId: string | null } | undefined;
@@ -324,26 +325,26 @@ function LocationPanel({
       <dl className={styles.facts}>
         <div className={`${styles.fact} ${styles.factWide}`}>
           <dt>Where</dt>
-          <dd>{locationLabel(location, all)}</dd>
+          <Dd>{locationLabel(location, all)}</Dd>
         </div>
         <div className={styles.fact}>
           <dt>Kind</dt>
-          <dd>{locationKindLabels[location.kind] ?? 'Other'}</dd>
+          <Dd>{locationKindLabels[location.kind] ?? 'Other'}</Dd>
         </div>
         <div className={styles.fact}>
           <dt>Used for</dt>
-          <dd>{location.isTemporary ? 'Dropping evidence off (a drop locker)' : 'Storing evidence'}</dd>
+          <Dd>{location.isTemporary ? 'Dropping evidence off (a drop locker)' : 'Storing evidence'}</Dd>
         </div>
         {location.address && (
           <div className={`${styles.fact} ${styles.factWide}`}>
             <dt>Address</dt>
-            <dd>{location.address}</dd>
+            <Dd>{location.address}</Dd>
           </div>
         )}
         {!location.isActive && (
           <div className={styles.fact}>
             <dt>In use</dt>
-            <dd>No. History keeps it, and nothing can be put in it.</dd>
+            <Dd>No. History keeps it, and nothing can be put in it.</Dd>
           </div>
         )}
       </dl>

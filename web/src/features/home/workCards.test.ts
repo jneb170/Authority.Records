@@ -75,11 +75,21 @@ describe('the cards', () => {
   });
 
   it('says a records request is overdue or due soon in words, with the date and the days left', () => {
-    const request = (flag: string, businessDaysLeft: number | null) =>
+    const request = (flag: string | null, businessDaysLeft: number | null, nextDate: string | null = '2026-12-29') =>
       ({
         supervisor: false,
         release: page(
-          [{ id: 'q1', number: 'R-2026-000002', dueOn: '2026-12-29', nextDate: null, businessDaysLeft, flag }],
+          [
+            {
+              id: 'q1',
+              number: 'R-2026-000002',
+              dueOn: '2026-12-29',
+              nextDate,
+              businessDaysLeft,
+              flag,
+              statusLabel: 'Working on it',
+            },
+          ],
           2,
         ),
       }) as unknown as WorkAnswers;
@@ -93,7 +103,12 @@ describe('the cards', () => {
     const [late] = workCards(request('Overdue', -3), 'desk');
     expect(late?.alert).toBe('Overdue');
     expect(late?.next?.text).toBe('R-2026-000002: Dec 29, 2026');
-    expect(workCards(request('None', 9), 'desk')[0]?.alert).toBeUndefined();
+    expect(workCards(request(null, 9), 'desk')[0]?.alert).toBeUndefined();
+    // Its response recorded: the due date is one already met, not the next.
+    expect(workCards(request(null, null, null), 'desk')[0]?.next).toMatchObject({
+      lead: 'First',
+      text: 'R-2026-000002: Working on it',
+    });
   });
 
   it('names a possible duplicate by its record numbers and why, never by the people’s names', () => {
@@ -115,6 +130,66 @@ describe('the cards', () => {
     );
     expect(card?.next?.text).toBe('Names #10005 and #10031: Names sound alike and the date of birth is the same');
     expect(JSON.stringify(card)).not.toContain('Rivera');
+  });
+
+  it('says a name of the pair was deleted rather than giving it no number', () => {
+    const pair = (first: number | null, second: number | null) =>
+      workCards(
+        {
+          supervisor: false,
+          duplicates: {
+            items: [{ first: { recordNumber: first }, second: { recordNumber: second }, evidence: [] }],
+            totalCount: 1,
+          } as unknown as WorkAnswers['duplicates'],
+        },
+        'desk',
+      )[0]?.next?.text;
+    expect(pair(12, null)).toBe('Name #12 and a deleted name');
+    expect(pair(null, 12)).toBe('Name #12 and a deleted name');
+    expect(pair(null, null)).toBe('Two deleted names');
+  });
+
+  it('counts the drafts still to finish, not a report returned or with a reviewer', () => {
+    const draft = (recordId: string, review: string | null) => ({
+      recordType: 'Incident',
+      recordId,
+      identifier: `26-${recordId}`,
+      description: 'Theft',
+      review,
+    });
+    const card = (drafts: unknown[], toFinishCount: number) =>
+      workCards(
+        {
+          supervisor: false,
+          recentWork: { drafts, draftCount: drafts.length, toFinishCount, recent: [] } as unknown as NonNullable<
+            WorkAnswers['recentWork']
+          >,
+        },
+        'field',
+      )[0];
+    expect(card([draft('1', 'Returned'), draft('2', 'Pending'), draft('3', null)], 1)).toMatchObject({
+      label: 'Drafts to finish',
+      count: 1,
+      next: { text: '26-3: Theft', href: '/app/incidents/3' },
+    });
+    expect(card([draft('1', 'Returned'), draft('2', 'Pending')], 0)).toBeUndefined();
+    // More drafts than the read lists: the count stands, with none to name.
+    const unnamed = card([draft('1', 'Returned')], 4);
+    expect(unnamed?.count).toBe(4);
+    expect(unnamed?.next).toBeUndefined();
+  });
+
+  it('says a field contact’s kind in the words its screens use', () => {
+    const [card] = workCards(
+      {
+        supervisor: false,
+        fieldContacts: page([{ id: 'f1', recordNumber: 7, kind: 'MotorVehicleStop' }]) as unknown as NonNullable<
+          WorkAnswers['fieldContacts']
+        >,
+      },
+      'desk',
+    );
+    expect(card?.next?.text).toBe('#7: Motor vehicle stop');
   });
 
   it('cuts a long description short, so a card stays a card', () => {
@@ -147,7 +222,7 @@ describe('the cards', () => {
       label: 'Your calls that need a report',
       group: 'yours',
       count: 2,
-      href: '/app/calls?need=Needed&hasReport=false&mine=true',
+      href: '/app/calls?need=Needed&hasReport=false&desc=false&mine=true',
     });
     const agency = workCards(
       {
@@ -161,7 +236,7 @@ describe('the cards', () => {
       label: 'Calls that need a report',
       group: 'agency',
       count: 5,
-      href: '/app/calls?need=Needed&hasReport=false',
+      href: '/app/calls?need=Needed&hasReport=false&desc=false',
     });
     expect(agency?.next).toEqual({ lead: 'Oldest', text: 'N104402: THEFT, 2200 Harrow Ave', href: '/app/calls/c1' });
   });

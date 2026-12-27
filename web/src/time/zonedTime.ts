@@ -104,6 +104,28 @@ export function formatClockTime(instant: number, timeZone: string, timeDisplayFo
   }).format(instant);
 }
 
+/** The zone's short name at an instant, as people say it: "CST", "CDT" ("GMT-9" where the browser has no name for it). */
+export function zoneAbbreviation(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', timeZoneName: 'short' }).formatToParts(
+    instant,
+  );
+  return parts.find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
+}
+
+/**
+ * The short name of the zone a date-and-time field's value is on, to stand beside the time: at the time entered once it
+ * is whole ("CDT/CST" in the hour that comes twice when the clocks go back), at noon of the date while only the date
+ * is in, and at this moment while the field is empty or half typed.
+ */
+export function zoneAbbreviationFor(local: string, timeZone: string, now: number = Date.now()): string {
+  const read = resolveLocal(local, timeZone) ?? resolveLocal(`${local.slice(0, 10)}T12:00`, timeZone);
+  // A year half typed (0002, 0202) is no date to name a zone by: old years have offsets ("GMT-5:50:36"), not names.
+  if (!read || Number(local.slice(0, 4)) < 1970) return zoneAbbreviation(now, timeZone);
+  if (read.kind === 'exact') return zoneAbbreviation(read.instant, timeZone);
+  if (read.kind === 'nonexistent') return zoneAbbreviation(read.shifted.instant, timeZone);
+  return `${zoneAbbreviation(read.earlier.instant, timeZone)}/${zoneAbbreviation(read.later.instant, timeZone)}`;
+}
+
 /** The calendar date of an instant in a zone: "Dec 18, 2026". */
 export function formatInstantDate(instant: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(
@@ -135,3 +157,38 @@ export function formatInstantRange(from: number, to: number, timeZone: string, t
   const end = `${time(to)} ${zoneName(to)}`;
   return endDate ? `${startDate}, ${start} to ${endDate}, ${end}` : `${startDate}, ${start} to ${end}`;
 }
+
+/** The words' first letters, as the server names a zone (AgencyTimeZone.Abbreviation): "Alaska Standard Time" is AST. */
+const zoneInitials = (instant: number, timeZone: string) =>
+  (
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' })
+      .formatToParts(instant)
+      .find((p) => p.type === 'timeZoneName')?.value ?? ''
+  )
+    .split(' ')
+    .map((word) => word.charAt(0).toUpperCase())
+    .join('');
+
+/**
+ * The zone a stored time carries ("EST") when it is not `timeZone`: the record was entered on another zone's clock.
+ * Undefined when it is this zone's, or none is stored. The label is the server's, which for a few zones is not the
+ * browser's (Alaska's is AST there and AKST here), so both are this zone's own; `storedId`, the stored zone's id,
+ * settles it where the record has one.
+ */
+export function otherZoneLabel(
+  stored: string | null | undefined,
+  timeZone: string,
+  storedId?: string | null,
+): string | undefined {
+  if (!stored || stored === timeZone || storedId === timeZone) return undefined;
+  const year = new Date().getUTCFullYear();
+  const own = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].flatMap((t) => [
+    zoneAbbreviation(t, timeZone),
+    zoneInitials(t, timeZone),
+  ]);
+  return own.includes(stored) ? undefined : stored;
+}
+
+/** The note under a time that is still on another zone's clock. */
+export const recordedInAnotherZone = (zone: string) =>
+  `Recorded in ${zone}. A changed time is entered on this agency’s clock.`;

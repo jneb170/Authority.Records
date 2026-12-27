@@ -33,6 +33,7 @@
   margin-top: var(--space-1);
   font-size: var(--font-size-300);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .actions {
