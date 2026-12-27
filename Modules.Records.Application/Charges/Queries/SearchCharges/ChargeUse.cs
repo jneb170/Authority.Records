@@ -10,13 +10,14 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// How much an agency used each charge, for the order of its pickers (post-MVP item 11, <c>Documents/specs/charge-search.md</c>,
 /// "The agency's order"). A charge counts once it is named on <see cref="Least"/> of the agency's incidents, arrests and
 /// citations of the last 12 months, and then by doubling steps (10, 20, 40, 80 and so on), so a few early arrests do not
-/// reshuffle the list and the order never tells that one rare, perhaps sealed, case exists. A record is dated by its own
+/// reshuffle the list. A record that carries a restriction (juvenile, sensitive, sealed, internal, held for a court order, kept
+/// from the public) is not counted, so the order never tells anybody that one exists. A record is dated by its own
 /// date (occurred, arrested, issued), never by when the charge was linked: an import of old records must not look like this
 /// year's work. A charge is told by <see cref="ChargeKey"/>, never by a row's id, so use survives a new state list.
 /// <para>
-/// The counts are the same for every user of the agency: they are read past the reader's own permissions and record
-/// restrictions, since an order that changed with who asks would tell what each may see. Only the steps are kept; no count,
-/// date or record leaves this class.
+/// The counts are the same for every user of the agency: they are read past the reader's own permissions and scope, since an
+/// order that changed with who asks would tell what each may see, and restricted records are left out for everybody. Only the
+/// steps are kept; no count, date or record leaves this class.
 /// </para>
 /// </summary>
 internal static class ChargeUse
@@ -53,12 +54,14 @@ internal static class ChargeUse
         }
 
         // One lift of the Visibility filter covers the whole query (EF Core switches a named filter off for every set in
-        // it): the records' deleted-row and tenant filters stay on, and the agency is asked for by name.
+        // it): the records' deleted-row and tenant filters stay on, the agency is asked for by name, and a restricted record is
+        // left out by its mark (RestrictedRecords), whoever asks.
         var incidents = await (
             from link in db.IncidentChargeLinks.IgnoreQueryFilters([QueryFilterNames.Visibility])
             join record in db.Incidents on link.IncidentId equals record.Id
             join charge in db.Charges on link.ChargeId equals charge.Id
             where record.AgencyId == agencyId
+                  && !db.RestrictedRecords.Any(r => r.RecordId == record.Id && r.Restrictions != 0)
                   && ((record.OccurredOn != null && record.OccurredOn >= fromUtc && record.OccurredOn < toUtc)
                       || (record.OccurredOn == null && (record.ReportedOnUtc ?? record.CreatedAt) >= fromUtc
                           && (record.ReportedOnUtc ?? record.CreatedAt) < toUtc))
@@ -72,7 +75,9 @@ internal static class ChargeUse
             from link in db.ArrestChargeLinks.IgnoreQueryFilters([QueryFilterNames.Visibility])
             join record in db.Arrests on link.ArrestId equals record.Id
             join charge in db.Charges on link.ChargeId equals charge.Id
-            where record.AgencyId == agencyId && record.ArrestedAt >= fromLocal && record.ArrestedAt < toLocal
+            where record.AgencyId == agencyId
+                  && !db.RestrictedRecords.Any(r => r.RecordId == record.Id && r.Restrictions != 0)
+                  && record.ArrestedAt >= fromLocal && record.ArrestedAt < toLocal
             group link by new { charge.DpsOffenseCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName } into used
             select new { used.Key, Records = used.Select(l => l.ArrestId).Distinct().Count() })
             .ToListAsync(cancellationToken);
@@ -83,7 +88,9 @@ internal static class ChargeUse
             from link in db.CitationChargeLinks.IgnoreQueryFilters([QueryFilterNames.Visibility])
             join record in db.Citations on link.CitationId equals record.Id
             join charge in db.Charges on link.ChargeId equals charge.Id
-            where record.AgencyId == agencyId && record.IssueDate >= fromLocal && record.IssueDate < toLocal
+            where record.AgencyId == agencyId
+                  && !db.RestrictedRecords.Any(r => r.RecordId == record.Id && r.Restrictions != 0)
+                  && record.IssueDate >= fromLocal && record.IssueDate < toLocal
             group link by new { charge.DpsOffenseCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName } into used
             select new { used.Key, Records = used.Select(l => l.CitationId).Distinct().Count() })
             .ToListAsync(cancellationToken);

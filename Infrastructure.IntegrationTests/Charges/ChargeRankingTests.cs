@@ -42,7 +42,9 @@ public sealed class ChargeRankingTests
     [InlineData("criminal trespass", "57070020")]
     [InlineData("DWI", "54040009")]
     [InlineData("DWI 2nd", "54040010")]
+    [InlineData("DWI 2", "54040010")]
     [InlineData("DWI 3rd", "54040011")]
+    [InlineData("DWI 3", "54040011")]
     [InlineData("resisting", "48010006")]
     [InlineData("resisting arrest", "48010006")]
     [InlineData("evading", "48010017")]
@@ -121,6 +123,26 @@ public sealed class ChargeRankingTests
         Assert.Equal(["550.022(c)(2)", "550.024(b)(2)"], Rows(typed).Take(2).Select(r => r.StatuteCitation));
     }
 
+    /// <summary>Said of a crash with somebody hurt too: the duty after an injury or a death follows, and "injury" narrows to it.</summary>
+    [Fact]
+    public void HitAndRun_FindsTheDutyAfterAnInjuryToo()
+    {
+        Assert.Contains(Rows("hit and run"), r => ChargeTarget.SectionFit("550.021", r.StatuteCitation) is not null);
+        var injury = Rows("hit and run injury");
+        Assert.NotEmpty(injury);
+        Assert.All(injury, r => Assert.NotNull(ChargeTarget.SectionFit("550.021", r.StatuteCitation)));
+    }
+
+    [Fact]
+    public void Dwi_ListsTheSecondAndThirdOffense_AfterTheFirst()
+    {
+        var found = Rows("DWI").Select(r => r.StateCode).ToList();
+
+        Assert.Equal("54040009", found[0]);
+        Assert.Contains("54040010", found);
+        Assert.Contains("54040011", found);
+    }
+
     [Theory]
     [InlineData("theft")]
     [InlineData("shoplift")]
@@ -151,6 +173,7 @@ public sealed class ChargeRankingTests
         var profile = TexasChargeSearch.Profile;
         var targets = profile.Shorthands.SelectMany(s => s.Finds)
             .Concat(profile.Ladders.SelectMany(l => l.Steps.Select(s => s.Row)))
+            .Concat(profile.Ladders.SelectMany(l => l.Steps).Select(s => s.Else).OfType<ChargeTarget>())
             .Concat(profile.ReadableNames.Keys.Select(ChargeTarget.Code))
             .Distinct();
 
@@ -199,6 +222,40 @@ public sealed class ChargeRankingTests
         // The list has a 31.035 (Election Code): its letters start the same, and it is another section.
         Assert.Contains(Catalog.Value, r => r.StatuteCitation == "31.035");
         Assert.DoesNotContain(found, r => r.StatuteCitation == "31.035");
+    }
+
+    /// <summary>The DPS list writes some parts after a space ("42.06 (b)"): typed either way, and as a part or the section, they are found.</summary>
+    [Theory]
+    [InlineData("PC 42.06", "53990014")]
+    [InlineData("42.06", "53990014")]
+    [InlineData("PC 42.06(b)", "53990014")]
+    [InlineData("PC 42.06 (b)", "53990014")]
+    [InlineData("PC 25.01", "38040003")]
+    [InlineData("PC 42.091", "62990041")]
+    [InlineData("PC 42.091(c)(2)", "62990041")]
+    [InlineData("PC 16.02", "57990026")]
+    [InlineData("GC 302.021", "51990023")] // written "302.021 9d)"
+    public void APartWrittenAfterASpace_IsFound(string typed, string dpsCode)
+    {
+        Assert.Contains(Rows(typed), r => r.StateCode == dpsCode);
+    }
+
+    /// <summary>Every charge of the list and the seed that cites a numbered section is found by that section, whatever else cites it.</summary>
+    [Fact]
+    public void EveryChargeWithASection_IsFoundByIt()
+    {
+        var missed = new List<string>();
+        foreach (var group in Catalog.Value
+                     .Where(r => r.CitesStatute)
+                     .Select(r => (Row: r, Section: System.Text.RegularExpressions.Regex.Match(r.StatuteCitation!, @"^\d+[A-Za-z]?\.\d+[A-Za-z]?").Value))
+                     .Where(r => r.Section.Length > 0)
+                     .GroupBy(r => (r.Row.StatuteCode, r.Section)))
+        {
+            var found = ChargeRanking.Rank($"{group.Key.StatuteCode} {group.Key.Section}", Catalog.Value, Texas, int.MaxValue, 0).Select(r => r.Id).ToHashSet();
+            missed.AddRange(group.Where(r => !found.Contains(r.Row.Id)).Select(r => $"{r.Row.StatuteCode} {r.Row.StatuteCitation} {r.Row.Name}"));
+        }
+
+        Assert.Empty(missed);
     }
 
     [Fact]
@@ -294,6 +351,74 @@ public sealed class ChargeRankingTests
         Assert.Contains(Row(first).StateCode, new[] { "23990191", "29990043" });
     }
 
+    /// <summary>"Under $100" is the end of a grade, not a value in the next one: the charge's own name finds the charge.</summary>
+    [Theory]
+    [InlineData("Theft Under $100", "Theft Under $100")]
+    [InlineData("theft under 100", "Theft Under $100")]
+    [InlineData("theft less than $100", "Theft Under $100")]
+    [InlineData("theft <$100", "Theft Under $100")]
+    [InlineData("theft < 100", "Theft Under $100")]
+    [InlineData("Criminal Mischief Under $100", "Criminal Mischief Under $100")]
+    [InlineData("theft under 750", "23990191")]
+    [InlineData("theft below 500", "23990191")]
+    [InlineData("Theft, $750 to under $2,500", "23990193")]
+    [InlineData("theft under 1,000,000", "23990203")]
+    public void LessThanAValue_PutsTheGradeUnderItFirst_AndNamesNoValue(string typed, string expected)
+    {
+        var ranked = Ranked(typed);
+        var first = Row(ranked[0]);
+
+        Assert.Equal(expected, first.StateCode ?? first.Name);
+        Assert.DoesNotContain(ranked, r => r.SuggestedForValue is not null);
+    }
+
+    /// <summary>A section or a state code after a word is one, where a charge found has it; with a dollar sign it is a value.</summary>
+    [Fact]
+    public void ANumberThatIsTheSectionOrTheCodeOfACharge_IsNoValue()
+    {
+        var bySection = Ranked("theft 31.03");
+        Assert.NotEmpty(bySection);
+        Assert.All(bySection, r => Assert.NotNull(ChargeTarget.SectionFit("31.03", Row(r).StatuteCitation)));
+        Assert.DoesNotContain(bySection, r => r.SuggestedForValue is not null);
+
+        var byCode = Ranked("theft 23990191");
+        Assert.Equal("23990191", Row(byCode[0]).StateCode);
+        Assert.DoesNotContain(byCode, r => r.SuggestedForValue is not null);
+
+        Assert.Equal((31.03m, "Theft Under $100"), (Ranked("theft $31.03")[0].SuggestedForValue, Row(Ranked("theft $31.03")[0]).Name));
+    }
+
+    /// <summary>
+    /// The DPS list alone, which is all a new agency has: no row of its own for the Class C grade, so the list's general one
+    /// stands for it. The next grade is never first for a value under it.
+    /// </summary>
+    [Theory]
+    [InlineData("theft 50", "23999999")]
+    [InlineData("shoplift 50", "23999999")]
+    [InlineData("theft under $100", "23999999")]
+    [InlineData("criminal mischief 50", "29999999")]
+    [InlineData("theft 450", "23990191")]
+    public void WithTheStateListAlone_TheClassCGrade_IsTheListsGeneralRow(string typed, string dpsCode)
+    {
+        var stateList = Catalog.Value.Where(r => r.StateCode is not null).ToList();
+
+        var first = ChargeRanking.Rank(typed, stateList, Texas, 100, 20)[0];
+
+        Assert.Equal(dpsCode, Row(first).StateCode);
+    }
+
+    /// <summary>With no value typed the general row stays where its name puts it, after the rows that cite a statute.</summary>
+    [Fact]
+    public void WithTheStateListAlone_AndNoValue_TheGeneralRowIsNotFirst()
+    {
+        var stateList = Catalog.Value.Where(r => r.StateCode is not null).ToList();
+
+        var found = ChargeRanking.Rank("theft", stateList, Texas, 100, 20).Select(Row).ToList();
+
+        Assert.Equal("23990191", found[0].StateCode);
+        Assert.True(found.FindIndex(r => r.StateCode == "23999999") > found.FindLastIndex(r => r.StatuteCitation?.StartsWith("31.03(e)", StringComparison.Ordinal) == true));
+    }
+
     [Fact]
     public void WithoutAValue_TheLadderRowsSayTheyAreGraded_AndNoneIsSuggested()
     {
@@ -311,6 +436,16 @@ public sealed class ChargeRankingTests
         Assert.DoesNotContain(ranked, r => r.SuggestedForValue is not null);
         // Found as text, as before: codes and sections that hold the digits.
         Assert.All(ranked, r => Assert.Contains("450", $"{Row(r).StateCode} {Row(r).StatuteCitation} {Row(r).Name}"));
+    }
+
+    [Theory]
+    [InlineData("under 450")]
+    [InlineData("less than $450")]
+    [InlineData("$450")]
+    public void AValueWithNothingToGrade_IsSearchedAsText(string typed)
+    {
+        Assert.DoesNotContain(Ranked(typed), r => r.SuggestedForValue is not null);
+        Assert.True(Ranked(typed).Count < 100, "a value alone must not list the whole catalog");
     }
 
     [Fact]
@@ -352,6 +487,17 @@ public sealed class ChargeRankingTests
 
         Assert.True(firstIat > 0);
         Assert.All(found.Skip(firstIat), r => Assert.EndsWith(" IAT", r.Name));
+    }
+
+    /// <summary>HSC 481.121(b): two ounces or less is Class B; more than two, up to four, is Class A.</summary>
+    [Fact]
+    public void TheMarijuanaNames_SayWhereTwoOuncesBelongs()
+    {
+        Assert.Equal("Possession of marijuana, 2 oz or less", TexasChargeSearch.Profile.ReadableNames["35620008"]);
+        Assert.Equal("Possession of marijuana, over 2 oz to 4 oz", TexasChargeSearch.Profile.ReadableNames["35620009"]);
+        // Health and Safety Code 481.121(b)(1): "two ounces or less"; (b)(2): "four ounces or less but more than two ounces".
+        Assert.Equal("481.121(b)(1)", Catalog.Value.Single(r => r.StateCode == "35620008").StatuteCitation);
+        Assert.Equal("481.121(b)(2)", Catalog.Value.Single(r => r.StateCode == "35620009").StatuteCitation);
     }
 
     [Fact]

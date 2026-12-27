@@ -110,6 +110,11 @@ internal static partial class ChargeRanking
         public ChargeRankRow Row { get; } = row;
         public int Step { get; } = step;
         public int TargetOrder { get; } = targetOrder;
+
+        /// <summary>The row of the grade a typed value is in: listed before every other.</summary>
+        public bool IsGradeTyped { get; set; }
+
+        /// <summary>The value typed, on that row; null for "under $750", which names no value.</summary>
         public decimal? SuggestedFor { get; set; }
     }
 
@@ -122,7 +127,10 @@ internal static partial class ChargeRanking
             row.StateCode is { Length: > 0 } code ? _profile.ReadableNames.GetValueOrDefault(code) : null;
 
         public bool IsGraded(ChargeRankRow row) =>
-            _profile.Ladders.Any(l => l.Steps.Any(s => Fits(s.Row, row)));
+            _profile.Ladders.Any(l => IsOn(l, row));
+
+        private static bool IsOn(ChargeValueLadder ladder, ChargeRankRow row) =>
+            ladder.Steps.Any(s => Fits(s.Row, row) || (s.Else is { } other && Fits(other, row)));
 
         public Dictionary<Guid, Hit> Find(string typed)
         {
@@ -161,12 +169,13 @@ internal static partial class ChargeRanking
                 return hits;
             }
 
-            // "theft 450": the words without the number, and the row that grades that value first. A number that grades
-            // nothing found (no ladder among the rows) was a word after all, and is searched as one.
-            if (Value(words) is var (rest, value))
+            // "theft 450" or "theft under 750": the words without the number, and the row that grades that value first. A
+            // number that grades nothing found (no ladder among the rows), or that is the section or the state code of a row
+            // found ("theft 31.03"), was a word after all, and is searched as one.
+            if (Value(words) is { } value)
             {
-                AddShorthandAndWords(hits, rest);
-                if (Suggest(hits, value))
+                AddShorthandAndWords(hits, value.Others);
+                if (!(value.MayBeCode && hits.Values.Any(h => IsCodeOf(h.Row, value.Typed))) && Suggest(hits, value))
                     return hits;
                 hits.Clear();
             }
@@ -180,7 +189,7 @@ internal static partial class ChargeRanking
         {
             var (a, b) = (x!, y!);
             int c;
-            if ((c = (a.SuggestedFor is null).CompareTo(b.SuggestedFor is null)) != 0) return c;
+            if ((c = b.IsGradeTyped.CompareTo(a.IsGradeTyped)) != 0) return c;
             if ((c = a.Step.CompareTo(b.Step)) != 0) return c;
             if ((c = UseStep(b.Row).CompareTo(UseStep(a.Row))) != 0) return c;
             if ((c = MovedUpPlace(a.Row).CompareTo(MovedUpPlace(b.Row))) != 0) return c;
@@ -271,22 +280,39 @@ internal static partial class ChargeRanking
             }
         }
 
-        /// <summary>Marks the row that grades <paramref name="value"/> on each ladder found; false when no ladder was found.</summary>
-        private bool Suggest(Dictionary<Guid, Hit> hits, decimal value)
+        /// <summary>
+        /// Puts the row that grades <paramref name="value"/> first on each ladder found, and marks it with the value; false when
+        /// no ladder was found. A step whose own row the catalog does not have is the state list's general one, where it has one.
+        /// </summary>
+        private bool Suggest(Dictionary<Guid, Hit> hits, TypedValue value)
         {
             var graded = false;
             foreach (var ladder in _profile.Ladders)
             {
-                if (!hits.Values.Any(h => ladder.Steps.Any(s => Fits(s.Row, h.Row))))
+                if (!hits.Values.Any(h => IsOn(ladder, h.Row)))
                     continue;
                 graded = true;
-                if (ladder.StepFor(value) is not { } step)
+                if ((value.IsUnder ? ladder.StepUnder(value.Amount) : ladder.StepFor(value.Amount)) is not { } step)
                     continue;
-                foreach (var hit in hits.Values.Where(h => Fits(step.Row, h.Row)))
-                    hit.SuggestedFor = value;
+                var target = step.Row;
+                if (step.Else is { } general && !rows.Any(r => Fits(step.Row, r)))
+                {
+                    target = general;
+                    // Its name may hold none of the words: "DAMAGE PROPERTY CLASS C" is what "criminal mischief 50" is.
+                    foreach (var row in rows.Where(r => Fits(general, r)))
+                        Add(hits, new Hit(row, Rest, None));
+                }
+                foreach (var hit in hits.Values.Where(h => Fits(target, h.Row)))
+                {
+                    hit.IsGradeTyped = true;
+                    hit.SuggestedFor = value.IsUnder ? null : value.Amount;
+                }
             }
             return graded;
         }
+
+        private static bool IsCodeOf(ChargeRankRow row, string typed) =>
+            SameText(row.StateCode, typed) || (row.CitesStatute && ChargeTarget.SectionFit(typed, row.StatuteCitation) is not null);
 
         /// <summary>
         /// The rows of a statute typed as "PC 31.03", "31.03", "31.03(e)" or "Sec. 31.03": those that cite the section or a
@@ -298,6 +324,7 @@ internal static partial class ChargeRanking
         {
             string? code = null;
             string section;
+            typed = SpaceBeforePart().Replace(typed, string.Empty);
             if (BareSection().Match(typed) is { Success: true } bare)
                 section = bare.Groups["section"].Value;
             else if (CodeAndSection().Match(typed) is { Success: true } both)
@@ -328,8 +355,8 @@ internal static partial class ChargeRanking
             foreach (var tried in codes.Where(c => c is not null))
             {
                 var found = rows
-                    .Where(r => SameText(r.StatuteCode, tried) && r.StatuteCitation is { } cited
-                                && cited.Trim().StartsWith(section, StringComparison.OrdinalIgnoreCase))
+                    .Where(r => SameText(r.StatuteCode, tried)
+                                && ChargeTarget.Compact(r.StatuteCitation).StartsWith(section, StringComparison.OrdinalIgnoreCase))
                     .Select(r => (r, 3))
                     .ToList();
                 if (found.Count > 0)
@@ -356,23 +383,36 @@ internal static partial class ChargeRanking
         return false;
     }
 
-    /// <summary>
-    /// The words without the amount, when one of several words is one: the last word as a number ("450", "1,200", "450.00"),
-    /// or any word with a dollar sign. A number alone is not a value: there is nothing to grade.
-    /// </summary>
-    private static (IReadOnlyList<string> Others, decimal Amount)? Value(IReadOnlyList<string> words)
+    /// <summary>A value among the words typed.</summary>
+    /// <param name="Others">The words without the value, and without the "under" that came before it.</param>
+    /// <param name="IsUnder">Less than the amount was typed ("under $750"), not the amount.</param>
+    /// <param name="Typed">The word as typed.</param>
+    private sealed record TypedValue(IReadOnlyList<string> Others, decimal Amount, bool IsUnder, string Typed)
     {
-        if (words.Count < 2)
-            return null;
+        /// <summary>Without a dollar sign the number may be a section ("31.03") or a state code instead.</summary>
+        public bool MayBeCode => !Typed.Contains('$');
+    }
+
+    /// <summary>
+    /// The value, when one of several words is one: the last word as a number ("450", "1,200", "450.00"), or any word with a
+    /// dollar sign. "Under", "below", "less than" or "&lt;" before it makes it the end of a grade: "Theft Under $100" is the
+    /// charge for less than $100, not for $100. A number alone is not a value: there is nothing to grade.
+    /// </summary>
+    private static TypedValue? Value(IReadOnlyList<string> words)
+    {
         for (var i = words.Count - 1; i >= 0; i--)
         {
             var match = Amount().Match(words[i]);
-            if (!match.Success || (i != words.Count - 1 && !words[i].StartsWith('$')))
+            if (!match.Success || (i != words.Count - 1 && !words[i].Contains('$')))
                 continue;
             if (!decimal.TryParse(match.Groups["number"].Value.Replace(",", string.Empty), NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture, out var value))
+                    CultureInfo.InvariantCulture, out var amount))
                 continue;
-            return (words.Where((_, at) => at != i).ToList(), value);
+
+            bool Is(int at, params string[] any) => at >= 0 && any.Contains(words[at], StringComparer.OrdinalIgnoreCase);
+            var saidBefore = Is(i - 1, "under", "below", "<") ? 1 : Is(i - 1, "than") && Is(i - 2, "less") ? 2 : 0;
+            var others = words.Where((_, at) => at < i - saidBefore || at > i).ToList();
+            return others.Count == 0 ? null : new TypedValue(others, amount, saidBefore > 0 || match.Groups["under"].Success, words[i]);
         }
         return null;
     }
@@ -391,6 +431,10 @@ internal static partial class ChargeRanking
     [GeneratedRegex(@"^(?<code>[A-Za-z]{2,4})\s+(?:sec(?:tion|\.)?\s*|§\s*)?(?<section>\d+[A-Za-z]?\.[\w().\-]*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CodeAndSection();
 
-    [GeneratedRegex(@"^\$?(?<number>(?:\d{1,3}(?:,\d{3})+|\d{1,12})(?:\.\d{1,2})?)$", RegexOptions.CultureInvariant)]
+    /// <summary>The space the DPS list writes before some parts of a section, and an officer may: "42.06 (b)".</summary>
+    [GeneratedRegex(@"(?<=[\w)])\s+(?=\()", RegexOptions.CultureInvariant)]
+    private static partial Regex SpaceBeforePart();
+
+    [GeneratedRegex(@"^(?<under><)?\$?(?<number>(?:\d{1,3}(?:,\d{3})+|\d{1,12})(?:\.\d{1,2})?)$", RegexOptions.CultureInvariant)]
     private static partial Regex Amount();
 }

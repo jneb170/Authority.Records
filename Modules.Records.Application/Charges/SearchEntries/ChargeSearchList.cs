@@ -33,7 +33,7 @@ public sealed record ChargeSearchListDto(
 /// <param name="Finds">What the words find now, as typed ("22990011", "PC 30.04"); empty when switched off with no meaning of its own.</param>
 /// <param name="Source"><see cref="ChargeShorthandSources"/>: supplied, a supplied one the agency changed, or the agency's own.</param>
 /// <param name="SuppliedFinds">What the supplied shorthand of these words finds, where there is one.</param>
-/// <param name="ChargesFound">How many charges the pickers find by it today; 0 for one that is on means it finds no charge.</param>
+/// <param name="ChargesFound">How many charges the pickers find by it today, or would if a supplied one were on again; 0 for one that is on means it finds no charge.</param>
 /// <param name="FirstFound">The first of them, as the pickers name it.</param>
 public sealed record ChargeShorthandDto(
     Guid? EntryId,
@@ -91,6 +91,7 @@ public sealed class GetChargeSearchListHandler(IApplicationDbContext db, ITenant
         var movedUp = entries
             .Where(e => e.Kind == ChargeSearchEntryKind.MovedUp)
             .OrderBy(e => e.Place)
+            .ThenBy(e => e.Key, StringComparer.Ordinal)
             .Select(e => new MovedUpChargeDto(
                 e.Id, e.Place, e.OffenseName, DTOs.ChargeLabels.AsStored(e.StatuteCode, e.StatuteCitation), e.StateCode,
                 catalog.FirstOrDefault(c => c.Key == e.Key)?.Id))
@@ -100,23 +101,24 @@ public sealed class GetChargeSearchListHandler(IApplicationDbContext db, ITenant
     }
 
     /// <summary>
-    /// An agency's line. One that is only switched off (no meaning of its own) still shows what the supplied shorthand
-    /// finds, so whoever switches it back on sees what returns.
+    /// An agency's line. One that is only switched off finds nothing of its own (<see cref="ChargeShorthandDto.Finds"/> is
+    /// empty, and removing it puts the supplied one back), and is counted by what the supplied shorthand finds, so whoever
+    /// switches it back on knows what returns.
     /// </summary>
     private static ChargeShorthandDto Line(
         ChargeSearchEntry entry, string source, IReadOnlyList<string>? suppliedFinds, IReadOnlyList<ChargeTarget>? supplied,
         IReadOnlyList<CatalogRow> catalog, ChargeSearchProfile profile)
     {
         var finds = entry.FindList;
-        return Line(entry.Id, entry.Words, finds.Count > 0 || supplied is null ? finds : supplied, entry.IsEnabled, source, suppliedFinds, catalog, profile);
+        return Line(entry.Id, entry.Words, finds, entry.IsEnabled, source, suppliedFinds, catalog, profile, finds.Count > 0 ? null : supplied);
     }
 
     private static ChargeShorthandDto Line(
         Guid? entryId, string words, IReadOnlyList<ChargeTarget> finds, bool isEnabled, string source, IReadOnlyList<string>? suppliedFinds,
-        IReadOnlyList<CatalogRow> catalog, ChargeSearchProfile profile)
+        IReadOnlyList<CatalogRow> catalog, ChargeSearchProfile profile, IReadOnlyList<ChargeTarget>? countedBy = null)
     {
         var found = catalog
-            .Select(c => (Row: c, Order: Order(finds, c)))
+            .Select(c => (Row: c, Order: Order(countedBy ?? finds, c)))
             .Where(c => c.Order is not null)
             .OrderBy(c => c.Order)
             .ThenBy(c => c.Row.Name, StringComparer.OrdinalIgnoreCase)

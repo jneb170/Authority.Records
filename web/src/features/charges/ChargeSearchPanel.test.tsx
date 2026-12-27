@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { ChargeSearchList, ChargeShorthand } from './api';
+import type { ChargeSearchList, ChargeShorthand, MovedUpCharge } from './api';
 import { charge } from './chargeTestData';
 
 const mock = vi.hoisted(() => ({
@@ -66,7 +66,7 @@ const texasList: ChargeSearchList = {
       source: 'changed',
       suppliedFinds: ['HSC 481.121'],
       chargesFound: 1,
-      firstFound: 'Possession of marijuana, under 2 oz',
+      firstFound: 'Possession of marijuana, 2 oz or less',
     }),
     line({
       entryId: 'own',
@@ -128,7 +128,7 @@ describe('the shorthand', () => {
     // Switched off: it says so, and still shows what the supplied one would find.
     expect(await row('DWI')).toHaveTextContent(/^DWIOff.*54040009/);
     expect(await row('POM')).toHaveTextContent('Changed by the agency');
-    expect(await row('POM')).toHaveTextContent('Possession of marijuana, under 2 oz');
+    expect(await row('POM')).toHaveTextContent('Possession of marijuana, 2 oz or less');
     expect(await row('Wreck')).toHaveTextContent('Agency’s own');
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -217,6 +217,42 @@ describe('the shorthand', () => {
     await waitFor(() => expect(mock.save).toHaveBeenCalledWith('own', ['TRC 550.022', 'TRC 550.024'], true));
   });
 
+  it('changes what a switched-off line finds and leaves it off, saying so', async () => {
+    const u = userEvent.setup();
+    show();
+    await press('Change DWI');
+    const dialog = await screen.findByRole('dialog', { name: 'Change what “DWI” finds' });
+    expect(within(dialog).getByRole('textbox', { name: /^It finds/ })).toHaveValue('54040009');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.save).toHaveBeenCalledWith('off', ['54040009'], false));
+    expect(await screen.findByText('“DWI” is saved. It is still switched off.')).toBeInTheDocument();
+  });
+
+  it('keeps the keyboard on the line: a supplied one switched off is the same line, a removed one gives the heading', async () => {
+    show();
+    mock.add.mockImplementation(() => {
+      const shorthands = texasList.shorthands.map((s) =>
+        s.words === 'BMV' ? { ...s, entryId: 'new', finds: [], isEnabled: false, source: 'changed' } : s,
+      );
+      mock.list.mockResolvedValue({ ...texasList, shorthands });
+      return Promise.resolve({ id: 'new' });
+    });
+    await press('Switch off BMV');
+    const back = await screen.findByRole('button', { name: 'Switch on BMV' });
+    await waitFor(() => expect(back).toHaveFocus());
+
+    mock.remove.mockImplementation(() => {
+      mock.list.mockResolvedValue({
+        ...texasList,
+        shorthands: texasList.shorthands.filter((s) => s.words !== 'Wreck'),
+      });
+      return Promise.resolve();
+    });
+    await press('Remove Wreck');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Wreck' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Shorthand' })).toHaveFocus());
+  });
+
   it('reads what is typed in the box one on a line, commas and semicolons too', () => {
     expect(findsOf(' PC 30.04 \n\n22990011, HSC 481.121; TRC 550.022\n')).toEqual([
       'PC 30.04',
@@ -251,6 +287,34 @@ describe('the charges moved up', () => {
     await waitFor(() => expect(mock.order).toHaveBeenLastCalledWith(['m1', 'm3', 'm2']));
     await press('Take off Old ordinance');
     await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('m3'));
+  });
+
+  it('keeps the keyboard in the list: the other button at its end, the next charge when one is taken off', async () => {
+    const [m1, m2, m3] = texasList.movedUp as [MovedUpCharge, MovedUpCharge, MovedUpCharge];
+    show();
+    await list();
+    mock.order.mockImplementation(() => {
+      mock.list.mockResolvedValue({ ...texasList, movedUp: [m2, m1, m3] });
+      return Promise.resolve();
+    });
+    await press('Up BURGLARY OF VEHICLE');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Up BURGLARY OF VEHICLE' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Down BURGLARY OF VEHICLE' })).toHaveFocus());
+
+    mock.remove.mockImplementation((id: string) => {
+      mock.list.mockResolvedValue({ ...texasList, movedUp: id === 'm2' ? [m1, m3] : [] });
+      return Promise.resolve();
+    });
+    await press('Take off BURGLARY OF VEHICLE');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Take off Loud music' })).toHaveFocus());
+    mock.remove.mockImplementation(() => {
+      mock.list.mockResolvedValue({ ...texasList, movedUp: [] });
+      return Promise.resolve();
+    });
+    await press('Take off Loud music');
+    await screen.findByText('No charge is moved up.');
+    // The next line went meanwhile too (somebody else's change), so the panel's heading takes the focus.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'How officers find a charge' })).toHaveFocus());
   });
 
   it('moves up the charge chosen in the picker, and not one already moved up', async () => {

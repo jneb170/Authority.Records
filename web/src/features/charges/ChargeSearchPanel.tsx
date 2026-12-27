@@ -12,6 +12,7 @@ import { Button } from '../../components/Button';
 import { ChargePicker } from '../../components/ChargePicker';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { TextField } from '../../components/fields';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -66,8 +67,12 @@ export function ChargeSearchPanel({ canManage }: { canManage: boolean }) {
       ),
     );
 
-  const run = async (key: string, action: string, change: () => Promise<unknown>, done: string) => {
+  // A pressed button may go with its line, or have nothing left to do: `focus` is where the keyboard goes on from then,
+  // unless the person has gone elsewhere meanwhile.
+  const run: Run = async (key, action, change, done, focus) => {
     if (pending !== undefined) return;
+    const pressed = document.activeElement;
+    let next = focus;
     setPending(key);
     setProblem(undefined);
     setNotice(undefined);
@@ -76,15 +81,24 @@ export function ChargeSearchPanel({ canManage }: { canManage: boolean }) {
       setNotice(done);
     } catch (error) {
       setProblem({ error, action });
+      next = pressed?.id || focus;
     } finally {
       await refresh();
       setPending(undefined);
+      const now = document.activeElement;
+      if (now === null || now === document.body || now === pressed)
+        focusWhenPresent(() => {
+          const target = document.getElementById(next);
+          // Still disabled by the change: asked again on the next frame.
+          if (target?.matches(':disabled')) return null;
+          return target ?? document.getElementById(headingIds.panel);
+        });
     }
   };
 
   return (
-    <section className={styles.panel} aria-labelledby="charge-search-heading">
-      <h2 id="charge-search-heading" className={styles.panelHeading}>
+    <section className={styles.panel} aria-labelledby={headingIds.panel}>
+      <h2 id={headingIds.panel} tabIndex={-1} className={styles.panelHeading}>
         How officers find a charge
       </h2>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
@@ -125,7 +139,16 @@ export function ChargeSearchPanel({ canManage }: { canManage: boolean }) {
   );
 }
 
-type Run = (key: string, action: string, change: () => Promise<unknown>, done: string) => Promise<void>;
+type Run = (key: string, action: string, change: () => Promise<unknown>, done: string, focus: string) => Promise<void>;
+
+const headingIds = { panel: 'charge-search-heading', shorthand: 'charge-shorthand-heading' };
+const movePickerId = 'move-charge-up';
+const movedButtonId = (entryId: string, button: 'up' | 'down' | 'off') => `moved-${entryId}-${button}`;
+
+/** A shorthand's words as the server tells them apart (ChargeShorthand.Normalize): a line keeps its place when the agency's takes a supplied one's. */
+const shorthandKey = (s: ChargeShorthand) => s.words.toLowerCase().replace(/\./g, '').trim().replace(/\s+/g, ' ');
+const shorthandButtonId = (s: ChargeShorthand, button: 'change' | 'switch') =>
+  `shorthand-${shorthandKey(s).replace(/ /g, '-')}-${button}`;
 
 function MovedUp({
   list,
@@ -149,7 +172,14 @@ function MovedUp({
       'Could not change the order',
       () => orderMovedUp(ids),
       `“${charge.offenseName}” is now number ${to + 1}.`,
+      // At the end of the list the button pressed can do no more: the other one is next.
+      movedButtonId(charge.entryId, to < from ? (to === 0 ? 'down' : 'up') : to === moved.length - 1 ? 'up' : 'down'),
     );
+  };
+  // Where the keyboard goes when a charge is taken off: the one that takes its place, else the last, else the search.
+  const nextAfter = (at: number) => {
+    const next = moved[at + 1] ?? moved[at - 1];
+    return next ? movedButtonId(next.entryId, 'off') : movePickerId;
   };
   const line = (m: MovedUpCharge) => [m.statute, m.stateCode ? `Code ${m.stateCode}` : undefined].filter(Boolean);
 
@@ -174,6 +204,7 @@ function MovedUp({
               {canManage && (
                 <span className={styles.rowActions}>
                   <Button
+                    id={movedButtonId(m.entryId, 'up')}
                     onPress={() => void swap(at, at - 1)}
                     isPending={pending === `${m.entryId}:up`}
                     isDisabled={at === 0 || (pending !== undefined && pending !== `${m.entryId}:up`)}
@@ -182,6 +213,7 @@ function MovedUp({
                     Up <span className="sr-only">{m.offenseName}</span>
                   </Button>
                   <Button
+                    id={movedButtonId(m.entryId, 'down')}
                     onPress={() => void swap(at, at + 1)}
                     isPending={pending === `${m.entryId}:down`}
                     isDisabled={at === moved.length - 1 || (pending !== undefined && pending !== `${m.entryId}:down`)}
@@ -190,12 +222,14 @@ function MovedUp({
                     Down <span className="sr-only">{m.offenseName}</span>
                   </Button>
                   <Button
+                    id={movedButtonId(m.entryId, 'off')}
                     onPress={() =>
                       void run(
                         m.entryId,
                         `Could not take off ${m.offenseName}`,
                         () => removeSearchLine(m.entryId),
                         `“${m.offenseName}” is no longer moved up.`,
+                        nextAfter(at),
                       )
                     }
                     isPending={pending === m.entryId}
@@ -213,7 +247,7 @@ function MovedUp({
       {canManage && (
         <div className={styles.movedUpAdd}>
           <ChargePicker
-            id="move-charge-up"
+            id={movePickerId}
             label="Move a charge up"
             effectiveOn={undefined}
             description="Choose a charge to put it after those already moved up."
@@ -225,6 +259,7 @@ function MovedUp({
                 `Could not move up ${charge.offenseName}`,
                 () => moveChargeUp(charge.id),
                 `“${charge.offenseName}” is moved up.`,
+                movePickerId,
               );
             }}
           />
@@ -249,31 +284,32 @@ function Shorthands({
   onAdd: () => void;
   onChange: (line: ChargeShorthand) => void;
 }) {
-  const key = (s: ChargeShorthand) => s.entryId ?? `supplied:${s.words}`;
-
   // Off: a supplied line gets a line of the agency's that only switches it off; the agency's own keeps what it finds.
   const switchOff = (s: ChargeShorthand) =>
     run(
-      key(s),
+      shorthandKey(s),
       `Could not switch off “${s.words}”`,
       () => (s.entryId ? saveShorthand(s.entryId, s.finds, false) : addShorthand(s.words, [], false)),
       `“${s.words}” is switched off: the pickers find nothing by it.`,
+      shorthandButtonId(s, 'switch'),
     );
   // On: a line that only switched the supplied one off is taken away, which puts the supplied one back. Only a line of
   // the agency's can be off or removed, so it has an id.
   const switchOn = (s: ChargeShorthand) =>
     run(
-      key(s),
+      shorthandKey(s),
       `Could not switch on “${s.words}”`,
       () => (s.finds.length > 0 ? saveShorthand(s.entryId ?? '', s.finds, true) : removeSearchLine(s.entryId ?? '')),
       `“${s.words}” is switched on.`,
+      shorthandButtonId(s, 'switch'),
     );
   const remove = (s: ChargeShorthand) =>
     run(
-      key(s),
+      shorthandKey(s),
       s.source === 'own' ? `Could not remove “${s.words}”` : `Could not put back “${s.words}”`,
       () => removeSearchLine(s.entryId ?? ''),
       s.source === 'own' ? `“${s.words}” is removed.` : `“${s.words}” finds what the supplied list says again.`,
+      s.source === 'own' ? headingIds.shorthand : shorthandButtonId(s, 'change'),
     );
 
   const columns: DataColumn<ChargeShorthand>[] = [
@@ -328,14 +364,15 @@ function Shorthands({
       wraps: true,
       cell: (s) => (
         <span className={styles.rowActions}>
-          <Button onPress={() => onChange(s)} isDisabled={pending !== undefined}>
+          <Button id={shorthandButtonId(s, 'change')} onPress={() => onChange(s)} isDisabled={pending !== undefined}>
             <Pencil aria-hidden="true" />
             Change <span className="sr-only">{s.words}</span>
           </Button>
           <Button
+            id={shorthandButtonId(s, 'switch')}
             onPress={() => void (s.isEnabled ? switchOff(s) : switchOn(s))}
-            isPending={pending === key(s)}
-            isDisabled={pending !== undefined && pending !== key(s)}
+            isPending={pending === shorthandKey(s)}
+            isDisabled={pending !== undefined && pending !== shorthandKey(s)}
           >
             {s.isEnabled ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
             {s.isEnabled ? 'Switch off' : 'Switch on'} <span className="sr-only">{s.words}</span>
@@ -359,7 +396,9 @@ function Shorthands({
 
   return (
     <>
-      <h3 className={styles.subHeading}>Shorthand</h3>
+      <h3 id={headingIds.shorthand} tabIndex={-1} className={styles.subHeading}>
+        Shorthand
+      </h3>
       <p className={styles.note}>
         {list.hasSuppliedList
           ? 'Words officers type in place of a charge’s name. Change or switch off a supplied one, and add your agency’s own.'
@@ -376,7 +415,7 @@ function Shorthands({
       {list.shorthands.length === 0 ? (
         <p className={styles.note}>No shorthand yet.</p>
       ) : (
-        <DataTable label="Shorthand" columns={columns} rows={list.shorthands} rowKey={key} />
+        <DataTable label="Shorthand" columns={columns} rows={list.shorthands} rowKey={shorthandKey} />
       )}
     </>
   );
@@ -433,9 +472,16 @@ function ShorthandDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      if (line?.entryId) await saveShorthand(line.entryId, found, true);
+      // A line that is off stays off: what it finds and whether it is used are two choices.
+      if (line?.entryId) await saveShorthand(line.entryId, found, line.isEnabled);
       else await addShorthand(line?.words ?? typed, found, true);
-      await onSaved(line ? `“${line.words}” is saved.` : `“${typed}” is added.`);
+      await onSaved(
+        !line
+          ? `“${typed}” is added.`
+          : line.isEnabled
+            ? `“${line.words}” is saved.`
+            : `“${line.words}” is saved. It is still switched off.`,
+      );
     } catch (err) {
       setProblem(err);
     } finally {

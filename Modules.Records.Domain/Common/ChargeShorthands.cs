@@ -78,17 +78,29 @@ public readonly partial record struct ChargeTarget
         return SectionFit(Section, statuteCitation);
     }
 
-    /// <summary>The same test on a section alone: 0 for the section itself, 1 for a part of it, null for another section.</summary>
+    /// <summary>
+    /// The same test on a section alone: 0 for the section itself, 1 for a part of it, null for another section. The DPS list
+    /// writes some parts after a space ("42.06 (b)"): the space is not read, and what follows one is a part.
+    /// </summary>
     public static int? SectionFit(string section, string? statuteCitation)
     {
-        var cited = statuteCitation?.Trim() ?? string.Empty;
-        if (cited.Length == 0)
+        var (asked, cited) = (Compact(section), Compact(statuteCitation));
+        if (cited.Length == 0 || asked.Length == 0)
             return null;
-        if (string.Equals(cited, section, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(cited, asked, StringComparison.OrdinalIgnoreCase))
             return 0;
-        return cited.Length > section.Length && cited[section.Length] == '('
-            && cited.StartsWith(section, StringComparison.OrdinalIgnoreCase) ? 1 : null;
+        if (cited.Length <= asked.Length || !cited.StartsWith(asked, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var written = statuteCitation!.Trim();
+        return cited[asked.Length] == '('
+            || (written.StartsWith(asked, StringComparison.OrdinalIgnoreCase) && char.IsWhiteSpace(written[asked.Length])) ? 1 : null;
     }
+
+    /// <summary>A section without its spaces: "42.06 (b)" and "42.06(b)" are one.</summary>
+    public static string Compact(string? section) =>
+        section is null ? string.Empty
+        : section.Any(char.IsWhiteSpace) ? string.Concat(section.Where(c => !char.IsWhiteSpace(c)))
+        : section;
 
     /// <summary>"22990011" or "PC 30.04": what <see cref="TryParse"/> reads back.</summary>
     public override string ToString() => StateCode ?? $"{StatuteCode} {Section}";
@@ -133,7 +145,8 @@ public sealed record ChargeShorthand(string Words, IReadOnlyList<ChargeTarget> F
 }
 
 /// <summary>One step of a ladder: the row for a value of <paramref name="From"/> or more, up to the next step.</summary>
-public sealed record ChargeValueStep(decimal From, ChargeTarget Row);
+/// <param name="Else">The row that stands for the step in a catalog without <paramref name="Row"/>: the state list's general one.</param>
+public sealed record ChargeValueStep(decimal From, ChargeTarget Row, ChargeTarget? Else = null);
 
 /// <summary>
 /// The rows of one offense graded by a value (the property stolen, the loss caused), lowest first. The grade it suggests is
@@ -143,6 +156,9 @@ public sealed record ChargeValueLadder(string Name, IReadOnlyList<ChargeValueSte
 {
     /// <summary>The step for <paramref name="value"/>: the highest that starts at or under it.</summary>
     public ChargeValueStep? StepFor(decimal value) => Steps.LastOrDefault(s => s.From <= value);
+
+    /// <summary>The step for less than <paramref name="value"/> ("under $750"): the highest that starts under it.</summary>
+    public ChargeValueStep? StepUnder(decimal value) => Steps.LastOrDefault(s => s.From < value);
 }
 
 /// <summary>A section whose charges are another section's: Texas TRC 545.352 (what speed is evidence of speeding) leads to 545.351.</summary>
@@ -244,11 +260,12 @@ public static class TexasChargeSearch
     private static ChargeTarget Hsc(string section) => ChargeTarget.Statute("HSC", section);
     private static ChargeTarget Trc(string section) => ChargeTarget.Statute("TRC", section);
 
-    // Penal Code 31.03(e) and 28.03(b): the same steps. The Class C step has no DPS code (the list itemises no Class C
-    // offense), so it is found by its section, as the agency's own row cites it.
+    // Penal Code 31.03(e) and 28.03(b): the same steps. The Class C step has no DPS code of its own (the list itemises no
+    // Class C offense), so it is found by its section, as the agency's own row cites it; a catalog without that row has only
+    // the list's general Class C codes ("THEFT CLASS C", "DAMAGE PROPERTY CLASS C").
     private static readonly ChargeValueLadder Theft = new("Theft",
     [
-        new(0m, Pc("31.03(e)(1)")),
+        new(0m, Pc("31.03(e)(1)"), Else: Dps("23999999")),
         new(100m, Dps("23990191")),
         new(750m, Dps("23990193")),
         new(2_500m, Dps("23990194")),
@@ -259,7 +276,7 @@ public static class TexasChargeSearch
 
     private static readonly ChargeValueLadder Mischief = new("Criminal mischief",
     [
-        new(0m, Pc("28.03(b)(1)(A)")),
+        new(0m, Pc("28.03(b)(1)(A)"), Else: Dps("29999999")),
         new(100m, Dps("29990042")),
         new(750m, Dps("29990043")),
         new(2_500m, Dps("29990044")),
@@ -278,7 +295,7 @@ public static class TexasChargeSearch
         [
             .. Each(["theft", "shoplift", "shoplifting"], Rows(Theft)),
             .. Each(["FV", "AFV", "family violence"], Dps("13990031"), Dps("13990075"), Dps("13990076")),
-            .. Each(["DWI"], Dps("54040009"), Pc("49.04")),
+            .. Each(["DWI"], Dps("54040009"), Pc("49.04"), Dps("54040010"), Dps("54040011")),
             .. Each(["POM"], Hsc("481.121")),
             .. Each(["PCS"], Hsc("481.115"), Hsc("481.1151"), Hsc("481.116"), Hsc("481.1161"), Hsc("481.117"), Hsc("481.118")),
             .. Each(["POP", "paraphernalia"], Hsc("481.125")),
@@ -294,15 +311,17 @@ public static class TexasChargeSearch
             .. Each(["BOH"], Dps("22990002"), Pc("30.02(c)(2)")),
             .. Each(["BOB"], Dps("22990001"), Pc("30.02(c)(1)")),
             .. Each(["UUMV", "UUV"], Dps("24110003"), Pc("31.07")),
-            .. Each(["DWI 2nd"], Dps("54040010")),
-            .. Each(["DWI 3rd"], Dps("54040011")),
+            .. Each(["DWI 2nd", "DWI 2"], Dps("54040010")),
+            .. Each(["DWI 3rd", "DWI 3"], Dps("54040011")),
             .. Each(["FTI"], Pc("38.02")),
             .. Each(["UCW"], Dps("52030027"), Pc("46.02")),
             .. Each(["UPF"], Dps("52120009"), Pc("46.04")),
             .. Each(["VPO", "protective order"], Dps("38990027"), Pc("25.07")),
             .. Each(["911", "interference 911"], Dps("53990010"), Pc("42.062")),
             .. Each(["FSRA"], Trc("550.021")),
-            .. Each(["FSGI", "hit and run"], Trc("550.022"), Trc("550.024")),
+            .. Each(["FSGI"], Trc("550.022"), Trc("550.024")),
+            // Said of a crash with somebody hurt as well.
+            .. Each(["hit and run"], Trc("550.022"), Trc("550.024"), Trc("550.021")),
             .. Each(["MIP"], ChargeTarget.Statute("ABC", "106.05")),
         ],
         readableNames: new Dictionary<string, string>(StringComparer.Ordinal)
@@ -336,8 +355,8 @@ public static class TexasChargeSearch
             ["52120009"] = "Unlawful possession of a firearm by a felon",
             ["38990027"] = "Violation of a bond or protective order",
             ["53990010"] = "Interference with an emergency request for assistance",
-            ["35620008"] = "Possession of marijuana, under 2 oz",
-            ["35620009"] = "Possession of marijuana, 2 oz to 4 oz",
+            ["35620008"] = "Possession of marijuana, 2 oz or less",
+            ["35620009"] = "Possession of marijuana, over 2 oz to 4 oz",
         },
         ladders: [Theft, Mischief],
         statuteCodeFallbacks: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["TC"] = "TRC" },

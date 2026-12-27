@@ -239,23 +239,39 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// The order is the agency's, the same whoever asks: records a reader may not see (sealed ones here) count as for anybody
-    /// else, or the order would tell each reader what is kept from them. Only steps of ten and more move anything, so one
-    /// sealed case never shows.
+    /// The order is the agency's, the same whoever asks: records outside what a reader may open count as for anybody else, or
+    /// the order would tell each reader what is kept from them.
     /// </summary>
     [Fact]
-    public async Task TheOrderIsTheSame_ForAReaderWhoMayNotSeeTheRecords()
+    public async Task TheOrderIsTheSame_ForAReaderWhoMayNotOpenTheRecords()
     {
         var (_, bravo) = await AlphaAndBravoAsync();
-        var arrests = await UseAsync(bravo, arrests: 10);
-        foreach (var arrestId in arrests)
-            await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+        await UseAsync(bravo, arrests: 10);
 
-        ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        ActAs(UserB, AgencyA);
+        ActWith(Permissions.All.ToHashSet(), new Dictionary<string, PermissionScope> { [Permissions.ArrestRead] = PermissionScope.Own });
         await using (var db = CreateDb())
             Assert.Equal(0, await db.Arrests.CountAsync()); // this reader sees none of them
 
         Assert.Equal(["Offense Bravo", "Offense Alpha"], await NamesAsync("offense"));
+    }
+
+    /// <summary>
+    /// A restricted record counts for nobody, whoever asks: with nine a reader can count and one they cannot see, a charge that
+    /// moved up would tell them of the tenth.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARestrictedRecord_IsNotCounted_ForAnybody(bool readerQualifies)
+    {
+        var (_, bravo) = await AlphaAndBravoAsync();
+        var arrests = await UseAsync(bravo, arrests: 10);
+        await SealAsync(RestrictableRecordTypes.Arrest, arrests[0]);
+        if (!readerQualifies)
+            ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+
+        Assert.Equal(["Offense Alpha", "Offense Bravo"], await NamesAsync("offense"));
     }
 
     // ----- The agency's shorthand -----
@@ -276,7 +292,10 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
         Assert.Empty(await NamesAsync("dwi"));
         var off = Line(await Send(new GetChargeSearchListQuery()), "DWI");
         Assert.Equal((entryId, ChargeShorthandSources.Changed, false), (off.EntryId, off.Source, off.IsEnabled));
+        // It has no meaning of its own, which is how the screen knows that taking it away puts the supplied one back.
+        Assert.Empty(off.Finds);
         Assert.NotEmpty(off.SuppliedFinds!);
+        Assert.Equal((1, "Driving while intoxicated"), (off.ChargesFound, off.FirstFound));
 
         // The same words with the agency's own meaning replace the supplied one.
         await Send(new UpdateChargeShorthandCommand(entryId, ["PC 49.02"], IsEnabled: true));
@@ -328,6 +347,69 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
         Assert.IsNotType<InvalidOperationException>(refused); // by the validator, with the field named
         await using var db = CreateDb();
         Assert.Equal(0, await db.ChargeSearchEntries.CountAsync());
+    }
+
+    /// <summary>
+    /// Two administrators add the same line at the same moment: both pass the check, and the later save is refused as if it
+    /// had come after, not failed.
+    /// </summary>
+    [Fact]
+    public async Task TheSameLineAddedByTwoAtOnce_IsRefusedForTheLater()
+    {
+        var (alpha, _) = await AlphaAndBravoAsync();
+        await using var later = CreateDb();
+        var line = ChargeSearchEntry.Shorthand(JurisdictionId, AgencyA, "wreck", [ChargeTarget.Statute("TRC", "550.022")], true, DateTime.UtcNow);
+        later.ChargeSearchEntries.Add(line);
+        var moved = ChargeSearchEntry.MovedUp(JurisdictionId, AgencyA, null, alpha.StatuteCode, alpha.StatuteCitation, alpha.OffenseName, 1, DateTime.UtcNow);
+        await Send(new AddChargeShorthandCommand("Wreck", ["TRC 550.022"]));
+        await Send(new MoveChargeUpCommand(alpha.Id));
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ChargeSearchSaves.SaveNewAsync(later, line, "already there", CancellationToken.None));
+        Assert.Equal("already there", refused.Message);
+
+        await using var again = CreateDb();
+        again.ChargeSearchEntries.Add(moved);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ChargeSearchSaves.SaveNewAsync(again, moved, "already there", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The audit log keeps what each line was and became: the list itself keeps neither, and a line taken off is deleted.
+    /// </summary>
+    [Fact]
+    public async Task EveryChange_IsAChangeRow_SayingWhatItWasAndBecame()
+    {
+        var (alpha, bravo) = await AlphaAndBravoAsync();
+        var line = await Send(new AddChargeShorthandCommand("Quokka", ["PC 77.77"]));
+        await Send(new UpdateChargeShorthandCommand(line, ["PC 88.88", "PC 99.001"], IsEnabled: true));
+        await Send(new UpdateChargeShorthandCommand(line, ["PC 88.88", "PC 99.001"], IsEnabled: true)); // the same again: no change
+        await Send(new UpdateChargeShorthandCommand(line, ["PC 88.88", "PC 99.001"], IsEnabled: false));
+        await Send(new RemoveChargeSearchEntryCommand(line));
+        var first = await Send(new MoveChargeUpCommand(alpha.Id));
+        var second = await Send(new MoveChargeUpCommand(bravo.Id));
+        await Send(new OrderMovedUpChargesCommand([second, first]));
+        await Send(new OrderMovedUpChargesCommand([second, first])); // the same again: no change
+        await Send(new RemoveChargeSearchEntryCommand(second));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.AsNoTracking()
+            .Where(r => r.EventType == ChargeSearchChangeRows.EventType).OrderBy(r => r.OccurredOnUtc).ToListAsync();
+        Assert.Equal(
+        [
+            "Charge shorthand \"Quokka\" added: finds PC 77.77.",
+            "Charge shorthand \"Quokka\" changed: finds PC 88.88, PC 99.001; it was: finds PC 77.77.",
+            "Charge shorthand \"Quokka\" changed: finds PC 88.88, PC 99.001, switched off; it was: finds PC 88.88, PC 99.001.",
+            "Charge shorthand \"Quokka\" removed. It was: finds PC 88.88, PC 99.001, switched off.",
+            "Charge \"Offense Alpha\" moved up the pickers, place 1.",
+            "Charge \"Offense Bravo\" moved up the pickers, place 2.",
+            "The order of the 2 charges moved up the pickers changed.",
+            "Charge \"Offense Bravo\" no longer moved up the pickers.",
+        ], rows.Select(r => r.Message));
+        Assert.All(rows, r => Assert.Equal((AgencyA, UserA, "ChargeSearchEntry"), (r.AgencyId!.Value, r.UserId!.Value, r.RecordType)));
+        Assert.All(rows.Take(4), r => Assert.Equal(line, r.AggregateId));
+        Assert.Contains("PC 77.77", rows[1].Payload);
+        Assert.Matches("Offense Bravo.*Offense Alpha", rows[6].Payload);
     }
 
     // ----- Another state -----

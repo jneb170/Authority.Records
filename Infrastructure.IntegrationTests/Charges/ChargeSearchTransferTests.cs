@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -88,8 +89,15 @@ public sealed class ChargeSearchTransferTests : MasterIndexHarness
         Assert.Contains("the supplied shorthand is as supplied again", preview.Rows.Single(r => r.Key == "shorthand: pom").Reason);
         Assert.Equal("Shorthand \u201cWreck\u201d", preview.Rows.Single(r => r.Key == "shorthand: wreck").Title);
 
+        var before = await ChangeRowsAsync();
         var result = await Send(new ImportAgencyConfigurationCommand(file, [Section], preview.BaseFingerprint));
         Assert.Equal((3, 1, 3), (result.Added, result.Changed, result.Reset));
+        // Each change is a change row of its own, as on the Charges page.
+        var written = (await ChangeRowsAsync()).Skip(before.Count).ToList();
+        Assert.Equal([("Created", 3), ("Deleted", 3), ("Updated", 1)],
+            written.GroupBy(r => r.ActionType).Select(g => (g.Key, g.Count())).OrderBy(g => g.Key, StringComparer.Ordinal));
+        Assert.Equal("Charge shorthand \"wreck\" changed: finds TRC 550.022, TRC 550.024; it was: finds PC 30.04.",
+            written.Single(r => r.ActionType == "Updated").Message);
 
         var list = await Send(new GetChargeSearchListQuery());
         Assert.Equal([("DRIVING WHILE INTOXICATED", 1), ("Abandoned Vehicle", 2)], list.MovedUp.Select(m => (m.OffenseName, m.Place)));
@@ -225,6 +233,13 @@ public sealed class ChargeSearchTransferTests : MasterIndexHarness
 
         await using var db = CreateDb();
         Assert.Equal(1, await db.ChargeSearchEntries.CountAsync());
+    }
+
+    private async Task<List<AuditLogReadModel>> ChangeRowsAsync()
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.AsNoTracking()
+            .Where(r => r.EventType == ChargeSearchChangeRows.EventType && r.AgencyId == AgencyB).OrderBy(r => r.OccurredOnUtc).ToListAsync();
     }
 
     private Charge Agency(Guid agencyId, string name, string statuteCode, string statuteCitation) =>

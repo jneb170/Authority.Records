@@ -18,7 +18,7 @@ public enum ChargeSearchEntryKind
 /// its own, a supplied shorthand it switched off or gave another meaning (the agency's row with the same words replaces the
 /// supplied one), or a charge it moved up. A charge is named by its state code, or by its statute and name, never by a row's
 /// id: a new state list closes rows and adds others. Holds no record and no person. Removing a line deletes it; the audit log
-/// keeps who changed what.
+/// keeps who changed it, what it was and what it became (<c>ChargeSearchChangeRows</c>).
 /// </summary>
 public sealed class ChargeSearchEntry : IMultiTenant
 {

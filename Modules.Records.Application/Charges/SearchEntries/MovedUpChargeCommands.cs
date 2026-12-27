@@ -42,7 +42,8 @@ public sealed class OrderMovedUpChargesCommandValidator : AbstractValidator<Orde
     }
 }
 
-public sealed class MoveChargeUpHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+public sealed class MoveChargeUpHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer, TimeProvider? clock = null)
     : IRequestHandler<MoveChargeUpCommand, Guid>
 {
     public async Task<Guid> Handle(MoveChargeUpCommand request, CancellationToken cancellationToken)
@@ -62,8 +63,9 @@ public sealed class MoveChargeUpHandler(IApplicationDbContext db, ITenantProvide
             .Where(e => e.AgencyId == agencyId && e.Kind == ChargeSearchEntryKind.MovedUp)
             .Select(e => new { e.Key, e.Place })
             .ToListAsync(cancellationToken);
+        var alreadyThere = $"\"{charge.OffenseName}\" is already moved up.";
         if (movedUp.Any(e => e.Key == key))
-            throw new InvalidOperationException($"\"{charge.OffenseName}\" is already moved up.");
+            throw new InvalidOperationException(alreadyThere);
         if (movedUp.Count >= ChargeSearchEntry.MaxMovedUp)
             throw new InvalidOperationException($"An agency moves up at most {ChargeSearchEntry.MaxMovedUp} charges. Take one off first.");
 
@@ -71,12 +73,14 @@ public sealed class MoveChargeUpHandler(IApplicationDbContext db, ITenantProvide
             jurisdictionId, agencyId, charge.DpsOffenseCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName,
             movedUp.Count == 0 ? 1 : movedUp.Max(e => e.Place) + 1, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
         db.ChargeSearchEntries.Add(entry);
-        await db.SaveChangesAsync(cancellationToken);
+        db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Added(entry));
+        await ChargeSearchSaves.SaveNewAsync(db, entry, alreadyThere, cancellationToken);
         return entry.Id;
     }
 }
 
-public sealed class OrderMovedUpChargesHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+public sealed class OrderMovedUpChargesHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer, TimeProvider? clock = null)
     : IRequestHandler<OrderMovedUpChargesCommand>
 {
     public async Task Handle(OrderMovedUpChargesCommand request, CancellationToken cancellationToken)
@@ -91,8 +95,13 @@ public sealed class OrderMovedUpChargesHandler(IApplicationDbContext db, ITenant
 
         var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var byId = movedUp.ToDictionary(e => e.Id);
-        for (var i = 0; i < request.EntryIds.Count; i++)
-            byId[request.EntryIds[i]].MoveTo(i + 1, now);
+        var inOrder = request.EntryIds.Select(id => byId[id]).ToList();
+        if (inOrder.Where((e, i) => e.Place != i + 1).Any())
+        {
+            for (var i = 0; i < inOrder.Count; i++)
+                inOrder[i].MoveTo(i + 1, now);
+            db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Ordered(inOrder));
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
 }

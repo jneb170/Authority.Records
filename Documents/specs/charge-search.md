@@ -17,7 +17,8 @@ Class C rows are described in [class-c-charges](class-c-charges.md).
    supplied one. Matching ignores case, dots and spaces at the ends, on the whole term, or on its first word when a
    later word narrows the result ("BMV rail"). Shorthand adds rows: the ordinary matches follow, none is hidden.
 2. **A statute is matched on the section, not on its letters.** "PC 31.03", "31.03", "31.03(e)" and "Sec. 31.03" match
-   a citation equal to it or followed by "(": never 31.035. If nothing matches, the earlier prefix search answers, so
+   a citation equal to it or followed by "(": never 31.035. Spaces do not count, in the search or in the citation (the
+   DPS list writes "42.06 (b)" on some rows). If nothing matches, the earlier prefix search answers, so
    "PC 31.0" still works. In Texas "TC 545.351" is tried as the Transportation Code (the DPS list writes TRC; its TC is
    the Tax Code) when no Tax Code row matches, and 545.352 (what speed is evidence of speeding) leads to the 545.351
    rows. Both are in the Texas list, not in the handler.
@@ -40,12 +41,16 @@ Class C rows are described in [class-c-charges](class-c-charges.md).
    their numbers. Use is counted from the agency's own incident, arrest and citation charge links, by state code, else
    by statute and name, never by row id (a new state list closes rows and adds others), and dated by the record's own
    date (arrested, issued, occurred), never by the moment of saving: an import of old records must not make ten years
-   of charges look like this year's. The numbers are never returned.
+   of charges look like this year's. The numbers are never returned. A record that is restricted in any way (juvenile,
+   sensitive, sealed, internal, held for a court order, nondisclosed) is not counted, for anybody: with nine records a
+   reader can count and a tenth they cannot see, a charge that moved up would tell them of the tenth.
 5. **A value.** "theft 450", "shoplift $450" or "crim mischief 1,200": the words are searched without the number, and
    the row for that value comes first, marked "For a value of $450, by value alone" (both sections grade some cases
    without regard to value, and PC 31.03(f) raises a grade). A suggestion: nothing is chosen, and the officer's choice
    is not compared with it. Without a number the common ladder rows come first and the picker says "Add the value to
-   see its grade." The amount is not stored.
+   see its grade, for example: theft 450." The amount is not stored. "Theft under 750" (or below, less than, <) puts the
+   grade that ends there first, with no value marked. A number without a dollar sign that is the section or the state
+   code of a row found ("theft 31.03") is that, not a value.
 6. **A readable name** for the common rows ("Burglary of a vehicle" above BURGLARY OF VEHICLES), from the supplied
    list, as `readableName` on the search answer. The state's literal stays on the row, on prints, in filings and in
    state reports.
@@ -69,11 +74,15 @@ are common usage, not verified against any source**, so each is easy to switch o
 BMV, BOH, BOB, UUMV and UUV, CT and "criminal trespass", theft and shoplift (the PC 31.03 ladder), criminal mischief
 and graffiti (the PC 28.03 ladder, and 28.08), POM, PCS, POP and paraphernalia, PI, DWI with "DWI 2nd" and "DWI 3rd",
 FV, AFV and "family violence", resisting, evading, FTI, UCW, UPF, VPO and "protective order", "911", DWLI, speeding,
-FSRA, FSGI and "hit and run", MIP. `ChargeRankingTests` runs every one against the real DPS list and the Texas seed
+FSRA, FSGI, "hit and run" (as FSGI, then TRC 550.021, for one with an injury), MIP. "DWI" lists the later offenses
+after the first, and "DWI 2" and "DWI 3" work as "DWI 2nd" and "DWI 3rd" do. The names for marijuana follow Health and
+Safety Code 481.121(b)(1) and (2): exactly two ounces is the lower grade. `ChargeRankingTests` runs every one against the real DPS list and the Texas seed
 together and fails when a code or section here finds nothing.
 
 **Ladders** (PC 31.03(e) and 28.03(b); the steps are the same): under $100 Class C, $100 Class B, $750 Class A,
-$2,500 state jail, $30,000 third degree, $150,000 second degree, $300,000 or more first degree.
+$2,500 state jail, $30,000 third degree, $150,000 second degree, $300,000 or more first degree. The DPS list has no
+row of its own for the Class C grade. Where the agency has none either, a value under $100 puts the list's general row
+first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
 
 ## As built
 
@@ -85,20 +94,25 @@ $2,500 state jail, $30,000 third degree, $150,000 second degree, $300,000 or mor
   and `ChargeRanking` orders it; `ChargeUse` counts the agency's use and `ChargeUseCache` (a singleton) keeps a day's
   steps per agency. The three reads of charge links lift the Visibility filter (listed in
   `RecordVisibilityCoverageTests`), so the order is the same for every reader and cannot tell one reader that a record
-  is hidden from another; only steps of 10 or more records ever affect it.
+  is hidden from another; they leave out restricted records, and only steps of 10 or more records ever affect it.
 - **The answer** gains `readableName`, `suggestedForValue` and `gradedByValue` (`ChargeDto`, `GET /api/v1/charges`).
 - **The agency's list.** `GET /api/v1/admin/charges/search` (permission `charge.read`, a reference read), and with
   `admin.charges`, audited as `Admin` naming the line: `POST …/search/shorthands`, `PUT …/search/shorthands/{id}`,
   `POST …/search/moved-up`, `PUT …/search/moved-up` (the order), `DELETE …/search/{id}`. A line or charge that is not
   the agency's is a 404. A supplied shorthand is switched off or replaced by a line of the agency's with the same
-  words; removing that line puts the supplied one back.
+  words; removing that line puts the supplied one back. A line that only switches one off has no finds of its own, so
+  switching it on again puts the supplied one back, with whatever a later release supplies.
+- **Audit.** Each line added, changed, removed or moved, on the screen or by a configuration file, is a change row in
+  the audit log with what it was and what it became (`ChargeSearchChangeRows`): the list itself keeps no history.
+  Saving a line as it already is writes nothing. The same line added by two people at once is refused for the later.
 - **A find** is a state code or a statute code and a section that holds a digit ("PC 30.04", "22990011"); a charge's
   name is refused, so a typing mistake cannot become a find that matches nothing by accident. A line whose finds match
   no row of the catalog is silent in pickers and marked "Finds no charge" on the Charges screen.
 - **Screens.** `ChargePicker` shows the readable name with the state's literal under it, the value suggestion's tag,
   and the value hint as the field's note; its props did not change. The Charges screen has a panel, "How officers find
   a charge" (`ChargeSearchPanel`, behind the "Shorthand and order" button): the charges moved up, with Up, Down and
-  Take off, and the shorthand table with Change, Switch off, Remove and "Use the supplied one".
+  Take off, and the shorthand table with Change, Switch off, Remove and "Use the supplied one". Changing a line that is
+  switched off leaves it off. Keyboard focus stays on the line worked on, or goes to the list's heading when it is gone.
 - **The configuration file** (roadmap 1.26) carries the list as the section `chargeSearch`, exported and imported with
   `admin.charges`, by words and by state code or statute, never by row id. The section is taken whole: a line or a
   moved-up charge the file leaves out is removed (the preview lists it). Into a state without an offense code list, a
@@ -119,11 +133,14 @@ $2,500 state jail, $30,000 third degree, $150,000 second degree, $300,000 or mor
    results ("burglary 30"), the number is searched as text, as before.
 4. An incident's use is dated by when it occurred, else when it was reported.
 5. The limits: 200 shorthand lines, 50 moved-up charges, 10 finds a line, 60 characters of words.
+6. No restricted record is counted in the agency's use. An agency whose juvenile arrests are most of its arrests for a
+   charge sees that charge lower than its real use.
 
 ## Not in this PR
 
 - **Loading the seed's Class C rows for a real agency.** Only the demo loads `Documents/charges.tx.json`. Until a load
-  path exists, PI, speeding, MIP, DWLI and the under-$100 rows find nothing for a real Texas agency unless it adds
-  those charges; the Charges screen marks those shorthand lines "Finds no charge".
+  path exists, PI, speeding, MIP and DWLI find nothing for a real Texas agency unless it adds those charges; the Charges
+  screen marks those shorthand lines "Finds no charge". A theft or criminal mischief under $100 finds only the DPS
+  list's general Class C row, which cites no statute.
 - Defaults for bond or fines. Any suggestion made from a narrative's text.
 - A screen for the configuration file: export, preview and import are the API's, as for the other sections.

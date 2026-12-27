@@ -112,14 +112,14 @@ export function ChargePicker({
         search.isError
           ? 'Could not search the charges. Try again.'
           : askValue
-            ? 'Add the value to see its grade.'
+            ? 'Add the value to see its grade, for example: theft 450.'
             : description
               ? description
               : effectiveOn
                 ? `Charges in effect on ${formatWallDate(effectiveOn)}.`
                 : 'Enter when it occurred to see the charges in effect then.'
       }
-      help="Type words, a statute’s section, a code or a shorthand your agency uses. Add a value to see the charge of that grade: theft 450."
+      help="Type words, a statute’s section, a code or a shorthand your agency uses."
       inputValue={text}
       onInputChange={setText}
       items={results}

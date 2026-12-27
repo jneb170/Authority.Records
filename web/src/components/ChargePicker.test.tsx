@@ -179,7 +179,7 @@ describe('ChargePicker, finding faster', () => {
       theft('a', 'THEFT PROP >=$100<$750', 'Theft, $100 to under $750'),
       theft('b', 'THEFT PROP <$100', 'Theft, under $100'),
     ]);
-    expect(box).toHaveAccessibleDescription(/Add the value to see its grade\./);
+    expect(box).toHaveAccessibleDescription(/Add the value to see its grade, for example: theft 450\./);
   });
 
   it('asks for no value where no charge listed is graded by one', async () => {

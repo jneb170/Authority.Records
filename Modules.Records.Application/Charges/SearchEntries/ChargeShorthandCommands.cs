@@ -107,7 +107,8 @@ public sealed class RemoveChargeSearchEntryCommandValidator : AbstractValidator<
     public RemoveChargeSearchEntryCommandValidator() => RuleFor(c => c.EntryId).NotEmpty();
 }
 
-public sealed class AddChargeShorthandHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+public sealed class AddChargeShorthandHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer, TimeProvider? clock = null)
     : IRequestHandler<AddChargeShorthandCommand, Guid>
 {
     public async Task<Guid> Handle(AddChargeShorthandCommand request, CancellationToken cancellationToken)
@@ -121,8 +122,9 @@ public sealed class AddChargeShorthandHandler(IApplicationDbContext db, ITenantP
             .Where(e => e.AgencyId == agencyId && e.Kind == ChargeSearchEntryKind.Shorthand)
             .Select(e => e.Key)
             .ToListAsync(cancellationToken);
+        var alreadyThere = $"The agency already has a line for \"{request.Words.Trim()}\". Change that line instead.";
         if (lines.Contains(key, StringComparer.Ordinal))
-            throw new InvalidOperationException($"The agency already has a line for \"{request.Words.Trim()}\". Change that line instead.");
+            throw new InvalidOperationException(alreadyThere);
         if (lines.Count >= ChargeSearchEntry.MaxShorthands)
             throw new InvalidOperationException($"An agency keeps at most {ChargeSearchEntry.MaxShorthands} shorthand lines. Remove one first.");
         // Switching off is for a supplied shorthand: one of the agency's own that finds nothing is simply not added.
@@ -132,12 +134,14 @@ public sealed class AddChargeShorthandHandler(IApplicationDbContext db, ITenantP
         var entry = ChargeSearchEntry.Shorthand(
             tenant.GetJurisdictionId(), agencyId, request.Words, targets, request.IsEnabled, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
         db.ChargeSearchEntries.Add(entry);
-        await db.SaveChangesAsync(cancellationToken);
+        db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Added(entry));
+        await ChargeSearchSaves.SaveNewAsync(db, entry, alreadyThere, cancellationToken);
         return entry.Id;
     }
 }
 
-public sealed class UpdateChargeShorthandHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+public sealed class UpdateChargeShorthandHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer, TimeProvider? clock = null)
     : IRequestHandler<UpdateChargeShorthandCommand>
 {
     public async Task Handle(UpdateChargeShorthandCommand request, CancellationToken cancellationToken)
@@ -151,12 +155,19 @@ public sealed class UpdateChargeShorthandHandler(IApplicationDbContext db, ITena
         if (!request.IsEnabled && targets.Count == 0 && state.ChargeSearch.Find(entry.Key) is null)
             throw new InvalidOperationException("Only a supplied shorthand can be switched off without a meaning of its own.");
 
+        // Saved as it already is: nothing changed, so nothing is written of it but the request's own row.
+        if (entry.IsEnabled == request.IsEnabled && entry.FindList.SequenceEqual(targets.Distinct()))
+            return;
+
+        var before = ChargeSearchChangeRows.Before.Of(entry);
         entry.SetShorthand(targets, request.IsEnabled, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Changed(entry, before));
         await db.SaveChangesAsync(cancellationToken);
     }
 }
 
-public sealed class RemoveChargeSearchEntryHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+public sealed class RemoveChargeSearchEntryHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer, TimeProvider? clock = null)
     : IRequestHandler<RemoveChargeSearchEntryCommand>
 {
     public async Task Handle(RemoveChargeSearchEntryCommand request, CancellationToken cancellationToken)
@@ -165,6 +176,7 @@ public sealed class RemoveChargeSearchEntryHandler(IApplicationDbContext db, ITe
         var entry = await db.ChargeSearchEntries.FirstOrDefaultAsync(e => e.Id == request.EntryId && e.AgencyId == agencyId, cancellationToken)
             ?? throw new InvalidOperationException(ChargeSearchEntries.NotFound);
         db.ChargeSearchEntries.Remove(entry);
+        db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Removed(entry));
 
         if (entry.Kind == ChargeSearchEntryKind.MovedUp)
         {
