@@ -1051,6 +1051,38 @@ describe('the people as short rows while the report is read (roadmap 4.13, D4)',
     expect(screen.getByRole('button', { name: 'Add to the report' })).toBeInTheDocument();
   });
 
+  it('opens the row of a person just added, where the focus goes, and leaves the others closed', async () => {
+    persons = { people: [person()], arrestees: [] };
+    linkPerson.mockImplementation(() => {
+      persons = {
+        people: [
+          person(),
+          person({
+            involvementId: 'inv-9',
+            roleId: 'role-witness',
+            roleLabel: 'Witness',
+            sequenceNumber: 2,
+            snapshot: { ...(person().snapshot as ReportPersonSnapshot), displayName: 'Doe, John' },
+          }),
+        ],
+        arrestees: [],
+      };
+      return Promise.resolve({ involvementId: 'inv-9', linkedToExisting: false });
+    });
+    show(all, undefined, undefined, true);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+
+    const added = await screen.findByRole('heading', { name: 'Witness 2: Doe, John' });
+    await waitFor(() => expect(added).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Edit Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Victim 1: Lee, Ann' })).toBeInTheDocument();
+  });
+
   it('lists the linked arrests’ people as rows too, with their pseudonym note', async () => {
     persons = {
       people: [],

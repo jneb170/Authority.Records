@@ -134,7 +134,7 @@ test('lets a visitor correct a call that waits and accept it as a report', async
 
   // The report holds what they typed, and says where the rest came from.
   await page.getByRole('link', { name: 'Open incident', exact: false }).click();
-  await expect(page.getByRole('textbox', { name: 'CFS number' })).toHaveValue(`${call}-A`);
+  await expect(page.getByRole('region', { name: 'Report numbers' })).toContainText(`${call}-A`);
   const dispatch = page.getByRole('region', { name: 'Dispatch' });
   await expect(dispatch.getByRole('link', { name: `Call ${call}` })).toBeVisible();
   await expect(dispatch.getByText('Started from a message of Northline', { exact: false })).toBeVisible();

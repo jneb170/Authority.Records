@@ -80,6 +80,18 @@ export async function openPart(page: Page, name: string): Promise<Locator> {
 }
 
 /**
+ * Opens a person, an item or a vehicle of a report that is being read: each is a short row there, which opens in place to
+ * the rest and to what may be done (roadmap 4.13). A row that is open already, and a card of a report being edited, are
+ * left as they are.
+ */
+export async function openRow(row: Locator) {
+  await expect(row).toBeVisible();
+  const open = row.getByRole('button', { name: /^Open / });
+  if ((await open.count()) > 0) await open.click();
+  await expect(open).toHaveCount(0);
+}
+
+/**
  * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
  * why first, so the reason dialog is answered with `reason`. Whether it asks is the screen's to decide (it asks the
  * server when Modify is pressed), so this waits for what the screen does: the dialog, editing, or the banner's refusal

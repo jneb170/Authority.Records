@@ -352,6 +352,8 @@ function PersonCard({
   const who = `${roleText(p)}: ${personName(p)}`;
   if (editing && !rules.canEdit) setEditing(false);
   if (confirmRemove && !rules.canRemove) setConfirmRemove(false);
+  // The row the focus is sent to (just added, or just saved) is open: what was entered is read back where it was typed.
+  if (focus && !opened) setOpened(true);
 
   useEffect(() => {
     if (!focus) return;

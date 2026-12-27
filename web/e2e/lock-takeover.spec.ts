@@ -100,7 +100,9 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   const discard = holder.getByRole('alertdialog', { name: 'Discard your changes?' });
   await expect(discard.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await discard.getByRole('button', { name: 'Discard and show the newest version' }).click();
-  await expect(description).toHaveValue(newest);
+  // Nothing typed is left to keep, so the report reads as text again (roadmap 4.13).
+  await expect(holder.getByRole('region', { name: 'Description' })).toContainText(newest);
+  await expect(description).toHaveCount(0);
   await expect(notice).toHaveCount(0);
   await expect(holder.getByRole('button', { name: /^Modify/ })).toBeVisible();
 
@@ -170,7 +172,9 @@ test.describe('where the agency lets only administrators take over', () => {
     await expect(other.getByRole('alert').filter({ hasText: `${holderName} is editing` })).toBeVisible();
     await expect(other.getByRole('button', { name: /Take over/ })).toHaveCount(0);
     await expect(other.getByRole('link', { name: /classic view to take over/ })).toHaveCount(0);
-    await expect(other.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
+    // Read, not edited: the report is text, with no field of its form to type in (roadmap 4.13).
+    await expect(other.getByRole('region', { name: 'Description' })).toBeVisible();
+    await expect(other.getByRole('textbox', { name: 'Description' })).toHaveCount(0);
 
     // Hiding the button is advice: the take-over itself is refused for this user's role.
     const id = new URL(url).pathname.split('/').pop();

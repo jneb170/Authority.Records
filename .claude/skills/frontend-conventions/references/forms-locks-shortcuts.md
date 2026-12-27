@@ -136,6 +136,21 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
     a part this user may not see are never told as empty.
   - `goToSection`, the readiness links and Ctrl+K open a folded part on the way (`openFolded`); an anchor of your own must
     call it too. In an end-to-end test use `openPart` (`web/e2e/helpers.ts`).
+- **A record that is read, not edited, reads as text** (roadmap 4.13, D4; the incident is the pattern,
+  `IncidentScreen.tsx`):
+  - The form is on the page only while there is something to edit or to keep (`showsForm`: editing, or typed values after
+    a lost lock). Otherwise its values are facts (`<Dd>`) and prose, never read-only fields.
+  - The parts stand in two orders, one per mode. Build each part once, under one key (`parts`, `editingOrder`,
+    `readingOrder`), and move it in the document, never with CSS `order`: a part that changes parent or key is mounted
+    anew and loses what was typed in it. A part with forms used without the lock keeps one parent in both modes.
+  - Every heading id stays on the page in both modes; a link to a field of the form names a second target that is there
+    while reading (`readinessTargets`).
+  - A list of things on the record is rows that open (`components/OpeningRow.tsx`): closed, the heading, its tags and the
+    few facts somebody entered; opened, the rest and the actions. Pass `held` while the row holds a form, a question or a
+    refusal, and `opens={false}` to draw the same content as a card while editing. A closed row keeps every warning and
+    every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
+  - A form that adds something and is not needed by most readers is a button until asked for (`foldAddLabel` on
+    `NarrativesSection`); it never folds while it holds text.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
