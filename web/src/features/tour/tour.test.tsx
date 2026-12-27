@@ -20,6 +20,7 @@ import { useFocusOnNavigate } from '../../layout/useFocusOnNavigate';
 
 let user = { userId: 'visitor', isDemoUser: true } as CurrentUser;
 let incidentFound = true;
+let caseAnswers: Promise<void> = Promise.resolve();
 let evidence: { id: string; status: string }[] = [{ id: 'bag', status: 'InStorage' }];
 
 vi.mock('../../auth/session', async (original) => ({
@@ -35,7 +36,7 @@ vi.mock('../incidents/api', () => ({
 vi.mock('../cases/api', () => ({
   caseByIncidentQuery: (n: number) => ({
     queryKey: ['cases', 'by-incident', n],
-    queryFn: () => Promise.resolve({ summary: { id: 'case-1' } }),
+    queryFn: () => caseAnswers.then(() => ({ summary: { id: 'case-1' } })),
   }),
 }));
 vi.mock('../arrests/api', () => ({
@@ -140,6 +141,7 @@ beforeEach(() => {
   forgetTourProgress();
   user = { userId: 'visitor', isDemoUser: true } as CurrentUser;
   incidentFound = true;
+  caseAnswers = Promise.resolve();
   evidence = [{ id: 'bag', status: 'InStorage' }];
 });
 
@@ -198,6 +200,24 @@ describe('walking the tour', () => {
     await screen.findByRole('heading', { name: 'Tour 2 of 8 The report' });
     expect(review).not.toHaveAttribute('data-tour-stop');
     expect(router.history.length).toBe(entries);
+  });
+
+  it('ends on the stop asked for last when Next is pressed again before a record is found', async () => {
+    const { router } = setUp();
+    await walkTo('The approval');
+    let answer = () => {};
+    caseAnswers = new Promise<void>((resolve) => (answer = resolve));
+
+    await press('Next');
+    await press('Next');
+    await screen.findByRole('heading', { name: 'Tour 5 of 8 The arrest' });
+    expect(router.state.location.pathname).toBe('/incidents/incident-1');
+    // The case, the slower of the two, is found only now: it must not be the screen the visitor is left on.
+    await act(async () => answer());
+
+    await screen.findByRole('heading', { name: 'Arrest' });
+    expect(router.state.location.pathname).toBe('/arrests/arrest-1');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tour 5 of 8 The arrest' })).toHaveFocus());
   });
 
   it('finds the evidence through the report it was taken in on', async () => {
