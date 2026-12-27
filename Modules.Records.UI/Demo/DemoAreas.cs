@@ -12,8 +12,8 @@ namespace Modules.Records.UI.Demo;
 /// <summary>
 /// The demo agency's geofile (roadmap 1.12, "Demo data"): two patrol districts over downtown Plano and the four beats in them, loaded and
 /// put in force through the commands an administrator uses. The lines are made up; no real department's beats are shown. The beats
-/// have two versions: ten days ago the line between beats 21 and 22 moved a block east, so 15th St from Junction 15 to the Fillmore Pub
-/// is in 21 now and was in 22 before. Public Storage, south of 14th St, is in no area, as a place outside an agency's boundaries is.
+/// have two versions: ten days ago the line between beats 21 and 22 moved a block east, so Marlow St from Marlow Court to the Brass Finch Pub
+/// is in 21 now and was in 22 before. Juniper Gate Storage, south of the downtown blocks, is in no area, as a place outside an agency's boundaries is.
 /// Runs once per jurisdiction: when a layer exists, nothing is added.
 /// </summary>
 internal static class DemoAreas
@@ -38,7 +38,7 @@ internal static class DemoAreas
 
             var beats = await sender.Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, "Patrol beats", districts.Id, false));
             await LoadAsync(sender, beats.Id, today.AddDays(-30), "patrol-beats.geojson", Beats(Middle));
-            await LoadAsync(sender, beats.Id, today.AddDays(-10), "patrol-beats-15th-street.geojson", Beats(MovedLine));
+            await LoadAsync(sender, beats.Id, today.AddDays(-10), "patrol-beats-marlow-street.geojson", Beats(MovedLine));
         }
         catch (Exception ex)
         {

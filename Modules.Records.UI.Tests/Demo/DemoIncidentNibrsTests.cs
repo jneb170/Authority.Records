@@ -23,7 +23,7 @@ namespace Modules.Records.UI.Tests.Demo;
 /// </summary>
 public sealed class DemoIncidentNibrsTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
 {
-    /// <summary>The 7-Eleven robbery, with an arrestee, and the park narcotics report the state accepted as it stands.</summary>
+    /// <summary>The Redbud Corner Store robbery, with an arrestee, and the park narcotics report the state accepted as it stands.</summary>
     private const string Robbery = "26-004588";
     private const string Narcotics = "26-004102";
 

@@ -27,12 +27,12 @@ test('the list sorts and pages in the URL and keeps the typed address out of it,
   await signInAsVisitor(page);
   await openLocations(page);
 
-  await page.getByRole('searchbox', { name: /Address or place/ }).fill('15th');
+  await page.getByRole('searchbox', { name: /Address or place/ }).fill('Marlow');
   await page.getByRole('button', { name: 'Search' }).click();
   const rows = page.locator('[role="row"][data-href]');
-  await expect(rows.first()).toContainText('15th');
+  await expect(rows.first()).toContainText('Marlow');
   // The address is in the history entry, never the address bar (#342).
-  await expect(page).not.toHaveURL(/15th/);
+  await expect(page).not.toHaveURL(/Marlow/);
 
   const city = page.getByRole('columnheader', { name: /City/ });
   await city.click();
@@ -41,8 +41,8 @@ test('the list sorts and pages in the URL and keeps the typed address out of it,
 
   await page.goBack();
   await expect(page).not.toHaveURL(/sort=city/);
-  await expect(page.getByRole('searchbox', { name: /Address or place/ })).toHaveValue('15th');
-  await expect(rows.first()).toContainText('15th');
+  await expect(page.getByRole('searchbox', { name: /Address or place/ })).toHaveValue('Marlow');
+  await expect(rows.first()).toContainText('Marlow');
   await page.getByRole('button', { name: 'Clear' }).click();
   await expect(page.getByRole('searchbox', { name: /Address or place/ })).toHaveValue('');
   noErrors();
@@ -212,14 +212,14 @@ test('a new location: the index is searched first, then Save and new keeps the c
   await page.keyboard.press('Alt+n');
   await expect(page.getByRole('heading', { level: 1, name: 'New location' })).toBeVisible();
 
-  // The seeded index has 1200 E 15th St in Plano: typing it shows the existing records before anything is created.
+  // The seeded index has 1200 E Marlow St in Plano: typing it shows the existing records before anything is created.
   await page.getByRole('textbox', { name: /Street #/ }).fill('1200');
-  await page.getByRole('textbox', { name: /Street name/ }).fill('E 15th Street');
+  await page.getByRole('textbox', { name: /Street name/ }).fill('E Marlow Street');
   await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
   await page.getByRole('textbox', { name: /^ZIP/ }).focus();
   const matches = page.getByRole('region', { name: 'May already be in the index' });
   await expect(matches).toContainText('Same building, but not the same unit');
-  await expect(matches.getByRole('link', { name: /1200 E 15th St/ }).first()).toBeVisible();
+  await expect(matches.getByRole('link', { name: /1200 E Marlow St/ }).first()).toBeVisible();
 
   // A different unit at that address is still its own record.
   const unit = `Unit ${Date.now() % 100000}`;
