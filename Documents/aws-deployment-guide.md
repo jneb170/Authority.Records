@@ -442,6 +442,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Who built the demo:** `About__AuthorName`, `About__LinkedInUrl` and `About__WebsiteUrl`, shown on the sign-in page and
   on `/app/about`; with none set, no line is shown. `About__Enabled=false` hides the sign-in page's project panel
   and that line on both pages.
+- **Maps:** `Demo__GoogleMapsApiKey`, a Google Maps browser key, is written to the demo region at every start; unset, the
+  demo shows no maps. Limit the key to the site's address and the Maps APIs: see "The demo's maps" in the
+  [runbook](../.claude/skills/production-operations/references/runbook.md#the-demos-maps).
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the

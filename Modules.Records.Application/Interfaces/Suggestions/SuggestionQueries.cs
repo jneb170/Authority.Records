@@ -262,13 +262,14 @@ internal static class SuggestionReading
     }
 
     /// <summary>
-    /// Why there is no draft, as the queue says it. A report the reader may not see is not hinted at: it reads as an officer who could not
+    /// Why the engine did not answer it, as the queue says it. What it says of a report a change is for is shown only to who may read that
+    /// report, as the suggestion is. A report the reader may not see is not hinted at: it reads as an officer who could not
     /// start it, which is an everyday reason, and both as <see cref="InterfaceNoDraftReason.NotMade"/>, which says neither. So the queue
     /// tells nothing of a colleague's access either.
     /// </summary>
     private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown) => reason switch
     {
-        InterfaceNoDraftReason.OfficerCannotStart => InterfaceNoDraftReason.NotMade,
+        InterfaceNoDraftReason.OfficerCannotStart or InterfaceNoDraftReason.UploaderCannotChange => InterfaceNoDraftReason.NotMade,
         InterfaceNoDraftReason.ReportMayExist when !reportShown => InterfaceNoDraftReason.NotMade,
         _ => reason,
     };

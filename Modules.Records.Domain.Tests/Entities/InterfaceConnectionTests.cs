@@ -314,6 +314,51 @@ public sealed class InterfaceConnectionTests
     }
 
     [Fact]
+    public void It_accepts_by_itself_only_once_somebody_says_so_and_says_so_in_its_history()
+    {
+        var connection = InTest();
+        Assert.False(connection.AcceptsAutomatically);
+        connection.ClearDomainEvents();
+        var (changes, version) = (connection.Changes.Count, connection.Version);
+
+        // As it was: nothing to record.
+        connection.AcceptAutomatically(false, secondPersonRequired: true, OtherAdmin, Now);
+        Assert.Equal((changes, version), (connection.Changes.Count, connection.Version));
+        Assert.Empty(connection.DomainEvents);
+
+        connection.AcceptAutomatically(true, secondPersonRequired: false, OtherAdmin, Now);
+        Assert.True(connection.AcceptsAutomatically);
+        var change = connection.Changes.Last();
+        Assert.Equal((InterfaceConnectionChangeKinds.AutomaticAcceptance, OtherAdmin, "Set to accept incoming data automatically."),
+            (change.Kind, change.ChangedByUserId, change.Summary));
+        Assert.IsType<InterfaceConnectionChangedDomainEvent>(Assert.Single(connection.DomainEvents));
+
+        connection.AcceptAutomatically(false, secondPersonRequired: false, Admin, Now);
+        Assert.False(connection.AcceptsAutomatically);
+        Assert.Equal((changes + 2, "Set to leave incoming data to a person."), (connection.Changes.Count, connection.Changes.Last().Summary));
+    }
+
+    [Fact]
+    public void With_a_second_person_required_accepting_by_itself_is_an_edit_somebody_else_puts_live()
+    {
+        var connection = InTest();
+        connection.Activate(Activation(by: OtherAdmin, secondPerson: true));
+
+        // Not on a connection that is live; turning it off is always possible at once.
+        Assert.Equal("interface.second-person", Code(() => connection.AcceptAutomatically(true, secondPersonRequired: true, Admin, Now)));
+        Assert.False(connection.AcceptsAutomatically);
+        connection.Pause(Admin, Now);
+        connection.AcceptAutomatically(true, secondPersonRequired: true, OtherAdmin, Now);
+        Assert.Equal("interface.second-person", Code(() => connection.Activate(Activation(by: OtherAdmin, secondPerson: true))));
+        connection.Activate(Activation(by: Admin, secondPerson: true));
+        connection.AcceptAutomatically(false, secondPersonRequired: true, Admin, Now);
+
+        Assert.Equal((InterfaceConnectionStatus.Live, false), (connection.Status, connection.AcceptsAutomatically));
+        // Turning it off is no edit: who did it can still put the connection live.
+        Assert.Equal(OtherAdmin, connection.LastEditedByUserId);
+    }
+
+    [Fact]
     public void A_retired_connection_never_changes_again_and_is_never_deleted()
     {
         var connection = InTest();
@@ -324,6 +369,7 @@ public sealed class InterfaceConnectionTests
         Assert.Equal("interface.connection.retired", Code(() => connection.RecordAgreement(Complete(), null, Today, Admin, Now)));
         Assert.Equal("interface.connection.retired", Code(() => connection.Activate(Activation())));
         Assert.Equal("interface.connection.retired", Code(() => connection.Pause(Admin, Now)));
+        Assert.Equal("interface.connection.retired", Code(() => connection.AcceptAutomatically(true, false, Admin, Now)));
         Assert.Equal("interface.connection.retired", Code(() => connection.Retire(Admin, Now)));
         Assert.Equal("interface.connection.never-deleted", Code(() => connection.SoftDelete(Admin)));
         Assert.False(connection.IsDeleted);

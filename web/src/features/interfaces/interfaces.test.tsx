@@ -42,6 +42,7 @@ const changeStatus = vi.fn();
 const createConnection = vi.fn();
 const recordAgreement = vi.fn();
 const renameConnection = vi.fn();
+const setAutomaticAcceptance = vi.fn();
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   const answers = (queryKey: readonly unknown[], answer: () => unknown) => ({
@@ -76,6 +77,7 @@ vi.mock('./api', async (original) => {
     createConnection: (...args: unknown[]) => createConnection(...args) as unknown,
     recordAgreement: (...args: unknown[]) => recordAgreement(...args) as unknown,
     renameConnection: (...args: unknown[]) => renameConnection(...args) as unknown,
+    setAutomaticAcceptance: (...args: unknown[]) => setAutomaticAcceptance(...args) as unknown,
   };
 });
 
@@ -206,6 +208,78 @@ describe('a connection', () => {
     expect(changeStatus).toHaveBeenCalledWith(connection.id, 'activate', 1);
     expect(await screen.findByText('Practice is on.')).toBeInTheDocument();
     expect(screen.queryByText('Nothing here reaches live records.')).toBeNull();
+  });
+
+  const accepts = 'Accept incoming data automatically';
+
+  it('asks before what it brings is accepted by itself, and not before a person checks it again', async () => {
+    const { container } = await open(aCadConnection({ status: 'Live', version: 3 }));
+    const section = screen.getByRole('region', { name: 'Incoming data' });
+    expect(within(section).getByRole('checkbox', { name: accepts })).not.toBeChecked();
+    expect(section).toHaveTextContent('Now a person accepts or rejects each correction in Incoming review');
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
+    let question = await screen.findByRole('alertdialog', { name: 'Accept what County dispatch brings automatically?' });
+    expect(question).toHaveTextContent('No report is approved by this.');
+    await userEvent.click(within(question).getByRole('button', { name: 'Keep a person checking' }));
+    expect(setAutomaticAcceptance).not.toHaveBeenCalled();
+    expect(screen.getByRole('checkbox', { name: accepts })).not.toBeChecked();
+
+    const on = aCadConnection({ status: 'Live', version: 4, acceptsAutomatically: true });
+    setAutomaticAcceptance.mockResolvedValue(on);
+    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
+    question = await screen.findByRole('alertdialog');
+    connection = on;
+    await userEvent.click(within(question).getByRole('button', { name: 'Accept automatically' }));
+    expect(setAutomaticAcceptance).toHaveBeenCalledExactlyOnceWith(on.id, true, 3);
+    expect(await screen.findByText('What it brings is now accepted automatically.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: accepts })).toBeChecked();
+    expect(section).toHaveTextContent('still waits for a person: a corrected address');
+
+    connection = aCadConnection({ status: 'Live', version: 5 });
+    setAutomaticAcceptance.mockResolvedValue(connection);
+    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
+    expect(setAutomaticAcceptance).toHaveBeenLastCalledWith(on.id, false, 4);
+    expect(await screen.findByText('What it brings is no longer accepted automatically.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('shows whether it accepts by itself to one who may not change it, and nothing where nothing comes in', async () => {
+    permissions = ['interface.read', 'interface.configure'];
+    const view = await open(aCadConnection({ status: 'Live', acceptsAutomatically: true }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Incoming data' })).toHaveTextContent('Accepted automatically');
+    view.unmount();
+
+    permissions = everything;
+    const retired = await open(aCadConnection({ status: 'Retired' }));
+    expect(screen.queryByRole('region', { name: 'Incoming data' })).toBeNull();
+    retired.unmount();
+    await open(aConnection({ status: 'Live' }));
+    expect(screen.queryByRole('region', { name: 'Incoming data' })).toBeNull();
+  });
+
+  it('has a live connection paused first where a second person puts changes live, but turns it off at once', async () => {
+    const view = await open(aCadConnection({ status: 'Live', secondPersonRequired: true }));
+    expect(screen.getByRole('checkbox', { name: accepts })).toBeDisabled();
+    expect(screen.getByText(/Pause the connection to turn this on/)).toBeInTheDocument();
+    view.unmount();
+    await open(aCadConnection({ status: 'Live', secondPersonRequired: true, acceptsAutomatically: true }));
+    expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
+  });
+
+  it('can still be turned off where this server no longer knows what the connection brings', async () => {
+    await open(aCadConnection({ status: 'Live', canAcceptAutomatically: false, acceptsAutomatically: true }));
+    expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
+  });
+
+  it('says what turning it on means where what it brings is accepted by itself', async () => {
+    await open(aCadConnection({ status: 'Paused', beforeLive: [], acceptsAutomatically: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
+    expect(question).toHaveTextContent('drafts are started and reports corrected with no one checking first');
+    expect(question).not.toHaveTextContent('until a person accepts it');
   });
 
   it('shows a refusal in the server’s words and reads the connection again', async () => {
