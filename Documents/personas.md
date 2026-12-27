@@ -4,7 +4,7 @@ Who Authority Records is built for, and what each of them is trying to get done.
 
 ## Purpose of the product
 
-Authority Records is first a portfolio piece: the live demo has to show a complete, well-built RMS to a technical or hiring audience. It is also meant to be good enough to run at a real police department. Where the two pull apart, build the thing a department would need, then make sure the demo shows it.
+The live demo has to show a complete, well-built RMS to whoever opens it. Authority Records is also meant to be good enough to run at a real police department. Where the two pull apart, build the thing a department would need, then make sure the demo shows it.
 
 ## Target agency
 
@@ -101,7 +101,7 @@ The `Dispatcher` role exists in the app but, without CAD, covers lookup only.
 
 ## Decisions made
 
-- **Product or portfolio?** Portfolio first, but built to the standard of a system a department could run. Compliance work (item 5) is therefore designed and demonstrated, not certified; the investigator and supervisor workflows carry the demo.
+- **Demo or product?** The demo first, but built to the standard of a system a department could run. Compliance work (item 5) is therefore designed and demonstrated, not certified; the investigator and supervisor workflows carry the demo.
 - **Records gets its own role.** `Records` was added alongside `Super`, `Admin`, `Supervisor`, `Officer` and `Dispatcher`.
 - **The reference agency profile is confirmed** by the owner, and stays unnamed.
 
