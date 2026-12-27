@@ -43,9 +43,15 @@ describe('document order is the order on screen (R7)', () => {
 });
 
 describe('online only (R8)', () => {
-  const storageFiles = ['layout/maintenanceNotice.ts', 'layout/releaseNotes.ts', 'main.tsx', 'theme/preferences.ts'];
+  const storageFiles = [
+    'layout/maintenanceNotice.ts',
+    'layout/menuFolds.ts',
+    'layout/releaseNotes.ts',
+    'main.tsx',
+    'theme/preferences.ts',
+  ];
 
-  it('uses browser storage only in the four files that use it today', () => {
+  it('uses browser storage only in the five files that use it today', () => {
     const using = sources.filter((f) => /\b(localStorage|sessionStorage|indexedDB)\b/.test(read(f))).sort();
     expect(using).toEqual(storageFiles);
   });
