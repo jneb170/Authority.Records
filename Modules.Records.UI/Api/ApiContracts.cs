@@ -103,7 +103,8 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 /// <c>sign-in</c>: selecting the button acknowledges the notice, and a sentence beside the button says so. <c>checkbox</c>: the
 /// user ticks it first.
 /// </param>
-public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement)
+/// <param name="BuiltBy">Who the demo's own pages name; null where the demo is not offered or nobody is configured.</param>
+public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement, DemoBuiltByResponse? BuiltBy)
 {
     public const string BySigningIn = "sign-in";
     public const string ByCheckbox = "checkbox";

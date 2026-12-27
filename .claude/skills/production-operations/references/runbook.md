@@ -1015,9 +1015,24 @@ one just used. The account's `AccountChanged` row says which of the two it was (
 ### The only administrator is locked out
 
 Five wrong passwords or codes in a row (recovery codes too since roadmap 1.5 PR 5a) lock an account until an administrator
-unlocks it on the Users page. Nobody can do that for an agency's only administrator, nor for the Super user: no Super page
-unlocks accounts. So give each agency a second administrator. Until then, once you are sure who is asking (call them back on a
-number you already had), unlock the account in the database:
+unlocks it on the Users page. For an administrator nobody else can unlock, a Super user does it: Jurisdictions, the
+jurisdiction's **Admins**, and **Unlock** beside their name under "Locked out after too many wrong passwords or codes". That
+list shows only while an administrator there is locked out.
+
+1. Be sure who is asking: call them back on a number you already had.
+2. Press **Unlock**. It asks for the Super user's password when that was last given over 15 minutes ago.
+3. They sign in with the same password and authenticator as before. The agency's audit log says "Account unlocked." with the
+   Super user's name.
+
+A phone whose clock is wrong locks the account again: have its clock set automatically first, or use a recovery code. Where the
+list says that their temporary password has run out, unlocking does not let them in: only another administrator of their agency can reset
+it, and no screen or step on the server does that yet for an only administrator, or for a jurisdiction administrator ("Whole
+jurisdiction" in the list), whom no agency's administrator manages. So give each agency a second administrator, who can do
+both.
+
+**When there is no button, use the server.** That is so for a Super user's own account; for an administrator whose list line
+says that another administrator can unlock them, when that one can't be reached; and when no Super user can sign in. Be as sure
+who is asking, then unlock the account in the database:
 
 ```sql
 -- docker compose exec -T db psql -U postgres authority_auth
@@ -1026,8 +1041,7 @@ WHERE "NormalizedEmail" = upper('admin@agency.example') RETURNING "Email";
 ```
 
 It must return one row. The password and the second factor stay as they were. The statement writes no audit row, so record who
-asked, who ran it and when. A phone whose clock is wrong locks the account again: have its clock set automatically first, or
-use a recovery code.
+asked, who ran it and when.
 
 ## Suspected security incident
 
