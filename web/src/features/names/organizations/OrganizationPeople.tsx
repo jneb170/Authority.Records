@@ -30,6 +30,7 @@ import {
   type OrganizationPerson,
 } from './peopleApi';
 import names from '../names.module.css';
+import { Dd } from '../../../components/Value';
 
 export function OrganizationPeople({
   name,
@@ -341,7 +342,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={names.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

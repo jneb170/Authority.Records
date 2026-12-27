@@ -66,6 +66,7 @@ import { kindLabel } from './sections/kind';
 import { asksTheSame, useMatchRequest } from './useMatchRequest';
 import styles from './locations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 const formId = 'location';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -558,19 +559,19 @@ function LocationEditor({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{location.recordNumber}</dd>
+            <Dd className={styles.mono}>{location.recordNumber}</Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {formatInstant(utcInstant(location.createdAtUtc), zone, clock)}
               {who(location.createdBy) && <span className={styles.by}> by {who(location.createdBy)}</span>}
-            </dd>
+            </Dd>
             {modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {formatInstant(utcInstant(location.updatedAtUtc), zone, clock)}
                   <span className={styles.by}> by {modifiedBy}</span>
-                </dd>
+                </Dd>
               </>
             )}
           </dl>

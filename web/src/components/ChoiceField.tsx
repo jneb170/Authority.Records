@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Radio, RadioGroup } from 'react-aria-components';
 import { FieldLabel } from './fields';
 import styles from './ChoiceField.module.css';
+import { isStandIn } from './Value';
 
 export interface ChoiceFieldProps {
   label: string;
@@ -75,11 +76,13 @@ export function ChoiceField({
               value={o.id}
               className={styles.option ?? ''}
               {...(o.description ? { 'aria-describedby': `${optionId}-${o.id}` } : {})}
+              // "Not answered" chosen is still the app's word for no answer (ChoiceField.module.css).
+              data-stand-in={isStandIn(o.label) ? true : undefined}
             >
               <span className={styles.dot} aria-hidden="true" />
               {o.description ? (
                 <span className={styles.text}>
-                  <span className={styles.name}>{o.label}</span>
+                  <span>{o.label}</span>
                   {/* Read as the option's description, not as part of its name. */}
                   <span id={`${optionId}-${o.id}`} className={styles.description} aria-hidden="true">
                     {o.description}

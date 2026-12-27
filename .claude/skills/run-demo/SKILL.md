@@ -99,7 +99,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the role's starting screen (the React home, `/app/`; Search for a records clerk), unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6) unless "Patrol officer" (Officer) or "Records clerk" (Records) is chosen first, Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, whichever role is chosen, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6) unless "Patrol officer" (Officer) or "Records clerk" (Records) is chosen first, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Orchard-Signal-Basalt-3`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 | `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Granite-Meadow-Lantern-5`), a temporary one: the first sign-in goes to `/account/set-password` for the Super's own (the end-to-end tests set `DEMO_SUPER_OWN_PASSWORD`, default `Granite-Meadow-Lantern-6`, and use it from then on), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
@@ -238,7 +238,7 @@ arrests and citations), and so are the location list and create form, the case l
 (`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
 `/cases`, `/names`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
 So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
-`/super/jurisdictions`), or on the starting screen of the user's role: the demo gives the records clerks Search (roadmap 3.11 PR 11).
+`/super/jurisdictions`), or on the starting screen of the user's role: the demo gives the dispatchers Search (roadmap 3.11 PR 11).
 
 **Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
 their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the

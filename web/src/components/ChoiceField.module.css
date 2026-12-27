@@ -28,10 +28,6 @@
   flex-direction: column;
 }
 
-.name {
-  font-weight: 600;
-}
-
 .option {
   display: inline-flex;
   align-items: center;
@@ -46,9 +42,22 @@
   outline: none;
 }
 
+/* What an option is stays the app's words when it is the one chosen. */
+.text .description {
+  font-weight: 400;
+}
+
+/* The answer chosen is the record's data (tokens.css, --value-weight); the others stay the app's words. */
 .option[data-selected] {
   border-color: var(--color-accent);
   box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+.option[data-selected][data-stand-in] {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .option[data-focus-visible] {

@@ -44,6 +44,7 @@ import { FormDialog } from './FormDialog';
 import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
 import styles from './AttachmentsSection.module.css';
+import { Dd } from './Value';
 
 /** What a record that takes files gives the section: everything that differs from one owner to another. */
 export interface AttachmentOwner extends AttachmentTarget {
@@ -389,9 +390,9 @@ function AttachmentEntry({
           <>
             <dl className={styles.facts}>
               <dt>Type</dt>
-              <dd>{typeLabel}</dd>
+              <Dd>{typeLabel}</Dd>
               <dt>Added</dt>
-              <dd>{when(a.addedAtUtc)}</dd>
+              <Dd>{when(a.addedAtUtc)}</Dd>
             </dl>
             <p className={styles.muted}>
               Withheld: this file may name or show a protected victim. Only a user who may see the victim’s name can
@@ -402,57 +403,57 @@ function AttachmentEntry({
           <>
             <dl className={styles.facts}>
               <dt>Type</dt>
-              <dd>{typeLabel}</dd>
+              <Dd>{typeLabel}</Dd>
               <dt>File</dt>
-              <dd>
+              <Dd>
                 {kindWords(a)}
                 {a.sizeBytes != null ? `, ${formatSize(a.sizeBytes)}` : ''}
-              </dd>
+              </Dd>
               {a.originalFileName && (
                 <>
                   <dt>Name when added</dt>
-                  <dd className={styles.fileName}>{a.originalFileName}</dd>
+                  <Dd className={styles.fileName}>{a.originalFileName}</Dd>
                 </>
               )}
               {a.takenAtUtc && (
                 <>
                   <dt>Taken or signed</dt>
-                  <dd>{when(a.takenAtUtc)}</dd>
+                  <Dd>{when(a.takenAtUtc)}</Dd>
                 </>
               )}
               <dt>Added</dt>
-              <dd>
+              <Dd>
                 {when(a.addedAtUtc)}
                 {a.addedByName ? ` by ${a.addedByName}` : ''}
-              </dd>
+              </Dd>
               {/* For holders only, and the server sends it to agency-wide ones alone: on a name, a jump in the numbers could
                   tell others that files are left out (D12 b). */}
               {mayClear && a.previousReference && (
                 <>
                   <dt>Earlier reference</dt>
-                  <dd className={styles.fileName}>{a.previousReference}</dd>
+                  <Dd className={styles.fileName}>{a.previousReference}</Dd>
                 </>
               )}
               {mayClear && a.clearedAtUtc && (
                 <>
                   <dt>Cleared</dt>
-                  <dd>
+                  <Dd>
                     {when(a.clearedAtUtc)}
                     {a.clearedByName ? ` by ${a.clearedByName}` : ''}
                     {a.mayNameProtectedVictim ? ', before the latest pseudonym on the report' : ''}
-                  </dd>
+                  </Dd>
                 </>
               )}
               <dt>Malware scan</dt>
-              <dd>{scanWords(a.scanStatus)}</dd>
+              <Dd>{scanWords(a.scanStatus)}</Dd>
               {a.isRemoved && (
                 <>
                   <dt>Removed</dt>
-                  <dd>
+                  <Dd>
                     {a.removedAtUtc ? when(a.removedAtUtc) : ''}
                     {a.removedByName ? ` by ${a.removedByName}` : ''}
                     {a.removedReason ? `: ${a.removedReason}` : ''}
-                  </dd>
+                  </Dd>
                 </>
               )}
             </dl>

@@ -44,6 +44,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         Assert.Equal(new[] { incidentDraft, arrestDraft, citationDraft }.Order(), Ids(work, "drafts").Order());
         Assert.Equal(3, work.GetProperty("draftCount").GetInt32());
+        Assert.Equal(3, work.GetProperty("toFinishCount").GetInt32());
         // A record is in one section only: the drafts are not repeated as recent records.
         Assert.Equal(new[] { opened, arrestee }.Order(), Ids(work, "recent").Order());
         Assert.Empty(theirs.Intersect(Ids(work, "drafts").Concat(Ids(work, "recent"))));
@@ -119,6 +120,8 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var drafts = work.GetProperty("drafts").EnumerateArray().ToList();
 
         Assert.Equal(3, work.GetProperty("draftCount").GetInt32());
+        // The returned report has its own queue and the submitted one is with its reviewer: one draft is left to finish.
+        Assert.Equal(1, work.GetProperty("toFinishCount").GetInt32());
         Assert.Equal(returned, drafts[0].GetProperty("recordId").GetGuid());
         Assert.Equal("Returned", drafts[0].GetProperty("review").GetString());
         // The officer created the report, then submitted it: the later of the two.

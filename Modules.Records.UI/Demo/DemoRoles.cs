@@ -20,9 +20,10 @@ namespace Modules.Records.UI.Demo;
 /// <c>Role</c> <c>Created</c> row).
 /// </para>
 /// <para>
-/// The records clerks start on Search (roadmap 3.11 PR 11), so "Settings by role" shows a role with a value: somebody at the
-/// counter asks for a record before anything else. A visitor who comes in as a records clerk starts there too; the other two roles
-/// have none, so those visitors start on the home page.
+/// The dispatchers start on Search (roadmap 3.11 PR 11), so "Settings by role" shows a role with a value: they look a
+/// record up before anything else and have no queue of their own. None of the roles a visitor may choose has one, so every
+/// visitor starts on the home page, and so do the records clerks, whose queues the home page holds (the clerks had Search
+/// until it did).
 /// </para>
 /// </summary>
 internal static class DemoRoles
@@ -52,17 +53,17 @@ internal static class DemoRoles
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not give the records clerks their starting screen.");
+            logger.LogWarning(ex, "Demo dataset: could not give the dispatchers their starting screen.");
         }
     }
 
     /// <summary>
-    /// Gives the records clerks their starting screen once: what an administrator changed or took away since stays so. The scope's
+    /// Gives the dispatchers their starting screen once: what an administrator changed or took away since stays so. The scope's
     /// user is the demo admin, and the handler is called directly, outside the request pipeline, as <see cref="DemoRegion"/> does.
     /// </summary>
     internal static async Task EnsureStartingScreenAsync(IServiceProvider sp, AppDbContext db, Guid agencyId)
     {
-        const string role = RoleNames.Records, screen = ConfigurationKeys.StartingScreen;
+        const string role = RoleNames.Dispatcher, screen = ConfigurationKeys.StartingScreen;
         // A value taken away is a deleted row.
         if (await db.AgencyRoleSettings.IgnoreQueryFilters().AnyAsync(s => s.AgencyId == agencyId && s.RoleName == role && s.Key == screen))
             return;

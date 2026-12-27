@@ -43,7 +43,7 @@ public sealed class GetMyRecentWorkHandler(
         var me = modificationContext.UserId;
         // No user, no work: never anyone else's.
         if (me == Guid.Empty)
-            return new MyRecentWorkDto([], 0, []);
+            return new MyRecentWorkDto([], 0, 0, []);
 
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         var agencyId = tenantProvider.GetAgencyId();
@@ -92,13 +92,28 @@ public sealed class GetMyRecentWorkHandler(
             + await arrestDrafts.CountAsync(cancellationToken)
             + await citationDrafts.CountAsync(cancellationToken);
 
+        // Of those, what the user still has to finish: a report returned to them is in its own queue, and one a reviewer has
+        // waits on the reviewer. An arrest's row says where it stands in review too, as an incident's does.
+        var arrestReviews = db.Arrests.AsNoTracking()
+            .WhereVisibleTo(access)
+            .Where(a => a.JurisdictionId == jurisdictionId
+                        && (a.ReviewStatus == ReviewStatuses.Pending || a.ReviewStatus == ReviewStatuses.Returned));
+        var toFinishCount = await incidentDrafts.CountAsync(r => r.ReviewStatus != ReviewStatuses.Pending, cancellationToken)
+            + await arrestDrafts.CountAsync(r => !arrestReviews.Any(a => a.Id == r.Id), cancellationToken)
+            + await citationDrafts.CountAsync(cancellationToken);
+
         var startedDrafts = new List<MyWorkItemDto>();
         startedDrafts.AddRange((await LastWorkedFirst(WithMyLastChange(incidentDrafts, myIncidentChanges))
                 .Take(Rows).ToListAsync(cancellationToken))
             .Select(x => Incident(x, me)));
-        startedDrafts.AddRange((await MineLastWorkedFirst(WithMyLastChange(arrestDrafts, myArrestChanges), me)
-                .Take(Rows).ToListAsync(cancellationToken))
-            .Select(x => Arrest(x, me)));
+        var arrestRows = await MineLastWorkedFirst(WithMyLastChange(arrestDrafts, myArrestChanges), me)
+            .Take(Rows).ToListAsync(cancellationToken);
+        var arrestRowIds = arrestRows.Select(x => x.Row.Id).ToList();
+        var arrestReviewOf = arrestRowIds.Count == 0
+            ? []
+            : await arrestReviews.Where(a => arrestRowIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.ReviewStatus, cancellationToken);
+        startedDrafts.AddRange(arrestRows.Select(x => Arrest(x, me) with { Review = arrestReviewOf.GetValueOrDefault(x.Row.Id) }));
         startedDrafts.AddRange((await MineLastWorkedFirst(WithMyLastChange(citationDrafts, myCitationChanges), me)
                 .Take(Rows).ToListAsync(cancellationToken))
             .Select(x => Citation(x, me)));
@@ -143,7 +158,7 @@ public sealed class GetMyRecentWorkHandler(
             drafts.Concat(shown).Where(x => x.RecordType == "Incident").Select(x => (Guid?)x.RecordId), cancellationToken);
         MyWorkItemDto Screened(MyWorkItemDto x) =>
             x.RecordType == "Incident" ? x with { Description = screens.For(x.RecordId).Text(x.Description) } : x;
-        return new MyRecentWorkDto(drafts.Select(Screened).ToList(), draftCount, shown.Select(Screened).ToList());
+        return new MyRecentWorkDto(drafts.Select(Screened).ToList(), draftCount, toFinishCount, shown.Select(Screened).ToList());
     }
 
     /// <summary>

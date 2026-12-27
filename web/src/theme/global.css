@@ -52,6 +52,28 @@ a {
 }
 
 /*
+ * What somebody entered or chose, against the app's own words (tokens.css, --value-weight). In a fact list the label
+ * steps back and the value is the heaviest text; the app's stand-in for a value ("Not recorded", "—", "[Withheld]",
+ * marked by components/Value.tsx) stays quiet, so it is never read as an entry. Fields do the same in
+ * components/fields.module.css.
+ */
+dt {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+dd {
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+dd[data-stand-in],
+.standIn {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/*
  * A link that stands alone on its line (a breadcrumb, a record link in a fact list, "Show deleted reports") is a
  * target of its own: at least 24 px at a desk and the touch target where a touch screen is present (spec 1.23, D9).
  * The box grows by its line box, not by larger type. A link inside a sentence keeps the plain rule above. Every

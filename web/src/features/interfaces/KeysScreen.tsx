@@ -45,6 +45,7 @@ import { ConnectionNotFound } from './ConnectionScreen';
 import { UnderConnection } from './InterfaceParts';
 import { callForService, custodyStatus, otherSystem } from './labels';
 import styles from './interfaces.module.css';
+import { Dd } from '../../components/Value';
 
 export function KeysScreen({ connectionId }: { connectionId: string }) {
   const connection = useQuery(connectionQuery(connectionId));
@@ -489,9 +490,9 @@ function WhereItCalls({ connection }: { connection: Connection }) {
       </p>
       <dl className={styles.facts}>
         <dt>To try the key</dt>
-        <dd>
+        <Dd>
           <code>GET {systems}/ping</code>
-        </dd>
+        </Dd>
         {types.map((t) => (
           <FactOf key={t.key} name={`To send: ${t.name}`} value={`POST ${systems}/messages/${t.key}`} />
         ))}
@@ -520,9 +521,9 @@ function FactOf({ name, value }: { name: string; value: string }) {
   return (
     <>
       <dt>{name}</dt>
-      <dd>
+      <Dd>
         <code>{value}</code>
-      </dd>
+      </Dd>
     </>
   );
 }

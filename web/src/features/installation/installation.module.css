@@ -4,6 +4,7 @@
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .card {
@@ -40,10 +41,6 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
   margin: 0;
-}
-
-.facts dt {
-  font-weight: 600;
 }
 
 .facts dd {
