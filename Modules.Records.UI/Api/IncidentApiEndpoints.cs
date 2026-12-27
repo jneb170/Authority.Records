@@ -500,7 +500,7 @@ public static class IncidentApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
+            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement, request.KindId), ct);
 
         // The Location is the narrative's own route when it can be read back, else the incident's narrative list.
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));

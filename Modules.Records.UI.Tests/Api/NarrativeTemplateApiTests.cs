@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -59,6 +60,34 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         // The administrator's list still holds it, switched off.
         var all = await JsonAsync(await admin.GetAsync("/api/v1/narrative-templates"));
         Assert.Contains(all.EnumerateArray(), t => t.GetProperty("name").GetString() == burglary && !t.GetProperty("isActive").GetBoolean());
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: a template names the kind of narrative it starts by the value of an item of the Narrative Kind list, and
+    /// the writer's list carries it, so the form gives the narrative this agency's item of that value.
+    /// </summary>
+    [Fact]
+    public async Task ATemplate_NamesAKindByItsValue_WhichTheWritersListCarries_AndASaveWithoutOneClearsIt()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var name = Unique("Witness");
+
+        var added = await JsonAsync(await admin.PostAsync("/api/v1/narrative-templates",
+            new { name, offenseCodes = Array.Empty<string>(), text = "Said:", kind = $" {NarrativeKinds.Statement} " }), HttpStatusCode.Created);
+        var id = added.GetProperty("id").GetGuid();
+        Assert.Equal(NarrativeKinds.Statement, added.GetProperty("kind").GetString());
+        var offered = (await JsonAsync(await officer.GetAsync("/api/v1/narrative-templates/for-report"))).EnumerateArray()
+            .Single(t => t.GetProperty("name").GetString() == name);
+        Assert.Equal(NarrativeKinds.Statement, offered.GetProperty("kind").GetString());
+
+        var tooLong = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/narrative-templates/{id}",
+            new { name, offenseCodes = Array.Empty<string>(), text = "Said:", kind = new string('k', 101), edition = 1 }), HttpStatusCode.BadRequest);
+        Assert.True(tooLong.GetProperty("errors").TryGetProperty("Kind", out _), tooLong.GetRawText());
+
+        var cleared = await JsonAsync(await admin.PutAsync($"/api/v1/narrative-templates/{id}",
+            new { name, offenseCodes = Array.Empty<string>(), text = "Said:", edition = 1 }));
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("kind").ValueKind);
     }
 
     private static async Task<List<string?>> OfferedAsync(ApiClient client, params string[] codes)

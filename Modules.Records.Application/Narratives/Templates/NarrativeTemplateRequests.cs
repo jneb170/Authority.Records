@@ -22,13 +22,25 @@ namespace Modules.Records.Application.Narratives.Templates;
 /// <param name="HiddenForRoles">The keys of the agency's active roles that hide it: of a region's or the agency's. A retired role hides nothing.</param>
 public sealed record NarrativeTemplateDto(
     Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, bool IsActive, DateTime LastChangedUtc, long Edition,
-    NarrativeTemplateLayer From, string? Role, string? RoleName, bool RoleRetired, bool Hidden, IReadOnlyList<string> HiddenForRoles);
+    NarrativeTemplateLayer From, string? Role, string? RoleName, bool RoleRetired, bool Hidden, IReadOnlyList<string> HiddenForRoles)
+{
+    /// <summary>
+    /// The kind of narrative it starts (post-MVP item 12): the <c>Value</c> of an item of the Narrative Kind list, never its id,
+    /// since a region's template serves agencies that each have items of their own. Null for none. Using the template fills an
+    /// empty kind with the agency's active item of that value, never replaces one, and does nothing where the agency has none.
+    /// </summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>A template as a writer is offered it: active only, with the codes it matched on and whose it is.</summary>
 /// <param name="From"><c>User</c> is the writer's own.</param>
 /// <param name="RoleName">The name of the role it is for; null where <paramref name="From"/> is not <c>Role</c>.</param>
 public sealed record NarrativeTemplateChoiceDto(
-    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, NarrativeTemplateLayer From, string? RoleName);
+    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, NarrativeTemplateLayer From, string? RoleName)
+{
+    /// <inheritdoc cref="NarrativeTemplateDto.Kind"/>
+    public string? Kind { get; init; }
+}
 
 /// <summary>
 /// Adds a template (no <paramref name="Id"/>) for everybody in the agency or for the people of one <paramref name="Role"/>, or
@@ -37,6 +49,7 @@ public sealed record NarrativeTemplateChoiceDto(
 /// </summary>
 /// <param name="Role">The key of the role a new template is for (roadmap 3.11, D32); null for everybody. Whose a template is never changes.</param>
 /// <param name="Edition">The <see cref="NarrativeTemplateDto.Edition"/> a change was made from: refused when the template has moved on. Null for a new one.</param>
+/// <param name="Kind">The kind of narrative it starts, by the <c>Value</c> of an item of the Narrative Kind list (<see cref="NarrativeTemplateDto.Kind"/>); left out, none.</param>
 [RequiresPermission(Permissions.AdminPicklists)]
 [Audited(AuditKind.Admin)]
 public sealed record SaveNarrativeTemplateCommand(
@@ -45,7 +58,8 @@ public sealed record SaveNarrativeTemplateCommand(
     [property: AuditKeep] IReadOnlyList<string> OffenseCodes,
     [property: AuditRedact(AuditMask.Omit)] string Text,
     [property: AuditKeep] string? Role = null,
-    long? Edition = null) : IRequest<NarrativeTemplateDto>;
+    long? Edition = null,
+    [property: AuditKeep] string? Kind = null) : IRequest<NarrativeTemplateDto>;
 
 public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<SaveNarrativeTemplateCommand>
 {
@@ -59,6 +73,7 @@ public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<Sa
         RuleFor(c => c.Role).Null().When(c => c.Id is not null)
             .WithMessage("Who a template is for can't be changed. Add one for the role and switch this one off.");
         RuleFor(c => c.Edition).IsTheEditionChanged(c => c.Id);
+        RuleFor(c => c.Kind).IsATemplatesKind();
     }
 }
 
@@ -71,6 +86,13 @@ internal static class NarrativeTemplateRules
     public static void IsATemplatesName<T>(this IRuleBuilder<T, string> rule) => rule.NotEmpty().MaximumLength(NarrativeTemplates.NameMaxLength);
 
     public static void IsATemplatesText<T>(this IRuleBuilder<T, string> rule) => rule.NotEmpty().MaximumLength(NarrativeTemplates.TextMaxLength);
+
+    /// <summary>
+    /// A kind by its code, as a picklist item's is written. It is not checked against a list: a region's template serves agencies whose
+    /// lists differ, and one that names a kind an agency does not have starts no kind there.
+    /// </summary>
+    public static void IsATemplatesKind<T>(this IRuleBuilder<T, string?> rule) => rule.MaximumLength(NarrativeKinds.ValueMaxLength)
+        .WithMessage($"Name the kind by its code, of at most {NarrativeKinds.ValueMaxLength} characters.");
 
     /// <summary>A change names the edition it was made from; a new template has none.</summary>
     public static void IsTheEditionChanged<T>(this IRuleBuilderInitial<T, long?> rule, Func<T, Guid?> id) =>
@@ -160,15 +182,19 @@ public sealed class GetNarrativeTemplatesForReportQueryValidator : AbstractValid
 internal static class NarrativeTemplateMapping
 {
     public static NarrativeTemplateDto ToDto(NarrativeTemplate t, IReadOnlyList<string> hiddenForRoles) =>
-        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, t.Version, NarrativeTemplateLayer.Agency, null, null, false, false, hiddenForRoles);
+        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, t.Version, NarrativeTemplateLayer.Agency, null, null, false, false, hiddenForRoles)
+        {
+            Kind = t.KindValue,
+        };
 
     /// <summary>A role's or the region's, as the agency's administrators see it.</summary>
     public static NarrativeTemplateDto ToDto(
         LayerNarrativeTemplate t, IAgencyRolePermissions roles, bool hidden = false, IReadOnlyList<string>? hiddenForRoles = null) =>
-        t.Layer == NarrativeTemplateLayer.Role
-            ? new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, t.RoleName, roles.NameOf(t.AgencyId, t.RoleName),
+        (t.Layer == NarrativeTemplateLayer.Role
+            ? new NarrativeTemplateDto(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, t.RoleName, roles.NameOf(t.AgencyId, t.RoleName),
                 !roles.ActiveRoles(t.AgencyId).Contains(t.RoleName), false, [])
-            : new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, null, null, false, hidden, hiddenForRoles ?? []);
+            : new NarrativeTemplateDto(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.UpdatedAtUtc, t.Edition, t.Layer, null, null, false, hidden, hiddenForRoles ?? []))
+        with { Kind = t.KindValue };
 }
 
 public sealed class SaveNarrativeTemplateHandler(
@@ -188,14 +214,14 @@ public sealed class SaveNarrativeTemplateHandler(
             if (template is null)
                 return await UpdateOfRoleAsync(id, request, cancellationToken);
             TemplateLayers.EnsureEdition(template.Version, request.Edition);
-            template.Update(request.Name, request.OffenseCodes, request.Text);
+            template.Update(request.Name, request.OffenseCodes, request.Text, request.Kind);
         }
         else
         {
             if (await db.NarrativeTemplates.CountAsync(cancellationToken) >= NarrativeTemplates.MaxPerAgency)
                 throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(SaveNarrativeTemplateCommand.Name),
                     $"An agency keeps at most {NarrativeTemplates.MaxPerAgency} narrative templates; change one of them.")]);
-            template = NarrativeTemplate.Create(tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.Name, request.OffenseCodes, request.Text);
+            template = NarrativeTemplate.Create(tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.Name, request.OffenseCodes, request.Text, request.Kind);
             db.NarrativeTemplates.Add(template);
         }
         await db.SaveChangesAsync(cancellationToken);
@@ -211,7 +237,7 @@ public sealed class SaveNarrativeTemplateHandler(
         await TemplateLayers.EnsureRoomAsync(db, owner, NarrativeTemplates.MaxPerRole,
             $"A role keeps at most {NarrativeTemplates.MaxPerRole} narrative templates; change one of them.", cancellationToken);
         var template = new LayerNarrativeTemplate(
-            tenant.GetJurisdictionId(), owner, NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text), DateTime.UtcNow);
+            tenant.GetJurisdictionId(), owner, NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text, request.Kind), DateTime.UtcNow);
         db.LayerNarrativeTemplates.Add(template);
         db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).Saved(template, created: true, textChanged: true));
         await TemplateLayers.SaveAsync(db, cancellationToken);
@@ -223,7 +249,7 @@ public sealed class SaveNarrativeTemplateHandler(
         var template = await RoleTemplates.LoadAsync(db, tenant, id, cancellationToken);
         TemplateLayers.EnsureEdition(template.Edition, request.Edition);
         var text = template.Text;
-        if (template.Update(NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text), DateTime.UtcNow))
+        if (template.Update(NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text, request.Kind), DateTime.UtcNow))
         {
             db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).Saved(template, created: false, text != template.Text));
             await TemplateLayers.SaveAsync(db, cancellationToken);
@@ -342,7 +368,7 @@ public sealed class GetNarrativeTemplatesForReportHandler(
         // Matched in memory: each layer keeps a short list (NarrativeTemplates), and the codes are a stored word list.
         return (await TemplateLayers.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken))
             .Where(t => !t.HiddenByMe && (t.Codes.Count == 0 || t.Codes.Any(codes.Contains)))
-            .Select(t => new NarrativeTemplateChoiceDto(t.Id, t.Name, t.Codes, t.Text, t.From, t.RoleName))
+            .Select(t => new NarrativeTemplateChoiceDto(t.Id, t.Name, t.Codes, t.Text, t.From, t.RoleName) { Kind = t.Kind })
             .ToList();
     }
 }

@@ -314,7 +314,7 @@ internal sealed class FilingRecords
         {
             Title = title,
             Content = content,
-            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content),
+            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content, narrative.KindId),
             WholeFingerprint = narrative.Fingerprint,
         };
         // The text as it was sent, with fewer details replaced: nothing in it has changed since, and it says all that the text would say now. To offer it
@@ -455,7 +455,7 @@ internal sealed class FilingRecords
                 select new { RecordId = link.OwnerId, link.NarrativeId })
             .Distinct().ToListAsync(cancellationToken);
         var seenNarratives = links.Select(l => l.NarrativeId).Distinct().ToList();
-        var narratives = await CaseDisclosableItems.NarrativesAsync(db.Narratives.Where(n => seenNarratives.Contains(n.Id)), cancellationToken);
+        var narratives = await CaseDisclosableItems.NarrativesAsync(db, db.Narratives.Where(n => seenNarratives.Contains(n.Id)), cancellationToken);
         var filesOn = db.Attachments.AsNoTracking().Where(f =>
             (f.OwnerType == AttachmentOwnerTypes.Arrest && arrests.Contains(f.OwnerId))
             || (f.OwnerType == AttachmentOwnerTypes.Citation && citations.Contains(f.OwnerId))

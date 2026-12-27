@@ -57,6 +57,15 @@ public sealed record DisclosableNarrative(
     /// </summary>
     internal bool SaysNothingNew { get; init; }
 
+    /// <summary>
+    /// What kind of narrative it is (post-MVP item 12): the item of the agency's list and what the list calls it now; null for one
+    /// with none. A packet heads the narrative with it, and a narrative given another kind since it was sent is sent again.
+    /// </summary>
+    public Guid? KindId { get; init; }
+
+    /// <inheritdoc cref="KindId"/>
+    public string? Kind { get; init; }
+
     /// <summary>The title a packet gives it.</summary>
     internal string PacketTitle => string.IsNullOrWhiteSpace(Title) ? "Narrative" : Title;
 
@@ -275,7 +284,7 @@ public static class CaseDisclosableItems
     {
         var onIncident = db.NarrativeLinks
             .Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == caseRecord.IncidentId).Select(l => l.NarrativeId);
-        var narratives = await NarrativesAsync(db.Narratives.Where(n => onIncident.Contains(n.Id)), cancellationToken);
+        var narratives = await NarrativesAsync(db, db.Narratives.Where(n => onIncident.Contains(n.Id)), cancellationToken);
 
         var activities = await db.CaseActivities.AsNoTracking()
             .Where(a => a.CaseId == caseRecord.Id)
@@ -304,17 +313,26 @@ public static class CaseDisclosableItems
     }
 
     /// <summary>The narratives as a packet sends them, oldest first. No owner check here either: the caller has decided whose they are.</summary>
-    internal static async Task<IReadOnlyList<DisclosableNarrative>> NarrativesAsync(IQueryable<Narrative> narratives, CancellationToken cancellationToken) =>
-        (await narratives.AsNoTracking()
-            .Select(n => new { n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy, n.ModifiedAt })
-            .ToListAsync(cancellationToken))
-        .OrderBy(n => n.CreatedAt)
-        .ThenBy(n => n.RecordNumber)
-        .Select(n => new DisclosableNarrative(
-            n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy,
-            n.ModifiedAt is { } changed && changed > n.CreatedAt.AddMinutes(1) ? changed : null,
-            NarrativeFingerprint(n.Title, n.Content)))
-        .ToList();
+    internal static async Task<IReadOnlyList<DisclosableNarrative>> NarrativesAsync(
+        IApplicationDbContext db, IQueryable<Narrative> narratives, CancellationToken cancellationToken)
+    {
+        var rows = await narratives.AsNoTracking()
+            .Select(n => new { n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy, n.ModifiedAt, n.KindId })
+            .ToListAsync(cancellationToken);
+        var kinds = await Narratives.NarrativeKindChoice.LabelsAsync(db, rows.Select(n => n.KindId), cancellationToken);
+        return rows
+            .OrderBy(n => n.CreatedAt)
+            .ThenBy(n => n.RecordNumber)
+            .Select(n => new DisclosableNarrative(
+                n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy,
+                n.ModifiedAt is { } changed && changed > n.CreatedAt.AddMinutes(1) ? changed : null,
+                NarrativeFingerprint(n.Title, n.Content, n.KindId))
+            {
+                KindId = n.KindId,
+                Kind = n.KindId is { } kind ? kinds.GetValueOrDefault(kind) : null,
+            })
+            .ToList();
+    }
 
     /// <summary>
     /// Which of the files and booking photos of <paramref name="items"/> the agency held when it filed, by hash: on the case, its incident, an arrest, a citation or an item on
@@ -350,7 +368,13 @@ public static class CaseDisclosableItems
         return held;
     }
 
-    public static string NarrativeFingerprint(string title, string content) => Hash("N", title, content);
+    /// <summary>
+    /// What the prosecutor was sent of a narrative: its title, its text and, where it has one, its kind (post-MVP item 12), by the
+    /// item's id, so that relabelling an item of the list changes no narrative. One with no kind has the fingerprint it had before
+    /// kinds existed, so nothing sent before is offered again.
+    /// </summary>
+    public static string NarrativeFingerprint(string title, string content, Guid? kindId = null) =>
+        kindId is { } kind ? Hash("N", title, content, kind.ToString()) : Hash("N", title, content);
 
     /// <summary>
     /// What the prosecutor was told of a file and sent (roadmap 1.8, D26): its bytes, its type and its title. Its description is not

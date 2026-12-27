@@ -6,7 +6,7 @@ import { offeredFor, preview } from './narrativeTemplateForm';
 import styles from './NarrativeTemplates.module.css';
 
 export interface NarrativeTemplateItemProps {
-  template: { name: string; offenseCodes: string[]; text: string };
+  template: { name: string; offenseCodes: string[]; text: string; kind?: string | null | undefined };
   /** How it stands: "On", "Hidden from your list". */
   state: string;
   /** Whose it is, where the list holds more than one's. */
@@ -27,6 +27,7 @@ export function NarrativeTemplateItem({ template, state, whose, headingLevel, no
       <p className={styles.codes}>
         {whose && <>{whose} · </>}
         <strong>{state}</strong> · {offeredFor(template.offenseCodes)}
+        {template.kind && <> · Kind: {template.kind}</>}
       </p>
       {notes}
       <p className={styles.preview}>{start}</p>

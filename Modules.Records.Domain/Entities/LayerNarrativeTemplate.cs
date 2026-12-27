@@ -36,6 +36,10 @@ public sealed class LayerNarrativeTemplate : IMultiTenant
     public string Codes { get; private set; } = string.Empty;
 
     public string Text { get; private set; } = string.Empty;
+
+    /// <summary>The kind of narrative it starts, as <see cref="NarrativeTemplate.KindValue"/> holds it; null for none.</summary>
+    public string? KindValue { get; private set; }
+
     public bool IsActive { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
@@ -52,19 +56,19 @@ public sealed class LayerNarrativeTemplate : IMultiTenant
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
         (Layer, AgencyId, RoleName, UserId) = (owner.Layer, owner.AgencyId, owner.RoleName, owner.UserId);
-        (Name, Codes, Text) = content;
+        (Name, Codes, Text, KindValue) = content;
         IsActive = true;
         Changed(nowUtc);
     }
 
     public IReadOnlyList<string> CodeList => NarrativeTemplateContent.CodesOf(Codes);
 
-    /// <summary>Changes the name, codes and text, and says whether anything changed.</summary>
+    /// <summary>Changes the name, codes, text and kind, and says whether anything changed.</summary>
     public bool Update(NarrativeTemplateContent content, DateTime nowUtc)
     {
-        if (content == new NarrativeTemplateContent(Name, Codes, Text))
+        if (content == new NarrativeTemplateContent(Name, Codes, Text, KindValue))
             return false;
-        (Name, Codes, Text) = content;
+        (Name, Codes, Text, KindValue) = content;
         Changed(nowUtc);
         return true;
     }

@@ -35,12 +35,17 @@ public static class NarrativeTemplates
 
 /// <summary>
 /// What a template says, checked and in the form it is stored, whoever it belongs to: a trimmed name, the offense codes
-/// upper-cased, sorted and space-separated (empty: for every report), and the text as typed.
+/// upper-cased, sorted and space-separated (empty: for every report), the text as typed, and the kind of narrative it starts
+/// (post-MVP item 12): the <c>Value</c> of an item of the <see cref="PicklistTypes.NarrativeKind"/> list, never its id, since a
+/// region's template serves agencies that each have items of their own; null for none.
 /// </summary>
-public readonly record struct NarrativeTemplateContent(string Name, string Codes, string Text)
+public readonly record struct NarrativeTemplateContent(string Name, string Codes, string Text, string? Kind = null)
 {
-    public static NarrativeTemplateContent Of(string? name, IEnumerable<string?>? codes, string? text)
+    public static NarrativeTemplateContent Of(string? name, IEnumerable<string?>? codes, string? text, string? kind = null)
     {
+        var kindValue = string.IsNullOrWhiteSpace(kind) ? null : kind.Trim();
+        if (kindValue is { Length: > NarrativeKinds.ValueMaxLength })
+            throw new DomainException("narrative-template.kind", $"A kind of narrative is named by its code, of at most {NarrativeKinds.ValueMaxLength} characters.");
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > NarrativeTemplates.NameMaxLength)
             throw new DomainException("narrative-template.name", $"Give the template a name of 1 to {NarrativeTemplates.NameMaxLength} characters.");
@@ -52,7 +57,7 @@ public readonly record struct NarrativeTemplateContent(string Name, string Codes
         var distinct = list.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (distinct.Count > NarrativeTemplates.MaxCodes)
             throw new DomainException("narrative-template.codes", $"A template lists at most {NarrativeTemplates.MaxCodes} offense codes.");
-        return new NarrativeTemplateContent(trimmed, string.Join(' ', distinct), text);
+        return new NarrativeTemplateContent(trimmed, string.Join(' ', distinct), text, kindValue);
     }
 
     /// <summary>The codes as they are stored, one by one.</summary>

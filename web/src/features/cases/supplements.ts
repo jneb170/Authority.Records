@@ -5,6 +5,7 @@
 // supplements; nobody deletes there (IncidentNarrativeGuard and IncidentNarrativeRules, CaseDetails.razor). The server
 // decides each; the card shows its refusal as it words it.
 import type { NarrativeOwner } from '../../components/NarrativesSection';
+import { narrativeKindValues } from '../../components/NarrativeKind';
 import { api, unwrap } from '../../api/client';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
@@ -39,11 +40,12 @@ export function supplementOwner(
   const incidentId = detail.summary.incidentId;
   return {
     list: incidentNarrativesQuery(incidentId),
-    add: async (title, content) => {
+    startKind: narrativeKindValues.followUp,
+    add: async (title, content, kindId) => {
       await unwrap(() =>
         api.POST('/api/v1/incidents/{id}/narratives', {
           params: { path: { id: incidentId } },
-          body: { title, content, asSupplement: true },
+          body: { title, content, asSupplement: true, kindId },
         }),
       );
       // A supplement is activity on the case: its clock, the queues, and what the prosecutor has not received.

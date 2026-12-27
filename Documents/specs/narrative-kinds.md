@@ -1,0 +1,129 @@
+# Narrative kinds, the affidavit and signatures
+
+Post-MVP queue item 12. A report's narratives are its words, and until now nothing said what each one is or, on screen, who wrote
+it: the screen showed a title, "Written" and a time, and the only difference between two narratives was whether one was a supplement,
+which is about the report and not the text. A reader could not tell a witness's statement from the officer's own account without
+opening it, and the prosecutor's packet headed every one "narrative". Not a roadmap core item, so the core figures do not change.
+
+Owner rulings: [Documents/rulings/narrative-kinds.md](../rulings/narrative-kinds.md) (24 December 2026, "all as recommended").
+
+## Progress
+
+- [x] **PR 1: what kind of narrative it is, and who wrote it.** The kind on a narrative, its forms, prints, filing packets and
+      templates; the writer's name and badge on screen. One additive migration. Fable `high`, up to 3 rounds.
+- [ ] **PR 2: the probable cause affidavit, signed on paper.** Packet `Documents/build-packets/post-mvp-12-pr2.md`; it adds a part
+      "The affidavit" to this document.
+- [ ] **PR 3: signing on a screen, and an officer's stored signature.** Packet `Documents/build-packets/post-mvp-12-pr3.md`; it
+      adds a part "Signatures".
+
+## Decisions (PR 1)
+
+1. **A kind is an item of a picklist,** `NarrativeKind` ("Narrative Kind" on the Picklists page), which each agency changes as it
+   does any other list. It starts with five: Report, Arrest narrative, Statement, Follow-up, Other. **The probable cause affidavit
+   is not one of them:** it is a document with rules of its own (PR 2). A narrative stores the item's id.
+2. **Never required, never guessed.** A narrative written before this has no kind and shows none; nothing reads a title to work
+   one out, and there is no backfill. A new narrative's form starts as "Report" on an incident, "Arrest narrative" on an arrest and
+   "Follow-up" for a supplement, while the agency has that item switched on, and as nothing on a citation or where the item is off.
+   The writer can change it or clear it ("No kind"). What the form sends is what is stored: the server proposes nothing.
+3. **A supplement stays a supplement** and may have a kind as well: "Supplement", then the kind.
+4. **The kind is content.** Changing it needs what changing the title needs: the narrative's lock, a report that is not waiting for
+   review or approved, and the same right to the record. Whoever changes it is a contributor as for any change of the text, and the
+   record's history has a row for it ("Narrative kind: Report to Statement.").
+5. **An item is switched off, never removed.** A narrative keeps the kind it was given and keeps showing it; nothing new is given
+   it. Its own select still lists it, marked "(no longer offered)", so saving the text never asks for another.
+6. **A template may name a kind, by the item's value** (`Statement`), never by an id: a region's template serves many agencies,
+   and each has items of its own. Inserting it gives the form this agency's active item of that value, unless the writer has
+   chosen a kind; where the agency has no such item it changes nothing.
+7. **Who wrote it, on screen:** "Written by R. Morales (4127), Dec 24, 2026, 14:05 CST" and, where somebody else changed it last,
+   "changed by …" with the time. The name is the one the person's account holds and the number is their badge in the agency of the
+   record. A person who has left still shows by name; one with no name on file is "Unknown".
+8. **Prints and filing packets** head a narrative with its kind in place of the word "Narrative" ("Statement: …"); a supplement
+   reads "Supplement, Follow-up: …". **Release copies stay as they were** ("Narrative 1", "Supplement 1"): a kind chosen from an
+   agency's own list could say something about a person.
+
+### What must hold
+
+- A writer's name is a staff name, shown to whoever may read the narrative. It is not text of the record and does not pass through
+  the pseudonym screen. Nothing else of the person is sent: no e-mail address (an account with no name shows as "Unknown", where a
+  print would fall back to the address), and no id beyond `createdBy` and `modifiedBy`, which the answer already held.
+- A reader shown the text with a victim's details replaced (`textWithheld`) cannot change it, and cannot change its kind either: a
+  save sends the text, so a change of kind alone is refused with the same code (`pseudonym-text-withheld`), on `KindId`.
+- The read copy carries the kind, writing it again from the narrative gives the same row, and a row written before this has none.
+- A stored filing packet is not rewritten, and a narrative with no kind has the fingerprint it had before kinds existed, so
+  nothing already sent to a prosecutor is offered again.
+
+## As built: PR 1
+
+**Domain.** `Narrative.KindId` (nullable) and `Narrative.SetKind`, which checks what `UpdateContent` checks (`EnsureCanModify`)
+and raises `NarrativeKindChangedDomainEvent` with what the list called both kinds at that moment, so the history row needs no
+lookup and still reads right after an item is renamed. `PicklistTypes.NarrativeKind` with its five defaults in
+`PicklistDefaults`; `NarrativeKinds` holds their values and `StartingValue(ownerType, isSupplement)`. `NarrativeTemplate` and
+`LayerNarrativeTemplate` gain `KindValue` (at most 100 characters, the length of a picklist value) through
+`NarrativeTemplateContent.Of(name, codes, text, kind)`.
+
+**Whose list.** A narrative has no agency of its own; it is on one incident, arrest or citation, each of one agency.
+`NarrativeKindChoice` (`Modules.Records.Application/Narratives/`) reads that agency and refuses, as a validation error on
+`KindId`, a kind that is not an active `NarrativeKind` item of it: another agency's, an item of another list, one switched off, or
+an unknown id. The kind a narrative already has is always accepted back.
+
+**Requests.** `CreateNarrativeCommand` takes `KindId`. `UpdateNarrativeContentCommand` takes `KindId` and `ChangeKind`: the kind
+changes only when `ChangeKind` is true, so a screen from before this, or a save of the text by somebody who left the kind alone,
+never clears a kind or undoes one given meanwhile. The API's `CreateNarrativeRequest`, `CreateRecordNarrativeRequest` and
+`UpdateNarrativeRequest` carry the same (`kindId`, `changeKind`).
+
+**Reading.** `NarrativeReadModel.KindId` is copied by `Refresh`, which every write of the row goes through
+(`NarrativeReadModelSync`). `NarrativeDto` gains `KindId`, `Kind` (the item's label now, switched-off items too), `WrittenBy` and
+`ChangedBy` (`NarrativeWriterDto`: name, badge number, and `Automatic` for a narrative no person made). `NarrativeDescriptions`
+fills them for both queries: names through `IUserLookupService.GetNamesInJurisdictionAsync` (name only), badges from the personnel
+rows of the record's agency. `ChangedBy` is set only where the last change was by somebody other than the writer. The narratives a
+print reads (`AsRecorded`) carry the kind and no writers, since a print names them itself.
+
+**Review and history.** Nothing new was needed for the freezes: `IncidentReviewFreeze` and `ArrestReviewFreeze` already treat any
+change to a `Narrative` other than its lock as content, so a change of kind is refused with `incident.review.pending`,
+`incident.narrative.approved` or `arrest.review.pending`, and makes its writer a contributor. `AuditLogEntryFactory` writes the
+history row from the event.
+
+**Prints and packets.** `NarrativeKindChoice.Heading` words the heading for the incident, arrest and citation prints.
+`FilingPacketNarrative.Kind` is stored with a packet (absent in older ones) and `FilingPacketPdfDocument` heads the narrative with
+it. `CaseDisclosableItems.NarrativeFingerprint` adds the kind's item id only when there is one: giving a sent narrative a kind, or
+another kind, is told to the prosecutor with the next disclosure; renaming an item is not. `IncidentReleaseBuilder` is untouched.
+
+**Templates.** The three save commands (agency and role, region, a person's own) take `Kind`; the lists and the writer's list
+(`NarrativeTemplateChoiceDto`) return it. It is a value, not checked against any list, since a region's template is written where
+no one agency's list applies. A save that leaves it out clears it.
+
+**Screens.** `web/src/components/NarrativeKind.tsx` holds the select, the options and the "Written by" line.
+`NarrativesSection.tsx` shows the kind as a tag after "Supplement" and the line under the title, and has the select on the add and
+edit forms; the owners pass the form's starting kind (`NarrativeOwner.startKind`) and send `kindId`. The select is offered to
+whoever may read picklists (`picklist.read`, which the supplied roles that write records hold); without it the form asks for no kind and a narrative
+keeps the one it has. `NarrativeTemplateDialog.tsx` has a "Kind" select for all three template screens, listing the kinds of the
+agency the user works in by value and keeping a value that is not among them, and each template list shows "Kind: …".
+
+**Migration.** `AddNarrativeKinds` (records database): nullable `KindId` on `Narratives` and `NarrativeReadModels`, nullable
+`KindValue` on `NarrativeTemplates` and `LayerNarrativeTemplates`. No default, no data step; the previous image ignores them.
+
+**Demo.** The seeded narratives are given the kind their form would start with (`DemoNarrativeKinds`), so the demo shows kinds
+after its next data reset.
+
+**No new permission and no setting:** `records.write` with the owner's own permission, as for the text; the list is the choice.
+
+### Defaults the owner can change
+
+None of these was put to the owner; each is the builder's choice where the packet was silent or could be read two ways.
+
+1. A template's kind replaces the kind the form started with, as long as the writer has not chosen one. (Read strictly, "fills an
+   empty kind" would never apply on an incident, where the form starts as "Report" and templates are offered.)
+2. A supplement's form starts as "Follow-up".
+3. A save changes the kind only when it says so (`changeKind`).
+4. A writer's name is the first and last name the account holds, with the badge as "(4127)". No name on file reads "Unknown",
+   never the e-mail address. The prints are unchanged and still fall back to the address.
+5. The headings: "Supplement, Follow-up: title" on a print, "Statement: title (narrative #30012)" in a filing packet.
+6. Giving a narrative a kind after it went to a prosecutor is disclosed with the next disclosure.
+7. A template's kind is not checked against a list, and a template save that leaves the kind out clears it.
+8. The citation print heads its narratives with the kind too.
+9. A narrative no person made reads "Written automatically". None exists today: every narrative is made by a signed-in person.
+
+### Not in PR 1
+
+The affidavit (PR 2) and signatures (PR 3). A kind required by type of report (post-MVP item 9). A kind in search, in reports or
+as a filter. The prints' writer line, which still shows an account with no name by its e-mail address.

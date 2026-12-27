@@ -18,7 +18,11 @@ namespace Modules.Records.Application.Narratives.Templates;
 /// <param name="RoleName">The name of the role it is for; null where <paramref name="From"/> is not <c>Role</c>.</param>
 /// <param name="Hidden">They took it off their own list.</param>
 public sealed record MyNarrativeTemplateDto(
-    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, DateTime LastChangedUtc, long? Edition, NarrativeTemplateLayer From, string? RoleName, bool Hidden);
+    Guid Id, string Name, IReadOnlyList<string> OffenseCodes, string Text, DateTime LastChangedUtc, long? Edition, NarrativeTemplateLayer From, string? RoleName, bool Hidden)
+{
+    /// <inheritdoc cref="NarrativeTemplateDto.Kind"/>
+    public string? Kind { get; init; }
+}
 
 /// <param name="OwnAllowed">Whether the agency lets people keep their own. Where it does not, theirs are listed, for reading and deleting, and offered to nobody.</param>
 /// <param name="CanSave">False for the demo account that visitors share, which keeps nothing of its own (D27).</param>
@@ -47,7 +51,8 @@ public sealed record SaveMyNarrativeTemplateCommand(
     [property: AuditRedact(AuditMask.FreeText)] string Name,
     [property: AuditKeep] IReadOnlyList<string> OffenseCodes,
     [property: AuditRedact(AuditMask.Omit)] string Text,
-    long? Edition = null) : IRequest<MyNarrativeTemplateDto>;
+    long? Edition = null,
+    [property: AuditKeep] string? Kind = null) : IRequest<MyNarrativeTemplateDto>;
 
 public sealed class SaveMyNarrativeTemplateValidator : AbstractValidator<SaveMyNarrativeTemplateCommand>
 {
@@ -58,6 +63,7 @@ public sealed class SaveMyNarrativeTemplateValidator : AbstractValidator<SaveMyN
         RuleFor(c => c.Text).IsATemplatesText();
         RuleFor(c => c.OffenseCodes).AreATemplatesCodes();
         RuleFor(c => c.Edition).IsTheEditionChanged(c => c.Id);
+        RuleFor(c => c.Kind).IsATemplatesKind();
     }
 }
 
@@ -100,7 +106,7 @@ internal static class OwnTemplates
             : [];
 
     public static MyNarrativeTemplateDto ToDto(LayerNarrativeTemplate t) =>
-        new(t.Id, t.Name, t.CodeList, t.Text, t.UpdatedAtUtc, t.Edition, NarrativeTemplateLayer.User, null, Hidden: false);
+        new(t.Id, t.Name, t.CodeList, t.Text, t.UpdatedAtUtc, t.Edition, NarrativeTemplateLayer.User, null, Hidden: false) { Kind = t.KindValue };
 }
 
 public sealed class GetMyNarrativeTemplatesHandler(
@@ -116,7 +122,7 @@ public sealed class GetMyNarrativeTemplatesHandler(
             CanSave: !currentUser.IsSharedDemoAccount,
             [
                 .. own.Select(OwnTemplates.ToDto),
-                .. fromAbove.Select(t => new MyNarrativeTemplateDto(t.Id, t.Name, t.Codes, t.Text, t.ChangedUtc, null, t.From, t.RoleName, t.HiddenByMe)),
+                .. fromAbove.Select(t => new MyNarrativeTemplateDto(t.Id, t.Name, t.Codes, t.Text, t.ChangedUtc, null, t.From, t.RoleName, t.HiddenByMe) { Kind = t.Kind }),
             ]);
     }
 }
@@ -129,7 +135,7 @@ public sealed class SaveMyNarrativeTemplateHandler(
     {
         SharedDemoAccount.RefuseOwnSettings(currentUser);
         await OwnTemplates.EnsureAllowedAsync(db, tenant, cancellationToken);
-        var content = NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text);
+        var content = NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text, request.Kind);
         var changes = new TemplateChangeRows(tenant, roles, tokenizer);
         LayerNarrativeTemplate template;
         if (request.Id is { } id)

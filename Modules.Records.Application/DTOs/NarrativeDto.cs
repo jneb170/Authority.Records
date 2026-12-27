@@ -46,6 +46,25 @@ public sealed record NarrativeDto(
     /// <inheritdoc cref="TitleWithPseudonym"/>
     public string? ContentWithPseudonym { get; init; }
 
+    /// <summary>
+    /// What kind of narrative it is (post-MVP item 12): the id of an item of the agency's Narrative Kind list, to send back with a
+    /// save, and <see cref="Kind"/>, what the list calls it now. Both null for a narrative with none: one written before kinds
+    /// existed, or whose writer chose none. An item switched off since is still named.
+    /// </summary>
+    public Guid? KindId { get; init; }
+
+    /// <inheritdoc cref="KindId"/>
+    public string? Kind { get; init; }
+
+    /// <summary>
+    /// Who wrote it, for the line under its title: a staff name, shown to whoever reads the narrative. Null in an answer that
+    /// names nobody (a print reads the names itself).
+    /// </summary>
+    public NarrativeWriterDto? WrittenBy { get; init; }
+
+    /// <summary>Who changed it last, where that is another person than its writer; null otherwise.</summary>
+    public NarrativeWriterDto? ChangedBy { get; init; }
+
     /// <summary>The narrative as a screen shows it under <paramref name="screen"/> (roadmap 1.27).</summary>
     internal NarrativeDto Screened(Release.Pseudonyms.ScreenSubstitution screen)
     {
@@ -66,3 +85,12 @@ public sealed record NarrativeDto(
         };
     }
 }
+
+/// <summary>
+/// A person named beside a narrative (post-MVP item 12): the account's name and the badge of their assignment in the agency now.
+/// Nothing else about them is sent, and never an e-mail address in place of a name.
+/// </summary>
+/// <param name="Name">First and last name; null where the account has none on file or is no longer in the jurisdiction (a screen says "Unknown").</param>
+/// <param name="BadgeNumber">Their badge in the agency of the record; null for somebody without one, or no longer in the agency.</param>
+/// <param name="Automatic">No person: the system made or changed it (an interface or an import). <paramref name="Name"/> is null.</param>
+public sealed record NarrativeWriterDto(string? Name, string? BadgeNumber, bool Automatic = false);

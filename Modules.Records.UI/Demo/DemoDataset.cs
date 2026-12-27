@@ -1302,7 +1302,8 @@ internal static partial class DemoDataset
                 ExpectedVersion: created.ContentVersion,
                 When: new IncidentWhen(when.To, when.Reported)));
 
-            await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", s.Narrative));
+            await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", s.Narrative,
+                KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Incident, id)));
             await Step($"name the officers of incident {s.Key}", () => NameIncidentOfficersAsync(sender, s, id, details));
             foreach (var (person, role) in s.Persons ?? [])
                 await Step($"name {person} on incident {s.Key}", () => sender.Send(new LinkNameInvolvementCommand(
@@ -1391,7 +1392,8 @@ internal static partial class DemoDataset
                 ExpectedVersion: arrest.ContentVersion));
 
             if (s.Narrative is not null)
-                await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
+                await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative,
+                    KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Arrest, arrest.Id)));
 
             var custody = CustodySeeds.GetValueOrDefault(s.Key) ?? HistoryCustody(s.ArrestType, recordNumber);
             if (s.Key != ArrestWithoutNumbers)

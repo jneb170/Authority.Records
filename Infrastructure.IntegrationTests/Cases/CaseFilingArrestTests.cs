@@ -14,6 +14,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -95,6 +96,40 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Sent with disclosure 1", "Sent with disclosure 1", "New"], second.Attachments!.Select(a => a.Status));
         Assert.DoesNotContain("except", second.Statement!.Text);
         Assert.Contains(OnEveryCover, second.Notices);
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: a narrative's kind goes with the packet. One with no kind is as it was before kinds existed, so nothing
+    /// sent before waits again; one given a kind, or another kind, since it was sent is told to the prosecutor with the next disclosure.
+    /// </summary>
+    [Fact]
+    public async Task A_narratives_kind_goes_with_the_packet_and_a_kind_given_since_it_was_sent_is_disclosed()
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Found Suspectson with the pry bar.");
+        var filingId = await DraftAsync(s);
+        await FileAsync(filingId);
+
+        Assert.All((await PacketAsync(filingId)).Narratives, n => Assert.Null(n.Kind));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        Assert.Equal(
+            CaseDisclosableItems.NarrativeFingerprint("Probable cause", "Found Suspectson with the pry bar."),
+            CaseDisclosableItems.NarrativeFingerprint("Probable cause", "Found Suspectson with the pry bar.", null));
+
+        long number;
+        await using (var db = CreateDb())
+        {
+            var stored = await db.Narratives.Where(n => n.Id == narrative).Select(n => new { n.RecordNumber, n.ContentVersion }).SingleAsync();
+            number = stored.RecordNumber;
+            await Send(new UpdateNarrativeContentCommand(
+                narrative, "Probable cause", "Found Suspectson with the pry bar.", stored.ContentVersion, kinds[NarrativeKinds.ArrestNarrative], ChangeKind: true));
+        }
+
+        Assert.Equal([$"Arrest {Number}, narrative #{number}: Probable cause"], (await FilingAsync(s, filingId)).Undisclosed.Select(u => u.Label));
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Probable cause", "Arrest narrative"), Assert.Single((await PacketAsync(filingId, 2)).Narratives.Select(n => (n.Title, n.Kind))));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
     }
 
     private async Task EditAsync(Guid narrative, string title, string content)
