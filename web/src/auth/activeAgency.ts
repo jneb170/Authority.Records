@@ -8,7 +8,7 @@
 //  - a tab that learns the session moved (a broadcast, a 409, /auth/me): if it is idle it restarts the same way; if it
 //    is editing (a record lock held by this tab, or a form with typed input) it keeps the work on screen and shows
 //    the notice (AgencyChangedNotice.tsx), which switches back or discards (D17). While it shows something the server
-//    says only once (`useShownOnce`), it restarts when the user has left that.
+//    says only once (`useShownOnce`), it restarts when the user has left that, and the agency selector waits too.
 // Nothing agency-specific is kept in browser storage (D18).
 import { useEffect, useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
@@ -126,8 +126,8 @@ function readAgain(queryClient: QueryClient, refusedFor: (error: unknown) => boo
 
 /** Refused before it is sent: this tab is editing, and a switch would leave that work behind (D16). */
 export class EditingInProgress extends Error {
-  constructor() {
-    super('Save or discard what you are editing before you switch agency.');
+  constructor(message = 'Save or discard what you are editing before you switch agency.') {
+    super(message);
     this.name = 'EditingInProgress';
   }
 }
@@ -139,6 +139,10 @@ export class EditingInProgress extends Error {
  */
 export async function switchAgency(queryClient: QueryClient, agencyId: string, href = startPath): Promise<void> {
   if (tabEditing()) throw new EditingInProgress();
+  // The selector is disabled meanwhile; this is for a confirmation already open when the thing arrived.
+  if (shownOnce.size > 0) {
+    throw new EditingInProgress('This page shows something only once. Finish with it before you switch agency.');
+  }
   const user = await unwrap(() => api.PUT('/api/v1/auth/active-agency', { body: { agencyId } }));
   restarting = true;
   queryClient.clear();
@@ -182,26 +186,47 @@ export function followAgencyChange(queryClient: QueryClient, agencyId?: string) 
 
 // What is on screen that the server says only once, and the restart that waits for it to be left.
 const shownOnce = new Set<object>();
+const shownOnceListeners = new Set<() => void>();
 let restartOnceLeft: QueryClient | undefined;
+
+function notifyShownOnce() {
+  for (const listener of [...shownOnceListeners]) listener();
+}
+
+function subscribeShownOnce(listener: () => void): () => void {
+  shownOnceListeners.add(listener);
+  return () => {
+    shownOnceListeners.delete(listener);
+  };
+}
+
+/** Whether something shown only once is on screen: a switch chosen in this tab would take it away (AgencySwitcher.tsx). */
+export function useHoldsShownOnce(): boolean {
+  return useSyncExternalStore(subscribeShownOnce, () => shownOnce.size > 0);
+}
 
 /**
  * For a page that shows what cannot be read again, a temporary password say, while it is mounted. It edits nothing, so a
  * session that moved to another agency needs no question; but a restart would take the only copy away unasked. The app
  * starts afresh as soon as the page is left, where the user was going. Setting up an agency moves the session by itself
- * when nobody chose an agency and the new one comes first (ActiveAgency.Resolve).
+ * when nobody chose an agency and the new one comes first (ActiveAgency.Resolve). `holding` is false while there is
+ * nothing to hold; a page passes true from the moment it asks for such a thing, so none is lost on its way.
  */
-export function useShownOnce() {
+export function useShownOnce(holding = true) {
   useEffect(() => {
+    if (!holding) return;
     const shown = {};
     shownOnce.add(shown);
+    notifyShownOnce();
     return () => {
       shownOnce.delete(shown);
+      notifyShownOnce();
       if (!restartOnceLeft || shownOnce.size > 0) return;
       const queryClient = restartOnceLeft;
       restartOnceLeft = undefined;
       if (!restarting) restart(queryClient, window.location.href);
     };
-  }, []);
+  }, [holding]);
 }
 
 /** Another tab moved the session back to this page's agency: the notice, if shown, has nothing left to say. */
@@ -256,6 +281,7 @@ export function useAgencyNotice(): AgencyNotice | undefined {
 export function resetActiveAgencyForTests() {
   restarting = false;
   shownOnce.clear();
+  notifyShownOnce();
   restartOnceLeft = undefined;
   setNotice(undefined);
 }

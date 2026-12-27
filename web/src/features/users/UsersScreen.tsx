@@ -11,6 +11,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
+import { useShownOnce } from '../../auth/activeAgency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -59,6 +60,10 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
   const [failure, setFailure] = useState<{ error: unknown; action: string }>();
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<Shown>();
+  // A reset replaces the password before its answer arrives: the page holds from the asking until Done. One hold
+  // for both, so there is no moment between the answer and the panel when a waiting restart would run.
+  const [resetting, setResetting] = useState(false);
+  useShownOnce(resetting || shown !== undefined);
 
   useEffect(() => {
     document.title = 'Users — Authority Records';
@@ -110,13 +115,19 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
     setAsking(undefined);
     if (!target) return;
     const { user: u } = target;
-    if (target.kind === 'password')
+    if (target.kind === 'password') {
+      if (busy) return;
+      setResetting(true);
       void run('Could not reset the password', async () => {
-        const { temporaryPassword } = await resetPassword(u.id);
-        showPassword(temporaryPassword, u.fullName);
-        return `Password reset for ${u.fullName}.`;
+        try {
+          const { temporaryPassword } = await resetPassword(u.id);
+          showPassword(temporaryPassword, u.fullName);
+          return `Password reset for ${u.fullName}.`;
+        } finally {
+          setResetting(false);
+        }
       });
-    else
+    } else
       void run('Could not reset two-step sign-in', async () => {
         await resetTwoStep(u.id);
         return `Two-step sign-in reset for ${u.fullName}. They will set up a new authenticator app at their next sign-in.`;
