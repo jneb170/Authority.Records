@@ -104,7 +104,9 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 /// user ticks it first.
 /// </param>
 /// <param name="BuiltBy">Who the demo's own pages name; null where the demo is not offered or nobody is configured.</param>
-public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement, DemoBuiltByResponse? BuiltBy)
+/// <param name="DemoRoles">The roles a demo visitor chooses from, the default first; empty where there is no choice.</param>
+public sealed record SignInOptionsResponse(
+    bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement, DemoBuiltByResponse? BuiltBy, IReadOnlyList<DemoRoleResponse> DemoRoles)
 {
     public const string BySigningIn = "sign-in";
     public const string ByCheckbox = "checkbox";
@@ -137,6 +139,10 @@ public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, strin
 /// This server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo (no news to the demo's own
 /// administrator), and the user is an administrator who should know. False for everybody else, whatever the server's settings.
 /// </param>
+/// <param name="DemoRole">
+/// The <c>key</c> of the role a visitor has in the public demo, one of <c>demoRoles</c> from <c>GET /api/v1/auth/options</c>. Null for
+/// everybody else, and where the server offers visitors no choice.
+/// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
     string? Email,
@@ -151,7 +157,8 @@ public sealed record CurrentUserResponse(
     string? AgencyName,
     Guid? HomeAgencyId,
     IReadOnlyList<AgencyChoiceResponse> Agencies,
-    bool SignInSettingsBelowPolicy);
+    bool SignInSettingsBelowPolicy,
+    string? DemoRole);
 
 /// <summary>An agency the session may work in: its id, name and code, and whether it is the account's own.</summary>
 public sealed record AgencyChoiceResponse(Guid Id, string Name, string Code, bool IsHome);

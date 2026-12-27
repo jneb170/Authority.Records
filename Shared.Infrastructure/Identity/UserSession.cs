@@ -73,6 +73,12 @@ public static class SessionEndReasons
     /// <summary>A new sign-in in the same browser took its place.</summary>
     public const string Replaced = "Replaced";
 
+    /// <summary>
+    /// A visitor of the public demo changed role: a session in the other role took its place, in the same browser and under the same
+    /// cookie name, so refusing this one deletes no cookie (<see cref="SessionCheck.CookieIsAnothers"/>).
+    /// </summary>
+    public const string DemoRoleChanged = "DemoRoleChanged";
+
     /// <summary>It reached the absolute limit.</summary>
     public const string Expired = "Expired";
 

@@ -301,8 +301,8 @@ skips `[data-info-tip]`.
   `scripts/run-local-demo.sh --fresh`, then `cd web && npx playwright test`. Sign in with `signInAsVisitor` (each
   visitor is its own user, so two contexts can test a lock conflict) and fail on console errors and CSP violations
   with `watchForErrors` (`web/e2e/helpers.ts`; pass the statuses a test provokes on purpose, such as 409). Query by
-  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
-  user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
+  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are supervisors unless you
+  pass a role (`signInAsVisitor(page, 'Patrol officer')` or `'Records clerk'`); for a user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
   `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
   Import `test` and `expect` from `./test`, not from `@playwright/test` (types such as `Page` still come from
   there): its fixture prints a failure report to the job log when a test fails (the comboboxes and their lists, the

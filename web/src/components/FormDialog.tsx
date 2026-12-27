@@ -13,6 +13,8 @@ export interface FormDialogProps {
   children: ReactNode;
   /** The id of what a screen reader reads with the title as the dialog opens: the focus lands past it, on the first field. */
   describedBy?: string | undefined;
+  /** False for a choice that is nothing to lose: this tab does not count as editing while the dialog is open. */
+  holdsInput?: boolean;
 }
 
 /**
@@ -21,9 +23,9 @@ export interface FormDialogProps {
  * focus on its first field (the dialog pattern) and owns its buttons. The box fits the viewport and scrolls, and the
  * form's last child, its button row, stays in view (`dialog.module.css`, roadmap 1.23 D13).
  */
-export function FormDialog({ isOpen, title, onCancel, children, describedBy }: FormDialogProps) {
+export function FormDialog({ isOpen, title, onCancel, children, describedBy, holdsInput = true }: FormDialogProps) {
   // A form dialog counts as unsaved input while it is open (classic B0, D17), with no prompt on leaving.
-  useReportUnsaved(isOpen);
+  useReportUnsaved(isOpen && holdsInput);
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={(open) => !open && onCancel()} isDismissable className={styles.overlay}>
       <Modal className={`${styles.modal} ${styles.wide}`}>
