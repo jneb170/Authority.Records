@@ -48,15 +48,19 @@
 .muted {
   font-size: var(--font-size-300);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .note {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .warning {
   display: flex;
+  font-weight: 400;
+  color: var(--color-text);
   align-items: flex-start;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);

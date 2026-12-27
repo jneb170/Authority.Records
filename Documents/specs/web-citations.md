@@ -304,7 +304,7 @@ The sections, in the paper citation's order:
   [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts); a retired item or another agency's is kept, as `PicklistField`
   does), issued (read only).
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
-  "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
+  "Kept on this citation, apart from the name record." Fields as the classic card: name type,
   last or business name, first, middle, date of birth, sex, race, driver licence number and state, height, weight,
   SSN, primary address. Person-only fields are hidden for a business unless they hold values. Limits from `NameSnapshotInputValidator`,
   named in each Zod rule. The SSN comes masked and goes back unchanged with the same defendant (the stored number is

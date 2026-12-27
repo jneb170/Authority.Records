@@ -15,6 +15,7 @@ import { formatCalendarDate } from '../people';
 import type { NibrsAdministrative, NibrsCodeLists } from './api';
 import { CodeSelect, SaveProblem } from './NibrsFields';
 import styles from './nibrs.module.css';
+import { Dd, StandIn } from '../../../components/Value';
 
 export interface AdministrativePanelProps {
   admin: NibrsAdministrative;
@@ -123,32 +124,32 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
       <dl className={styles.facts}>
         <div className={styles.fact}>
           <dt>ORI (DE 1)</dt>
-          <dd>
+          <Dd>
             {admin.ori ? (
               <span className={styles.mono}>{admin.ori}</span>
             ) : canConfigure ? (
-              <>
+              <StandIn>
                 Not set. Set the agency's ORI in <a href="/admin/configurations">Configuration</a>.
-              </>
+              </StandIn>
             ) : (
-              'Not set. Ask an administrator to set the agency’s ORI.'
+              <StandIn>Not set. Ask an administrator to set the agency’s ORI.</StandIn>
             )}
-          </dd>
+          </Dd>
         </div>
         {showCargoTheft && !canWrite && (
           <div className={styles.fact}>
             <dt>Cargo theft (DE 2A)</dt>
-            <dd>{cargoOptions.find((o) => o.id === cargoValue)?.label}</dd>
+            <Dd>{cargoOptions.find((o) => o.id === cargoValue)?.label}</Dd>
           </div>
         )}
         <div className={styles.fact}>
           <dt>Cleared</dt>
-          <dd>
+          <Dd>
             {admin.clearedByArrest && <span>By arrest: an arrestee is reported on this incident. </span>}
             {admin.exceptionalClearance
               ? `Exceptionally (DE 4): ${admin.exceptionalClearanceLabel ?? admin.exceptionalClearance}, on ${formatCalendarDate(admin.exceptionalClearanceDate) ?? '—'} (DE 5).`
-              : !admin.clearedByArrest && 'Not cleared.'}
-          </dd>
+              : !admin.clearedByArrest && <StandIn>Not cleared.</StandIn>}
+          </Dd>
         </div>
       </dl>
       {showCargoTheft && canWrite && (

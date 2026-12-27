@@ -53,6 +53,7 @@ import { NamePicker, type ChosenName } from './NamePicker';
 import { plateIssues, toPlateRequest, vehicleLimits, type PlateFields } from './vehicleForm';
 import { normalizeNumber, plateLimits } from './vin';
 import styles from './vehicles.module.css';
+import { Dd } from '../../components/Value';
 
 /** The limits of a status entry (VehicleStatusEntry). */
 const statusLimits = { remarks: 2000, removedReason: 500 } as const;
@@ -90,7 +91,7 @@ function Fact({ label, children, mono }: { label: string; children: React.ReactN
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
@@ -855,16 +856,16 @@ export function StatusSection({ vehicle, canWrite, today, zone, clock }: Omit<Se
                 {s.remarks && (
                   <div className={`${styles.fact} ${styles.factWide}`}>
                     <dt>Remarks</dt>
-                    <dd className={styles.prewrap}>{s.remarks}</dd>
+                    <Dd className={styles.prewrap}>{s.remarks}</Dd>
                   </div>
                 )}
                 {s.isRemoved && (
                   <div className={`${styles.fact} ${styles.factWide}`}>
                     <dt>Removed</dt>
-                    <dd>
+                    <Dd>
                       {s.removedAtUtc ? formatInstant(utcInstant(s.removedAtUtc), zone, clock) : ''}
                       {s.removedReason ? `: ${s.removedReason}` : ''}
-                    </dd>
+                    </Dd>
                   </div>
                 )}
               </dl>

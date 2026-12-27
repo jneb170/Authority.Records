@@ -49,6 +49,7 @@ import {
 import { ruleChanges } from './versions';
 import shared from './interfaces.module.css';
 import styles from './rules.module.css';
+import { Dd } from '../../components/Value';
 
 export function RulesScreen({ connectionId }: { connectionId: string }) {
   const connection = useQuery(connectionQuery(connectionId));
@@ -586,15 +587,15 @@ function Sentence({ rule, type, other }: { rule: Rule; type: SentType; other: st
   return (
     <dl className={styles.sentence}>
       <dt>When</dt>
-      <dd>{rule.triggerName}</dd>
+      <Dd>{rule.triggerName}</Dd>
       <dt>Only if</dt>
-      <dd>the person is taken to {rule.facilityName ?? 'a jail, whichever it is'}</dd>
+      <Dd>the person is taken to {rule.facilityName ?? 'a jail, whichever it is'}</Dd>
       <dt>Send</dt>
-      <dd>
+      <Dd>
         the arrest and its charges to <strong>{other}</strong>
-      </dd>
+      </Dd>
       <dt>Leave out</dt>
-      <dd>{leftOut.length ? leftOut.join(', ') : 'nothing: every field goes'}</dd>
+      <Dd>{leftOut.length ? leftOut.join(', ') : 'nothing: every field goes'}</Dd>
     </dl>
   );
 }

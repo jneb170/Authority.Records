@@ -23,6 +23,7 @@ import {
   type CheckAnswer,
 } from './sending';
 import styles from './interfaces.module.css';
+import { Dd } from '../../components/Value';
 
 type Outcome = { check: CheckAnswer } | { stored: string } | { error: unknown; action: string };
 
@@ -99,7 +100,7 @@ export function SendingSection({
           )}
           <dl className={styles.facts}>
             <dt>Address</dt>
-            <dd>
+            <Dd>
               {!sending.callsOut ? (
                 'Inside this server: it is a simulator, and nothing leaves it'
               ) : sending.address ? (
@@ -107,9 +108,9 @@ export function SendingSection({
               ) : (
                 'None approved yet. Only whoever runs this server can enter it'
               )}
-            </dd>
+            </Dd>
             <dt>Signing secret</dt>
-            <dd>{secretLine(sending, dateOf)}</dd>
+            <Dd>{secretLine(sending, dateOf)}</Dd>
           </dl>
           {mayCheck && sending.checkRefusal && (
             <p className={styles.note}>It cannot be checked now. {sending.checkRefusal}</p>

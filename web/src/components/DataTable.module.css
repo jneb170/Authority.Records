@@ -189,6 +189,7 @@
   padding: var(--space-6) var(--space-4);
   text-align: center;
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* The cards: no room for every column, so each row is a card (title, badge, labelled detail lines). */

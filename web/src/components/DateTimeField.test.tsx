@@ -17,6 +17,7 @@ function Harness({
   isReadOnly?: boolean;
   isDisabled?: boolean;
   showNow?: boolean;
+  recordedIn?: { value: string; zone: string };
   timeZone?: string;
 }) {
   const [value, setValue] = useState(initial);
@@ -24,7 +25,7 @@ function Harness({
     <>
       <DateTimeField
         label="Occurred on"
-        description="In America/Chicago"
+        description="Leave blank for now."
         timeZone="America/Chicago"
         value={value}
         onChange={(v) => {
@@ -54,7 +55,7 @@ describe('DateTimeField', () => {
     expect(screen.getByRole('group', { name: 'Occurred on' })).toBeInTheDocument();
     expect(date()).toHaveValue('2026-11-26');
     expect(time()).toHaveValue('14:30');
-    expect(time()).toHaveAccessibleDescription(/1430, 14:30 or 2:30p.*In America\/Chicago/);
+    expect(time()).toHaveAccessibleDescription(/1430, 14:30 or 2:30p.*Leave blank for now\./);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -149,6 +150,41 @@ describe('DateTimeField', () => {
     expect(date()).toBeDisabled();
     expect(time()).toBeDisabled();
     expect(screen.queryByRole('button', { name: /now/ })).toBeNull();
+  });
+
+  it('names the zone beside the time by its short name, for the date entered', () => {
+    const { rerender } = render(<Harness initial="2026-12-25T22:16" />);
+    expect(screen.getByText('CST')).toBeVisible();
+    expect(time()).toHaveAccessibleDescription(/^CST /);
+    // No sentence about the time zone: the short name is all a screen says.
+    expect(screen.queryByText(/America\/Chicago/)).toBeNull();
+    rerender(<Harness key="summer" initial="2026-07-04T22:16" />);
+    expect(screen.getByText('CDT')).toBeVisible();
+    // Only the date is in: the zone of that day.
+    rerender(<Harness key="date" initial="2026-07-04T" />);
+    expect(screen.getByText('CDT')).toBeVisible();
+    // The hour that came twice when the clocks went back: both, until the screen's question says which.
+    rerender(<Harness key="twice" initial="2026-11-01T01:30" />);
+    expect(screen.getByText('CDT/CST')).toBeVisible();
+    // Read only, the zone still stands beside the time.
+    rerender(<Harness key="read" initial="2026-12-25T22:16" isReadOnly />);
+    expect(screen.getByText('CST')).toBeVisible();
+  });
+
+  it('names the zone a stored time was recorded in until the time is changed', async () => {
+    render(<Harness initial="2026-12-25T09:00" recordedIn={{ value: '2026-12-25T09:00', zone: 'EST' }} />);
+    expect(screen.getByText('EST')).toBeVisible();
+    expect(time()).toHaveAccessibleDescription(/^EST /);
+    await userEvent.clear(time());
+    await userEvent.type(time(), '1000');
+    expect(screen.getByText('CST')).toBeVisible();
+    expect(screen.queryByText('EST')).toBeNull();
+  });
+
+  it('names no zone before the zone is known', () => {
+    render(<Harness initial="2026-12-25T22:16" timeZone={undefined} />);
+    expect(screen.queryByText('CST')).toBeNull();
+    expect(time()).not.toHaveAccessibleDescription(/CST/);
   });
 
   it('offers no Now when read only, for a time never now, or before the zone is known', () => {

@@ -2,6 +2,7 @@
 // the date basis chosen, and that only records the reader may open are counted).
 import type { ReportCountingNote } from './api';
 import styles from './reports.module.css';
+import { Dd } from '../../components/Value';
 
 export function ReportNotes({
   notes,
@@ -21,7 +22,7 @@ export function ReportNotes({
         {notes.map((n) => (
           <div key={n.measure} className={styles.noteItem}>
             <dt>{measures.find((m) => m.key === n.measure)?.title ?? n.measure}</dt>
-            <dd>{n.text}</dd>
+            <Dd standIn>{n.text}</Dd>
           </div>
         ))}
       </dl>

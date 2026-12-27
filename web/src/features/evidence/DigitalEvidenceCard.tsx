@@ -359,7 +359,6 @@ function AddForm({
         id={id('when')}
         label="When it was captured"
         isRequired
-        description={`In ${zone}.`}
         value={v.when ?? ''}
         onChange={(x) => {
           set('when', x);

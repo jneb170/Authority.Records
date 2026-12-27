@@ -5,6 +5,7 @@
   max-width: 48rem;
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .below {
@@ -244,7 +245,6 @@
 
 .facts dt {
   max-width: 16rem;
-  font-weight: 600;
 }
 
 .facts dd {

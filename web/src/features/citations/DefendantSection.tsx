@@ -176,7 +176,7 @@ export function DefendantSection({
         Defendant at the time of the citation
       </h2>
       <p className={styles.cardIntro}>
-        As recorded on this citation. Changes here do not change the name record.
+        Kept on this citation, apart from the name record.
         {lastRecorded && <> Last recorded {lastRecorded}.</>}
       </p>
 

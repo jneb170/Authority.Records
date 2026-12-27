@@ -723,7 +723,7 @@ function CarryOutStep({ request, offered, settings, title, onDone, onCancel }: S
       <DateTimeField
         id={id('when')}
         label="When it happened"
-        description={`Leave blank for now. In ${zone}.`}
+        description="Leave blank for now."
         value={values.v('when')}
         onChange={(x) => {
           values.set('when')(x);

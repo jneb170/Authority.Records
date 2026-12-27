@@ -393,7 +393,7 @@ export function TakeIntoEvidenceForm({
         <DateTimeField
           id={id('when')}
           label="When it was submitted"
-          description={`Leave blank for now. In ${zone}.`}
+          description="Leave blank for now."
           value={v.when ?? ''}
           onChange={(x) => {
             set('when', x);

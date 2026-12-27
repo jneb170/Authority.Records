@@ -18,7 +18,10 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
   const rows = locks.data?.locks ?? [];
   const when = (utc: string) => (timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '');
   return (
-    <section className={home.section} aria-labelledby="home-my-locks-title">
+    <section
+      className={locks.data && rows.length === 0 ? home.sectionFolded : home.section}
+      aria-labelledby="home-my-locks-title"
+    >
       <div className={home.sectionHeader}>
         <span className={home.kicker}>My work</span>
         <h2 id="home-my-locks-title" className={home.sectionTitle}>

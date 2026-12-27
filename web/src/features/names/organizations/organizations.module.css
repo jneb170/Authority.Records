@@ -3,6 +3,8 @@
 
 .notRecorded {
   display: flex;
+  color: var(--color-text-muted);
+  font-weight: 400;
   flex-direction: column;
   gap: var(--space-1);
 }

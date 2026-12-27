@@ -77,6 +77,7 @@
   margin: 0;
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 
