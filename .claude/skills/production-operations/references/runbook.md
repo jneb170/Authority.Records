@@ -236,9 +236,9 @@ app (and Caddy, by name, never the `db` container) on an empty records database,
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
-database it has just filled: it takes minutes, longer than the wait below, which is why it does not run before the app listens.
+database it has just filled: it takes minutes on top of the seed's own, which is why it does not run before the app listens.
 It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the wait, it
-puts the data back and exits 1. That wait is longer than a deploy's: about eight minutes (`HEALTH_TRIES`, set in `demo-reset.yml`), because the app
+puts the data back and exits 1. That wait is longer than a deploy's: at least eight minutes (`HEALTH_TRIES`, set in `demo-reset.yml`), because the app
 fills the empty database before it answers, an estimated three minutes on this host in December 2026 and more with each addition to the seed. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside

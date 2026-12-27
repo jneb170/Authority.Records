@@ -43,9 +43,9 @@ jobs:
     # Expression string comparison ignores case, so OFF and Off also stop it.
     if: github.event_name == 'workflow_dispatch' || vars.DEMO_RESET != 'off'
     environment: production
-    # Room for the host lock (up to 10 minutes behind a deploy), the health wait, an undo
-    # and the visitor check.
-    timeout-minutes: 30
+    # Room for the host lock (up to 10 minutes behind a deploy), the health wait (about 9), an undo
+    # that waits as long and the visitor check.
+    timeout-minutes: 45
     env:
       DEPLOY_DIR: /opt/authority-records
       SSH_TARGET: ubuntu@${{ secrets.LIGHTSAIL_HOST }}

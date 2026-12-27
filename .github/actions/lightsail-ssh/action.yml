@@ -53,4 +53,5 @@ runs:
           echo "::error::LIGHTSAIL_KNOWN_HOSTS has no entry for LIGHTSAIL_HOST. Each line must start with the same IP/hostname as LIGHTSAIL_HOST. See Documents/aws-deployment-guide.md, Step 3, to regenerate it."
           exit 1
         fi
-        printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' > ~/.ssh/config
+        # The alive messages keep a session open while the script on the host waits and prints nothing (a reset, for minutes).
+        printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n  ServerAliveCountMax 10\n' > ~/.ssh/config
