@@ -499,6 +499,10 @@ const DEFAULT_PAGES = [
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'button:has-text("Record a step")'], waitFor: '[role="dialog"]', as: 'records request step' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")'], waitFor: 'h2:has-text("Issue")', as: 'release copy workbench' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")', 'button:has-text("Review and decide")', 'button:has-text("Show the preview")'], waitFor: 'text=Withheld from this copy', as: 'release copy review and preview' },
+    // Letters to the requester (3.4, post-MVP 17 PR 1): the sent letter the seeded clerk wrote, found by its link on whichever
+    // request holds it (the insurer's), and the agency's wording of the letters, which is an administrator's page.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=0', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release letter' },
+    { route: '/app/release/letter-wording', admin: true, waitFor: 'h2:has-text("Required statements"), h3:has-text("Required statements")' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.
     { route: '/app/reports' },

@@ -20,6 +20,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// The default roles the agency changed from their default permissions, and every role it made for itself (roadmap 1.3R, R17). A
 /// default role the file leaves out means its default; one of the agency's own it leaves out is left as it is.
 /// </param>
+/// <param name="Letters">
+/// The agency's own opening and closing of each kind of letter to a records requester (roadmap 3.4), only the kinds it wrote
+/// its own text for. A kind the file leaves out means the supplied text. Never whether an attorney reviewed the wording: that
+/// is said of the wording in one agency, by somebody there.
+/// </param>
 /// <param name="Inherited">
 /// The values the agency had in use from its region (roadmap 3.11, D17). For the preview to compare, never imported, so it is
 /// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
@@ -34,7 +39,8 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<ExportedSetting>? Settings,
     IReadOnlyList<ExportedPicklist>? Picklists = null,
     IReadOnlyList<ExportedRole>? Roles = null,
-    IReadOnlyList<InheritedSetting>? Inherited = null) : IAuditSubjects
+    IReadOnlyList<InheritedSetting>? Inherited = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedLetterWording>? Letters = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
 
@@ -59,6 +65,12 @@ public sealed record AgencyConfigurationDocument(
 
     /// <summary>Room for every default role and the most an agency may make for itself (roadmap 1.3R, R17 and R18).</summary>
     public const int MaxRoles = 100;
+
+    /// <summary>Most kinds of letter a document may hold: every kind there is fits several times over.</summary>
+    public const int MaxLetters = 50;
+
+    /// <summary>The longest opening or closing a file may carry before it is trimmed; the stored form's bound is the column's.</summary>
+    public const int MaxRawLetterTextLength = 2 * ReleaseLetters.WordingMaxLength;
 
     /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
     public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
@@ -104,6 +116,9 @@ public sealed record ExportedRole(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasedOn = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Retired = null);
 
+/// <summary>An agency's own wording of one kind of letter to a records requester; null where it uses the supplied text.</summary>
+public sealed record ExportedLetterWording(string Kind, string? Opening, string? Closing);
+
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
 {
@@ -111,7 +126,15 @@ public static class ConfigurationSections
     public const string Picklists = "picklists";
     public const string Roles = "roles";
 
-    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles];
+    /// <summary>The wording of the letters to records requesters (roadmap 3.4): edited under <c>admin.config</c> alone, as the settings are.</summary>
+    public const string Letters = "letters";
+
+    /// <summary>
+    /// Every section this version knows. A file need not hold each: <see cref="Letters"/> is written only for an agency that
+    /// worded a letter itself, so an import names the sections of its file (<see cref="AgencyConfigurationDocument.Sections"/>),
+    /// and one that names a section the file lacks is refused.
+    /// </summary>
+    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles, Letters];
 
     /// <summary>
     /// The permission a section needs beyond <see cref="Permissions.AdminConfig"/>, to export it or import it: the one
@@ -214,7 +237,23 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
                 .GroupBy(x => x.Name!.Trim(), StringComparer.OrdinalIgnoreCase).All(g => g.Count() == 1))
             .WithMessage("Two roles in the file have the same name.")
             .When(d => d.Roles is not null);
+
+        RuleFor(d => d.Letters)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.Letters) == true)
+            .WithMessage("The file lists a letters section but holds no letters.");
+        RuleFor(d => d.Letters)
+            .Must(l => l!.Count <= AgencyConfigurationDocument.MaxLetters)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxLetters} letters.")
+            .Must(l => l!.All(x => x is not null && !string.IsNullOrWhiteSpace(x.Kind) && x.Kind.Length <= 100
+                && ValidLetterText(x.Opening) && ValidLetterText(x.Closing)))
+            .WithMessage($"Each letter needs a kind of at most 100 characters, and an opening and a closing of at most {AgencyConfigurationDocument.MaxRawLetterTextLength} each.")
+            .Must(l => l!.Where(x => x?.Kind is not null).Select(x => x.Kind.Trim()).Distinct(StringComparer.Ordinal).Count() == l!.Count(x => x?.Kind is not null))
+            .WithMessage("A letter appears more than once in the file.")
+            .When(d => d.Letters is not null);
     }
+
+    private static bool ValidLetterText(string? text) => text is null || text.Length <= AgencyConfigurationDocument.MaxRawLetterTextLength;
 
     private static bool ValidPicklist(ExportedPicklist p) =>
         !string.IsNullOrWhiteSpace(p.Type) && p.Type.Length <= 100

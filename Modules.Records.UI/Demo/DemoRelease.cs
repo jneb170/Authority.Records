@@ -11,6 +11,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
@@ -34,9 +35,10 @@ namespace Modules.Records.UI.Demo;
 /// prosecutor's notice outstanding;</item>
 /// <item>two requests near their deadline, both assigned to the clerk: a news outlet's for the basic information about the
 /// stalking report, with a copy the clerk prepared and decided for a visitor to issue, and an insurer's for the car
-/// break-in report, with no copy yet.</item>
+/// break-in report, with no copy yet and one letter the clerk sent: more time is needed, with the day and hour the report
+/// will be ready (roadmap 3.4, <c>Documents/specs/3.4-letters-and-fees.md</c>).</item>
 /// </list>
-/// Runs until the agency has the two seeded requests and the news outlet's has its copy; after that, nothing it seeded is
+/// Runs until the agency has the two seeded requests, the news outlet's has its copy and the insurer's its letter; after that, nothing it seeded is
 /// touched again (a visitor's issue, an administrator's change to the role, stay). While any of them is missing, a start
 /// also gives the Supervisor role its two permissions again. Each piece is found, or finished, before
 /// it is made, so a start that failed part way (the module switched off, say) is finished by a later one.
@@ -118,7 +120,7 @@ internal static class DemoRelease
         }
     }
 
-    /// <summary>Both seeded requests are there, and the news outlet's has a copy: the seed is done.</summary>
+    /// <summary>Both seeded requests are there, the news outlet's has a copy and the insurer's a sent letter: the seed is done.</summary>
     private static async Task<bool> SeededAsync(AppDbContext db, Guid agencyId)
     {
         var seeded = await db.ReleaseRequests.IgnoreQueryFilters().AsNoTracking()
@@ -126,8 +128,10 @@ internal static class DemoRelease
             .Select(r => new { r.Id, r.RequesterName })
             .ToListAsync();
         var media = seeded.FirstOrDefault(r => r.RequesterName == MediaRequester);
-        return media is not null && seeded.Any(r => r.RequesterName == InsurerRequester)
-               && await db.ReleaseCopies.IgnoreQueryFilters().AnyAsync(c => c.RequestId == media.Id);
+        var insurer = seeded.FirstOrDefault(r => r.RequesterName == InsurerRequester);
+        return media is not null && insurer is not null
+               && await db.ReleaseCopies.IgnoreQueryFilters().AnyAsync(c => c.RequestId == media.Id)
+               && await db.ReleaseLetters.IgnoreQueryFilters().AnyAsync(l => l.RequestId == insurer.Id && l.Status == ReleaseLetters.Sent);
     }
 
     /// <summary>
@@ -314,6 +318,7 @@ internal static class DemoRelease
                 ReceivedAt(settings, businessDaysAgo: 9), null, carBreakIn is { } id ? [id] : null, null))).Id;
         }
         await AssignAsync(sender, db, insurerId.Value, clerkId);
+        await EnsureLetterAsync(sender, db, insurerId.Value);
 
         // The clerk prepares the basic information copy and decides every item, so a visitor (not its preparer) can issue it.
         var copyId = await db.ReleaseCopies.AsNoTracking().Where(c => c.RequestId == mediaId).Select(c => (Guid?)c.Id).FirstOrDefaultAsync()
@@ -343,6 +348,38 @@ internal static class DemoRelease
         await sender.Send(new SetReleaseCopyDecisionsCommand(copyId, Guid.Parse(copy.Version), decisions,
             confirmations.DistinctBy(c => (c.Kind, c.Key)).ToList()));
         logger.LogInformation("Demo dataset: seeded the records requests and a copy ready to issue.");
+    }
+
+    /// <summary>
+    /// The insurer's request has one letter the clerk wrote and sent: more time is needed, with the day and hour the report
+    /// will be ready, so the request page shows a letter, its step and the promised date. Each step is taken only while it is
+    /// still to do, so a start that failed part way is finished by a later one; a letter a visitor wrote is left alone.
+    /// </summary>
+    private static async Task EnsureLetterAsync(ISender sender, AppDbContext db, Guid requestId)
+    {
+        if (await db.ReleaseRequests.AsNoTracking().AnyAsync(r => r.Id == requestId && r.Status == ReleaseRequests.Closed))
+            return;
+        var letters = await db.ReleaseLetters.AsNoTracking().Where(l => l.RequestId == requestId)
+            .OrderBy(l => l.Sequence).Select(l => new { l.Id, l.Kind, l.Status }).ToListAsync();
+        if (letters.Any(l => l.Status == ReleaseLetters.Sent))
+            return;
+        var open = letters.FirstOrDefault(l => l.Kind == ReleaseLetters.MoreTime && l.Status is ReleaseLetters.Draft or ReleaseLetters.Final);
+        var letterId = open?.Id ?? await sender.Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.MoreTime));
+
+        var letter = await sender.Send(new GetReleaseLetterQuery(requestId, letterId))
+            ?? throw new InvalidOperationException("The seeded letter could not be read back.");
+        if (letter.Status == ReleaseLetters.Draft)
+        {
+            // Ready a week and a half out, at nine in the morning: after the request's tenth business day, which is why the letter is written.
+            await sender.Send(new SaveReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), letter.RecipientName, letter.Address,
+                "Theft from a vehicle, E Marlow St", "The officer's supplement about the recovered property is still being reviewed and belongs with the report.",
+                Today().AddDays(10), new TimeOnly(9, 0), null, null, false, letter.SignerUserId));
+            letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+            await sender.Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), TextChecked: true));
+            letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+        }
+        if (letter.Status == ReleaseLetters.Final)
+            await sender.Send(new MarkReleaseLetterSentCommand(requestId, letterId, Guid.Parse(letter.Version), Today(), ReleaseLetters.Email));
     }
 
     private static Task<Guid?> RequestIdAsync(AppDbContext db, Guid agencyId, string requester) =>

@@ -1,5 +1,5 @@
 // Fixtures for the release screens' tests: a workbench read and a request as the API sends them (synthetic people).
-import type { ReleaseCopy, ReleaseCopyElement, ReleaseRequest, ReleaseRequestListItem } from './api';
+import type { ReleaseCopy, ReleaseCopyElement, ReleaseLetter, ReleaseRequest, ReleaseRequestListItem } from './api';
 
 export function element(
   over: Partial<ReleaseCopyElement> & Pick<ReleaseCopyElement, 'key' | 'label'>,
@@ -195,6 +195,11 @@ export function testRequest(over: Partial<ReleaseRequest> = {}): ReleaseRequest 
     copies: [],
     rulingNeeded: null,
     rulingRequestedLate: false,
+    letters: [],
+    letterKinds: [
+      { kind: 'Clarification', label: 'Request for clarification', citation: "Gov't Code 552.222" },
+      { kind: 'NoRecords', label: 'No responsive information', citation: "Gov't Code 552.221(f)" },
+    ],
     ...over,
   };
 }
@@ -213,7 +218,95 @@ export function testListItem(over: Partial<ReleaseRequestListItem> = {}): Releas
     flag: 'DueSoon',
     assignedToUserId: null,
     assignedToName: null,
+    lettersNotSent: 0,
     version: 'r1',
     ...over,
   };
+}
+
+/** A draft "more time" letter on the test request, still missing its hour (synthetic people). */
+export function testLetter(over: Partial<ReleaseLetter> = {}): ReleaseLetter {
+  return {
+    id: '44444444-4444-4444-8444-444444444444',
+    requestId: '22222222-2222-4222-8222-222222222222',
+    requestNumber: 'R-2026-000003',
+    requestClosed: false,
+    sequence: 1,
+    number: 'R-2026-000003-L1',
+    kind: 'MoreTime',
+    kindLabel: 'More time needed',
+    citation: "Gov't Code 552.221(d)",
+    status: 'Draft',
+    recipientName: 'Avery Quill',
+    address: 'newsdesk@example.com',
+    about: null,
+    body: null,
+    availableOn: '2026-12-18',
+    availableAt: null,
+    unavailability: null,
+    determination: null,
+    enclosureConfirmed: false,
+    signerUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    signers: [{ userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Dana Reyes' }],
+    preview: {
+      agencyHeading: 'Demo Police Department',
+      agencyAddressLine: '100 Main Street, Demo City, TX 75000',
+      date: 'December 1, 2026',
+      recipientName: 'Avery Quill',
+      addressLines: ['newsdesk@example.com'],
+      referenceLines: ['Request R-2026-000003, received November 24, 2026'],
+      paragraphs: [
+        { text: 'This letter concerns your request for information.', source: 'Opening' },
+        {
+          text: 'This office certifies that it cannot produce the requested information for inspection or duplication within 10 business days after the date the information was requested. The information will be available for inspection or duplication on December 18, 2026 at [hour].',
+          source: 'Required',
+        },
+        { text: 'Please contact this office with any question.', source: 'Closing' },
+      ],
+      signerName: 'Dana Reyes',
+      signerTitle: 'Officer for Public Information',
+      enclosures: [],
+      footer: 'Letter R-2026-000003-L1 (draft)',
+    },
+    missing: [
+      {
+        code: 'availableAt',
+        message: 'Give the hour the information will be available: the law asks for a date and hour.',
+      },
+    ],
+    nameWarnings: [],
+    wordingReviewed: false,
+    wordingReviewedBy: null,
+    wordingReviewedAtUtc: null,
+    outputNumber: null,
+    sha256: null,
+    finalAtUtc: null,
+    finalByName: null,
+    fileReady: false,
+    sentOn: null,
+    sentMethod: null,
+    certifiedMailNumber: null,
+    sentByName: null,
+    discardedAtUtc: null,
+    discardReason: null,
+    earliestSentOn: '2026-12-01',
+    version: 'l1',
+    ...over,
+  };
+}
+
+/** The same letter made final and not yet marked sent. */
+export function testFinalLetter(over: Partial<ReleaseLetter> = {}): ReleaseLetter {
+  return testLetter({
+    status: 'Final',
+    availableAt: '14:30:00',
+    missing: [],
+    outputNumber: 'OUT-2026-000041',
+    sha256: 'a'.repeat(64),
+    finalAtUtc: '2026-12-01T16:00:00',
+    finalByName: 'Dana Reyes',
+    fileReady: true,
+    version: 'l2',
+    ...over,
+  });
 }

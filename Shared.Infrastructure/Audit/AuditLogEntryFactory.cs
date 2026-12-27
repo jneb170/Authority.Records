@@ -604,6 +604,14 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", AuditSubjects.ReleaseCopy, "Discarded", $"Release copy {discarded.Sequence} discarded.");
             case VictimPseudonymChangedDomainEvent duty:
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+            // Letters to a requester (3.4): the request's number, the letter's place and kind, and what was done; never its text or the address.
+            case ReleaseLetterChangedDomainEvent letter:
+                return new AuditLogMetadata("Information", "ReleaseLetter", "Letter", Truncate(
+                    $"Records request {ReleaseRequests.FormatNumber(letter.RequestYear, letter.RequestNumber)}: letter {letter.Sequence} " +
+                    $"({ReleaseLetters.Label(letter.Kind).ToLowerInvariant()}) {letter.What}.", AuditMessageMaxLength));
+            case ReleaseLetterWordingChangedDomainEvent wording:
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    $"Letters to requesters, {ReleaseLetters.Label(wording.Kind).ToLowerInvariant()}: {wording.What}.");
         }
 
         // The media blotter and public statistics (1.21, D40): the output by its kind and its date or table and period, never a

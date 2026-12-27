@@ -15,6 +15,9 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <summary>One stored picklist item, as an import compares it.</summary>
 internal sealed record StoredPicklistItem(string Type, string Value, string Label, int SortOrder, bool IsActive, bool CannotBeSwitchedOff);
 
+/// <summary>An agency's own wording of one kind of letter to a records requester (roadmap 3.4), as an import compares it.</summary>
+internal sealed record StoredLetterWording(string Kind, string? Opening, string? Closing);
+
 /// <summary>
 /// Everything of an agency's configuration an import compares and may change (roadmap 1.26): its settings, its picklist
 /// items and required flags, the default roles it changed and the roles it made for itself. Read once, so the preview and the import see
@@ -30,8 +33,14 @@ internal sealed record ConfigurationTarget(
     bool HoldsEvidence = false,
     IReadOnlySet<string>? RegionLockedPicklists = null,
     IReadOnlyList<AgencyRole>? StoredRoles = null,
-    IReadOnlySet<string>? UsedRoleKeys = null)
+    IReadOnlySet<string>? UsedRoleKeys = null,
+    IReadOnlyList<StoredLetterWording>? StoredLetterWordings = null)
 {
+    /// <summary>The kinds of letter the agency wrote its own opening or closing for (roadmap 3.4), in the order of the kinds.</summary>
+    public IReadOnlyList<StoredLetterWording> LetterWordings { get; } =
+        (StoredLetterWordings ?? []).Where(w => w.Opening is not null || w.Closing is not null)
+            .OrderBy(w => ReleaseLetters.Kinds.ToList().IndexOf(w.Kind)).ThenBy(w => w.Kind, StringComparer.Ordinal).ToList();
+
     /// <summary>The agency's stored roles, default and its own, retired ones included: what a role's name is checked against (roadmap 1.3R, R4).</summary>
     public IReadOnlyList<AgencyRole> RoleRows { get; } = StoredRoles ?? [];
 
@@ -104,7 +113,9 @@ internal sealed record ConfigurationTarget(
             await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
-            usedKeys);
+            usedKeys,
+            await db.ReleaseLetterWordings.AsNoTracking().Where(w => w.AgencyId == agencyId)
+                .Select(w => new StoredLetterWording(w.Kind, w.Opening, w.Closing)).ToListAsync(cancellationToken));
     }
 
     /// <summary>
@@ -165,6 +176,8 @@ internal sealed record ConfigurationTarget(
         foreach (var role in CustomRoles.OrderBy(r => r.RoleName, StringComparer.Ordinal))
             Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
                 string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
+        foreach (var wording in LetterWordings)
+            Part("letter", wording.Kind, wording.Opening, wording.Closing);
 
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
@@ -185,6 +198,8 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
                 role.Name, role.Description, role.BasedOn, role.Retired);
+        foreach (var letter in (document?.Letters ?? []).OrderBy(l => l.Kind, StringComparer.Ordinal))
+            Part("letter", letter.Kind, letter.Opening, letter.Closing);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
         Part("importer", importer);
 

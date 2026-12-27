@@ -376,6 +376,9 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
                 + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Letters/ReleaseLetterQueries.cs"] = (1, "Ids only (which of a request's reports have a pseudonym in force), and through "
+                + "ReleaseProtections those victims' names, against what the clerk typed in a draft letter: which part of the letter gets a "
+                + "warning, never the word, and only for a reader whose permission to see protected names covers the report (3.4)."),
             ["Release/Pseudonyms/CorrectedCopies.cs"] = (5,
                 "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
                 + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),

@@ -2131,6 +2131,31 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= 500 ? null : "ReleaseRedactionNotice is at most 500 characters.",
         },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseOfficerTitle,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Title under the signature of a letter to a requester",
+            Description = "Printed under the name of whoever signs a letter about a records request. At most 100 characters.",
+            Kind = SettingKind.Text,
+            MaxLength = 100,
+            DefaultFor = s => s.HasPublicInformationAct ? "Officer for Public Information" : "Records custodian",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 100 ? null : "ReleaseOfficerTitle is at most 100 characters.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseLetterAddressLine,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Agency address on a letter to a requester",
+            Description = "One line under the agency's heading on a letter about a records request: the address, and a telephone number or " +
+                          "e-mail address the requester can answer to. At most 200 characters; blank prints only the heading.",
+            Kind = SettingKind.Text,
+            MaxLength = 200,
+            DefaultFor = _ => "",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 200 ? null : "ReleaseLetterAddressLine is at most 200 characters.",
+        },
 
         // ---- Court orders (roadmap 1.20 and 3.3) ----
         new()

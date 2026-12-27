@@ -114,6 +114,17 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 .ToList();
         }
 
+        // The agency's own wording of its letters to records requesters (roadmap 3.4), without the attorney's review mark. Only an
+        // agency that wrote some has the section, so a file from one that kept the supplied wording reads as it did before, also
+        // by a version that does not know the section, and leaves the wording alone where it is imported.
+        List<ExportedLetterWording>? letters = null;
+        var worded = configuration.LetterWordings.Where(w => w.Opening is not null || w.Closing is not null).ToList();
+        if (worded.Count > 0)
+        {
+            sections.Add(ConfigurationSections.Letters);
+            letters = [.. worded.Select(w => new ExportedLetterWording(w.Kind, w.Opening, w.Closing))];
+        }
+
         return new AgencyConfigurationDocument(
             AgencyConfigurationDocument.FormatName,
             AgencyConfigurationDocument.CurrentVersion,
@@ -123,7 +134,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             exported,
             picklists,
             roles,
-            inherited)
+            inherited,
+            letters)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };

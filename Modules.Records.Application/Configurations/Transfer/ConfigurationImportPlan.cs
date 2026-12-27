@@ -214,6 +214,10 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        var letterChanges = new List<LetterWordingChange>();
+        if (chosen.Contains(ConfigurationSections.Letters))
+            rows.AddRange(PlanLetters(document.Letters ?? [], configuration, state, letterChanges));
+
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
         var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
         if (!chosen.Contains(ConfigurationSections.Settings))
@@ -242,7 +246,8 @@ internal static partial class ConfigurationImportPlan
             rolesAfter,
             plannedRoles.Values.ToList(),
             picklistChanges.Items,
-            picklistChanges.Required);
+            picklistChanges.Required,
+            letterChanges);
     }
 
     /// <summary>

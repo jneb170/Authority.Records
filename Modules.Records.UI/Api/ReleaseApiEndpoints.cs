@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
@@ -51,6 +52,7 @@ public static class ReleaseApiEndpoints
     private const string Pdf = "application/pdf";
     private const string GetRequestRouteName = "api.v1.release-requests.get";
     private const string GetCopyRouteName = "api.v1.release-copies.get";
+    private const string GetLetterRouteName = "api.v1.release-letters.get";
 
     public static RouteGroupBuilder MapReleaseApi(this RouteGroupBuilder api)
     {
@@ -128,6 +130,85 @@ public static class ReleaseApiEndpoints
                 + "is a 422 release.juvenile and never released, one held for a court order a 422 release.held, and one a restriction "
                 + "keeps from the public altogether a 422 release.restricted or release.nondisclosed. Read the copy from "
                 + "GET /release-copies/{id}.");
+
+        // ----- Letters to the requester (roadmap 3.4, Documents/specs/3.4-letters-and-fees.md) -----
+
+        requests.MapPost("/{id:guid}/letters", StartLetterAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Start a draft letter to the requester; 201 with the letter's id")
+            .WithDescription($"Needs release.write, on an open request. kind is one of {List(ReleaseLetters.Kinds)}; "
+                + $"{ReleaseLetters.RulingNotice} and {ReleaseLetters.PreviousDetermination} only where the agency's state has those "
+                + "steps (422 release.letter.kind elsewhere). The draft is addressed from the request's requester and contact. "
+                + "Nothing is recorded on the request until the letter is marked sent. Read it from "
+                + "GET /release-requests/{id}/letters/{letterId}.");
+
+        requests.MapGet("/{id:guid}/letters/{letterId:guid}", GetLetterAsync).WithName(GetLetterRouteName).Produces<ReleaseLetterDto>()
+            .WithSummary("One letter: what was typed, the letter as it prints, what it still needs")
+            .WithDescription("Needs release.read. preview holds every line of the letter in order; a paragraph's source is Opening or "
+                + "Closing (the agency's wording), Required (a statement the system prints, never edited) or Typed. missing lists "
+                + "what a draft needs before it can be made final. nameWarnings says where the typed text holds a name that a "
+                + "release copy of a linked report would withhold, only for reports you can open and whose protected names you may "
+                + "see, and never the name; an empty list does not mean the text was checked against every report. A letter of "
+                + "another request is a 404. Audited as a view of the request.");
+
+        requests.MapPut("/{id:guid}/letters/{letterId:guid}", SaveLetterAsync).Produces<ReleaseLetterDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save what was typed on a draft letter; 200 with the letter")
+            .WithDescription("Needs release.write. Every field of the draft (a field left out is cleared); expectedVersion is the "
+                + "version you read (required). availableOn and availableAt (a wall-clock time in the agency's zone, HH:mm:ss) are "
+                + $"for {ReleaseLetters.MoreTime} and {ReleaseLetters.InUseOrStorage}; unavailability ({List(ReleaseLetters.Unavailabilities)}) "
+                + $"for {ReleaseLetters.InUseOrStorage}; determination for {ReleaseLetters.PreviousDetermination}; enclosureConfirmed for "
+                + $"{ReleaseLetters.RulingNotice}. signerUserId is an active user of the agency (422 if not in it). "
+                + "saveAddressToRequest also writes the address into the request's contact field. A final letter never changes "
+                + "(422 release.letter.not-draft). The address, the line about the request and the paragraphs are left out of the "
+                + "audit trail.");
+
+        requests.MapPost("/{id:guid}/letters/{letterId:guid}/final", FinalizeLetterAsync).Produces<FinalReleaseLetterDto>()
+            .WithSummary("Make a draft letter final: the PDF is drawn, numbered and stored, and never changes again")
+            .WithDescription("Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the "
+                + "letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete "
+                + "while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a "
+                + "title, release.letter.date when the day the information will be available has passed. The answer carries the "
+                + "output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the "
+                + "request, with an output log row.");
+
+        requests.MapPost("/{id:guid}/letters/{letterId:guid}/sent", MarkLetterSentAsync).Produces<ReleaseLetterDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record that a final letter was sent; the request gets the entry for that step")
+            .WithDescription($"Needs release.write. sentOn is the day it went out (required, not in the future and not before the "
+                + $"letter's date); method is one of {List(ReleaseLetters.SentMethods)}; certifiedMailNumber is required for "
+                + $"{ReleaseLetters.CertifiedMail}. The request's entry is written by the same rules as a step recorded by hand, with "
+                + "the letter's number in its note: a clarification's method decides whether the request can count as withdrawn. "
+                + "422 release.letter.not-final for a draft, a sent or a thrown-away letter, release.unconfirmed if its making "
+                + "final was never confirmed in the audit trail, release.closed on a closed request.");
+
+        requests.MapPost("/{id:guid}/letters/{letterId:guid}/discard", DiscardLetterAsync).Produces<ReleaseLetterDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Throw away a draft, or a final letter that was never sent, with the reason; 200 with the letter")
+            .WithDescription("Needs release.write. The row and, for a final letter, its file and output number stay. A sent letter "
+                + "is never thrown away (422 release.letter.not-open).");
+
+        requests.MapGet("/{id:guid}/letters/{letterId:guid}/file", GetLetterFileAsync)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("The stored PDF of a final letter, byte for byte as it was drawn")
+            .WithDescription("Needs release.read. A draft, or a letter thrown away, is a 404. 422 release.unconfirmed if its making "
+                + "final was never confirmed in the audit trail: make it final again to confirm it. Audited as an Export of the "
+                + "request.");
+
+        var wording = api.MapGroup("/release/letter-wording").WithTags("Records release");
+
+        wording.MapGet("/", GetLetterWordingAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
+            .WithSummary("The agency's wording of each letter: its own opening and closing, the supplied text, the required statements")
+            .WithDescription("Needs admin.config. One row for each letter the agency's state offers. opening and closing are null "
+                + "where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be "
+                + "changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now.");
+
+        wording.MapPut("/{kind}", SetLetterWordingAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
+            .WithSummary("Set the agency's own opening and closing for a kind of letter; 200 with every kind's wording")
+            .WithDescription($"Needs admin.config. opening and closing are each at most {ReleaseLetters.WordingMaxLength} characters; "
+                + "blank, or the supplied text itself, goes back to the supplied text. A change takes the attorney's review mark off. "
+                + "Letters already final keep the wording they were printed with.");
+
+        wording.MapPost("/{kind}/review", MarkLetterWordingReviewedAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
+            .WithSummary("Record that the agency's attorney reviewed a kind's wording as it reads now, or take the mark off")
+            .WithDescription("Needs admin.config. reviewed is required. The mark names who set it and when, and stands only while the "
+                + "opening, the closing and the required statements stay as they were.");
 
         var copies = api.MapGroup("/release-copies").WithTags("Records release");
 
@@ -304,6 +385,77 @@ public static class ReleaseApiEndpoints
             : TypedResults.NoContent();
     }
 
+    // ----- Letters ------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> StartLetterAsync(
+        Guid id, StartReleaseLetterBody body, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        var letterId = await sender.Send(new StartReleaseLetterCommand(id, body.Kind ?? string.Empty), ct);
+        return TypedResults.Created(links.GetPathByName(http, GetLetterRouteName, new { id, letterId }), new CreatedItemResponse(letterId));
+    }
+
+    private static async Task<IResult> GetLetterAsync(Guid id, Guid letterId, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetReleaseLetterQuery(id, letterId), ct) is { } letter ? TypedResults.Ok(letter) : LetterNotFound();
+
+    private static Task<IResult> SaveLetterAsync(Guid id, Guid letterId, SaveReleaseLetterBody body, ISender sender, CancellationToken ct) =>
+        LetterChangeAsync(id, letterId, body.ToCommand(id, letterId), sender, ct);
+
+    private static async Task<IResult> FinalizeLetterAsync(Guid id, Guid letterId, FinalizeReleaseLetterBody body, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new FinalizeReleaseLetterCommand(id, letterId, body.ExpectedVersion, body.TextChecked), ct));
+
+    private static Task<IResult> MarkLetterSentAsync(Guid id, Guid letterId, MarkReleaseLetterSentBody body, ISender sender, CancellationToken ct) =>
+        // The command takes a date, so a missing one is named here rather than refused as a date before the letter's.
+        body.SentOn is not { } sentOn
+            ? Task.FromResult(ApiProblems.Invalid(nameof(MarkReleaseLetterSentCommand.SentOn), "Give the day the letter was sent (sentOn)."))
+            : LetterChangeAsync(id, letterId,
+                new MarkReleaseLetterSentCommand(id, letterId, body.ExpectedVersion, sentOn, body.Method ?? string.Empty, body.CertifiedMailNumber), sender, ct);
+
+    private static Task<IResult> DiscardLetterAsync(Guid id, Guid letterId, DiscardReleaseLetterBody body, ISender sender, CancellationToken ct) =>
+        LetterChangeAsync(id, letterId, new DiscardReleaseLetterCommand(id, letterId, body.ExpectedVersion, body.Reason ?? string.Empty), sender, ct);
+
+    // A draft, a letter thrown away, or one the caller cannot see is the query's "Letter record not found.": a 404, audited as not found.
+    private static async Task<IResult> GetLetterFileAsync(Guid id, Guid letterId, ISender sender, CancellationToken ct)
+    {
+        var file = await sender.Send(new GetReleaseLetterFileQuery(id, letterId), ct);
+        return TypedResults.File(file.Content, Pdf, file.FileName);
+    }
+
+    /// <summary>
+    /// A change to a letter: 200 with the letter read back (204 only if the read-back is refused, as for requests). The route's
+    /// request or letter not found is the 404 <see cref="ApiProblems"/> gives it; a record the body names that is not there
+    /// (the signer) is a 422.
+    /// </summary>
+    private static async Task<IResult> LetterChangeAsync(Guid id, Guid letterId, IBaseRequest command, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            await sender.Send(command, ct);
+        }
+        catch (InvalidOperationException ex)
+            when (RequestExceptionClassifier.NotFoundRecordType(ex.Message) is not ("request" or "letter") && ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        {
+            return referenced;
+        }
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetReleaseLetterQuery(id, letterId), ct)) is { } changed
+            ? TypedResults.Ok(changed)
+            : TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> GetLetterWordingAsync(ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new GetReleaseLetterWordingsQuery(), ct));
+
+    private static async Task<IResult> SetLetterWordingAsync(string kind, SetReleaseLetterWordingBody body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new SetReleaseLetterWordingCommand(kind, body.Opening, body.Closing), ct);
+        return TypedResults.Ok(await sender.Send(new GetReleaseLetterWordingsQuery(), ct));
+    }
+
+    private static async Task<IResult> MarkLetterWordingReviewedAsync(string kind, MarkReleaseLetterWordingReviewedBody body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new MarkReleaseLetterWordingReviewedCommand(kind, body.Reviewed), ct);
+        return TypedResults.Ok(await sender.Send(new GetReleaseLetterWordingsQuery(), ct));
+    }
+
     // ----- Copies -------------------------------------------------------------------------------------------------
 
     private static async Task<IResult> GetCopyAsync(Guid id, ISender sender, CancellationToken ct) =>
@@ -388,6 +540,8 @@ public static class ReleaseApiEndpoints
     private static IResult RequestNotFound() => ApiProblems.NotFound("request");
 
     private static IResult CopyNotFound() => ApiProblems.NotFound("copy");
+
+    private static IResult LetterNotFound() => ApiProblems.NotFound("letter");
 }
 
 /// <summary>The request queue's filters and page as query string values. Every one is optional; none carries typed text.</summary>
@@ -500,6 +654,58 @@ public sealed record IssueReleaseCopyBody(Guid? ExpectedVersion);
 
 /// <summary>The body of <c>POST /release-copies/{id}/discard</c>.</summary>
 public sealed record DiscardReleaseCopyBody(string? Reason, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-requests/{id}/letters</c>.</summary>
+/// <param name="Kind">The kind of letter (see the route's description).</param>
+public sealed record StartReleaseLetterBody(string? Kind);
+
+/// <summary>
+/// The body of <c>PUT /release-requests/{id}/letters/{letterId}</c>: every field of the draft (a field left out is
+/// cleared), and the version the change began with.
+/// </summary>
+/// <param name="Address">The requester's address as the letter prints it, a line each.</param>
+/// <param name="About">A short line about what was asked, in the clerk's words.</param>
+/// <param name="Body">The clerk's own paragraph; for a clarification, the question.</param>
+/// <param name="AvailableAt">The hour the information will be available: a wall-clock time in the agency's zone.</param>
+/// <param name="SaveAddressToRequest">Also write the address into the request's contact field.</param>
+public sealed record SaveReleaseLetterBody(
+    string? RecipientName,
+    string? Address = null,
+    string? About = null,
+    string? Body = null,
+    DateOnly? AvailableOn = null,
+    TimeOnly? AvailableAt = null,
+    string? Unavailability = null,
+    string? Determination = null,
+    bool EnclosureConfirmed = false,
+    Guid? SignerUserId = null,
+    bool SaveAddressToRequest = false,
+    Guid? ExpectedVersion = null)
+{
+    public SaveReleaseLetterCommand ToCommand(Guid requestId, Guid letterId) => new(
+        requestId, letterId, ExpectedVersion, RecipientName ?? string.Empty, Address, About, Body, AvailableOn, AvailableAt,
+        Unavailability, Determination, EnclosureConfirmed, SignerUserId, SaveAddressToRequest);
+}
+
+/// <summary>The body of <c>POST /release-requests/{id}/letters/{letterId}/final</c>.</summary>
+/// <param name="TextChecked">The clerk read the letter, and it holds nothing the agency withholds. Must be true.</param>
+/// <param name="ExpectedVersion">The version of the letter as you read it (required).</param>
+public sealed record FinalizeReleaseLetterBody(bool TextChecked = false, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-requests/{id}/letters/{letterId}/sent</c>.</summary>
+/// <param name="SentOn">The day it was sent, on the agency's calendar. Required.</param>
+/// <param name="Method">How it was sent (see the route's description).</param>
+/// <param name="CertifiedMailNumber">Required for certified mail.</param>
+public sealed record MarkReleaseLetterSentBody(DateOnly? SentOn, string? Method, string? CertifiedMailNumber = null, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-requests/{id}/letters/{letterId}/discard</c>.</summary>
+public sealed record DiscardReleaseLetterBody(string? Reason, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>PUT /release/letter-wording/{kind}</c>. Blank goes back to the supplied text.</summary>
+public sealed record SetReleaseLetterWordingBody(string? Opening = null, string? Closing = null);
+
+/// <summary>The body of <c>POST /release/letter-wording/{kind}/review</c>. <paramref name="Reviewed"/> must be sent.</summary>
+public sealed record MarkReleaseLetterWordingReviewedBody([property: JsonRequired] bool Reviewed);
 
 /// <summary>The body of <c>POST /involvements/{involvementId}/pseudonym</c>.</summary>
 /// <param name="Basis">The law the pseudonym rests on, as the agency's state offers it.</param>

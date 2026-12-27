@@ -208,3 +208,33 @@ export function protectionLabel(protection: string): string | undefined {
       return undefined;
   }
 }
+
+// ----- Letters to the requester (Modules.Records.Domain/Common/ReleaseLetters.cs) ----------------------------------
+
+/** ReleaseLetters.Statuses. A final letter is "not sent" until somebody records that it went out. */
+export function letterStatusLabel(status: string): string {
+  return status === 'Draft'
+    ? 'Draft'
+    : status === 'Final'
+      ? 'Final, not sent'
+      : status === 'Sent'
+        ? 'Sent'
+        : status === 'Discarded'
+          ? 'Thrown away'
+          : status;
+}
+
+/** ReleaseLetters.SentMethods, as ReleaseLetters.SentMethodLabel words them. */
+export const sentMethods: Choice[] = [
+  { id: 'FirstClassMail', label: 'First-class mail' },
+  { id: 'CertifiedMail', label: 'Certified mail' },
+  { id: 'Email', label: 'E-mail' },
+  { id: 'InPerson', label: 'In person' },
+  { id: 'Fax', label: 'Fax' },
+];
+
+/** ReleaseLetters.Unavailabilities. */
+export const unavailabilities: Choice[] = [
+  { id: 'InActiveUse', label: 'In active use' },
+  { id: 'InStorage', label: 'In storage' },
+];

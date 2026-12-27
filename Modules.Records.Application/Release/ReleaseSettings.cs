@@ -21,7 +21,9 @@ public sealed record ReleaseSettings(
     string IssueSeparation,
     string CopyMarking,
     string RedactionNotice,
-    string NondisclosureCitation)
+    string NondisclosureCitation,
+    string OfficerTitle = "",
+    string LetterAddressLine = "")
 {
     /// <summary>The line every page of a release copy starts with, before the request number and the agency's own line.</summary>
     public const string PublicCopyLine = "Public release copy.";
@@ -47,7 +49,9 @@ public sealed record ReleaseSettings(
             settings.Effective(ConfigurationKeys.ReleaseIssueSeparation) ?? ReleaseRequests.AnotherUser,
             settings.Effective(ConfigurationKeys.ReleaseCopyMarking) ?? "",
             settings.Effective(ConfigurationKeys.ReleaseRedactionNotice) ?? "",
-            NondisclosureReleaseCitations.FromConfigValue(settings.Effective(ConfigurationKeys.NondisclosureReleaseCitation)));
+            NondisclosureReleaseCitations.FromConfigValue(settings.Effective(ConfigurationKeys.NondisclosureReleaseCitation)),
+            settings.Effective(ConfigurationKeys.ReleaseOfficerTitle) ?? "",
+            settings.Effective(ConfigurationKeys.ReleaseLetterAddressLine) ?? "");
     }
 }
 

@@ -512,6 +512,11 @@ public static class CourtOrderStoreCatalog
         Row("InterfaceRecordSources", CourtOrderStoreClass.PartOf, Incidents, "ChangesJson")
             .GoesWith("RecordId", Reports).GoesWith("SuggestionId", "InterfaceSuggestions"),
         Row("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note").GoesWith("RequestId"),
+        // Letters to a request's requester (roadmap 3.4): what was sent about the request, and the file as drawn. A letter names no
+        // report, so a report's removal does not take it along; it goes with its request, and what the clerk typed on it is read.
+        Row("ReleaseLetters", CourtOrderStoreClass.OtherRecord, "ReleaseRequests",
+            "RecipientName", "Address", "About", "Body", "Determination", "DiscardReason").GoesWith("RequestId"),
+        Row("ReleaseLetterFiles", CourtOrderStoreClass.OtherRecord, "ReleaseLetters").GoesWith("LetterId"),
 
         // ---- The register itself ----
         new("CourtOrders", CourtOrderStoreClass.Register),
@@ -534,6 +539,8 @@ public static class CourtOrderStoreCatalog
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),
         new("PicklistItems", CourtOrderStoreClass.NoPersonData),
+        // An agency's own opening and closing of each kind of letter to a requester (roadmap 3.4): its wording, of no person.
+        new("ReleaseLetterWordings", CourtOrderStoreClass.NoPersonData),
         new("PicklistSettings", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionPicklists", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionPicklistItems", CourtOrderStoreClass.NoPersonData),

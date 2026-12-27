@@ -1128,6 +1128,13 @@ exemption library with reason codes; Attorney General ruling requests and deadli
 to external video redaction for camera footage (4.7). An AI helper that proposes what the record cannot find alone
 (nicknames, relatives, details that identify a child) is planned in `Documents/ai-features-plan.md`; the clerk decides each.
 
+**Built so far.** The letters to a requester (post-MVP queue item 17, PR 1): notice of a ruling request, more time
+needed, in use or in storage, nothing found, withheld under a previous determination, and a clarification, each with the
+statements Government Code chapter 552 requires fixed, the agency's own opening and closing marked as reviewed by its
+attorney or not, a stored PDF, and "mark sent", which records the request's step. Neutral letters for another state.
+Specification: `Documents/specs/3.4-letters-and-fees.md`. Next: fees (PR 2,
+`Documents/build-packets/post-mvp-17-pr2.md`). The rest of the scope above is not started.
+
 ### 3.5 AI form filling from the officer's words, with provenance and disclosure
 
 Effort L · Value 5 · Depends on: builds on decision D4, 1.1, 4.13 (through PR 10)
