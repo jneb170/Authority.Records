@@ -119,6 +119,28 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
         });
     }
 
+    /// <summary>The case lists read the rows, which were made while the cases were still dated the seeding day.</summary>
+    [Fact]
+    public async Task The_history_cases_have_their_own_dates_in_the_case_lists()
+    {
+        await _host.HistoryWritten;
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var ids = (await HistoryIncidentsAsync(db)).Select(i => i.Id).ToList();
+        var cases = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.IncidentId)).ToListAsync();
+        var rows = await db.CaseReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => ids.Contains(r.IncidentId)).ToDictionaryAsync(r => r.Id);
+
+        Assert.Equal(Written, rows.Count);
+        Assert.All(cases, c =>
+        {
+            var row = rows[c.Id];
+            Assert.Equal(
+                (c.OpenedAtUtc, c.AssignedAtUtc, c.ScreenedAtUtc, c.StatusChangedAtUtc, c.ClosedAtUtc),
+                (row.OpenedAtUtc, row.AssignedAtUtc, row.ScreenedAtUtc, row.StatusChangedAtUtc, row.ClosedAtUtc));
+        });
+    }
+
     [Fact]
     public async Task The_history_adds_the_offenses_the_reports_count_and_the_arrests_its_plan_made()
     {

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -150,6 +151,12 @@ internal static partial class DemoDataset
             await Step("backdate the history", () => BackdateRecordsAsync(_now - Days(DemoHistory.OldestDaysAgo + 5) + Hours(13 * People.Length)));
             // After the approval, which opened each report's case.
             await DemoCases.PlayHistorySafelyAsync(sp, db, agencyId, HistoryCases, logger, stop);
+            // The cases' dates were moved in the records alone, after the rebuild above; a visitor's first page may have started one of its own.
+            await Step("bring the history's case rows up to its dates", async () =>
+            {
+                await RebuildReadModelsHandler.WhenIdleAsync(jurisdictionId).WaitAsync(stop);
+                await _sender.Send(new RebuildReadModelsCommand());
+            });
             await Step("queue the history's report facts", () => QueueReportFactsAsync(jurisdictionId, agencyId));
         }
 
