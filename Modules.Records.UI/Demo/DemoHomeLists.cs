@@ -58,6 +58,14 @@ public sealed class DemoHomeLists(IApplicationDbContextFactory contexts, TimePro
         }
     }
 
+    /// <summary>
+    /// Puts what a seeded case's investigator was told of it at the time the case says it happened, so an officer's Home is not full of
+    /// news from months ago. The tasks keep theirs.
+    /// </summary>
+    internal static Task BackdateCaseAsync(IApplicationDbContext db, Guid caseId, DateTime assignedAt, DateTime statusAt) =>
+        db.WorkNotices.IgnoreQueryFilters().Where(n => n.RecordId == caseId && n.Topic != WorkNoticeTopics.Task)
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.HappenedAtUtc, n => n.Topic == WorkNoticeTopics.Assignment ? assignedAt : statusAt));
+
     /// <summary>The record the notice leads to and who did it there; null when the demo's records do not stand so.</summary>
     /// <remarks>The visitor is not signed in yet: there is no session to take the agency from, so the filters are left out and it is named here.</remarks>
     private static async Task<(string RecordType, Guid RecordId, Guid AboutId, Guid By)?> FindAsync(

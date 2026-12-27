@@ -838,10 +838,7 @@ internal static class DemoCases
             entryCase.Property(nameof(Case.ClosedAtUtc)).CurrentValue = statusAt;
 
         await db.SaveChangesAsync();
-        // What the investigator was told of it (roadmap 4.4) happened then too.
-        var toldAt = assignedAt ?? opened;
-        await db.WorkNotices.IgnoreQueryFilters().Where(n => n.RecordId == caseId && n.Topic != WorkNoticeTopics.Task)
-            .ExecuteUpdateAsync(u => u.SetProperty(n => n.HappenedAtUtc, n => n.Topic == WorkNoticeTopics.Assignment ? toldAt : statusAt));
+        await DemoHomeLists.BackdateCaseAsync(db, caseId, assignedAt ?? opened, statusAt);
         return true;
     }
 }
