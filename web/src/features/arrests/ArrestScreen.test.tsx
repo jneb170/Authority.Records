@@ -10,7 +10,7 @@ import { addCharge } from './chargeLines';
 import { ApiProblem } from '../../api/problems';
 import { markArrestDeleted, type Arrest } from './api';
 import { dateTimeParts, dateTimeValue, setDateTime } from '../../test/dateTime';
-import { recentForm, recentRecord } from '../../test/recentFields';
+import { focusHasCome, recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -1223,7 +1223,8 @@ describe('the arrest record', () => {
     await screen.findByText(/You are editing/);
     recent.use(recentRecord('Name', base.nameId ?? '', 'Doe, John'), 'Arrestee');
     // Read out, and shown beside the field, which looks as it did.
-    await waitFor(() => expect(screen.getAllByText('Doe, John is already the arrestee.')).toHaveLength(2));
+    await focusHasCome();
+    expect(screen.getAllByText('Doe, John is already the arrestee.')).toHaveLength(2);
     await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
     recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
     await screen.findByRole('alertdialog', { name: 'Change the arrestee?' });

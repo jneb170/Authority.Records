@@ -26,6 +26,16 @@ export const recentRecord = (recordType: string, recordId: string, identifier: s
     ...more,
   }) satisfies RecentRecord;
 
+/**
+ * A record from the panel, and Undo, take the focus to the field a few frames later: a test that types waits for that first, or
+ * the rest of what it types goes elsewhere. More frames than it takes, one after another, so it holds on a slow machine too, and
+ * for an earlier one that is still on its way.
+ */
+export async function focusHasCome() {
+  for (let left = 5; left > 0; left--)
+    await act(() => new Promise((next) => requestAnimationFrame(() => next(undefined))));
+}
+
 export function recentForm() {
   const fields = createRecordFields();
   return {

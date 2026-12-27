@@ -11,7 +11,7 @@ import { ApiProblem } from '../../api/problems';
 import { lockEvents } from '../../locks/lockEvents';
 import type { Citation } from './api';
 import { dateTimeParts, setDateTime } from '../../test/dateTime';
-import { recentForm, recentRecord } from '../../test/recentFields';
+import { focusHasCome, recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -307,8 +307,6 @@ const { courtDraftWarning } = await import('./citationForm');
 
 let client: QueryClient;
 let recent: ReturnType<typeof recentForm>;
-/** A record from the panel takes the focus to its field a moment later: typing before that would be cut short. */
-const focusIn = (field: string) => waitFor(() => expect(screen.getByRole('group', { name: field })).toHaveFocus());
 function mount() {
   recent = recentForm();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -523,7 +521,10 @@ describe('the defendant and the snapshot', () => {
     mount();
     await modify();
     await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
+    // The form's own focus for a new edit comes first: what is typed here keeps the edit open.
+    await focusHasCome();
     await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
+    expect(screen.getByRole('textbox', { name: 'Age (DE 47)' })).toHaveValue('30');
     recent.use(given, field);
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     await save();
@@ -715,7 +716,8 @@ describe('the defendant and the snapshot', () => {
     await modify();
     recent.use(recentRecord('Name', 'name1', 'Reyes, Ana'), 'Defendant');
     expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
-    await focusIn('Defendant');
+    await focusHasCome();
+    expect(screen.getByRole('group', { name: 'Defendant' })).toHaveFocus();
     await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
     await screen.findByRole('option', { name: /Diaz, Marco/ });
     expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
@@ -1382,6 +1384,7 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(name).toHaveValue('Ofc. Chen');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByText('Name record #20002')).toBeNull();
+    await focusHasCome();
     await userEvent.clear(name);
     recent.use(diaz, 'Officer');
     // With the middle name, as the search fills it: it is saved.
@@ -1390,12 +1393,14 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(name).toHaveValue('');
     // A name typed after the drop is the user's own: Undo leaves it.
     recent.use(diaz, 'Officer');
-    await focusIn('Officer');
+    await focusHasCome();
+    expect(screen.getByRole('group', { name: 'Officer' })).toHaveFocus();
     await userEvent.clear(name);
     await userEvent.type(name, 'Sgt. Alvarez');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(name).toHaveValue('Sgt. Alvarez');
     expect(screen.queryByText('Name record #20002')).toBeNull();
+    await focusHasCome();
     await userEvent.clear(name);
     await userEvent.type(screen.getByRole('combobox', { name: /^Take the officer from/ }), 'Di');
     recent.use(diaz, 'Officer');
