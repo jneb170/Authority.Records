@@ -24,7 +24,7 @@ import { RecentPanel } from './RecentPanel';
 import { RecentProvider } from './RecentProvider';
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-const none = { detail: null, nameType: null, status: null };
+const none = { detail: null, nameType: null, fullName: null, dateOfBirth: null, status: null };
 const report: RecentRecord = {
   ...none,
   recordType: 'Incident',
@@ -134,7 +134,7 @@ afterEach(() => vi.unstubAllGlobals());
 function mount(at = '/', home = <h1>Home</h1>) {
   const root = createRootRoute({
     component: () => (
-      <RecentProvider>
+      <RecentProvider hasPanel takesPeople>
         <AppFrame
           nav={null}
           header={<RecentButton />}
@@ -285,7 +285,7 @@ describe('at a desk', () => {
     await user.click(await recentButton());
     const name = await screen.findByText('Carter, Marcus');
     const button = screen.getByRole('button', { name: 'Take Carter, Marcus off the list' });
-    const row = button.parentElement;
+    const row = button.closest('li > div');
 
     await user.pointer({ keys: '[TouchA>]', target: name });
     expect(row).not.toHaveAttribute('data-pointed-at');

@@ -822,6 +822,8 @@ export function useCitationEditing(
       canReadPicklists={hasPermission(user, Permissions.picklistRead)}
       agencyState={settings.state}
       error={formState.errors.locationId?.message}
+      takesRecent={editing}
+      saved={formState.defaultValues?.locationId}
     />
   );
 
@@ -849,6 +851,12 @@ export function useCitationEditing(
       onUndo={() => {
         lock.noteActivity();
         setStagedDefendant(undefined);
+      }}
+      keepStaged={() => () => {
+        lock.noteActivity();
+        setStagedDefendant(stagedDefendant);
+        setCopyStaged(copyStaged);
+        setRemoveStaged(removeStaged);
       }}
       onCopy={copyFromName}
       onUndoCopy={() => {

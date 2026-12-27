@@ -10,6 +10,7 @@ import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
+import { recentForm, recentRecord } from '../../test/recentFields';
 import type { ReportVehicle } from './api';
 
 const user = {
@@ -140,16 +141,24 @@ const entry = {
   incidentVersion: 'iv-1',
 } as unknown as ReportVehicle;
 
-function show(status = 'Open', rows = false) {
+function show(status = 'Open', rows = false, startWith?: ReturnType<typeof recentRecord>) {
+  const recent = recentForm();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (asRows: boolean) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-vehicles">Vehicles</h2>
-      <IncidentVehiclesSection incident={incident(status)} settings={settings} headingId="sec-vehicles" rows={asRows} />
+      <IncidentVehiclesSection
+        incident={incident(status)}
+        settings={settings}
+        headingId="sec-vehicles"
+        rows={asRows}
+        startAdding={startWith !== undefined}
+        startWith={startWith}
+      />
     </QueryClientProvider>
   );
-  const view = render(ui(rows));
-  return { ...view, withRows: (asRows: boolean) => view.rerender(ui(asRows)) };
+  const view = render(ui(rows), { wrapper: ({ children }) => recent.around(children) });
+  return { ...view, recent, withRows: (asRows: boolean) => view.rerender(ui(asRows)) };
 }
 
 describe('IncidentVehiclesSection', () => {
@@ -405,6 +414,61 @@ describe('IncidentVehiclesSection', () => {
         facts: expect.objectContaining({ plateId: null, noPlateSeen: true }) as unknown,
       }),
     ]);
+  });
+
+  describe('a vehicle from the Recent panel (roadmap 5.1)', () => {
+    const truck = recentRecord('Vehicle', 'veh-9', '2019 Ford F-150', { recordNumber: 9 });
+
+    it('opens the Add form with it, and is put on the report by the same request as one found there', async () => {
+      const u = userEvent.setup();
+      answers.linkVehicle = () => Promise.resolve({ involvementId: 'inv-2', linkedToExisting: false });
+      const { recent } = show();
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      const add = async (dialog: HTMLElement) => {
+        await choose(u, dialog, /Role on this report/, 'Suspect vehicle');
+        await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+        expect(await screen.findByText('Vehicle No. 9 put on the report.')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      };
+      await u.click(screen.getByRole('button', { name: 'Add a vehicle' }));
+      const found = await screen.findByRole('dialog');
+      await chooseByNumber(u, found);
+      await add(found);
+
+      recent.use(truck, 'Vehicles');
+      const given = await screen.findByRole('dialog', { name: 'Add a vehicle to the report' });
+      expect(given).toHaveTextContent('Vehicle: 2019 Ford F-150 · No. 9');
+      await add(given);
+      const [bySearch, fromRecent] = callsOf('linkVehicle');
+      expect(fromRecent).toEqual(bySearch);
+    });
+
+    it('is not in the form that is opened next', async () => {
+      const u = userEvent.setup();
+      const { recent } = show();
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      recent.use(truck, 'Vehicles');
+      await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      await u.click(screen.getByRole('button', { name: 'Add a vehicle' }));
+      expect(await screen.findByRole('dialog')).not.toHaveTextContent('2019 Ford F-150');
+    });
+
+    it('is taken only while the report is edited, by a user who may add one', async () => {
+      const { recent, withRows, unmount } = show('Open', true);
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      expect(recent.offers('vehicle')).toEqual([]);
+      withRows(false);
+      expect(recent.offers('vehicle')).toEqual(['Vehicles']);
+      unmount();
+      const archived = show('Archived');
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      expect(archived.recent.offers('vehicle')).toEqual([]);
+    });
+
+    it('is in the form of a part that was folded and opens with it', async () => {
+      show('Open', false, truck);
+      expect(await screen.findByRole('dialog')).toHaveTextContent('2019 Ford F-150');
+    });
   });
 
   describe('a stolen or recovered vehicle (D24)', () => {

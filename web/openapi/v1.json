@@ -43117,7 +43117,20 @@
       },
       "RecentRecordItemDto": {
         "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullName": {
             "type": [
               "null",
               "string"
@@ -43167,6 +43180,8 @@
           "identifier",
           "detail",
           "nameType",
+          "fullName",
+          "dateOfBirth",
           "status",
           "pinned",
           "lastAtUtc"

@@ -392,6 +392,7 @@
   display: none;
 }
 
+.notice:empty,
 .sections:empty,
 .actions:empty,
 .guide:empty {
@@ -405,6 +406,7 @@
   padding-bottom: calc(var(--space-3) + var(--border-width));
 }
 
+.notice,
 .guide {
   flex-basis: 100%;
 }

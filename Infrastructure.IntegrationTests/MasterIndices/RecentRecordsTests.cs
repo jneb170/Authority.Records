@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Pins;
@@ -85,11 +86,19 @@ public sealed class RecentRecordsTests : MasterIndexHarness
         },
         new VehiclePlateInput("ABC1234", "TX", false, 2027, false, "PC", null, null, null, null)))).Id;
 
+    private async Task<Guid> NameIdAsync(long recordNumber)
+    {
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
     [Fact]
     public async Task The_latest_comes_first_each_with_what_tells_it_from_others_of_its_kind()
     {
         var incident = await CreateIncidentAsync(number: "26-000512");
-        var person = await CreateNameAsync("Carter", "Marcus", new DateTime(1985, 4, 2));
+        var created = await Send(new CreateNameCommand(NameTypes.Person, "Carter", "Marcus", "Lee", null, null, new DateTime(1985, 4, 2),
+            null, null, null, null, null, null, null, null, null, null, null, false, null));
+        var person = await NameIdAsync(created.RecordNumber);
         var business = await CreateNameAsync("Lone Star Pawn", null, nameType: NameTypes.Business);
         var place = await CreateLocationAsync("Main St", "Austin");
         var car = await CarAsync();
@@ -108,6 +117,11 @@ public sealed class RecentRecordsTests : MasterIndexHarness
         Assert.DoesNotContain("1HGCM82633A004352", items[0].ToString());
         Assert.Equal(("Lone Star Pawn", null, NameTypes.Business), (items[2].Identifier, items[2].Detail, items[2].NameType));
         Assert.Equal(("Carter, Marcus", "born 04/02/1985", NameTypes.Person), (items[3].Identifier, items[3].Detail, items[3].NameType));
+        // The date itself and the middle name too, for a form that is given the person; nothing else on the list has them.
+        Assert.Equal(("Carter, Marcus Lee", new DateTime(1985, 4, 2)), (items[3].FullName, items[3].DateOfBirth));
+        Assert.Equal("Lone Star Pawn", items[2].FullName);
+        Assert.All(items.Where(i => i.NameType is null), i => Assert.Null(i.FullName));
+        Assert.All(items.Where(i => i.RecordId != items[3].RecordId), i => Assert.Null(i.DateOfBirth));
         Assert.Equal(("26-000512", null, "Open"), (items[4].Identifier, items[4].Detail, items[4].Status));
         Assert.Equal([person], items.Where(i => i.Pinned).Select(i => i.RecordId));
         Assert.Equal(Start.AddMinutes(1), items[4].LastAtUtc);

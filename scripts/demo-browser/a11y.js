@@ -138,6 +138,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
+    // A form that takes a record from the panel: each row's grip and "Use" (5.1 PR 2), on a phone too.
+    { route: '/app/arrests/new', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel button:text-is("Use")', as: 'new arrest beside recent' },
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },

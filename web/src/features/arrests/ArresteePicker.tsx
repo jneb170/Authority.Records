@@ -18,6 +18,8 @@ import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 
 export interface ArresteePickerProps {
   current: { id: string | null | undefined; label: string | null | undefined; recordNumber: number | null | undefined };
@@ -26,6 +28,8 @@ export interface ArresteePickerProps {
   /** Whether the choice is staged, is the current arrestee already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
+  /** What is staged now, to be put back by Undo after a person from the Recent panel took its place. */
+  keepStaged: () => () => void;
   /** Typing in the search is the user's input: it renews the lock. */
   onActivity?: () => void;
 }
@@ -40,11 +44,44 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
 export const arresteeSearchId = 'arrest-arrestee-search';
 const searchId = arresteeSearchId;
 
-export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onActivity }: ArresteePickerProps) {
+export function ArresteePicker({
+  current,
+  staged,
+  editing,
+  onChoose,
+  onUndo,
+  keepStaged,
+  onActivity,
+}: ArresteePickerProps) {
   const [announcement, say] = useAnnouncement();
   const currentLabel = current.label ?? 'No name linked';
+  /** What came of a choice, in words. One that asks first is said by its dialog. */
+  const choose = (name: { id: string; label: string }) => {
+    const outcome = onChoose(name);
+    if (outcome === 'asking') return undefined;
+    // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say "already linked".
+    return outcome === 'same'
+      ? { staged: false, text: `${name.label} is already the arrestee.` }
+      : { staged: true, text: `${name.label} will be the arrestee on save.` };
+  };
+  const noteUsed = useNoteUsed();
+  const recent = useRecordField({
+    kind: 'person',
+    label: 'Arrestee',
+    hint: 'Drop here to make this person the arrestee.',
+    enabled: editing,
+    value: staged?.id ?? current.id,
+    saved: current.id,
+    take: (record) => {
+      onActivity?.();
+      const putBack = keepStaged();
+      const said = choose({ id: record.recordId, label: recentLabel(record) });
+      // The arrestee as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
+      return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
+    },
+  });
   return (
-    <div className={styles.arrestee}>
+    <div {...recent.fieldProps} className={`${styles.arrestee} ${recent.fieldProps.className}`}>
       <p className={styles.linkRow}>
         {staged ? (
           <>
@@ -80,16 +117,16 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
       </p>
       {editing && (
         <NameSearch
+          given={recent.given}
           onActivity={onActivity}
           onChoose={(n) => {
-            const outcome = onChoose(n);
-            // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say
-            // "already linked". A choice that asks first is said by its dialog.
-            if (outcome === 'same') say(`${n.label} is already the arrestee.`);
-            else if (outcome === 'staged') say(`${n.label} will be the arrestee on save.`);
+            noteUsed('Name', n.id);
+            const said = choose(n);
+            if (said) say(said.text);
           }}
         />
       )}
+      {recent.note}
       <p role="status" className="sr-only">
         {announcement}
       </p>
@@ -105,6 +142,7 @@ export function NameSearch({
   id = searchId,
   fieldError,
   onTyped,
+  given = 0,
 }: {
   /** The name chosen, with its record number (a citation's officer keeps it with the name record) and date of birth. */
   onChoose: (name: {
@@ -120,8 +158,15 @@ export function NameSearch({
   fieldError?: string | undefined;
   /** What is typed, when it is a name term (never an identifier): the new-name dialog starts from it. */
   onTyped?: ((term: string) => void) | undefined;
+  /** How many people the field was given from the Recent panel: with each, what was typed goes, as after a choice here. */
+  given?: number;
 }) {
   const [text, setText] = useState('');
+  const [givenBefore, setGivenBefore] = useState(given);
+  if (given !== givenBefore) {
+    setGivenBefore(given);
+    setText('');
+  }
   const blocked = looksLikeIdentifier(text);
   // More words than the server reads is refused there: kept back here, and the hint says why.
   const tooMany = !blocked && tooManyNameWords(text);

@@ -10,7 +10,7 @@
 // read-only, with property.read only (withheld, never shown as none, without it), and "Add a stolen or recovered
 // vehicle" makes them through the property requests. The incident screen renders this panel only for a user who holds
 // vehicle.read: without it, the panel is withheld, never shown empty.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Link } from '@tanstack/react-router';
@@ -33,6 +33,9 @@ import {
   vehicleWithheldHint,
 } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
+import type { RecentRecord } from '../recent/api';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
   VehicleLossTypes,
@@ -82,6 +85,8 @@ export interface IncidentVehiclesSectionProps {
    * cards of the report being edited.
    */
   rows?: boolean | undefined;
+  /** Opens with this vehicle in its Add form: dropped on the folded part from the Recent panel, or put there with "Use". */
+  startWith?: RecentRecord | undefined;
 }
 
 export function IncidentVehiclesSection({
@@ -91,14 +96,34 @@ export function IncidentVehiclesSection({
   approval,
   startAdding = false,
   rows = false,
+  startWith,
 }: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data, error } = useQuery(incidentVehiclesQuery(incident.id));
   const rules = vehicleReportRules(incident, user, approval);
   const [adding, setAdding] = useState<'vehicle' | 'property' | undefined>(
-    !startAdding ? undefined : rules.canLink ? 'vehicle' : rules.canAddAsProperty ? 'property' : undefined,
+    !startAdding || startWith ? undefined : rules.canLink ? 'vehicle' : rules.canAddAsProperty ? 'property' : undefined,
   );
+  // The vehicle the Add form opens with, from the Recent panel (roadmap 5.1).
+  const [given, setGiven] = useState<FoundVehicle>();
+  const recent = useRecordField({
+    kind: 'vehicle',
+    label: 'Vehicles',
+    hint: 'Drop here to add this vehicle to the report.',
+    // Never by what is on the report: the server says so when the vehicle is added, as after a search.
+    enabled: rules.canLink && !rows,
+    value: undefined,
+    // The form is a window with its own ways back, "Choose another vehicle" and Cancel, so nothing more is offered here.
+    take: (record) => {
+      setDone(undefined);
+      setGiven({ id: record.recordId, recordNumber: record.recordNumber, title: recentLabel(record) });
+      setAdding('vehicle');
+      return undefined;
+    },
+  });
+  const startWithVehicle = useEffectEvent(() => startWith && recent.put(startWith));
+  useEffect(() => startWithVehicle(), []);
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const incidentDate = incident.occurredOn
@@ -110,6 +135,7 @@ export function IncidentVehiclesSection({
   // The button that opened the dialog is gone when it stood on the card of what is not on the report.
   const close = () => {
     setAdding(undefined);
+    setGiven(undefined);
     focusIfDialogLostIt(() => document.getElementById(headingId));
   };
 
@@ -121,7 +147,7 @@ export function IncidentVehiclesSection({
 
   const vehicles = data?.vehicles ?? [];
   return (
-    <div className={styles.stack}>
+    <div {...recent.fieldProps} className={`${styles.stack} ${recent.fieldProps.className}`}>
       {error ? <ProblemMessage error={error} action="Could not load the vehicles on this report" /> : null}
       {rules.reason && <p className={styles.muted}>{rules.reason}</p>}
       {done && (
@@ -176,6 +202,7 @@ export function IncidentVehiclesSection({
         <LinkDialog
           incidentId={incident.id}
           dates={dates}
+          startWith={given}
           onCancel={close}
           onLinked={async (linkedToExisting, title) => {
             close();
@@ -206,9 +233,13 @@ export function IncidentVehiclesSection({
           }}
         />
       )}
+      {recent.note}
     </div>
   );
 }
+
+/** What the Add form needs of the vehicle it puts on the report. */
+type FoundVehicle = Pick<ChosenVehicle, 'id' | 'recordNumber' | 'title'>;
 
 interface Dates {
   today: string;
@@ -881,16 +912,24 @@ function RoleSelect({
 function LinkDialog({
   incidentId,
   dates,
+  startWith,
   onCancel,
   onLinked,
 }: {
   incidentId: string;
   dates: Dates;
+  /** The vehicle it opens with, as if it had been found here. */
+  startWith?: FoundVehicle | undefined;
   onCancel: () => void;
   onLinked: (linkedToExisting: boolean, title: string) => Promise<void>;
 }) {
   const { roles, error: rolesError } = useVehicleRoles();
-  const [vehicle, setVehicle] = useState<ChosenVehicle>();
+  const [vehicle, setVehicle] = useState(startWith);
+  const noteUsed = useNoteUsed();
+  const choose = (found: FoundVehicle) => {
+    noteUsed('Vehicle', found.id);
+    setVehicle(found);
+  };
   const [roleId, setRoleId] = useState('');
   const [date, setDate] = useState('');
   const [facts, setFacts] = useState<FactsValues>({
@@ -956,7 +995,7 @@ function LinkDialog({
             </Button>
           </p>
         ) : (
-          <VehiclePicker id="incident-vehicle-picker" onChoose={setVehicle} error={errors.vehicle} />
+          <VehiclePicker id="incident-vehicle-picker" onChoose={choose} error={errors.vehicle} />
         )}
         <RoleSelect roles={roles} value={roleId} onChange={setRoleId} error={errors.role} />
         <TextField label="Date" type="date" value={date} onChange={setDate} error={errors.date} />
