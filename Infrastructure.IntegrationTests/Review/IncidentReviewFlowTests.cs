@@ -75,7 +75,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         services.AddScoped<ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();
         services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
-            (sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AuditInterceptor>()),
+            (sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AuditInterceptor>(), _meanwhile),
             ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         // Attachments (roadmap 1.8, A3): stored in memory, unscanned.

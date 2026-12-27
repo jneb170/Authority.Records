@@ -145,10 +145,32 @@ internal static class RecordsCheckSteps
         // A step moves nothing on the report, so the basis alone would let a check from an older page undo a colleague's
         // send-back, or pass over the officer's answer.
         if (reading.Last?.Id != latestStepId)
-            throw new DomainException(ChangedCode, "Somebody sent this report back, checked it or answered since you opened it. Read the latest step, then decide.");
+            throw new DomainException(ChangedCode, StepTaken);
+    }
+
+    /// <summary>
+    /// Adds the step. Somebody who took one between this handler's read and its save has the number this one wants: the
+    /// unique index refuses it, and it is answered as a step taken since the page was read, so of a check and a send-back
+    /// made at the same moment the second never overrides the first unseen.
+    /// </summary>
+    public static async Task SaveAsync(IApplicationDbContext db, IncidentRecordsCheck step, CancellationToken cancellationToken)
+    {
+        db.IncidentRecordsChecks.Add(step);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            if (await db.IncidentRecordsChecks.AsNoTracking().AnyAsync(
+                    c => c.IncidentId == step.IncidentId && c.StepNumber == step.StepNumber && c.Id != step.Id, cancellationToken))
+                throw new DomainException(ChangedCode, StepTaken, ex);
+            throw;
+        }
     }
 
     public const string ChangedCode = "records-review.changed";
+    private const string StepTaken = "Somebody sent this report back, checked it or answered since you opened it. Read the latest step, then decide.";
 }
 
 public sealed class CheckIncidentForRecordsHandler(
@@ -168,8 +190,8 @@ public sealed class CheckIncidentForRecordsHandler(
             throw new DomainException("records-review.own-report", own);
         RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, request.LatestStepId, reading);
 
-        db.IncidentRecordsChecks.Add(IncidentRecordsCheck.Checked(incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value));
-        await db.SaveChangesAsync(cancellationToken);
+        await RecordsCheckSteps.SaveAsync(db, IncidentRecordsCheck.Checked(
+            incident, reading.Last, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value), cancellationToken);
     }
 }
 
@@ -191,9 +213,8 @@ public sealed class SendIncidentBackFromRecordsHandler(
             throw new DomainException("records-review.own-report", own);
         RecordsCheckSteps.EnsureUnchangedSince(request.BasisUtc, request.LatestStepId, reading);
 
-        db.IncidentRecordsChecks.Add(IncidentRecordsCheck.SentBack(
-            incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Note));
-        await db.SaveChangesAsync(cancellationToken);
+        await RecordsCheckSteps.SaveAsync(db, IncidentRecordsCheck.SentBack(
+            incident, reading.Last, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Note), cancellationToken);
     }
 }
 
@@ -215,8 +236,7 @@ public sealed class AnswerRecordsCheckHandler(
         if (reading.Last?.Id != request.LatestStepId)
             throw new DomainException(RecordsCheckSteps.ChangedCode, "Records sent this report back again since you opened it. Read the new note, then answer.");
 
-        db.IncidentRecordsChecks.Add(IncidentRecordsCheck.Answered(
-            incident, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Answer, request.Note));
-        await db.SaveChangesAsync(cancellationToken);
+        await RecordsCheckSteps.SaveAsync(db, IncidentRecordsCheck.Answered(
+            incident, reading.Last, modificationContext.UserId, terms.UtcNow, reading.LatestChangeUtc!.Value, request.Answer, request.Note), cancellationToken);
     }
 }

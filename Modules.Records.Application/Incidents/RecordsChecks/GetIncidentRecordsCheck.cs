@@ -174,7 +174,7 @@ public sealed class GetIncidentRecordsCheckHandler(
             beingCorrected,
             reading.Last is null ? null : Entry(reading.Last),
             [.. newSince.Select(c => new RecordsCheckChangeDto(c.Kind, c.AtUtc, c.ByUserId, NameOf(c.ByUserId), screen.Text(c.Reason)))],
-            [.. reading.Rows.OrderByDescending(r => r.AtUtc).Select(Entry)],
+            [.. reading.Rows.OrderByDescending(r => r.StepNumber).Select(Entry)],
             actions);
     }
 }

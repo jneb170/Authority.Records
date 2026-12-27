@@ -9153,11 +9153,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("StepNumber")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("IncidentId", "AtUtc");
-
                     b.HasIndex("IncidentId", "BasisUtc");
+
+                    b.HasIndex("IncidentId", "StepNumber")
+                        .IsUnique();
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 

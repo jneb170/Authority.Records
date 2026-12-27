@@ -1,5 +1,7 @@
 using System.Text.Json;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -607,6 +609,75 @@ public sealed partial class IncidentReviewFlowTests
 
         ActAsOfficer();
         await AnswerAsync(incident.Id, RecordsCheckAnswers.Fixed, "Added the time.");
+        await CheckAsync(incident.Id);
+        await StandsAsync(incident.Id, RecordsCheckStates.Checked);
+    }
+
+    /// <summary>What somebody else does between a step's reads and its save, once.</summary>
+    private readonly BeforeAStepIsSaved _meanwhile = new();
+
+    private sealed class BeforeAStepIsSaved : SaveChangesInterceptor
+    {
+        public Func<Task>? Work { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Work is { } once && eventData.Context!.ChangeTracker.Entries<IncidentRecordsCheck>().Any(e => e.State == EntityState.Added))
+            {
+                Work = null;
+                await once();
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Two clerks at the same moment: each read the report before the other's step was saved, so neither page was out of
+    /// date. The one saved second is refused and leaves nothing, so a check never overrides a send-back nobody saw.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_steps_taken_at_the_same_moment_the_second_is_refused(bool theCheckIsSecond)
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ApprovedAsync();
+        ActAsClerk();
+        var read = await Send(new GetIncidentRecordsCheckQuery(incident.Id));
+        IRequest check = new CheckIncidentForRecordsCommand(incident.Id, read.BasisUtc!.Value, null);
+        IRequest sendBack = new SendIncidentBackFromRecordsCommand(incident.Id, read.BasisUtc!.Value, "The victim's date of birth is missing.");
+
+        _meanwhile.Work = async () =>
+        {
+            ActAs(OtherClerk, AgencyA, RoleNames.Records);
+            await Send(theCheckIsSecond ? sendBack : check);
+            ActAsClerk();
+        };
+        Assert.Equal("records-review.changed", await RefusedAsync(() => Send(theCheckIsSecond ? check : sendBack)));
+
+        Assert.Null(_meanwhile.Work);
+        var after = await StandsAsync(incident.Id, theCheckIsSecond ? RecordsCheckStates.WithOfficer : RecordsCheckStates.Checked);
+        Assert.Equal(OtherClerk, Assert.Single(after.History).ByUserId);
+        await using var db = CreateDb();
+        Assert.Equal(1, (await db.IncidentRecordsChecks.SingleAsync(c => c.IncidentId == incident.Id)).StepNumber);
+    }
+
+    /// <summary>
+    /// The writer of a supplement is not a writer of the report (specification, point 7): whoever in Records adds one may
+    /// check the report with it, as whoever amends it may.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_adds_a_supplement_to_an_approved_report_may_check_it()
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ApprovedAsync();
+        await CheckAsync(incident.Id);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "The lab's report came in.", AsSupplement: true));
+
+        var due = await StandsAsync(incident.Id, RecordsCheckStates.Due);
+        Assert.Equal((RecordsCheckChangeKinds.SupplementAdded, (Guid?)Clerk), (Assert.Single(due.NewSinceLast).Kind, due.NewSinceLast[0].ByUserId));
+        Assert.True(due.Actions.CanCheck);
         await CheckAsync(incident.Id);
         await StandsAsync(incident.Id, RecordsCheckStates.Checked);
     }

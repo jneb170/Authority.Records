@@ -36,6 +36,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
                     AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
                     IncidentId = table.Column<Guid>(type: "uuid", nullable: false),
+                    StepNumber = table.Column<int>(type: "integer", nullable: false),
                     Outcome = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     Answer = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     ByUserId = table.Column<Guid>(type: "uuid", nullable: false),
@@ -55,14 +56,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_IncidentRecordsChecks_IncidentId_AtUtc",
-                table: "IncidentRecordsChecks",
-                columns: new[] { "IncidentId", "AtUtc" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_IncidentRecordsChecks_IncidentId_BasisUtc",
                 table: "IncidentRecordsChecks",
                 columns: new[] { "IncidentId", "BasisUtc" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_IncidentRecordsChecks_IncidentId_StepNumber",
+                table: "IncidentRecordsChecks",
+                columns: new[] { "IncidentId", "StepNumber" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_IncidentRecordsChecks_JurisdictionId_AgencyId",

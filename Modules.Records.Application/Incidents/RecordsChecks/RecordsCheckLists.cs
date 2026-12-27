@@ -341,13 +341,11 @@ internal static class RecordsCheckListItems
             return [];
         var ids = incidents.Select(i => i.Id).ToList();
 
-        // The latest step on each report: of two written in the same instant an answer is the later, as the reading takes it.
+        // The latest step on each report.
         var rows = await db.IncidentRecordsChecks.AsNoTracking()
             .Where(c => ids.Contains(c.IncidentId))
             .ToListAsync(cancellationToken);
-        var last = rows.GroupBy(c => c.IncidentId).ToDictionary(
-            g => g.Key,
-            g => g.OrderBy(c => c.AtUtc).ThenBy(c => c.Outcome == RecordsCheckOutcomes.Answered ? 1 : 0).Last());
+        var last = rows.GroupBy(c => c.IncidentId).ToDictionary(g => g.Key, g => g.MaxBy(c => c.StepNumber)!);
 
         var reportingOfficers = await ReportingOfficersAsync(db, ids, cancellationToken);
         Guid? OfficerOf(Incident i) => RecordsCheckListItems.OfficerOf(reportingOfficers, i.Id, i.CreatedBy);

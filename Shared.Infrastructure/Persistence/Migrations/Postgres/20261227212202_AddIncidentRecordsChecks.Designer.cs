@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261227183139_AddIncidentRecordsChecks")]
+    [Migration("20261227212202_AddIncidentRecordsChecks")]
     partial class AddIncidentRecordsChecks
     {
         /// <inheritdoc />
@@ -9156,11 +9156,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("StepNumber")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("IncidentId", "AtUtc");
-
                     b.HasIndex("IncidentId", "BasisUtc");
+
+                    b.HasIndex("IncidentId", "StepNumber")
+                        .IsUnique();
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 

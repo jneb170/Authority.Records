@@ -17,9 +17,10 @@ public sealed class IncidentRecordsCheckConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.Outcome).HasMaxLength(RecordsCheckOutcomes.MaxLength).IsRequired();
         builder.Property(x => x.Answer).HasMaxLength(RecordsCheckAnswers.MaxLength);
         builder.Property(x => x.Note).HasMaxLength(RecordsCheckOutcomes.MaxNoteLength);
-        // The list: a report's rows with how far each looked, and its latest row.
+        // The list: a report's rows with how far each looked, and its latest row. The number is unique on a report, so of two
+        // steps taken at the same moment the second is refused (RecordsCheckSteps.SaveAsync).
         builder.HasIndex(x => new { x.IncidentId, x.BasisUtc });
-        builder.HasIndex(x => new { x.IncidentId, x.AtUtc });
+        builder.HasIndex(x => new { x.IncidentId, x.StepNumber }).IsUnique();
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
 }

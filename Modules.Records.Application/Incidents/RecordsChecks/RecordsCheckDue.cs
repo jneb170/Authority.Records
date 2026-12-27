@@ -122,7 +122,7 @@ public static class RecordsCheckDue
         var settling = WithNothingLater(db).Where(c =>
             c.Outcome != RecordsCheckOutcomes.Answered
             && !db.IncidentRecordsChecks.Any(a =>
-                a.IncidentId == c.IncidentId && a.Outcome == RecordsCheckOutcomes.Answered && a.Id != c.Id && a.AtUtc >= c.AtUtc));
+                a.IncidentId == c.IncidentId && a.Outcome == RecordsCheckOutcomes.Answered && a.StepNumber > c.StepNumber));
         return covered.Where(i => !settling.Any(c => c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc));
     }
 
@@ -144,7 +144,7 @@ public static class RecordsCheckDue
     public static IQueryable<IncidentRecordsCheck> WaitingRows(IApplicationDbContext db) =>
         WithNothingLater(db).Where(c =>
             c.Outcome == RecordsCheckOutcomes.SentBack
-            && !db.IncidentRecordsChecks.Any(a => a.IncidentId == c.IncidentId && a.Id != c.Id && a.AtUtc >= c.AtUtc));
+            && !db.IncidentRecordsChecks.Any(a => a.IncidentId == c.IncidentId && a.StepNumber > c.StepNumber));
 
     /// <summary>
     /// The covered reports that are with the officer. A report has at most one waiting row (its latest), so the join
@@ -166,13 +166,11 @@ public static class RecordsCheckDue
     {
         var rows = await db.IncidentRecordsChecks.AsNoTracking()
             .Where(c => c.IncidentId == incident.Id)
-            .OrderBy(c => c.AtUtc).ThenBy(c => c.Id)
+            .OrderBy(c => c.StepNumber)
             .ToListAsync(cancellationToken);
         var changes = await ChangesAsync(db, incident, cancellationToken);
         var latest = changes.Count == 0 ? (DateTime?)null : changes.Max(c => c.AtUtc);
-        // The latest row: of two written in the same instant, an answer is the later, as the queries take it.
-        var last = rows.Count == 0 ? null
-            : rows.OrderBy(c => c.AtUtc).ThenBy(c => c.Outcome == RecordsCheckOutcomes.Answered ? 1 : 0).Last();
+        var last = rows.Count == 0 ? null : rows[^1];
         var beingChanged = incident.IsLocked && incident.IsLockActive(terms.LockTimeout);
 
         var covered = terms.FromUtc is { } from && !incident.IsDeleted
