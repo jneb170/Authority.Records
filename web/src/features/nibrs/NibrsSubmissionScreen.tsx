@@ -76,6 +76,7 @@ import {
   type PrepareRequest,
 } from './submissionDialogs';
 import styles from './nibrs.module.css';
+import { Dd } from '../../components/Value';
 
 export function NibrsSubmissionScreen({ id, view }: { id: string; view: NibrsSubmissionView }) {
   const settings = useAgencySettings();
@@ -475,7 +476,7 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{typeof value === 'number' ? value.toLocaleString() : value}</dd>
+      <Dd>{typeof value === 'number' ? value.toLocaleString() : value}</Dd>
     </div>
   );
 }
@@ -890,25 +891,25 @@ function ItemCard({
         {item.reportNumber && item.reportType && (
           <div className={styles.fact}>
             <dt>{acceptedNumberLabels[item.reportType]}</dt>
-            <dd className={styles.mono}>{item.reportNumber}</dd>
+            <Dd className={styles.mono}>{item.reportNumber}</Dd>
           </div>
         )}
         {item.deleteNumber && (
           <div className={styles.fact}>
             <dt>Deletes the state's copy of</dt>
-            <dd className={styles.mono}>{item.deleteNumber}</dd>
+            <Dd className={styles.mono}>{item.deleteNumber}</Dd>
           </div>
         )}
         {lines && (
           <div className={styles.fact}>
             <dt>Lines in the file</dt>
-            <dd>{lines}</dd>
+            <Dd>{lines}</Dd>
           </div>
         )}
         {item.outcomeAtUtc && item.outcomeSource && (
           <div className={styles.fact}>
             <dt>Outcome from</dt>
-            <dd>{item.outcomeSource === 'Clerk' ? 'Recorded by hand' : 'A response'}</dd>
+            <Dd>{item.outcomeSource === 'Clerk' ? 'Recorded by hand' : 'A response'}</Dd>
           </div>
         )}
       </dl>

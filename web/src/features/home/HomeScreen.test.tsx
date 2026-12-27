@@ -1,7 +1,7 @@
 // The home page with the session, the settings and its reads replaced: what each role is shown, and that a record type
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -26,9 +26,10 @@ let failToFinish = false;
 const askedToFinish: string[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
-let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
+let recentWork: { drafts: unknown[]; draftCount: number; toFinishCount: number; recent: unknown[] } = {
   drafts: [],
   draftCount: 0,
+  toFinishCount: 0,
   recent: [],
 };
 let failRecentWork = false;
@@ -46,15 +47,18 @@ vi.mock('@tanstack/react-router', () => ({
     params,
     search,
     className,
+    'aria-label': label,
   }: {
     children: ReactNode;
     to: string;
     params?: Record<string, string>;
     search?: object;
     className?: string;
+    'aria-label'?: string;
   }) => (
     <a
       className={className}
+      aria-label={label}
       href={`/app${to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '')}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
     >
       {children}
@@ -174,7 +178,72 @@ vi.mock('../cases/api', async (original) => {
   };
 });
 
+// The queues only "Waiting for you" reads, and the agency's numbers, each counted apart from the reads above.
+let work: Record<string, unknown> = {};
+const askedWork: string[] = [];
+vi.mock('./workQueries', async (original) => {
+  const actual = await original<typeof import('./workQueries')>();
+  const answer = (key: string) => () => {
+    askedWork.push(key);
+    return Promise.resolve(work[key] ?? page([]));
+  };
+  return {
+    ...actual,
+    callsNeedingReportQuery: (mine: boolean) => ({
+      ...actual.callsNeedingReportQuery(mine),
+      queryFn: answer(mine ? 'my-calls' : 'agency-calls'),
+    }),
+    nibrsToFixQuery: { ...actual.nibrsToFixQuery, queryFn: answer('nibrs') },
+    nibrsRejectedQuery: (kind: 'Rejected' | 'RejectedAfterAcceptance') => ({
+      ...actual.nibrsRejectedQuery(kind),
+      queryFn: answer(kind === 'Rejected' ? 'nibrs-rejected' : 'nibrs-rejected-after'),
+    }),
+    duplicateNamesQuery: { ...actual.duplicateNamesQuery, queryFn: answer('duplicates') },
+    openReleaseRequestsQuery: { ...actual.openReleaseRequestsQuery, queryFn: answer('release') },
+    fieldContactsToReviewQuery: { ...actual.fieldContactsToReviewQuery, queryFn: answer('field-contacts') },
+  };
+});
+let incoming = { open: 0, overdue: 0 };
+vi.mock('../../api/incoming', async (original) => {
+  const actual = await original<typeof import('../../api/incoming')>();
+  return {
+    ...actual,
+    incomingCountsQuery: {
+      ...actual.incomingCountsQuery,
+      queryFn: () => {
+        askedWork.push('incoming');
+        return Promise.resolve(incoming);
+      },
+    },
+  };
+});
+let summary: unknown = { tiles: [], metadata: { asOfUtc: '2026-12-27T05:00:00Z', captions: [] } };
+let offenses: unknown = { columns: [], rows: [], total: { cells: [] } };
+let failNumbers: Error | null = null;
+const askedNumbers: string[] = [];
+vi.mock('./numbers', async (original) => {
+  const actual = await original<typeof import('./numbers')>();
+  return {
+    ...actual,
+    homeTilesQuery: {
+      ...actual.homeTilesQuery,
+      queryFn: () => {
+        askedNumbers.push('tiles');
+        return failNumbers ? Promise.reject(failNumbers) : Promise.resolve(summary);
+      },
+    },
+    homeOffensesQuery: (from: string, to: string) => ({
+      ...actual.homeOffensesQuery(from, to),
+      queryFn: () => {
+        askedNumbers.push(`offenses ${from.length} ${to.length}`);
+        return Promise.resolve(offenses);
+      },
+    }),
+  };
+});
+
 const { counts } = await import('../cases/fixtures');
+const { ApiProblem } = await import('../../api/problems');
 const { HomeScreen } = await import('./HomeScreen');
 
 function mount() {
@@ -228,12 +297,19 @@ beforeEach(() => {
   askedToFinish.length = 0;
   failAwaiting = false;
   caseCounts = {};
-  recentWork = { drafts: [], draftCount: 0, recent: [] };
+  recentWork = { drafts: [], draftCount: 0, toFinishCount: 0, recent: [] };
   failRecentWork = false;
   pinned = [];
   askedPins.length = 0;
   locks = [];
   askedLocks.length = 0;
+  work = {};
+  askedWork.length = 0;
+  incoming = { open: 0, overdue: 0 };
+  summary = { tiles: [], metadata: { asOfUtc: '2026-12-27T05:00:00Z', captions: [] } };
+  offenses = { columns: [], rows: [], total: { cells: [] } };
+  failNumbers = null;
+  askedNumbers.length = 0;
 });
 
 describe('the home page', () => {
@@ -321,48 +397,420 @@ describe('the home page', () => {
     });
   });
 
-  it('welcomes the user, offers a tile for each area and the queues, reads no record list, and passes axe', async () => {
+  it('welcomes the user, offers the ways to start and the queues, reads no record list, and passes axe', async () => {
     awaiting = [report(1)];
     const { container } = mount();
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
-    for (const area of ['Incidents', 'Arrests', 'Citations', 'Names'])
-      expect(screen.getByRole('heading', { level: 3, name: area })).toBeInTheDocument();
-    // All of them, whatever filter the user's own list starts with (roadmap 3.11 PR 9b).
-    for (const area of ['incidents', 'arrests', 'citations'])
-      expect(screen.getByRole('link', { name: `View all ${area}` })).toHaveAttribute(
-        'href',
-        `/app/${area}?everything=true`,
-      );
+    expect(screen.getByRole('link', { name: 'New incident report' })).toHaveAttribute('href', '/app/incidents/new');
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
+    expect(screen.getByRole('link', { name: 'Search records' })).toHaveAttribute('href', '/app/search');
     expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();
     // Only the queues and the user's own work are read: no record list, whose read is audited as naming the records
-    // on its page.
+    // on its page; and no queue or number these permissions do not open.
     await screen.findByRole('heading', { name: 'My recent work' });
     expect([...new Set(asked)].sort()).toEqual(['awaiting', 'recent-work', 'returned']);
+    expect(askedWork).toEqual([]);
+    expect(askedNumbers).toEqual([]);
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('shows no tile, count or queue for a record type the user cannot read, and asks for none', async () => {
+  it('shows no way to start, count or queue for a record type the user cannot read, and asks for none', async () => {
     permissions = ['records.read', 'name.read'];
     mount();
-    expect(screen.getByRole('heading', { level: 3, name: 'Names' })).toBeInTheDocument();
-    for (const area of ['Incidents', 'Arrests', 'Citations'])
-      expect(screen.queryByRole('heading', { level: 3, name: area })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Start' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^New / })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
-    // Without write, no New.
-    expect(screen.queryByRole('link', { name: 'New name' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /numbers/ })).toBeNull();
     await new Promise((r) => setTimeout(r, 0));
     // Only the user's own work, which the server limits to the names they may read.
     expect(asked).toEqual(['recent-work']);
+    expect(askedWork).toEqual([]);
+    expect(askedNumbers).toEqual([]);
   });
 
-  it('offers New only where the user may write', () => {
-    permissions = ['records.read', 'incident.read', 'arrest.read', 'arrest.write'];
+  it('offers New only where the user may write, and a field contact only with its place', () => {
+    permissions = [
+      'records.read',
+      'incident.read',
+      'arrest.read',
+      'arrest.write',
+      'fieldcontact.read',
+      'fieldcontact.write',
+    ];
     mount();
-    expect(screen.queryByRole('link', { name: 'New incident' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New incident report' })).toBeNull();
     expect(screen.getByRole('link', { name: 'New arrest' })).toBeInTheDocument();
+    // Recording a contact needs location.read too, as its route asks.
+    expect(screen.queryByRole('link', { name: 'New field contact' })).toBeNull();
+  });
+
+  describe('the order of the page', () => {
+    const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+
+    it('puts starting a report first for someone who writes their own', async () => {
+      permissions = ['records.read', 'incident.read', 'incident.write', 'citation.read', 'citation.write'];
+      mount();
+      await screen.findByText('Nothing is waiting for you.');
+      expect(titles().slice(0, 2)).toEqual(['Start', 'Waiting for you']);
+    });
+
+    it('puts the queues first for someone whose permissions make other people’s records their work', async () => {
+      // Whatever the role is called: one permission of a desk (here, merging names) is enough.
+      permissions = ['records.read', 'incident.read', 'incident.write', 'name.read', 'name.merge'];
+      mount();
+      await screen.findByText('Nothing is waiting for you.');
+      expect(titles().slice(0, 2)).toEqual(['Waiting for you', 'Start']);
+    });
+  });
+
+  describe('waiting for you', () => {
+    const waiting = async () => {
+      const block = (await screen.findByRole('heading', { level: 2, name: 'Waiting for you' })).closest('section');
+      if (!block) throw new Error('No waiting section');
+      return block;
+    };
+    const records = [
+      'records.read',
+      'incident.read',
+      'name.read',
+      'name.merge',
+      'nibrs.report',
+      'release.read',
+      'interface.review',
+    ];
+
+    it('gives the records unit a card for each of its queues, the count and the one to take first', async () => {
+      permissions = records;
+      incoming = { open: 5, overdue: 2 };
+      work = {
+        nibrs: {
+          items: [{ acceptedNumber: '26-004530', changeSummary: 'Changed since the state accepted it: Victim.' }],
+          totalCount: 3,
+        },
+        'nibrs-rejected': {
+          items: [{ item: { reportNumber: 'CT2026000006', sourceRecordNumber: 30006 }, sentOn: '2026-12-13' }],
+          totalCount: 1,
+        },
+        'nibrs-rejected-after': {
+          items: [{ item: { reportNumber: 'CT2026000009', sourceRecordNumber: 30009 }, sentOn: null }],
+          totalCount: 2,
+        },
+        duplicates: {
+          items: [
+            {
+              first: { recordNumber: 10005 },
+              second: { recordNumber: 10031 },
+              evidence: [{ description: 'Names sound alike and the date of birth is the same' }],
+            },
+          ],
+          totalCount: 4,
+        },
+        release: {
+          items: [
+            {
+              id: 'q1',
+              number: 'R-2026-000002',
+              dueOn: '2026-12-29',
+              nextDate: '2026-12-29',
+              businessDaysLeft: 2,
+              flag: 'DueSoon',
+            },
+          ],
+          totalCount: 2,
+        },
+      };
+      const { container } = mount();
+      const block = await waiting();
+      const card = async (name: string) =>
+        (await within(block).findByRole('heading', { level: 3, name: new RegExp(`^${name}`) })).closest(
+          'li',
+        ) as HTMLElement;
+
+      const incomingCard = await card('Incoming from other systems');
+      expect(within(incomingCard).getByRole('link', { name: 'Incoming from other systems' })).toHaveAttribute(
+        'href',
+        '/app/incoming',
+      );
+      expect(within(incomingCard).getByText('2 overdue')).toBeInTheDocument();
+      // The count is in the card's name, for a reader who does not see the large figure.
+      expect(incomingCard).toHaveAccessibleName(/Incoming from other systems, 5/);
+
+      expect(
+        within(await card('NIBRS reports to resubmit or delete')).getByText(/26-004530: Changed since/),
+      ).toBeVisible();
+      expect(
+        within(await card('NIBRS reports the state rejected')).getByRole('link', {
+          name: 'NIBRS reports the state rejected',
+        }),
+      ).toHaveAttribute('href', '/app/nibrs/queue?queue=rejected');
+      const rejectedAfter = await card('NIBRS reports rejected after acceptance');
+      expect(rejectedAfter).toHaveAccessibleName(/, 2$/);
+      expect(within(rejectedAfter).getByRole('link')).toHaveAttribute('href', '/app/nibrs/queue?queue=rejectedAfter');
+      // A possible duplicate is named by its record numbers, never by the people's names.
+      expect(within(await card('Possible duplicate names')).getByText(/Names #10005 and #10031/)).toBeVisible();
+      const requests = await card('Records requests open');
+      expect(within(requests).getByText('Due soon')).toBeInTheDocument();
+      expect(
+        within(requests).getByRole('link', { name: /R-2026-000002: Dec 29, 2026, 2 business days left/ }),
+      ).toHaveAttribute('href', '/app/release/q1');
+
+      expect([...new Set(askedWork)].sort()).toEqual([
+        'duplicates',
+        'incoming',
+        'nibrs',
+        'nibrs-rejected',
+        'nibrs-rejected-after',
+        'release',
+      ]);
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('shows a new officer the calls the agency owes a report on, and their own once they have some', async () => {
+      permissions = ['records.read', 'incident.read', 'incident.write', 'call.read'];
+      const call = { id: 'c1', callNumber: 'N104402', typeReceived: 'THEFT', address: '2200 Harrow Ave' };
+      work = { 'agency-calls': { items: [call], totalCount: 5 } };
+      const first = mount();
+      const agency = (await within(await waiting()).findByRole('link', {
+        name: 'Calls that need a report',
+      })) as HTMLElement;
+      expect(agency).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false&desc=false');
+      expect(screen.getByRole('link', { name: 'N104402: THEFT, 2200 Harrow Ave' })).toHaveAttribute(
+        'href',
+        '/app/calls/c1',
+      );
+      expect(askedWork).toEqual(['my-calls', 'agency-calls']);
+      first.unmount();
+
+      askedWork.length = 0;
+      work = { 'my-calls': { items: [call], totalCount: 1 } };
+      mount();
+      expect(
+        await within(await waiting()).findByRole('link', { name: 'Your calls that need a report' }),
+      ).toHaveAttribute('href', '/app/calls?need=Needed&hasReport=false&desc=false&mine=true');
+      // With calls of their own, the agency's are not read.
+      expect(askedWork).toEqual(['my-calls']);
+    });
+
+    it('counts a reviewer’s queues from the reads the tables below make, and names the oldest report', async () => {
+      awaiting = [report(1), report(2)];
+      mount();
+      const block = await waiting();
+      const heading = await within(block).findByRole('heading', { level: 3, name: /^Reports to review/ });
+      expect(heading.closest('li')).toHaveAccessibleName(/Reports to review, 2/);
+      expect(within(block).getByRole('link', { name: '26-000001: Theft' })).toHaveAttribute(
+        'href',
+        '/app/incidents/i1',
+      );
+    });
+
+    it('says nothing is waiting when no queue holds anything', async () => {
+      mount();
+      expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+    });
+
+    it('never says that nothing is waiting while the browser is offline and nothing was read', async () => {
+      onlineManager.setOnline(false);
+      try {
+        mount();
+        expect(await screen.findByText('Checking what is waiting…')).toBeInTheDocument();
+        expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    });
+
+    it('never says that nothing is waiting when a review queue could not be read', async () => {
+      failAwaiting = true;
+      mount();
+      expect(await screen.findByText(/Some of what may be waiting could not be loaded/)).toBeInTheDocument();
+      expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+    });
+
+    it('says so when a queue could not be read, beside the cards that could', async () => {
+      permissions = [...records];
+      incoming = { open: 1, overdue: 0 };
+      work = { nibrs: Promise.reject(new Error('down')) };
+      (work.nibrs as Promise<unknown>).catch(() => undefined);
+      mount();
+      expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Incoming from other systems' })).toBeInTheDocument();
+    });
+  });
+
+  describe('the agency’s numbers', () => {
+    const comparison = (value: number, percentChange: number | null) => ({ value, percentChange });
+    const tile = (key: string, value: number, lastYear?: { value: number; percentChange: number | null }) => ({
+      key,
+      title: key,
+      value,
+      unit: 'Incident',
+      howCounted: '',
+      priorPeriod: lastYear ? comparison(value, 0) : null,
+      samePeriodLastYear: lastYear ?? null,
+      report: key === 'arrests' ? { key: 'arrests-by-period', parameters: { relative: 'Last28Days' } } : null,
+    });
+    const months = Array.from({ length: 12 }, (_, i) => ({
+      key: `2026${String(i + 1).padStart(2, '0')}`,
+      label: `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][i]} 2026`,
+    }));
+    const cells = (values: number[], before: number[]) => [
+      ...months.map((m, i) => ({
+        measure: 'offenses',
+        column: m.key,
+        value: values[i],
+        samePeriodLastYear: comparison(before[i] ?? 0, null),
+      })),
+      {
+        measure: 'offenses',
+        column: 'total',
+        value: values.reduce((a, b) => a + b, 0),
+        samePeriodLastYear: comparison(
+          before.reduce((a, b) => a + b, 0),
+          20,
+        ),
+      },
+    ];
+    const year = [4, 6, 2, 5, 3, 4, 3, 4, 9, 5, 4, 3];
+    const yearBefore = [3, 5, 4, 4, 2, 3, 5, 3, 4, 6, 3, 2];
+    const withNumbers = () => {
+      permissions = ['records.read', 'incident.read', 'arrest.read', 'reports.run'];
+      summary = {
+        tiles: [
+          tile('incidents-entered', 12, comparison(10, 20)),
+          tile('arrests', 7, comparison(3, null)),
+          tile('cases-open', 8),
+          tile('incidents-open', 7),
+        ],
+        metadata: {
+          asOfUtc: '2026-12-27T05:23:00Z',
+          provisional: false,
+          captions: ['Counts include only the records you may open.'],
+        },
+      };
+      offenses = {
+        columns: [...months, { key: 'total', label: 'Total' }],
+        rows: [
+          { key: '23C', label: '23C Shoplifting', cells: cells(year, yearBefore) },
+          { key: '13B', label: '13B Simple Assault', cells: cells([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], []) },
+        ],
+        total: { cells: cells(year, yearBefore) },
+        metadata: {
+          asOfUtc: '2026-12-27T05:23:00Z',
+          to: '2026-12-26',
+          provisional: false,
+          captions: ['Counts include only the records you may open.'],
+        },
+      };
+    };
+
+    it('shows the counts against last year, the trend with the year before, and the offense mix, and passes axe', async () => {
+      withNumbers();
+      const { container } = mount();
+      const block = (await screen.findByRole('heading', { level: 2, name: 'The agency’s numbers' })).closest(
+        'section',
+      ) as HTMLElement;
+      const number = async (title: string) =>
+        (await within(block).findByRole('heading', { level: 3, name: title })).closest('li') as HTMLElement;
+
+      const entered = await number('Incidents entered');
+      expect(within(entered).getByText('12')).toBeInTheDocument();
+      expect(within(entered).getByText('Up 20.0% from 10 last year')).toBeInTheDocument();
+      // Under ten last year the server gives no percent, and home makes none up.
+      expect(within(await number('Arrests')).getByText('3 last year')).toBeInTheDocument();
+      expect(within(await number('Arrests')).getByRole('link', { name: 'Arrests' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('/app/reports/standard/arrests-by-period?period=Last28Days'),
+      );
+      expect(within(await number('Open cases')).getByText('Now')).toBeInTheDocument();
+      // A tile home does not show stays on the Analytics page.
+      expect(within(block).queryByText('incidents-open')).toBeNull();
+
+      const trend = within(block).getByText('Offenses by month').closest('figure') as HTMLElement;
+      expect(within(trend).getByText('52 in the last 12 months. Up 20.0% from 44 last year')).toBeInTheDocument();
+      expect(within(trend).getByText('The 12 months before')).toBeInTheDocument();
+      expect(within(trend).getByText('Sep 2026: 9, the 12 months before 4')).toBeInTheDocument();
+      // The month is not over, so its point is not read beside eleven whole ones as a fall.
+      expect(within(trend).getByText('Dec 2026 so far: 3, the 12 months before 2')).toBeInTheDocument();
+
+      const mix = within(block).getByText('Most reported offenses').closest('figure') as HTMLElement;
+      expect(
+        within(mix)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent?.trim()),
+      ).toEqual(['23C Shoplifting 52', '13B Simple Assault 1']);
+
+      expect(within(block).getByText('Counts include only the records you may open.')).toBeInTheDocument();
+      expect(within(block).getByText('As of Dec 26, 2026, 23:23 CST.')).toBeInTheDocument();
+      expect(within(block).getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', '/app/analytics');
+      expect(askedNumbers).toEqual(['tiles', 'offenses 10 10']);
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('draws no earlier year, and compares with none, when under half of it was counted', async () => {
+      withNumbers();
+      const few = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 8];
+      (offenses as { total: { cells: unknown[] } }).total.cells = cells(year, few);
+      mount();
+      const trend = (await screen.findByText('Offenses by month')).closest('figure') as HTMLElement;
+      expect(within(trend).getByText('52 in the last 12 months')).toBeInTheDocument();
+      expect(within(trend).queryByText('The 12 months before')).toBeNull();
+    });
+
+    it('draws an earlier year of six months or more, and compares no total with a part of a year', async () => {
+      withNumbers();
+      (offenses as { total: { cells: unknown[] } }).total.cells = cells(year, [0, 0, 0, 0, 2, 3, 5, 3, 4, 6, 3, 2]);
+      mount();
+      const trend = (await screen.findByText('Offenses by month')).closest('figure') as HTMLElement;
+      expect(within(trend).getByText('52 in the last 12 months')).toBeInTheDocument();
+      expect(within(trend).getByText('The 12 months before')).toBeInTheDocument();
+    });
+
+    it('reads the offenses only with incident.read, and shows the counts without the charts', async () => {
+      withNumbers();
+      permissions = ['records.read', 'arrest.read', 'reports.run'];
+      mount();
+      expect(await screen.findByText('Up 20.0% from 10 last year')).toBeInTheDocument();
+      expect(screen.queryByText('Offenses by month')).toBeNull();
+      expect(askedNumbers).toEqual(['tiles']);
+    });
+
+    it('takes no room when nothing was counted', async () => {
+      permissions = ['records.read', 'incident.read', 'reports.run'];
+      mount();
+      await waitFor(() => expect(askedNumbers).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'The agency’s numbers' })).toBeNull());
+    });
+
+    it('says so when the numbers could not be read, and shows what the other read gave', async () => {
+      withNumbers();
+      failNumbers = new Error('down');
+      mount();
+      expect(await screen.findByText(/Could not load the agency's numbers/)).toBeInTheDocument();
+      // The charts came, so they are shown, with what they say of whose records they count.
+      expect(await screen.findByText('Offenses by month')).toBeInTheDocument();
+      expect(screen.getByText('Counts include only the records you may open.')).toBeInTheDocument();
+    });
+
+    it('says the figures are being prepared, not that something failed, until they are first built', async () => {
+      withNumbers();
+      offenses = { columns: [], rows: [], total: { cells: [] } };
+      failNumbers = new ApiProblem(503, { code: 'report-facts-building', title: 'Not ready' });
+      mount();
+      expect(await screen.findByText(/figures are being prepared for the first time/)).toBeInTheDocument();
+      expect(screen.queryByText(/Could not load the agency's numbers/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh the numbers' })).toBeInTheDocument();
+    });
+
+    it('reads both again on Refresh', async () => {
+      withNumbers();
+      mount();
+      await screen.findByText('Offenses by month');
+      askedNumbers.length = 0;
+      screen.getByRole('button', { name: 'Refresh the numbers' }).click();
+      await waitFor(() => expect(askedNumbers.sort()).toEqual(['offenses 10 10', 'tiles']));
+    });
   });
 
   it('lists the reports awaiting review and those returned, each only for a role its route admits', async () => {
@@ -678,22 +1126,31 @@ describe('the home page', () => {
     expect(screen.queryByRole('link', { name: /classic home page/ })).toBeNull();
   });
 
-  describe('work waiting', () => {
+  describe('cases waiting', () => {
     const withCases = [...everything, 'case.read', 'case.supervise'];
+    const waiting = async () => {
+      const block = (await screen.findByRole('heading', { level: 2, name: 'Waiting for you' })).closest('section');
+      if (!block) throw new Error('No waiting section');
+      return block;
+    };
 
-    it('shows each non-zero count as a link to its list, hides zeros, and lists the next tasks', async () => {
+    it('shows each non-zero count as a link to its list, hides zeros, and says how many tasks are overdue', async () => {
       permissions = withCases;
       caseCounts = { mine: 3, myTasks: 2, myOverdueTasks: 1, toScreen: 4, unassigned: 0, awaitingApproval: 0 };
       mount();
-      const block = (await screen.findByRole('heading', { level: 2, name: 'Work waiting' })).closest('section');
-      if (!block) throw new Error('No work-waiting section');
-      const link = (name: RegExp) => within(block).getByRole('link', { name });
-      expect(link(/My cases/)).toHaveAttribute('href', '/app/cases?queue=mine');
-      expect(link(/My open tasks/)).toHaveAttribute('href', '/app/cases?queue=tasks');
-      expect(link(/My overdue tasks/)).toHaveAttribute('href', '/app/cases?queue=tasks');
-      expect(link(/To screen/)).toHaveAttribute('href', '/app/cases?queue=screening');
-      expect(within(link(/My cases/)).getByText('3')).toBeInTheDocument();
-      for (const zero of [/Unassigned/, /Awaiting approval/, /Overdue cases/, /To file/])
+      const block = await waiting();
+      const link = (name: RegExp | string) => within(block).getByRole('link', { name });
+      expect(await within(block).findByRole('link', { name: 'Your cases' })).toHaveAttribute(
+        'href',
+        '/app/cases?queue=mine',
+      );
+      expect(link('Your open tasks')).toHaveAttribute('href', '/app/cases?queue=tasks');
+      expect(within(link('Your open tasks').closest('li') as HTMLElement).getByText('1 overdue')).toBeInTheDocument();
+      expect(link('Your cases').closest('li')).toHaveAccessibleName(/Your cases, 3/);
+      // The agency's queues, on one card: a count and a link each.
+      expect(link('Cases waiting')).toHaveAttribute('href', '/app/cases');
+      expect(link('4 to screen')).toHaveAttribute('href', '/app/cases?queue=screening');
+      for (const zero of [/unassigned/, /awaiting approval/, /\d overdue$/, /to file/])
         expect(within(block).queryByRole('link', { name: zero })).toBeNull();
       // Never asked for the task rows: that route is audited as a list of up to 500 cases.
       expect(asked).not.toContain('my-tasks');
@@ -704,26 +1161,26 @@ describe('the home page', () => {
       permissions = [...everything, 'case.read'];
       caseCounts = { mine: 2, toScreen: 4, unassigned: 7, awaitingApproval: 2, overdue: 3, stalled: 5, toFile: 1 };
       mount();
-      const block = (await screen.findByRole('heading', { name: 'Work waiting' })).closest('section');
-      if (!block) throw new Error('No work-waiting section');
-      expect(within(block).getByRole('link', { name: /My cases/ })).toBeInTheDocument();
+      const block = await waiting();
+      expect(await within(block).findByRole('link', { name: 'Your cases' })).toBeInTheDocument();
       for (const agency of [
-        /To screen/,
-        /Unassigned/,
-        /Awaiting approval/,
-        /Overdue cases/,
-        /No recent activity/,
-        /To file/,
+        /Cases waiting/,
+        /to screen/,
+        /unassigned/,
+        /awaiting approval/,
+        /overdue/,
+        /no recent activity/,
+        /to file/,
       ])
         expect(within(block).queryByRole('link', { name: agency })).toBeNull();
     });
 
-    it('shows nothing when every count is zero, and does not ask for tasks when there are none', async () => {
+    it('shows no case card when every count is zero, and does not ask for tasks when there are none', async () => {
       permissions = withCases;
       mount();
       await waitFor(() => expect(asked).toContain('case-counts'));
-      await new Promise((r) => setTimeout(r, 20));
-      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /cases/i })).toBeNull();
       expect(asked).not.toContain('my-tasks');
     });
 
@@ -732,7 +1189,7 @@ describe('the home page', () => {
         permissions = [...everything, 'case.read', ...extra];
         caseCounts = { myTasks: 8, myOverdueTasks: 2 };
         const { unmount } = mount();
-        await screen.findByRole('heading', { name: 'Work waiting' });
+        await screen.findByRole('link', { name: 'Your open tasks' });
         unmount();
       }
       expect(asked).toContain('case-counts');
@@ -743,7 +1200,7 @@ describe('the home page', () => {
       caseCounts = { mine: 3 };
       mount();
       await new Promise((r) => setTimeout(r, 0));
-      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Your cases' })).toBeNull();
       expect(asked).not.toContain('case-counts');
       expect(asked).not.toContain('my-tasks');
     });
@@ -753,7 +1210,7 @@ describe('the home page', () => {
       caseCounts = { mine: 3 };
       mount();
       await new Promise((r) => setTimeout(r, 0));
-      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Your cases' })).toBeNull();
       expect(asked).not.toContain('case-counts');
       expect(asked).not.toContain('my-tasks');
     });
@@ -792,6 +1249,7 @@ describe('the home page', () => {
           item('Citation', 'cit-1', { identifier: '#88', description: 'Speeding' }),
         ],
         draftCount: 3,
+        toFinishCount: 2,
         recent: [
           item('Incident', 'inc-2', { identifier: '26-000099', status: 'Open', activity: 'Changed' }),
           item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null }),
@@ -833,6 +1291,7 @@ describe('the home page', () => {
       recentWork = {
         drafts: [],
         draftCount: 0,
+        toFinishCount: 0,
         recent: [item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null })],
       };
       mount();
@@ -844,7 +1303,12 @@ describe('the home page', () => {
     });
 
     it('says a draft was started for me from a dispatch call, not that I made it', async () => {
-      recentWork = { drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })], draftCount: 1, recent: [] };
+      recentWork = {
+        drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })],
+        draftCount: 1,
+        toFinishCount: 1,
+        recent: [],
+      };
       mount();
       const drafts = within(await section()).getByRole('grid', { name: 'My drafts' });
       expect(within(drafts).getByText(/^Started from a dispatch call .*09:00/)).toBeInTheDocument();
@@ -854,6 +1318,7 @@ describe('the home page', () => {
       recentWork = {
         drafts: Array.from({ length: 10 }, (_, n) => item('Incident', `inc-${n}`)),
         draftCount: 14,
+        toFinishCount: 14,
         recent: [],
       };
       mount();
@@ -877,7 +1342,7 @@ describe('the home page', () => {
 
     it('is neither shown nor asked for by a role that reads none of incidents, arrests, citations and names', async () => {
       permissions = ['records.read', 'case.read'];
-      recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, recent: [] };
+      recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, toFinishCount: 1, recent: [] };
       mount();
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();

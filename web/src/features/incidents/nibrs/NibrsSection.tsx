@@ -109,6 +109,7 @@ import {
 } from './forms';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
+import { Dd } from '../../../components/Value';
 
 export interface NibrsSectionProps {
   incident: Incident;
@@ -886,7 +887,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{term}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

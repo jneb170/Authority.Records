@@ -25,6 +25,7 @@ import {
   type NameMerge,
 } from './mergesApi';
 import styles from '../names.module.css';
+import { Dd } from '../../../components/Value';
 
 export function NameMergeHistory({
   nameId,
@@ -272,7 +273,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

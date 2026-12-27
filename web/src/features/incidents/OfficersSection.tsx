@@ -24,6 +24,7 @@ import {
   type OfficerParts,
   type StagedOfficer,
 } from './officers';
+import { Dd } from '../../components/Value';
 
 export interface OfficersSectionProps {
   /** The officers as staged on screen, or as the report keeps them. */
@@ -56,21 +57,21 @@ export function OfficersSection({
       ) : (
         <dl className={styles.facts}>
           <dt>{parts.answeringLabel}</dt>
-          <dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</dd>
+          <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
           {parts.transporting && (
             <>
               <dt>Transporting officer</dt>
-              <dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</dd>
+              <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
             </>
           )}
           <dt>Assisting officers</dt>
-          <dd>
+          <Dd>
             {assisting.length === 0 ? (
               <span className={styles.muted}>None</span>
             ) : (
               assisting.map((o) => describeOfficer(o)).join('; ')
             )}
-          </dd>
+          </Dd>
         </dl>
       )}
     </section>
@@ -160,13 +161,13 @@ function OfficersEditor({
       {parts.answeringFixed ? (
         <dl className={styles.facts}>
           <dt>{parts.answeringLabel}</dt>
-          <dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</dd>
+          <Dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</Dd>
         </dl>
       ) : (
         <SelectField
           id={`${id}-reporting`}
           label={parts.answeringLabel}
-          description={parts.answeringDescription}
+          help={parts.answeringHelp}
           options={reportingOptions}
           selectedKey={reporting?.userId ?? ''}
           placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
@@ -187,8 +188,12 @@ function OfficersEditor({
                 <div className={styles.grow}>
                   <p className={styles.offenseName}>{describeOfficer(transporting)}</p>
                 </div>
-                <Button variant="quiet" onPress={() => onChange(setTransporting(officers, null))}>
-                  Take {transporting.name} off as transporting officer
+                <Button
+                  variant="quiet"
+                  aria-label={`Take ${transporting.name} off as transporting officer`}
+                  onPress={() => onChange(setTransporting(officers, null))}
+                >
+                  Take {transporting.name} off
                 </Button>
               </li>
             </ul>
@@ -198,7 +203,7 @@ function OfficersEditor({
           <SelectField
             id={`${id}-transporting`}
             label="Name the transporting officer from the agency"
-            description="Who took the arrestee in. The arresting officer may be named here too."
+            help="Who took the arrestee in. The arresting officer may be named here too."
             options={transportingOptions}
             selectedKey=""
             placeholder="Choose an officer"

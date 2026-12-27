@@ -41,8 +41,8 @@ test('a role’s people start on the screen it was given, unless they choose the
   await page.goto('/app/admin/roles');
   await page.getByRole('main').getByRole('link', { name: 'Settings by role' }).click();
   await expect(h1(page, 'Settings by role')).toBeVisible();
-  // As the demo comes: the records clerks start on the search.
-  await expect(byRole(page).getByRole('listitem').filter({ hasText: 'Records clerk' })).toContainText('Search');
+  // As the demo comes: the dispatchers start on the search.
+  await expect(byRole(page).getByRole('listitem').filter({ hasText: 'Dispatcher' })).toContainText('Search');
 
   await give(page, visitors, 'Search');
   await expect(page.getByText(`Starting screen for ${visitors}: Search.`)).toBeVisible();

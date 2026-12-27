@@ -50,6 +50,7 @@ import {
 import styles from './release.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 type Dialog =
   | { kind: 'step' }
@@ -370,7 +371,7 @@ function Fact({ term, value }: { term: string; value: React.ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{term}</dt>
-      <dd>{value}</dd>
+      <Dd>{value}</Dd>
     </div>
   );
 }

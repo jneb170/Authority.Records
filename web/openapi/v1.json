@@ -4942,6 +4942,22 @@
         ],
         "type": "object"
       },
+      "AutomaticAcceptanceRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "BlotterHeldPerson": {
         "properties": {
           "confirmed": {
@@ -23674,6 +23690,10 @@
       },
       "InterfaceConnectionDto": {
         "properties": {
+          "acceptsAutomatically": {
+            "default": false,
+            "type": "boolean"
+          },
           "agreement": {
             "$ref": "#/components/schemas/InterfaceAgreementDto"
           },
@@ -23691,6 +23711,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "canAcceptAutomatically": {
+            "default": false,
+            "type": "boolean"
           },
           "connector": {
             "oneOf": [
@@ -25841,6 +25865,15 @@
           "ReportMayExist",
           "CallTooOld",
           "NotMade",
+          "PlaceToChoose",
+          "ReportLocked",
+          "ReportInReview",
+          "ReportApproved",
+          "ReportFinished",
+          "ReportDiffers",
+          "ValueNotValid",
+          "DecidedBefore",
+          "UploaderCannotChange",
           null
         ]
       },
@@ -30113,11 +30146,16 @@
               "$ref": "#/components/schemas/MyWorkItemDto"
             },
             "type": "array"
+          },
+          "toFinishCount": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "drafts",
           "draftCount",
+          "toFinishCount",
           "recent"
         ],
         "type": "object"
@@ -78018,6 +78056,48 @@
           }
         },
         "summary": "Record the information exchange agreement a connection runs under",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/automatic-acceptance": {
+      "put": {
+        "description": "Needs interface.activate. On: the calls the connection brings start their draft reports and correct the reports made from them without a person, and what cannot be done cleanly still waits in the review queue. Refused (422) for a connection whose messages change no record (interface.connection.nothing-to-accept), and on a live connection when the agency requires a second person to put a change live (interface.second-person): pause it first. Suggestions that wait already stay for a person.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomaticAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Have what a connection brings accepted automatically, or leave it to a person",
         "tags": [
           "Interfaces"
         ]

@@ -43,6 +43,7 @@ namespace Modules.Records.Application
             services.AddTransient<Officers.OfficersOfRecordWriter>();
             // Starts the draft report of a call dispatch says needs one (roadmap 1G.0, D17), for the worker that does.
             services.AddTransient<Interfaces.Suggestions.CallDraftMaker>();
+            services.AddTransient<Interfaces.Suggestions.CallChangeApplier>();
             services.AddTransient<Evidence.Holds.EvidenceLinkHolds>();
             services.AddTransient<CourtOrderRegister.CourtOrderTextReading>();
             services.AddTransient<CourtOrderRegister.CourtOrderRecordTrail>();

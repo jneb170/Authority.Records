@@ -42,6 +42,7 @@ import {
   type ReleaseGround,
 } from './labels';
 import styles from './evidence.module.css';
+import { Dd, StandIn } from '../../components/Value';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -194,7 +195,7 @@ function Fact({ label, children, wide }: { label: string; children: ReactNode; w
   return (
     <div className={wide ? `${styles.fact} ${styles.factWide}` : styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }
@@ -249,7 +250,7 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
       )}
       {t.recipientNotShown && (
         <Fact label="Goes back to" wide>
-          Someone who is not shown to you.
+          <StandIn>Someone who is not shown to you.</StandIn>
         </Fact>
       )}
       {request.kind === 'ReturnToOwner' && !t.recipientName && !t.recipientNotShown && (
@@ -315,8 +316,10 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
       ) : (
         request.wordsWithheld && (
           <Fact label="Reason" wide>
-            Withheld: it may say what you may not read. So is anything else typed on the request: a reference, a court
-            order, or what the state’s law asks for.
+            <StandIn>
+              Withheld: it may say what you may not read. So is anything else typed on the request: a reference, a court
+              order, or what the state’s law asks for.
+            </StandIn>
           </Fact>
         )
       )}

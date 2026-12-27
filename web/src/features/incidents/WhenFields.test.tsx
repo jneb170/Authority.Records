@@ -54,7 +54,9 @@ describe('when it happened', () => {
     expect(screen.getAllByRole('button', { name: 'Help' })).toHaveLength(3);
     expect(screen.getByLabelText('Occurred to, date')).toHaveValue('2026-11-26');
     expect(screen.getByRole('textbox', { name: 'Reported on, time' })).toHaveValue('06:40');
-    expect(screen.getAllByText(`In ${zone}`)).toHaveLength(3);
+    // Each time names its zone beside it, by the date entered: no sentence about the time zone.
+    expect(screen.getAllByText('CST')).toHaveLength(3);
+    expect(screen.queryByText(new RegExp(zone))).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
   });
 

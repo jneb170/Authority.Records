@@ -32,6 +32,7 @@ import {
 import type { ChargeLine } from './chargeLines';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
+import { Dd } from '../../components/Value';
 
 const formId = 'arrest-numbers';
 const headingId = 'arrest-sec-numbers';
@@ -100,16 +101,16 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
       {data && !open && (
         <dl className={styles.facts}>
           <dt>Booking number</dt>
-          <dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</dd>
+          <Dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</Dd>
           <dt>{data.labels.stateTrackingNumber}</dt>
-          <dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</dd>
+          <Dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</Dd>
           <dt>{data.labels.stateIdNumber}</dt>
-          <dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</dd>
+          <Dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</Dd>
           {/* A role that may not read charges is not told there are none. */}
           {data.chargeNumbers && lines && lines.length > 0 && (
             <>
               <dt>{data.labels.chargeNumber}</dt>
-              <dd>
+              <Dd>
                 {numbered.length === 0 ? (
                   'Not recorded'
                 ) : (
@@ -122,7 +123,7 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
                     ))}
                   </ul>
                 )}
-              </dd>
+              </Dd>
             </>
           )}
         </dl>
@@ -177,10 +178,10 @@ function SaidByOthers({ said, settings }: { said: ArrestTrackingNumbers['saidByO
             <dt>
               {s.source}: {saidLabels[s.kind]}
             </dt>
-            <dd>
+            <Dd>
               <span className={s.kind === 'BookingNumber' ? styles.mono : undefined}>{s.value}</span>, since{' '}
               {formatInstant(utcInstant(s.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)}
-            </dd>
+            </Dd>
           </Fragment>
         ))}
       </dl>
@@ -459,8 +460,7 @@ function NumbersForm({
           <ProblemMessage error={failure} action="Could not save the numbers" onDismiss={() => setFailure(undefined)} />
         )}
         <p className={styles.asideNote}>
-          Saved by themselves, not with the arrest report. A charge just added has its field here once the report is
-          saved.
+          Saved by themselves, not with the arrest report. A charge just added appears here after the report is saved.
         </p>
         <div className={styles.linkRow}>
           <Button type="submit" variant="primary" isDisabled={sending || conflict}>

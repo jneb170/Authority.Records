@@ -12,6 +12,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -187,7 +188,6 @@
 .fact dt {
   color: var(--color-text-muted);
   font-size: var(--font-size-100);
-  font-weight: 600;
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
 }
@@ -195,6 +195,12 @@
 .fact dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A rule or a law the app states in full: read as text, at full strength, not as an entry. */
+.fact .ruleText {
+  color: var(--color-text);
+  font-weight: 400;
 }
 
 .factWide {

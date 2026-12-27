@@ -47,6 +47,11 @@
   /* The box of a link that stands alone (a breadcrumb, a record link in a fact list): 24 px at a desk (WCAG 2.5.8),
    * the touch target where a touch screen is present or Touch is chosen (D9). */
   --link-target: 1.5rem;
+  /* What somebody entered or chose is the heaviest text on a record screen; the app's own words (labels, hints,
+   * placeholders, "Not recorded") stay in --color-text-muted at the normal weight, so the two are told apart at a
+   * glance in any theme, and without colour. Long typed text (a narrative) takes the lighter of the two weights. */
+  --value-weight: 600;
+  --value-prose-weight: 500;
   --focus-ring-width: 3px;
   --focus-ring-offset: 2px;
   --transition-fast: 120ms ease-out;
@@ -95,6 +100,7 @@
   --color-border: #263040;
   --color-border-strong: #5b6b80;
   --color-text: #e4e9f0;
+  --color-value: #ffffff;
   --color-text-muted: #9aa7b8;
   --color-text-inverse: #0d1117;
   --color-accent: #f5b83d;
@@ -143,6 +149,7 @@
   --color-border: #cfd6df;
   --color-border-strong: #6b7889;
   --color-text: #111821;
+  --color-value: #05090e;
   --color-text-muted: #4f5b6b;
   --color-text-inverse: #ffffff;
   --color-accent: #f0a91c;
@@ -223,6 +230,7 @@
   --color-border: #ddd3c1;
   --color-border-strong: #7d7464;
   --color-text: #1c2230;
+  --color-value: #0b101c;
   --color-text-muted: #5a5f6b;
   --color-text-inverse: #fffdf8;
   --color-accent: #1f3a6e;
@@ -271,6 +279,7 @@
   --color-border: #323744;
   --color-border-strong: #8a8f9c;
   --color-text: #ece6d9;
+  --color-value: #fffaf0;
   --color-text-muted: #a9a499;
   --color-text-inverse: #15171c;
   --color-accent: #9db8ee;
@@ -326,6 +335,8 @@
   --body-size: 1.0625rem;
   --line-height: 1.5;
   --record-number-font: var(--font-body);
+  --value-weight: 700;
+  --value-prose-weight: 400;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -354,6 +365,7 @@
   --color-border: #b9bfc4;
   --color-border-strong: #1d2125;
   --color-text: #0a0c0e;
+  --color-value: #000000;
   --color-text-muted: #3d454d;
   --color-text-inverse: #ffffff;
   --color-accent: #00695c;
@@ -402,6 +414,7 @@
   --color-border: #4a5158;
   --color-border-strong: #c9ced3;
   --color-text: #ffffff;
+  --color-value: #ffffff;
   --color-text-muted: #c3c9cf;
   --color-text-inverse: #000000;
   --color-accent: #46d9c1;

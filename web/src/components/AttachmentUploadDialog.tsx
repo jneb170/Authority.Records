@@ -149,7 +149,6 @@ function DetailFields({
           set('occurrence')('');
         }}
         error={errors.takenAt}
-        description={`In ${zone} time.`}
         help="When the photo was taken or the paper signed, if known."
         isReadOnly={isDisabled}
       />

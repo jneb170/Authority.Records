@@ -23,6 +23,7 @@ import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialo
 import { adminKeys, modulesQuery, setModule, setModuleUnits, unitsQuery, type AgencyModule, type OrgUnit } from './api';
 import { unitPath } from './unitTree';
 import styles from './admin.module.css';
+import { Dd } from '../../components/Value';
 
 /** SetAgencyModuleUnitsValidator: at most this many units in one limit. */
 export const maxLimitUnits = 100;
@@ -212,20 +213,20 @@ export function ModulesScreen() {
                   {m.dependsOn.length > 0 && (
                     <>
                       <dt>Needs</dt>
-                      <dd>{listOf(m.dependsOn.map((k) => nameOf(data, k)))}</dd>
+                      <Dd>{listOf(m.dependsOn.map((k) => nameOf(data, k)))}</Dd>
                     </>
                   )}
                   {dependants.length > 0 && (
                     <>
                       <dt>Needed by</dt>
-                      <dd>{listOf(dependants.map((d) => d.name))}</dd>
+                      <Dd>{listOf(dependants.map((d) => d.name))}</Dd>
                     </>
                   )}
                   {m.switchable && (
                     <>
                       <dt>Used by</dt>
                       {accessLines(m, data, units.data).map((line) => (
-                        <dd key={line}>{line}</dd>
+                        <Dd key={line}>{line}</Dd>
                       ))}
                     </>
                   )}
