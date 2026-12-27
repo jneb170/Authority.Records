@@ -12,8 +12,10 @@ export function PinnedRecords() {
   const list = useQuery(myPinsQuery);
   if (!list.data && !list.error) return null;
   const items = list.data?.items ?? [];
+  // With nothing pinned the section folds to one line (home.module.css).
+  const folded = list.data !== undefined && items.length === 0;
   return (
-    <section className={styles.section} aria-labelledby="home-pinned-title">
+    <section className={folded ? styles.sectionFolded : styles.section} aria-labelledby="home-pinned-title">
       <div className={styles.sectionHeader}>
         <span className={styles.kicker}>Pinned</span>
         <h2 id="home-pinned-title" className={styles.sectionTitle}>

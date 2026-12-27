@@ -61,9 +61,16 @@ let items: RecentRecord[] = [];
 let pinned: RecentRecord[] = [];
 let refusePins = false;
 let failing: string | undefined;
-/** What a read of the list waits for before it answers, with what the list held when it was asked. */
+/** What a read waits for before it answers, with what the list held when it was asked. */
 let slowGet: Promise<unknown> | undefined;
 let refuseSettings = false;
+
+/** Holds back the reads asked from now on; what it returns lets them go. */
+function holdReads(): () => void {
+  let release = () => {};
+  slowGet = new Promise<void>((resolve) => (release = resolve));
+  return () => release();
+}
 let requests: string[] = [];
 
 /** A window this many rem wide. */
@@ -109,10 +116,10 @@ beforeEach(() => {
       return refusePins ? json(404, { title: 'Not found', status: 404 }) : json(200, { pinned: false });
     if (request.method === 'GET') {
       const take = Number(new URLSearchParams(search).get('take') ?? 99);
-      const held = items.slice(0, take);
+      const listed = items.slice(0, take);
       await slowGet;
       return json(200, {
-        items: held,
+        items: listed,
         pinnedItems: search.includes('pinned=true') ? pinned : [],
         keptDays: 30,
       });
@@ -276,14 +283,15 @@ describe('at a desk', () => {
     await user.click(await recentButton());
     await user.click(await screen.findByRole('button', { name: 'Clear list' }));
     const dialog = await screen.findByRole('alertdialog');
-    slowGet = new Promise((resolve) => setTimeout(resolve, 200));
+    const early = holdReads();
     void client.invalidateQueries({ queryKey: ['me', 'recent', 'panel'] });
     await waitFor(() => expect(requests.filter((r) => r.startsWith('GET /me/recent'))).toHaveLength(2));
     slowGet = undefined;
     await user.click(within(dialog).getByRole('button', { name: 'Clear list' }));
     // Asked again after the clearing, and the answer from before it is nobody's.
     await waitFor(() => expect(requests.filter((r) => r.startsWith('GET /me/recent'))).toHaveLength(3));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(async () => early());
+    await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(rows()).toHaveLength(1);
   });
 
@@ -325,13 +333,14 @@ describe('at a desk', () => {
   });
 
   it('says that it is loading, and what went wrong when only the agency settings cannot be read', async () => {
-    slowGet = new Promise((resolve) => setTimeout(resolve, 50));
+    const answer = holdReads();
     const user = userEvent.setup();
     const { client } = mount();
     client.removeQueries({ queryKey: agencySettingsQuery.queryKey });
     refuseSettings = true;
     await user.click(await recentButton());
-    expect(screen.getByText('Loading your recent records…')).toBeInTheDocument();
+    expect(await screen.findByText('Loading your recent records…')).toBeInTheDocument();
+    await act(async () => answer());
     expect(await screen.findByText('Could not load your recent records')).toBeInTheDocument();
     expect(screen.queryByText('Loading your recent records…')).toBeNull();
   });

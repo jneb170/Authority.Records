@@ -1,5 +1,5 @@
 // "Recently opened" for the home page (roadmap 5.1): the latest five, each a link to its record, and the way to the whole list.
-// It stands by itself: it reads its own data and shows nothing for a user who has no such list.
+// It stands by itself, after the pinned records: it reads its own data, and folds to one line with nothing opened yet.
 import { useQuery } from '@tanstack/react-query';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
@@ -20,12 +20,16 @@ export function RecentlyOpened() {
   if (!settings || (!list.data && !list.error)) return null;
   const zone = { timeZone: settings.timeZoneId, clock: settings.timeDisplayFormat };
   const items = list.data?.items ?? [];
+  const folded = list.data !== undefined && items.length === 0;
   return (
-    <section className={home.section} aria-labelledby="home-recent-title">
+    <section className={folded ? home.sectionFolded : home.section} aria-labelledby="home-recent-title">
       <div className={styles.homeHead}>
-        <h2 id="home-recent-title" className={home.sectionTitle}>
-          Recently opened
-        </h2>
+        <div className={home.sectionHeader}>
+          <span className={home.kicker}>Recent</span>
+          <h2 id="home-recent-title" className={home.sectionTitle}>
+            Recently opened
+          </h2>
+        </div>
         {panel && items.length > 0 && (
           <Button variant="quiet" onPress={panel.open}>
             See all
@@ -33,7 +37,7 @@ export function RecentlyOpened() {
         )}
       </div>
       {list.error && <ProblemMessage error={list.error} action="Could not load your recent records" />}
-      {list.data && items.length === 0 && (
+      {folded && (
         <p className={home.muted}>Nothing here yet. A record shows up as soon as you open it.</p>
       )}
       {items.length > 0 && (

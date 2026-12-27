@@ -271,11 +271,11 @@
 }
 
 /* The latest few on the home page. */
+/* The home page's own heading (home.module.css), with the way to the whole list at its end. */
 .homeHead {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  margin: 0 0 var(--space-2);
 }
 
 .homeRows {
