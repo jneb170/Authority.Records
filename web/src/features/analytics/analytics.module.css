@@ -417,7 +417,26 @@
   position: absolute;
   display: grid;
   place-items: center;
+  min-width: var(--space-5);
+  min-height: var(--space-5);
+  padding: 0;
   border: var(--border-width) solid var(--color-accent-text);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.square:hover,
+.square[aria-pressed='true'] {
+  z-index: 1;
+  outline: 3px solid var(--color-text);
+}
+
+.square:focus-visible {
+  z-index: 2;
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .squareShade {

@@ -359,7 +359,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         await Send(Versioned(CompleteSave(issuedId)));
         await Send(new IssueCitationCommand(issuedId));
         var draftId = await CreateCitationAsync();
-        await Send(Versioned(CompleteSave(draftId)));
+        await Send(Versioned(CompleteSave(draftId) with { CitationNum = "CT-2026-000007" }));
 
         // Tighten both settings after the citation was handed to the defendant (its appearance is 21 days out).
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate,DefendantSignature"));

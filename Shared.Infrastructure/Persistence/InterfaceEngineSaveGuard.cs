@@ -115,6 +115,7 @@ internal static class InterfaceEngineSaveGuard
             OfficerOfRecord officer => officer.OwnerType == RestrictableRecordTypes.Incident && officer.OwnerId == id && officer.NamedByUserId == Guid.Empty,
             CallIncidentLink link => link.IncidentId == id && link.LinkedByUserId == Guid.Empty,
             InterfaceRecordSource source => source.RecordId == id && source.MadeRecord && source.AcceptedByUserId == Guid.Empty,
+            RecordNumberInUse number => number.RecordId == id,
             _ => false,
         };
     }
