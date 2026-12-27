@@ -97,15 +97,20 @@ public static class RecordsCheckDue
                              && i.ApprovedAtUtc >= fromUtc);
 
     /// <summary>
-    /// The rows that nothing on their report is newer than, apart from a later approval and a later amendment, which the
-    /// callers compare against the incident row itself.
+    /// The rows that nothing on their report is newer than, apart from a later approval, which the callers compare
+    /// against the incident row itself. It depends on the row alone, so the database can work it out once for a list
+    /// instead of once per report.
     /// </summary>
-    private static IQueryable<IncidentRecordsCheck> WithNoLaterSupplement(IApplicationDbContext db) =>
-        db.IncidentRecordsChecks.Where(c => !db.NarrativeLinks.Any(l =>
-            l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == c.IncidentId && l.IsSupplement
-            && db.Narratives.Any(n => n.Id == l.NarrativeId
-                && ((l.ReviewStatus == ReviewStatuses.Approved && l.ApprovedAtUtc > c.BasisUtc)
-                    || (l.ReviewStatus == ReviewStatuses.NotRequired && (l.LinkedAtUtc > c.BasisUtc || n.ModifiedAt > c.BasisUtc))))));
+    private static IQueryable<IncidentRecordsCheck> WithNothingLater(IApplicationDbContext db) =>
+        db.IncidentRecordsChecks.Where(c =>
+            !db.NarrativeLinks.Any(l =>
+                l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == c.IncidentId && l.IsSupplement
+                && db.Narratives.Any(n => n.Id == l.NarrativeId
+                    && ((l.ReviewStatus == ReviewStatuses.Approved && l.ApprovedAtUtc > c.BasisUtc)
+                        || (l.ReviewStatus == ReviewStatuses.NotRequired && (l.LinkedAtUtc > c.BasisUtc || n.ModifiedAt > c.BasisUtc)))))
+            // IncidentAmendment.LatestChangeUtc, in a form the database reads.
+            && !db.Incidents.Where(x => x.Id == c.IncidentId).SelectMany(x => x.Amendments).Any(a =>
+                (a.LastChangedAtUtc ?? (a.FirstChangedAtUtc == null ? null : (a.EndedAtUtc ?? a.FirstChangedAtUtc))) > c.BasisUtc));
 
     /// <summary>
     /// The covered reports Records has not checked as they stand (the mark "Not yet checked by Records"): no row settles
@@ -114,14 +119,11 @@ public static class RecordsCheckDue
     /// </summary>
     public static IQueryable<Incident> NotChecked(IApplicationDbContext db, IQueryable<Incident> covered)
     {
-        var settling = WithNoLaterSupplement(db).Where(c =>
+        var settling = WithNothingLater(db).Where(c =>
             c.Outcome != RecordsCheckOutcomes.Answered
             && !db.IncidentRecordsChecks.Any(a =>
                 a.IncidentId == c.IncidentId && a.Outcome == RecordsCheckOutcomes.Answered && a.Id != c.Id && a.AtUtc >= c.AtUtc));
-        return covered.Where(i => !settling.Any(c =>
-            c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc
-            && !i.Amendments.Any(a =>
-                (a.LastChangedAtUtc ?? (a.FirstChangedAtUtc == null ? null : (a.EndedAtUtc ?? a.FirstChangedAtUtc))) > c.BasisUtc)));
+        return covered.Where(i => !settling.Any(c => c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc));
     }
 
     /// <summary>
@@ -136,18 +138,19 @@ public static class RecordsCheckDue
     }
 
     /// <summary>
-    /// The covered reports that are with the officer: the latest row sent the report back and nothing changed later than
-    /// it looked at.
+    /// The rows that have their report with the officer: the latest row of the report, it sent the report back, and
+    /// nothing changed later than it looked at. <see cref="WithOfficer"/> still compares the approval.
     /// </summary>
-    public static IQueryable<Incident> WithOfficer(IApplicationDbContext db, IQueryable<Incident> covered)
-    {
-        var waiting = WithNoLaterSupplement(db).Where(c =>
+    public static IQueryable<IncidentRecordsCheck> WaitingRows(IApplicationDbContext db) =>
+        WithNothingLater(db).Where(c =>
             c.Outcome == RecordsCheckOutcomes.SentBack
             && !db.IncidentRecordsChecks.Any(a => a.IncidentId == c.IncidentId && a.Id != c.Id && a.AtUtc >= c.AtUtc));
-        return covered.Where(i => waiting.Any(c =>
-            c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc
-            && !i.Amendments.Any(a =>
-                (a.LastChangedAtUtc ?? (a.FirstChangedAtUtc == null ? null : (a.EndedAtUtc ?? a.FirstChangedAtUtc))) > c.BasisUtc)));
+
+    /// <summary>The covered reports that are with the officer.</summary>
+    public static IQueryable<Incident> WithOfficer(IApplicationDbContext db, IQueryable<Incident> covered)
+    {
+        var waiting = WaitingRows(db);
+        return covered.Where(i => waiting.Any(c => c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc));
     }
 
     /// <summary>
@@ -193,7 +196,7 @@ public static class RecordsCheckDue
             from l in db.NarrativeLinks.AsNoTracking()
             where l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incident.Id && l.IsSupplement
             join n in db.Narratives.AsNoTracking() on l.NarrativeId equals n.Id
-            select new { l.ReviewStatus, l.ApprovedAtUtc, l.ApprovedByUserId, l.LinkedAtUtc, l.LinkedByUserId, n.ModifiedAt, n.ModifiedBy })
+            select new { l.ReviewStatus, l.ApprovedAtUtc, l.ApprovedByUserId, l.LinkedAtUtc, l.LinkedByUserId, n.CreatedAt, n.ModifiedAt, n.ModifiedBy })
             .ToListAsync(cancellationToken);
         foreach (var s in supplements)
         {
@@ -201,13 +204,12 @@ public static class RecordsCheckDue
                 changes.Add(new(RecordsCheckChangeKinds.SupplementApproved, supplementApproved, s.ApprovedByUserId, null));
             else if (s.ReviewStatus == ReviewStatuses.NotRequired)
             {
-                changes.Add(new(RecordsCheckChangeKinds.SupplementAdded, s.LinkedAtUtc, s.LinkedByUserId == Guid.Empty ? null : s.LinkedByUserId, null));
-                // Its text's own last change. The save that wrote it stamps the narrative an instant after its link was
-                // made, which is the same act, not a later change.
-                if (s.ModifiedAt is { } modified && modified > s.LinkedAtUtc)
-                    changes.Add(new(
-                        modified - s.LinkedAtUtc < TimeSpan.FromSeconds(5) ? RecordsCheckChangeKinds.SupplementAdded : RecordsCheckChangeKinds.SupplementChanged,
-                        modified, s.ModifiedBy, null));
+                // The save that wrote it stamps its text an instant after its link was made: one act, told once. A later
+                // stamp on the text is a change to it (taking its lock does not move the stamp).
+                var added = s.CreatedAt > s.LinkedAtUtc ? s.CreatedAt : s.LinkedAtUtc;
+                changes.Add(new(RecordsCheckChangeKinds.SupplementAdded, added, s.LinkedByUserId == Guid.Empty ? null : s.LinkedByUserId, null));
+                if (s.ModifiedAt is { } modified && modified > added)
+                    changes.Add(new(RecordsCheckChangeKinds.SupplementChanged, modified, s.ModifiedBy, null));
             }
         }
 
