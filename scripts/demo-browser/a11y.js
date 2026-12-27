@@ -663,7 +663,7 @@ async function showSharedNumbers(page) {
     json: {
       items: [
         { recordType: 'Arrest', recordCount: 2, records: [record(10000, '26-A0012', '2026-07-14', 'Closed'), record(10001, '26-a0012', '2026-07-15', 'Open')] },
-        { recordType: 'Citation', recordCount: 1202, records: [record(10000, 'NONE', '2026-07-14', 'Issued'), record(10001, 'NONE', null, 'Draft')] },
+        { recordType: 'Citation', recordCount: 1202, records: [record(10002, 'NONE', '2026-07-14', 'Issued'), record(10003, 'NONE', null, 'Draft')] },
       ],
       pageNumber: 1, pageSize: 50, totalCount: 2,
     },
