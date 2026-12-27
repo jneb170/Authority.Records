@@ -19,8 +19,9 @@ public sealed class WebAppApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.Equal(["demoSignIn", "notice", "noticeVersion", "noticeAcknowledgement"], body.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["demoSignIn", "notice", "noticeVersion", "noticeAcknowledgement", "builtBy"], body.EnumerateObject().Select(p => p.Name));
         Assert.False(body.GetProperty("demoSignIn").GetBoolean()); // ApiTestHost runs with Demo:Enabled=false
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("builtBy").ValueKind);
     }
 
     [Fact]

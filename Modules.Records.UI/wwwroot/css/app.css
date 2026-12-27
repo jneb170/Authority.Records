@@ -270,6 +270,10 @@ html, body {
     color: var(--auth-card-text);
 }
 
+.ar-auth-layout-split .ar-auth-card {
+    margin-right: 0;
+}
+
 .ar-auth-brand-card {
     margin-bottom: 1.35rem;
     padding-bottom: 1rem;
@@ -472,6 +476,7 @@ html, body {
 .ar-auth-bar-links a {
     display: inline-flex;
     align-items: center;
+    gap: 0.3em;
     min-height: 2.75rem;
     padding: 0 0.75rem;
     white-space: nowrap;
@@ -675,6 +680,10 @@ html, body {
 
     .ar-auth-about-more {
         margin-bottom: 1rem;
+    }
+
+    .ar-auth-layout-split .ar-auth-card {
+        margin-right: auto;
     }
 }
 
