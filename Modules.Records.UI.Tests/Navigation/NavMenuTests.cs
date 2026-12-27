@@ -61,16 +61,14 @@ public sealed class NavMenuTests : IDisposable
         Assert.Empty(_counts.Asked);
     }
 
-    [Fact]
-    public void Starts_Administration_folded_except_where_it_is_all_their_work()
+    [Theory]
+    [InlineData("true", Permissions.AdminOrg)]
+    [InlineData("false", Permissions.AdminOrg, Permissions.EvidenceRead)]
+    public void Starts_Administration_folded_except_where_it_is_all_their_work(string open, params string[] permissions)
     {
-        bool AdministrationIsOpen() =>
-            Render().Find(".menu-fold[data-group=Administration]").GetAttribute("aria-expanded") == "true";
+        _auth.SetPolicies(permissions);
 
-        _auth.SetPolicies(Permissions.AdminOrg);
-        Assert.True(AdministrationIsOpen());
-        _auth.SetPolicies(Permissions.AdminOrg, Permissions.EvidenceRead);
-        Assert.False(AdministrationIsOpen());
+        Assert.Equal(open, Render().Find(".menu-fold[data-group=Administration]").GetAttribute("aria-expanded"));
     }
 
     [Fact]
