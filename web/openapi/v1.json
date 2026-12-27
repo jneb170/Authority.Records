@@ -695,6 +695,15 @@
       },
       "AgencyConfigurationDocument": {
         "properties": {
+          "entryTypes": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedEntryType"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "exportedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -767,6 +776,11 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "entryTypesSeeded": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
           },
           "evidenceLocationsSeeded": {
             "default": 0,
@@ -7609,6 +7623,65 @@
         ],
         "type": "object"
       },
+      "ChangeIncidentEntryTypeRequest": {
+        "properties": {
+          "addChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "addOffenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "entryTypeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removeChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "removeOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "entryTypeId",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ChangeInvolvementRoleRequest": {
         "properties": {
           "involvedOn": {
@@ -11663,6 +11736,13 @@
               "string"
             ]
           },
+          "entryTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "incidentNum": {
             "type": [
               "null",
@@ -13917,6 +13997,351 @@
         "required": [
           "endsOn",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "EntryPatternDto": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternKindDto"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "offenseCodes",
+          "kinds",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "EntryPatternKindDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "offenseCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "offenseCode"
+        ],
+        "type": "object"
+      },
+      "EntryTypeAddedOffenseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "offenseCode"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChargeDto": {
+        "properties": {
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outsidePattern": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EntryTypeChargeStatus"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "dpsOffenseCode",
+          "name",
+          "statute",
+          "level",
+          "status",
+          "outsidePattern"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChargeStatus": {
+        "enum": [
+          "Offered",
+          "SwitchedOff",
+          "NotInEffect",
+          "OtherState",
+          "NotInCatalog"
+        ]
+      },
+      "EntryTypeChoiceChargeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "outsidePattern": {
+            "type": "boolean"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "statute",
+          "level",
+          "outsidePattern"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChoiceDto": {
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChoiceChargeDto"
+            },
+            "type": "array"
+          },
+          "group": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "charges"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChoicesDto": {
+        "properties": {
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternDto"
+            },
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "patterns"
+        ],
+        "type": "object"
+      },
+      "EntryTypeDto": {
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChargeDto"
+            },
+            "type": "array"
+          },
+          "edition": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "followsStateCharges": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "hint",
+          "group",
+          "sortOrder",
+          "isActive",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "followsStateCharges",
+          "charges",
+          "lastChangedUtc",
+          "edition"
+        ],
+        "type": "object"
+      },
+      "EntryTypeListDto": {
+        "properties": {
+          "maxActive": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "orderEdition": {
+            "type": "string"
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternDto"
+            },
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "orderEdition",
+          "patterns",
+          "maxActive"
         ],
         "type": "object"
       },
@@ -17275,6 +17700,106 @@
         },
         "required": [
           "quantity"
+        ],
+        "type": "object"
+      },
+      "ExportedEntryType": {
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedEntryTypeCharge"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "isActive",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "ExportedEntryTypeCharge": {
+        "properties": {
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "dpsOffenseCode",
+          "statuteCode",
+          "name"
         ],
         "type": "object"
       },
@@ -21917,6 +22442,16 @@
           "details": {
             "$ref": "#/components/schemas/IncidentDetails"
           },
+          "entryType": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentEntryTypeDto"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -22111,6 +22646,109 @@
           "modifiedBy",
           "createdAtUtc",
           "updatedAtUtc"
+        ],
+        "type": "object"
+      },
+      "IncidentEntryTypeChangeDto": {
+        "properties": {
+          "addedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "addedOffenses": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeAddedOffenseDto"
+            },
+            "type": "array"
+          },
+          "alreadyLinkedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "alreadyReportedOffenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "entryType": {
+            "$ref": "#/components/schemas/IncidentEntryTypeDto"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "keptChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keptOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "version",
+          "entryType",
+          "removedOffenseIds",
+          "keptOffenseIds",
+          "addedOffenses",
+          "alreadyReportedOffenseCodes",
+          "removedChargeIds",
+          "keptChargeIds",
+          "addedChargeIds",
+          "alreadyLinkedChargeIds"
+        ],
+        "type": "object"
+      },
+      "IncidentEntryTypeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pattern"
         ],
         "type": "object"
       },
@@ -46432,6 +47070,31 @@
         ],
         "type": "object"
       },
+      "ReorderEntryTypesRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "orderEdition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "ids",
+          "orderEdition"
+        ],
+        "type": "object"
+      },
       "ReplaceInterfaceKeyRequest": {
         "properties": {
           "networks": {
@@ -49978,6 +50641,79 @@
         ],
         "type": "object"
       },
+      "SaveEntryTypeRequest": {
+        "properties": {
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentencesStartNarrative": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts"
+        ],
+        "type": "object"
+      },
       "SaveIncidentOffenderRequest": {
         "properties": {
           "details": {
@@ -51364,6 +52100,24 @@
         },
         "required": [
           "drugTypes"
+        ],
+        "type": "object"
+      },
+      "SetEntryTypeActiveRequest": {
+        "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
         ],
         "type": "object"
       },
@@ -70235,6 +70989,192 @@
         ]
       }
     },
+    "/api/v1/entry-types": {
+      "get": {
+        "description": "Needs admin.picklists. types are in the agency's order; an agency that has none yet is given the twelve defaults first. Each has a key (fixed, what a configuration file matches it by), a name, a hint, a group (Crime or NoCrime), the pattern it is on (fixed), the kind chosen ahead or none, the optional parts that start open, and its charges in order. followsStateCharges is true while a default names its state's usual charges, looked up in the agency's catalog each time; a charge's status says whether an officer is offered it today (Offered, SwitchedOff, NotInEffect, OtherState, NotInCatalog), and outsidePattern is true where its NIBRS codes are known and hold none of the pattern's. patterns lists what a type on each pattern may choose; orderEdition is sent back with a reorder; maxActive is the most types that can be on at once.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every type of the agency's \"What happened?\" list, switched-off ones too",
+        "tags": [
+          "Entry types"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.picklists. name (at most 60 characters) and hint (at most 120) are plain text on one line. pattern is one of the patterns' names; kind and openParts are the pattern's own, or a 422 says which are. chargeIds are charges of the agency's catalog, at most 20, each active, of the agency's state and in effect today (400 under errors.ChargeIds otherwise); none sent, the type names none. The type is added last, switched on: with 40 on already it is a 422 entry-type.too-many-active. A type asks nothing new of an officer: it sets only what its pattern lets it choose.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a type on one of the patterns",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/for-entry": {
+      "get": {
+        "description": "Needs incident.write. The types that are on, in the agency's order, each with the charges an officer is offered today: active, of the agency's state and in effect. A charge that is off, out of effect or gone from the catalog is left out. A type with exactly one charge puts it on the report; two or more are a list the officer chooses from. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each pattern and each of its kinds files. With every type off, the list is empty and a new report starts blank.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeChoicesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The types an officer starting a report chooses from",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/order": {
+      "put": {
+        "description": "Needs admin.picklists. ids lists every type of the agency once, on or off, in the new order (400 under errors.Ids otherwise). orderEdition is the one the list was read with: 409 concurrency when a type was added or the order changed in between. Answers the whole list, as GET does.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderEntryTypesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put the agency's types in a new order",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/{id}": {
+      "put": {
+        "description": "Needs admin.picklists. The pattern is sent as it is and never changes (422 entry-type.pattern-fixed): add a type on the other pattern and switch this one off. chargeIds left out on one of the twelve defaults makes it follow its state's usual charges again; on a type the agency added it names none. A charge the type already named may have gone off since and stays until it is taken out; only a newly chosen one is checked. Reports already begun from the type are not changed. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the type in between. Another agency's type is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a type's name, hint, group, kind, open parts and charges",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/{id}/active": {
+      "put": {
+        "description": "Needs admin.picklists. A type is never deleted; one switched off is no longer on the list a new report starts from, and a draft is not changed to it. Switching one on with 40 on already is a 422 entry-type.too-many-active. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the type in between. ",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEntryTypeActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a type off or on",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
     "/api/v1/evidence": {
       "get": {
         "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), onHold (items any hold keeps from leaving), eligible (in storage, on no hold, kept long enough: as GET /evidence/eligible), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. It lists what your evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only if you qualify for that report or hold evidence.custody, which shows the item without its report. tagOnly says that the item is under a legal hold and that you, a holder of evidence.custody, are told its tag and where it is kept (locationId and locationPath, null while it is on no shelf) and no more: every other field is null. With no filter, or by locationId, heldByMe or onHold, such an item is listed too, after the others unless sort is tag; by any other filter it is not.",
@@ -75245,6 +76185,48 @@
         "summary": "Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)",
         "tags": [
           "Digital evidence"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/entry-type": {
+      "put": {
+        "description": "Needs incident.write at the report's scope. Only a draft's type changes: past Draft it is a 422 incident.entry-type.not-draft, and while somebody else holds the draft's lock a 409 record.lock.ownership. expectedVersion is the report's version the change was made from (400 without it, 409 concurrency on an older one). entryTypeId is one of the agency's types that is on (404 for another agency's, 422 incident.entry-type.off for one switched off). removeOffenseIds and removeChargeIds name what the old type put on that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in keptOffenseIds and keptChargeIds. addOffenseCodes are the NIBRS offense codes the new type puts on, each one of its pattern's, or its kind's where one is chosen ahead (422 incident.entry-type.offense otherwise); a code the report already has is not added a second time. addChargeIds is the one charge the new type puts on, only where the type names exactly one an officer is offered today (422 incident.entry-type.charge otherwise). What is added is listed as filled in from the type, never as the officer's own answer. version is the report's version after the change.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeIncidentEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentEntryTypeChangeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the type of a draft",
+        "tags": [
+          "Incidents"
         ]
       }
     },
@@ -96330,6 +97312,9 @@
     },
     {
       "name": "Region"
+    },
+    {
+      "name": "Entry types"
     },
     {
       "name": "Added fields"

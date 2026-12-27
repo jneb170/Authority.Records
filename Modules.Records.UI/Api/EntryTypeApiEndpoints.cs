@@ -80,7 +80,7 @@ public static class EntryTypeApiEndpoints
             .Produces<IncidentEntryTypeChangeDto>()
             .WithSummary("Change the type of a draft")
             .WithDescription("Needs incident.write at the report's scope. Only a draft's type changes: past Draft it is a 422 incident.entry-type.not-draft, and while "
-                + "somebody else holds the draft's lock a 422 record.lock.ownership. "
+                + "somebody else holds the draft's lock a 409 record.lock.ownership. "
                 + "expectedVersion is the report's version the change was made from (400 without it, 409 concurrency on an older one). entryTypeId is one of the agency's types "
                 + "that is on (404 for another agency's, 422 incident.entry-type.off for one switched off). removeOffenseIds and removeChargeIds name what the old type put on "
                 + "that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in "

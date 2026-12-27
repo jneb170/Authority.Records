@@ -1,6 +1,8 @@
+using System.Globalization;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 
 namespace Modules.Records.Domain.Entities;
 
@@ -124,6 +126,11 @@ public sealed partial class Incident
     /// each listed as filled in from the type, except a code the report already has. The officer's own offenses are never removed.
     /// The charges, which are saved in a table of their own, are the caller's to change by the same rule
     /// (<see cref="IsUntouchedChargeOfType"/>).
+    /// <para>
+    /// What the officer answered on an offense that goes is carried to the offense that replaces it, where that offense asks
+    /// the same question: the first removed to the first put on, the second to the second. Carried, it is still the officer's
+    /// own and is not listed. An answer the entry page filled in on the removed offense goes with it.
+    /// </para>
     /// </summary>
     /// <param name="addOffenseCodes">
     /// The codes the new type puts on: each one of its pattern's, and the code of the kind chosen ahead where the type has one.
@@ -148,16 +155,19 @@ public sealed partial class Incident
 
         var removed = new List<Guid>();
         var kept = new List<Guid>();
+        var officers = new List<OfficersOffenseAnswers>();
         foreach (var offenseId in removeOffenseIds.Distinct())
         {
             // One that is gone already is neither removed nor kept.
-            if (_offenses.All(o => o.Id != offenseId))
+            if (_offenses.FirstOrDefault(o => o.Id == offenseId) is not { } leaving)
                 continue;
             if (!IsUntouchedOffenseOfType(offenseId))
             {
                 kept.Add(offenseId);
                 continue;
             }
+            // Read before the offense goes: its list rows go with it.
+            officers.Add(OfficersAnswersOn(leaving));
             RemoveOffense(offenseId, context);
             removed.Add(offenseId);
         }
@@ -174,7 +184,10 @@ public sealed partial class Incident
                 already.Add(code);
                 continue;
             }
-            var offense = AddOffense(code, new IncidentOffenseDetails(), context);
+            var carried = added.Count < officers.Count ? officers[added.Count].AskedBy(code) : OfficersOffenseAnswers.None;
+            var offense = AddOffense(code, carried.Details, context);
+            if (carried.PropertyLoss is not null)
+                offense.SetPropertyLoss(carried.PropertyLoss, []);
             NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, context);
             added.Add(offense);
         }
@@ -182,6 +195,66 @@ public sealed partial class Incident
         // Another screen that has the draft open read the old type: its next save is refused, as after any change to the report.
         MarkContentChanged();
         return new IncidentEntryTypeChange(removed, kept, added, already);
+    }
+
+    /// <summary>
+    /// What the officer answered on an offense (E10, E13): each answer of its segment that is set, except one the entry page
+    /// filled in that still has the listed value. That one is not the officer's, and is never carried as if it were.
+    /// </summary>
+    private OfficersOffenseAnswers OfficersAnswersOn(IncidentOffense offense)
+    {
+        bool Own(string element, string? stored) =>
+            !string.IsNullOrEmpty(stored)
+            && !(FindFilledAnswer(element, offense.Id) is { } filled && string.Equals(filled.Value, stored, StringComparison.Ordinal));
+
+        return new OfficersOffenseAnswers(
+            new IncidentOffenseDetails
+            {
+                AttemptedCompleted = Own("7", offense.AttemptedCompleted) ? offense.AttemptedCompleted : null,
+                OffenderSuspectedOfUsing = Own("8", offense.OffenderSuspectedOfUsing) ? offense.OffenderSuspectedOfUsingCodes : [],
+                BiasMotivations = Own("8A", offense.BiasMotivations) ? offense.BiasMotivationCodes : [],
+                LocationType = Own("9", offense.LocationType) ? offense.LocationType : null,
+                PremisesEntered = Own("10", offense.PremisesEntered?.ToString(CultureInfo.InvariantCulture)) ? offense.PremisesEntered : null,
+                MethodOfEntry = Own("11", offense.MethodOfEntry) ? offense.MethodOfEntry : null,
+                CriminalActivities = Own("12", offense.CriminalActivities) ? offense.CriminalActivityCodes : [],
+                Weapons = Own("13", offense.Weapons) ? offense.WeaponList : [],
+            },
+            Own("14", offense.PropertyLoss) ? offense.PropertyLoss : null);
+    }
+
+    /// <summary>The officer's answers on one offense: its segment's fields, and its property answer of None or Unknown.</summary>
+    private sealed record OfficersOffenseAnswers(IncidentOffenseDetails Details, string? PropertyLoss)
+    {
+        public static OfficersOffenseAnswers None { get; } = new(new IncidentOffenseDetails(), null);
+
+        /// <summary>
+        /// The answers an offense of that code asks for too, by the rules the entry screens follow
+        /// (<see cref="NibrsOffenseFields"/>). One it does not ask, or cannot take, is left behind: the new offense starts
+        /// without it, and the report's check says what it still needs.
+        /// </summary>
+        public OfficersOffenseAnswers AskedBy(string code)
+        {
+            var location = Details.LocationType == NibrsCodes.CyberspaceLocationType && !NibrsOffenseFields.AllowsCyberspace(code)
+                ? null
+                : Details.LocationType;
+            var onlyBias = NibrsOffenseFields.OnlyBiasMotivations(code);
+            var activities = NibrsOffenseFields.CriminalActivities(code).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
+            var notWeapons = NibrsOffenseFields.WeaponsNotAllowed(code);
+
+            return new OfficersOffenseAnswers(
+                new IncidentOffenseDetails
+                {
+                    AttemptedCompleted = NibrsOffenseFields.MustBeCompleted(code) && Details.AttemptedCompleted != "C" ? null : Details.AttemptedCompleted,
+                    OffenderSuspectedOfUsing = Details.OffenderSuspectedOfUsing,
+                    BiasMotivations = onlyBias.Count > 0 && !Details.BiasMotivations.All(onlyBias.Contains) ? [] : Details.BiasMotivations,
+                    LocationType = location,
+                    PremisesEntered = NibrsOffenseFields.UsesPremisesEntered(code, location) ? Details.PremisesEntered : null,
+                    MethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(code) ? Details.MethodOfEntry : null,
+                    CriminalActivities = Details.CriminalActivities.All(activities.Contains) ? Details.CriminalActivities : [],
+                    Weapons = NibrsOffenseFields.UsesWeapons(code) && !Details.Weapons.Any(w => notWeapons.Contains(w.Code)) ? Details.Weapons : [],
+                },
+                NibrsOffenseFields.UsesProperty(code) ? PropertyLoss : null);
+        }
     }
 
     private void EnsureDraftForEntry(IModificationContext context, string refusal)

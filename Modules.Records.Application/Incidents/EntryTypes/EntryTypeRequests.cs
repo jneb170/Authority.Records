@@ -69,6 +69,7 @@ public sealed record GetEntryTypesQuery : IRequest<EntryTypeListDto>;
 /// The types an officer starting a report chooses from (E7): those that are on, each with the charges that are active and in
 /// effect today. A charge that is off, out of effect or gone from the catalog is left out, never an error. A reference read.
 /// </summary>
+[ScopeCheckedInHandler("Names no record: it lists the agency's types a new report can begin from.")]
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Reference)]
 public sealed record GetEntryTypesForEntryQuery : IRequest<EntryTypeChoicesDto>;

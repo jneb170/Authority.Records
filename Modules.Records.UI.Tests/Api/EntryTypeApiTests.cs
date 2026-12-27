@@ -177,13 +177,17 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal((theft, "Theft", "Theft"), TypeOf(created));
         var read = await JsonAsync(await officer.GetAsync(url));
         Assert.Equal((theft, "Theft", "Theft"), TypeOf(read));
-        var version = read.GetProperty("version").GetGuid();
-        object change = new { entryTypeId = tagging, expectedVersion = version, addOffenseCodes = new[] { "290" }, addChargeIds = new[] { graffiti } };
 
-        // While somebody else holds the draft's lock it is theirs to change; and it is changed from the version on the screen.
+        // While somebody else holds the draft's lock it is theirs to change.
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{url}/lock")).StatusCode);
-        Assert.Equal("record.lock.ownership", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"{url}/entry-type", change), (HttpStatusCode)422)));
+        Assert.Equal("record.lock.ownership", Problem.Code(await Problem.ReadAsync(
+            await officer.SaveAsync($"{url}/entry-type", new { entryTypeId = tagging }), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"{url}/lock")).StatusCode);
+
+        // And it is changed from the version on the screen, read under the officer's own lock.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{url}/lock")).StatusCode);
+        var version = (await JsonAsync(await officer.GetAsync(url))).GetProperty("version").GetGuid();
+        object change = new { entryTypeId = tagging, expectedVersion = version, addOffenseCodes = new[] { "290" }, addChargeIds = new[] { graffiti } };
         await Problem.ReadAsync(await officer.PutAsync($"{url}/entry-type", new { entryTypeId = tagging }), HttpStatusCode.BadRequest);
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
             await officer.PutAsync($"{url}/entry-type", new { entryTypeId = tagging, expectedVersion = Guid.NewGuid() }), HttpStatusCode.Conflict)));
@@ -203,7 +207,7 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var theftRow = Keyed(await JsonAsync(await admin.GetAsync(Route)), "theft");
         await JsonAsync(await admin.PutAsync($"{Route}/{theft}/active", new { isActive = false, edition = theftRow.GetProperty("edition").GetInt64() }));
         Assert.Equal("incident.entry-type.off", Problem.Code(await Problem.ReadAsync(
-            await officer.SaveAsync($"{url}/entry-type", new { entryTypeId = theft }), (HttpStatusCode)422)));
+            await officer.PutAsync($"{url}/entry-type", new { entryTypeId = theft, expectedVersion = read.GetProperty("version").GetGuid() }), (HttpStatusCode)422)));
         Assert.Equal("incident.entry-type.off", Problem.Code(await Problem.ReadAsync(
             await officer.PostAsync("/api/v1/incidents", new { description = "From a type that is off", entryTypeId = theft }), (HttpStatusCode)422)));
 

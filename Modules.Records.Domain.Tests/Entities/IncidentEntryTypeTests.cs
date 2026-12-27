@@ -87,6 +87,83 @@ public sealed class IncidentEntryTypeTests
     }
 
     [Fact]
+    public void The_officers_answers_on_a_replaced_offense_go_to_the_new_one_and_a_filled_in_answer_does_not()
+    {
+        var incident = Draft(Type(EntryPatterns.VehicleBurglary));
+        var old = incident.AddOffense("23F", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, old.Id, "23F", FilledAnswerKind.FromType, Context);
+        // The entry page filled in where it happened and that it was completed; the officer then said it was an attempt,
+        // and answered the two questions that are always asked.
+        incident.NoteFilledAnswer("9", old.Id, "20", FilledAnswerKind.FromEntries, Context);
+        incident.NoteFilledAnswer("7", old.Id, "C", FilledAnswerKind.FromEntries, Context);
+        incident.UpdateOffense(old.Id, "23F", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "A", LocationType = "20", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"],
+        }, Context);
+
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Burglary), [old.Id], ["220"], incident.ContentVersion, Context);
+
+        var added = Assert.Single(change.AddedOffenses);
+        Assert.Equal([old.Id], change.RemovedOffenseIds);
+        Assert.Equal(("A", "N", "88"), (added.AttemptedCompleted, added.OffenderSuspectedOfUsing, added.BiasMotivations));
+        // Where it happened was the entry page's answer, still as filled in: it is not the officer's, and it is not carried as theirs.
+        Assert.Null(added.LocationType);
+        // The carried answers are the officer's own: only the new offense itself is listed, as put on by the type.
+        var listed = Assert.Single(incident.FilledAnswers);
+        Assert.Equal((IncidentFilledAnswer.Offense, added.Id, "220"), (listed.Answer, listed.EntryId, listed.Value));
+        // Listing it leaves the report unchecked.
+        Assert.Null(incident.StateAnswersCheckedOnUtc);
+    }
+
+    [Fact]
+    public void An_answer_the_new_offense_does_not_ask_is_left_behind()
+    {
+        var incident = Draft(Type(EntryPatterns.Burglary));
+        var burglary = incident.AddOffense("220", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "A", LocationType = "14", PremisesEntered = 3, MethodOfEntry = "F", BiasMotivations = ["88"],
+        }, Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, burglary.Id, "220", FilledAnswerKind.FromType, Context);
+        incident.SetOffensePropertyLoss(burglary.Id, NibrsCodes.LossNone, null, Context);
+
+        var vandalism = Assert.Single(
+            incident.ChangeEntryType(Type(EntryPatterns.Vandalism), [burglary.Id], ["290"], incident.ContentVersion, Context).AddedOffenses);
+
+        // Vandalism asks whether it was completed, where, the bias and the property; it has no way in and no rooms entered.
+        Assert.Equal(("A", "14", "88", NibrsCodes.LossNone), (vandalism.AttemptedCompleted, vandalism.LocationType, vandalism.BiasMotivations, vandalism.PropertyLoss));
+        Assert.Null(vandalism.MethodOfEntry);
+        Assert.Null(vandalism.PremisesEntered);
+
+        // An assault is always completed and reports no property: neither answer is carried to it.
+        var assault = Assert.Single(
+            incident.ChangeEntryType(Type(EntryPatterns.Assault), [vandalism.Id], ["13B"], incident.ContentVersion, Context).AddedOffenses);
+        Assert.Null(assault.AttemptedCompleted);
+        Assert.Null(assault.PropertyLoss);
+        Assert.Equal(("14", "88"), (assault.LocationType, assault.BiasMotivations));
+    }
+
+    [Fact]
+    public void Answers_are_carried_in_order_and_an_offense_that_replaces_none_starts_empty()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        var first = incident.AddOffense("23C", new IncidentOffenseDetails { BiasMotivations = ["88"] }, Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, first.Id, "23C", FilledAnswerKind.FromType, Context);
+        var second = incident.AddOffense("23D", new IncidentOffenseDetails { BiasMotivations = ["99"] }, Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, second.Id, "23D", FilledAnswerKind.FromType, Context);
+
+        var burglary = Assert.Single(
+            incident.ChangeEntryType(Type(EntryPatterns.Burglary), [first.Id, second.Id], ["220"], incident.ContentVersion, Context).AddedOffenses);
+        Assert.Equal("88", burglary.BiasMotivations);
+
+        // Nothing is removed here, so nothing is carried: the officer's 220 keeps its answers and the new offense has none.
+        incident.UpdateOffense(burglary.Id, "220", new IncidentOffenseDetails { BiasMotivations = ["88"], MethodOfEntry = "N" }, Context);
+        var vandalism = Assert.Single(
+            incident.ChangeEntryType(Type(EntryPatterns.Vandalism), [], ["290"], incident.ContentVersion, Context).AddedOffenses);
+        Assert.Equal("", vandalism.BiasMotivations);
+        Assert.Equal("88", incident.Offenses.Single(o => o.OffenseCode == "220").BiasMotivations);
+    }
+
+    [Fact]
     public void What_the_new_type_puts_on_is_listed_as_filled_in_from_the_type()
     {
         var incident = Draft();
