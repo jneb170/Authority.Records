@@ -105,7 +105,7 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
-Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 4 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3); `4.13-pr5` was written with PR 4.
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 4 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3); `4.13-pr5` was written with PR 4. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it.
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet. Item 11 is built, which deleted its packet and wrote `Documents/specs/charge-search.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
@@ -499,11 +499,13 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 ### 4.13 Record screens built around common entries
 
-Spec `Documents/specs/4.13-record-screens.md`. Not a core item. Fourteen build PRs; the packet for each is written while the one before it is being built.
+Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. The packet for each PR is written while the one before it is being built.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [4.13-pr5](4.13-pr5.md) | state reporting as one line that opens | S | Opus `xhigh` |  | 4.13 PR 4 |
+| [4.13-pr8a](4.13-pr8a.md) | entry types on the server | M | Opus `xhigh` |  | nothing unmerged |
+| [4.13-pr9a](4.13-pr9a.md) | a whole report saved at once, first part | L | Opus `xhigh` | the shared context first, if it proves large | 4.13 PR 8a |
 
 ### Post-MVP items 11, 12, 14 and 17
 
@@ -601,7 +603,7 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 Facts gathered ahead of a specification, so its author spends its time on design. They are not packets: they have no
 files or tests list, and the PR that writes the specification deletes them.
 
-- [4.13 PR 7, entry by type](4.13-pr7-sources.md)
+None at present: both notes were deleted by the specifications they served (1G.1 and 4.13 PR 7).
 
 ## Not packeted, and why
 
