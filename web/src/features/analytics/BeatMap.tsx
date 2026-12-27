@@ -1,6 +1,6 @@
 // The activity map with no street map behind it: the records the reader may open, or the hot-spot squares, laid over a
 // drawing of the agency's own boundaries (its beats, where it has them). It needs no map key and sends nothing to
-// anybody, so it shows at once, where Google's map waits for "Show map". Records near each other on the drawing are one
+// anybody: what shows where the agency has no map key, or the reader closed the street map. Records near each other on the drawing are one
 // mark with their count, as on the street map; a mark of one record carries its type's letter, so a type is never told
 // by colour. Choosing a mark hands its records to the page, which lists them with their links. The list under the map
 // holds every record and is the way a screen reader reads them.
@@ -10,6 +10,7 @@ import { boxOf, sheet, type Box, type Project } from '../geofile/drawing';
 import type { Area } from '../geofile/api';
 import type { AnalyticsMapMarker, HotSpotCell } from './api';
 import { bounds } from './cluster';
+import { cellKey, squareName } from './hotSpots';
 import { markerTitle, typeLabels, typeLetter, type MappedType } from './mapLabels';
 import styles from './analytics.module.css';
 
@@ -22,6 +23,9 @@ export interface BeatMapProps {
   onSelect: (points: AnalyticsMapMarker[]) => void;
   /** The hot-spot layer: when given, these squares are drawn, shaded by their count, in place of the records. */
   heat?: readonly HotSpotCell[] | undefined;
+  /** The square whose records the page lists. */
+  chosenCell?: HotSpotCell | undefined;
+  onSelectCell?: (cell: HotSpotCell) => void;
 }
 
 /** A mark's room on screen, in CSS pixels: a touch target (3rem at its largest), so marks never overlap. */
@@ -121,7 +125,7 @@ function farOffText(n: number, squares: boolean) {
 
 const percent = (value: number, of: number) => `${(100 * value) / of}%`;
 
-export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps) {
+export function BeatMap({ areas, markers, label, onSelect, heat, chosenCell, onSelectCell }: BeatMapProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(assumedWidth);
   const [chosen, setChosen] = useState<string>();
@@ -176,10 +180,14 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
                 const [right, bottom] = project(c.east, c.south);
                 const wide = (right - left) / perPx;
                 return (
-                  <span
-                    key={`${c.south},${c.west}`}
+                  <button
+                    key={cellKey(c)}
+                    type="button"
                     className={styles.square}
-                    title={`${c.count.toLocaleString()} records`}
+                    aria-label={squareName(c)}
+                    aria-pressed={chosenCell !== undefined && cellKey(chosenCell) === cellKey(c)}
+                    title={squareName(c)}
+                    onClick={() => onSelectCell?.(c)}
                     // The square's place and the depth of its shade are computed (frontend-conventions).
                     style={{
                       left: percent(left, sheet.width),
@@ -190,7 +198,7 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
                   >
                     <span className={styles.squareShade} style={{ opacity: 0.2 + 0.6 * (c.count / most) }} />
                     {wide >= figurePx && <span className={styles.squareFigure}>{c.count.toLocaleString()}</span>}
-                  </span>
+                  </button>
                 );
               })
             : marksOf(near, project, markPx * perPx).map((mark) => {
@@ -220,11 +228,12 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
               })
         }
       />
-      <p className={styles.note}>
-        {heat
-          ? 'A darker square holds more records; the list below gives each count.'
-          : 'A letter is one record (I incident, A arrest, C citation); a number is that many records near each other. Choose a mark to list its records.'}
-      </p>
+      {!heat && (
+        <p className={styles.note}>
+          A letter is one record (I incident, A arrest, C citation); a number is that many records near each other.
+          Choose a mark to list its records.
+        </p>
+      )}
       {farOff > 0 && <p className={styles.note}>{farOffText(farOff, heat !== undefined)}</p>}
     </div>
   );
