@@ -69,7 +69,6 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
         variant="quiet"
         className={styles.trigger ?? ''}
         onPress={() => setOpen(true)}
-        aria-label="Go to…"
         aria-keyshortcuts="Control+K Meta+K"
       >
         <Search aria-hidden="true" />

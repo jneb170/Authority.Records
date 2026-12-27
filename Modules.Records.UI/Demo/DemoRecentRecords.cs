@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Identity;
-using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Demo;
 
@@ -12,7 +12,8 @@ namespace Modules.Records.UI.Demo;
 /// rows as the visitor's own opening of a record makes them, in their own list only, and are read under the visitor's own
 /// permissions like any other: a visitor whose role may not see one does not get it.
 /// </summary>
-public sealed class DemoRecentRecords(AppDbContext db, TimeProvider timeProvider, ILogger<DemoRecentRecords> logger)
+public sealed class DemoRecentRecords(
+    IApplicationDbContextFactory contexts, TimeProvider timeProvider, ILogger<DemoRecentRecords> logger)
 {
     internal const string Burglary = "26-004512";
     internal const string PickupPlate = "BXR4518";
@@ -22,6 +23,8 @@ public sealed class DemoRecentRecords(AppDbContext db, TimeProvider timeProvider
     {
         try
         {
+            await using var lease = contexts.Create();
+            var db = lease.Context;
             // The visitor is not signed in yet: there is no session to take the agency from, so the filters are left out and it is
             // named here.
             var burglary = await db.Incidents.IgnoreQueryFilters().AsNoTracking()

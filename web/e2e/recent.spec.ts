@@ -1,14 +1,14 @@
-// Recently opened records (roadmap 5.1): a new demo visitor's list starts with the burglary and what belongs to it; opening one
-// puts it at the top; the panel stays beside the page at a desk and leaves with the record on a phone.
+// Recently opened records (roadmap 5.1) at a desk: a new demo visitor's list starts with the burglary and what belongs to it,
+// opening one puts it at the top, and the panel stays beside the page. On a phone and a tablet: field-recent.spec.ts.
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-test('the Recent panel opens a record, which then leads it', async ({ page, isMobile }) => {
+test('the Recent panel opens a record, which then leads it', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const button = page.getByRole('button', { name: 'Recent', exact: true });
   await button.click();
-  const panel = page.getByRole(isMobile ? 'dialog' : 'complementary', { name: 'Recent' });
+  const panel = page.getByRole('complementary', { name: 'Recent' });
   const rows = panel.locator('[data-recent-link]');
   await expect(rows).toHaveCount(6);
   await expect(rows.first()).toContainText('Incident 26-004512');
@@ -17,40 +17,35 @@ test('the Recent panel opens a record, which then leads it', async ({ page, isMo
   await rows.filter({ hasText: 'F-150' }).click();
   await expect(page).toHaveURL(/\/app\/vehicles\/[0-9a-f-]{36}/);
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
-  if (isMobile) {
-    await expect(panel).toHaveCount(0);
-    await button.click();
-  }
   // The page noted itself: today's first, and still one row.
   await expect(rows.first()).toContainText('F-150');
   await expect(rows).toHaveCount(6);
-  await page.keyboard.press('Escape');
-  if (isMobile) await expect(panel).toHaveCount(0);
   noErrors();
 });
 
 test('beside a page the panel takes a column, Escape gives the focus back, and Ctrl K goes back a record', async ({
   page,
-  isMobile,
 }) => {
-  test.skip(isMobile, 'a phone shows the panel as a sheet');
   await page.setViewportSize({ width: 1366, height: 768 });
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const main = page.getByRole('main');
-  const before = (await main.boundingBox())!.width;
+  const before = await main.boundingBox();
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Recent' });
   await panel.getByRole('link', { name: /Incident 26-004512/ }).click();
   await expect(page).toHaveURL(/\/app\/incidents\//);
-  const [box, side] = [(await main.boundingBox())!, (await panel.boundingBox())!];
-  expect(box.width).toBeLessThan(before);
-  expect(box.x + box.width).toBeLessThanOrEqual(side.x + 1);
+  const box = await main.boundingBox();
+  const side = await panel.boundingBox();
+  expect(box?.width).toBeLessThan(before?.width ?? 0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((side?.x ?? 0) + 1);
   // Nothing runs under the panel or off the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await panel.getByRole('link', { name: /Carter, Marcus/ }).click();
   await expect(page).toHaveURL(/\/app\/names\//);
+  // The page takes the focus as it opens; only then is it the panel's again.
+  await expect(page.getByRole('heading', { level: 1, name: /Carter, Marcus/ })).toBeFocused();
   await panel.getByRole('link', { name: /Carter, Marcus/ }).focus();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);

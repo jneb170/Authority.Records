@@ -1,0 +1,28 @@
+// Recently opened records (roadmap 5.1) on a phone and a tablet held upright: the panel fills the screen, and leaves it to the
+// record that is tapped. At a desk: recent.spec.ts.
+import { expect, test } from './test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+test('the Recent panel fills the screen, and a tapped record takes its place', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const button = page.getByRole('button', { name: 'Recent', exact: true });
+  await button.tap();
+  const panel = page.getByRole('dialog', { name: 'Recent' });
+  const rows = panel.locator('[data-recent-link]');
+  await expect(rows).toHaveCount(6);
+  expect(await panel.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
+
+  await rows.filter({ hasText: 'F-150' }).tap();
+  await expect(page).toHaveURL(/\/app\/vehicles\/[0-9a-f-]{36}/);
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+
+  // The vehicle leads the list, still as one row.
+  await button.tap();
+  await expect(rows.first()).toContainText('F-150');
+  await expect(rows).toHaveCount(6);
+  await panel.getByRole('button', { name: 'Close' }).tap();
+  await expect(panel).toHaveCount(0);
+  noErrors();
+});
