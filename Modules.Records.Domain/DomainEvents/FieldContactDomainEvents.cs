@@ -40,7 +40,9 @@ public sealed record FieldContactSubmittedDomainEvent(Guid FieldContactId, Field
 public sealed record FieldContactReviewedDomainEvent(Guid FieldContactId, Guid ReviewedByUserId) : DomainEvent;
 
 /// <summary>A submitted contact was returned to its author as a draft (D11). <paramref name="ReturnReason"/> is typed text, scrubbed in the audit row.</summary>
-public sealed record FieldContactReturnedDomainEvent(Guid FieldContactId, string ReturnReason, Guid ReturnedByUserId) : DomainEvent;
+/// <param name="SubmittedByUserId">Who had submitted it, which the draft no longer says; null in an event from before roadmap 4.4.</param>
+public sealed record FieldContactReturnedDomainEvent(
+    Guid FieldContactId, string ReturnReason, Guid ReturnedByUserId, Guid? SubmittedByUserId = null) : DomainEvent;
 
 /// <summary>
 /// The contact was tied to an incident, arrest or citation (D8), named by type and id. The row is about the contact, so the
