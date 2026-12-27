@@ -6,7 +6,7 @@
 // a drawing of the agency's own boundaries otherwise (BeatMap), with type layers and a window, and
 // the list of those records, which is the map's data view. A tile or a layer of a type the reader cannot read is absent
 // and named (D11). Nothing refreshes on its own: each read is audited.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Link as AriaLink } from 'react-aria-components';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -22,6 +22,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { areaLayersQuery } from '../../api/areaLayers';
+import { ApiProblem } from '../../api/problems';
 import { mapSettingsQuery } from '../../maps/mapSettings';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { reportKeys } from '../reports/api';
@@ -40,7 +41,7 @@ import {
 import { periodLabels, periods, windowLabels, windows, type AnalyticsSearch } from './analyticsSearch';
 import { BeatMap } from './BeatMap';
 import { firstLayer, reports } from './charts';
-import { cellKey, counted, recordsIn, windowFor } from './hotSpots';
+import { cellKey, counted, recordsIn, windowDaysOf, windowFor } from './hotSpots';
 import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
 import { comparison, figure, reportSearchOf, unitText } from './tiles';
 import { useAreaShapes } from './useAreaShapes';
@@ -261,7 +262,11 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const all = useMemo(() => map.data?.markers ?? [], [map.data]);
   // Counts the choices made on a map, so that choosing the same place again brings its list back into view.
   const [press, setPress] = useState(0);
+  // Set by a choice and cleared by the list it brings into view: a list shown again for another reason, as after a
+  // layer is put back, must not take the focus from the control just used.
+  const bringIntoViewRef = useRef(false);
   const choose = (records: AnalyticsMapMarker[]) => {
+    bringIntoViewRef.current = true;
     setChosen(records);
     setPress((n) => n + 1);
   };
@@ -269,6 +274,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const [square, setSquare] = useState<string>();
   const chosenCell = heat ? hot.data?.cells.find((c) => cellKey(c) === square) : undefined;
   const chooseSquare = (c: HotSpotCell) => {
+    bringIntoViewRef.current = true;
     setSquare(cellKey(c));
     setPress((n) => n + 1);
   };
@@ -374,7 +380,9 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               Arrests and citations are police-initiated: they show where police were as much as where harm occurred.
             </p>
           )}
-          {hot.data && hot.data.cells.length > 0 && <HeatHint hot={hot.data} />}
+          {hot.data && hot.data.cells.length > 0 && (
+            <HeatHint hot={hot.data} hasMap={!!mapSettings?.mapsApiKey || !!outlines} />
+          )}
         </>
       )}
       {!heat && map.error ? (
@@ -501,7 +509,14 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           {heat ? (
             <>
               {chosenCell && hot.data && (
-                <SquareRecords key={`${cellKey(chosenCell)}:${press}`} cell={chosenCell} hot={hot.data} when={when} />
+                <SquareRecords
+                  key={`${cellKey(chosenCell)}:${press}`}
+                  cell={chosenCell}
+                  hot={hot.data}
+                  countedAt={hot.dataUpdatedAt}
+                  when={when}
+                  bringIntoViewRef={bringIntoViewRef}
+                />
               )}
               <HotSpotPanel hot={hot} settings={settings} search={search} onSelectCell={chooseSquare} />
             </>
@@ -517,6 +532,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   }
                   records={chosenShown}
                   when={when}
+                  bringIntoViewRef={bringIntoViewRef}
                 />
               )}
               <div className={styles.listCard}>
@@ -552,12 +568,15 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
 const squaresText = (n: number) => `${n.toLocaleString()} hot-spot ${n === 1 ? 'square' : 'squares'}`;
 
 /** What a square is, what its number counts and what pressing it does, before the map that draws them. */
-function HeatHint({ hot }: { hot: AnalyticsHotSpots }) {
+function HeatHint({ hot, hasMap }: { hot: AnalyticsHotSpots; hasMap: boolean }) {
   const onlyIncidents = !hot.includesArrests && !hot.includesCitations;
   return (
     <p className={styles.note}>
       The number in a square is how many {onlyIncidents ? 'incidents' : 'records'} it held in the last{' '}
-      {hot.windowDays.toLocaleString()} days; a darker square held more. Press a square to list them.
+      {hot.windowDays.toLocaleString()} days
+      {hasMap
+        ? '; a darker square held more. Press a square to list them.'
+        : '. Press the button beside a square to list them.'}
     </p>
   );
 }
@@ -570,22 +589,34 @@ function ChosenRecords({
   title,
   records,
   when,
+  bringIntoViewRef,
+  ready = true,
   children,
 }: {
   title: string;
   records: readonly AnalyticsMapMarker[];
   when: (m: AnalyticsMapMarker) => string;
+  /** True while a choice has yet to be brought into view. */
+  bringIntoViewRef: MutableRefObject<boolean>;
+  /** False while the records are still being read: the list is brought into view again when they come. */
+  ready?: boolean;
   children?: ReactNode;
 }) {
+  const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [all, setAll] = useState(false);
   // The list may be below the fold of the map that was pressed: without this, a press seems to do nothing.
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: 'nearest' });
-  }, []);
+    if (bringIntoViewRef.current) heading.current?.focus({ preventScroll: true });
+  }, [bringIntoViewRef]);
+  // The whole list where it fits, so as much of the map as can stays above it, else its top.
+  useEffect(() => {
+    if (!bringIntoViewRef.current) return;
+    section.current?.scrollIntoView?.({ block: 'nearest' });
+    if (ready) bringIntoViewRef.current = false;
+  }, [bringIntoViewRef, ready]);
   return (
-    <section className={styles.chosen} aria-labelledby="analytics-chosen">
+    <section ref={section} className={styles.chosen} aria-labelledby="analytics-chosen">
       <h3 id="analytics-chosen" ref={heading} tabIndex={-1}>
         {title}
       </h3>
@@ -615,16 +646,26 @@ function ChosenRecords({
 function SquareRecords({
   cell,
   hot,
+  countedAt,
   when,
+  bringIntoViewRef,
 }: {
   cell: HotSpotCell;
   hot: AnalyticsHotSpots;
+  /** When the squares were read, so that records read before them are read again. */
+  countedAt: number;
   when: (m: AnalyticsMapMarker) => string;
+  bringIntoViewRef: MutableRefObject<boolean>;
 }) {
   const window = windowFor(hot.windowDays);
-  const read = useQuery(analyticsMapQuery(window));
-  // Another window's records may stand in while this one's are read: they are not this square's.
-  const data = read.data?.window === window ? read.data : undefined;
+  const read = useQuery({
+    ...analyticsMapQuery(window),
+    refetchOnMount: (query) => (query.state.dataUpdatedAt < countedAt ? 'always' : false),
+  });
+  // Another window's records may stand in while this one's are read, and records read before the squares were counted
+  // may be on their way to being replaced: neither is this square's.
+  const older = read.isFetching && read.dataUpdatedAt < countedAt;
+  const data = read.data?.window === window && !older ? read.data : undefined;
   const records = useMemo(() => (data ? recordsIn(cell, hot, data.markers) : []), [cell, hot, data]);
   const onlyIncidents = !hot.includesArrests && !hot.includesCitations;
   const cutShort = data !== undefined && data.from > hot.from;
@@ -633,8 +674,16 @@ function SquareRecords({
       title={`${counted(cell.count, onlyIncidents)} in the square chosen, ${formatDate(hot.from)} to ${formatDate(hot.to)}`}
       records={records}
       when={when}
+      bringIntoViewRef={bringIntoViewRef}
+      ready={data !== undefined || read.error !== null}
     >
-      {read.error ? (
+      {read.error instanceof ApiProblem && read.error.code === 'report-too-large' ? (
+        // The map's own refusal says to choose a shorter window, and the squares have none to choose here.
+        <p role="alert" className={styles.note}>
+          The square's records cannot be listed: the last {windowDaysOf(window)} days hold more records than the map can
+          list at once. The number in the square still counts them.
+        </p>
+      ) : read.error ? (
         <ProblemMessage error={read.error} action="Could not list the square's records" />
       ) : !data ? (
         <p role="status" className={styles.note}>
@@ -668,13 +717,16 @@ function HotSpotPanel({
   const page = search.page ?? 1;
   const size = search.size ?? 50;
   const cells = hot.data?.cells ?? [];
+  const onlyIncidents = !hot.data?.includesArrests && !hot.data?.includesCitations;
+  // Squares often hold the same count: each button is told apart by its square's corners.
+  const cornersId = (c: HotSpotCell) => `analytics-square-${cellKey(c)}`;
   const columns: DataColumn<HotSpotCell>[] = [
     { id: 'count', header: 'Records', isRowHeader: true, phone: 'title', cell: (c) => c.count.toLocaleString() },
     {
       id: 'where',
       header: 'Square (south-west to north-east corner)',
       cell: (c) => (
-        <span className={styles.mono}>
+        <span id={cornersId(c)} className={styles.mono}>
           {c.south.toFixed(5)}, {c.west.toFixed(5)} to {c.north.toFixed(5)}, {c.east.toFixed(5)}
         </span>
       ),
@@ -684,8 +736,8 @@ function HotSpotPanel({
       header: 'Its records',
       wraps: true,
       cell: (c) => (
-        <Button variant="quiet" aria-label={`List the ${counted(c.count, false)}`} onPress={() => onSelectCell(c)}>
-          List them
+        <Button variant="quiet" aria-describedby={cornersId(c)} onPress={() => onSelectCell(c)}>
+          List the {counted(c.count, onlyIncidents)}
         </Button>
       ),
     },
@@ -709,11 +761,11 @@ function HotSpotPanel({
       <NotIncluded items={d.notIncluded} />
       {cells.length === 0 && (
         <StatusMessage kind="info" title="No hot spots to show">
-          No square of about {d.cellMeters.toLocaleString()} m held {d.minimumCount.toLocaleString()} or more{' '}
-          {d.includesArrests || d.includesCitations ? 'records of one kind' : 'incidents'} from {formatDate(d.from)} to{' '}
-          {formatDate(d.to)}.
+          {d.includesArrests || d.includesCitations
+            ? `No square of about ${d.cellMeters.toLocaleString()} m can be shown from ${formatDate(d.from)} to ${formatDate(d.to)}: a square needs ${d.minimumCount.toLocaleString()} or more records, and as many of each kind it holds.`
+            : `No square of about ${d.cellMeters.toLocaleString()} m held ${d.minimumCount.toLocaleString()} or more incidents from ${formatDate(d.from)} to ${formatDate(d.to)}.`}
           {d.cellsSuppressed > 0 &&
-            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held fewer and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
+            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held ${d.includesArrests || d.includesCitations ? 'too few' : 'fewer'} and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
           An administrator can choose larger squares or more days in the agency's settings, under Maps.
         </StatusMessage>
       )}

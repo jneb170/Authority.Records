@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { AreaLayer } from '../../api/areaLayers';
+import { ApiProblem } from '../../api/problems';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import type { Area } from '../geofile/api';
 import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
@@ -239,7 +240,7 @@ let hotSpots = usualHotSpots;
 const mapsAsked: string[] = [];
 let hotAsked = 0;
 const hotFlags: boolean[][] = [];
-let mapFails = false;
+let mapFails: boolean | Error = false;
 let hotHold = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -261,7 +262,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       mapsAsked.push(window);
       return mapFails
-        ? Promise.reject(new Error('too large'))
+        ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
         : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
     },
   }),
@@ -866,9 +867,59 @@ it("lists a square's own records when it is chosen, from the window that holds i
   await vi.waitFor(() => expect(mapsAsked).toEqual(['Last7Days', 'Last28Days', 'Last28Days']));
   expect(hotAsked).toBe(2);
   // The list's own button chooses a square too, for whoever cannot press it on the map, and brings the records back.
-  const list = await screen.findByRole('button', { name: 'List the 1 record' });
+  const list = await screen.findByRole('button', { name: 'List the 1 incident' });
   await user.click(list);
   expect(screen.getByRole('heading', { name: /^1 incident in the square chosen/ })).toHaveFocus();
+});
+
+// A square holding the points map's first incident, shown where one record is enough.
+const oneSquare: AnalyticsHotSpots = {
+  ...usualHotSpots,
+  cells: [{ south: 33.019, west: -96.711, north: 33.031, east: -96.699, count: 1 }],
+  minimumCount: 1,
+};
+
+it('takes the focus to a list only when a choice makes it, not when the list comes back', async () => {
+  const user = userEvent.setup();
+  layers = [beatLayer];
+  areas = twoBeats;
+  hotSpots = oneSquare;
+  mount();
+  await user.click(await screen.findByRole('button', { name: 'Arrest AR-2026-000002' }));
+  const heat = screen.getByRole('checkbox', { name: 'Heat map (hot spots)' });
+  await user.click(heat);
+  await user.click(heat);
+  expect(await screen.findByRole('region', { name: 'The record chosen on the map' })).toBeInTheDocument();
+  expect(heat).toHaveFocus();
+  await user.click(heat);
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  const arrests = screen.getByRole('checkbox', { name: 'Arrests' });
+  await user.click(arrests);
+  await user.click(arrests);
+  expect(await screen.findByRole('region', { name: /^1 incident in the square chosen/ })).toBeInTheDocument();
+  expect(arrests).toHaveFocus();
+});
+
+it("reads a square's records again where they were read before the squares were counted", async () => {
+  const user = userEvent.setup();
+  hotSpots = oneSquare;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['analytics', 'map', 'Last28Days'], { ...map, window: 'Last28Days' }, { updatedAt: 1 });
+  mount({}, client);
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  await vi.waitFor(() => expect(mapsAsked).toContain('Last28Days'));
+});
+
+it("says a square's records cannot be listed where the days hold more than the map lists", async () => {
+  const user = userEvent.setup();
+  hotSpots = oneSquare;
+  mapFails = new ApiProblem(422, { code: 'report-too-large', detail: 'Choose a shorter window.' });
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
+  expect(await screen.findByText(/The square's records cannot be listed: the last 28 days/)).toBeInTheDocument();
+  expect(screen.queryByText(/Choose a shorter window/)).toBeNull();
 });
 
 it('says why no square shows, how many were left out and what changes it', async () => {

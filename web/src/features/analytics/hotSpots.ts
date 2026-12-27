@@ -21,6 +21,9 @@ const windowDays: readonly [AnalyticsMapWindow, number][] = [
   ['Last90Days', 90],
 ];
 
+/** How many days one of those windows holds. */
+export const windowDaysOf = (window: AnalyticsMapWindow) => windowDays.find(([w]) => w === window)?.[1] ?? 90;
+
 /** The shortest of the map's windows that holds the squares' days, or the longest there is. */
 export const windowFor = (days: number): AnalyticsMapWindow =>
   windowDays.find(([, held]) => held >= days)?.[0] ?? 'Last90Days';
