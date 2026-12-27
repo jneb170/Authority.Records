@@ -237,8 +237,7 @@ migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_
 Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
 database it has just filled: it takes minutes on top of the seed's own, which is why it does not run before the app listens.
-It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears.
-The visitor check ends with a line saying what the demo holds: run **Demo check** ten minutes after the reset, and a finished year has about 110 incidents over 90 days old and as many closed cases, an unfinished one none or a few. If `/health` does not answer within the wait, it
+It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the wait, it
 puts the data back and exits 1. That wait is longer than a deploy's: at least eight minutes (`HEALTH_TRIES`, set in `demo-reset.yml`), because the app
 fills the empty database before it answers, an estimated three minutes on this host in December 2026 and more with each addition to the seed. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
@@ -272,6 +271,10 @@ Two consequences when changing the seeder or a migration: whatever a fresh datab
 needs must come from migrations or the seeder, because the reset tests the first-start
 path every night; and a visitor's session survives the reset while the records they
 created do not.
+
+To see whether the year of history is in, run **Demo check** from the Actions tab ten minutes after the reset. Its log ends with a
+line saying what the demo holds. A finished year has about 110 incidents over 90 days old and about 110 closed cases; until then one
+of the two is much lower.
 
 ## The demo's maps
 
