@@ -233,6 +233,12 @@
   cursor: pointer;
 }
 
+/* The focus is on a hidden input one pixel high: room round it, so that Tab brings the whole label clear of the header and of
+   the bar at the bottom (R6). */
+.checkbox input {
+  scroll-margin-block: var(--touch-target);
+}
+
 /* A ticked box is an answer somebody gave; an empty one is still the app's question. */
 .checkbox[data-selected] {
   color: var(--color-value);

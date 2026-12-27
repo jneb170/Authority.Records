@@ -841,7 +841,9 @@ function ArrestEditor({
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const arrestedAtText = formatWallClock(arrest.arrestedAt, arrest.arrestedAtZone, clock, arrest.arrestedAtTimeUnknown);
   // The time was recorded in another zone than the agency's now: the field says which, until it is changed.
-  const otherZone = arrest.arrestedAtTimeUnknown ? undefined : otherZoneLabel(arrest.arrestedAtZone, zone, arrest.arrestedAtTimeZoneId);
+  const otherZone = arrest.arrestedAtTimeUnknown
+    ? undefined
+    : otherZoneLabel(arrest.arrestedAtZone, zone, arrest.arrestedAtTimeZoneId);
   const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   // An untouched time is kept as stored, so the choice is asked only for a typed time or one stored with its choice.
   const askChoice =

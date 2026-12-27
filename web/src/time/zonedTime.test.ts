@@ -131,5 +131,10 @@ describe('otherZoneLabel', () => {
     expect(otherZoneLabel('CST', 'America/Anchorage')).toBe('CST');
     expect(otherZoneLabel('UTC-06:00', chicago, chicago)).toBeUndefined();
     expect(otherZoneLabel('EST', chicago, 'America/New_York')).toBe('EST');
+    // The same letters on another clock are another zone; another name for the same clock is not.
+    expect(otherZoneLabel('CST', 'Pacific/Guam', chicago)).toBe('CST');
+    expect(otherZoneLabel('AST', 'America/Anchorage', 'America/Puerto_Rico')).toBe('AST');
+    expect(otherZoneLabel('CST', chicago, 'US/Central')).toBeUndefined();
+    expect(otherZoneLabel('CST', chicago, 'Not/AZone')).toBeUndefined();
   });
 });

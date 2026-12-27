@@ -26,7 +26,12 @@ import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { textWithheldHint, vehicleRoleHeldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
+import {
+  PersonInRowNote,
+  textWithheldHint,
+  vehicleRoleHeldHint,
+  vehicleWithheldHint,
+} from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
@@ -55,7 +60,8 @@ import { vehicleReportRules, type ApprovalState, type VehicleReportRules } from 
 import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
-import { Dd, StandIn } from '../../components/Value';
+import { Dd, StandIn, isStandIn } from '../../components/Value';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -71,6 +77,11 @@ export interface IncidentVehiclesSectionProps {
   approval?: ApprovalState | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
+  /**
+   * The reading layout (roadmap 4.13, D4): each vehicle is a short row that opens to what the card holds. Left out, the
+   * cards of the report being edited.
+   */
+  rows?: boolean | undefined;
 }
 
 export function IncidentVehiclesSection({
@@ -79,6 +90,7 @@ export function IncidentVehiclesSection({
   headingId,
   approval,
   startAdding = false,
+  rows = false,
 }: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -124,11 +136,12 @@ export function IncidentVehiclesSection({
       )}
       {data && vehicles.length === 0 && <p className={styles.muted}>No vehicle is listed on this report.</p>}
       {vehicles.length > 0 && (
-        <ul className={styles.entries} aria-labelledby={headingId}>
+        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
           {vehicles.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
+              rows={rows}
               incidentId={incident.id}
               rules={rules}
               dates={dates}
@@ -220,6 +233,7 @@ function useVehicleRoles() {
 /** One entry: the report's copy of the vehicle, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
+  rows,
   incidentId,
   rules,
   dates,
@@ -228,6 +242,8 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportVehicle;
+  /** A short row that opens (the reading layout), not a card. */
+  rows: boolean;
   incidentId: string;
   rules: VehicleReportRules;
   dates: Dates;
@@ -269,21 +285,74 @@ function EntryCard({
     }
   };
 
+  const headingId = `vehicle-entry-${entry.involvementId}`;
+  // A question, a dialog and a refusal are never behind a closed row.
+  const kept = editing !== undefined || confirm !== undefined || busy || error !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const vinWarnings = acceptedWarningsText(entry.vinWarnings ?? []);
+  const plate = withheld
+    ? 'Withheld'
+    : entry.plateNumber
+      ? plateText(entry.plateNumber, entry.plateStateCode)
+      : 'None seen';
   return (
-    <li className={styles.entry}>
-      <div className={styles.entryHead}>
-        <h3 className={styles.entryTitle}>
-          {entry.vehicleId && visible ? (
-            <Link to="/vehicles/$vehicleId" params={{ vehicleId: entry.vehicleId }}>
-              {title}
-            </Link>
-          ) : (
-            title
+    <OpeningRow
+      headingId={headingId}
+      heading={
+        entry.vehicleId && visible ? (
+          <Link to="/vehicles/$vehicleId" params={{ vehicleId: entry.vehicleId }}>
+            {title}
+          </Link>
+        ) : (
+          title
+        )
+      }
+      about={`${title} (${entry.roleLabel})`}
+      opens={rows}
+      open={opened}
+      onOpenChange={setOpened}
+      held={kept}
+      cardClassName={styles.entry}
+      headClassName={styles.entryHead}
+      titleClassName={styles.entryTitle}
+      marks={
+        <>
+          <span className={styles.badge}>{entry.roleLabel}</span>
+          {date && <span className={styles.muted}>{date}</span>}
+        </>
+      }
+      // The plate seen and the color, in the words the opened row uses; that no plate was seen is left to the opened row.
+      facts={
+        <>
+          {(withheld || entry.plateNumber) && (
+            <RowFact mono standIn={isStandIn(plate)}>
+              {plate}
+            </RowFact>
           )}
-        </h3>
-        <span className={styles.badge}>{entry.roleLabel}</span>
-        {date && <span className={styles.muted}>{date}</span>}
-      </div>
+          {entry.primaryColorCode && (
+            <RowFact>
+              {colourText(
+                entry.primaryColorLabel || entry.primaryColorCode,
+                entry.secondaryColorLabel || entry.secondaryColorCode,
+              )}
+            </RowFact>
+          )}
+        </>
+      }
+      // What never folds (D3): why the vehicle is withheld, a driver's or owner's withheld name or the pseudonym to use on
+      // what leaves, and the warnings. The opened row says each among its facts.
+      always={
+        rows && !opened && !kept ? (
+          <>
+            {withheld && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Driver" pseudonym={entry.driverPseudonym} withheld={entry.driverWithheld} />
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
+            {entry.carriesHazardousMaterial && <p>Hazardous material</p>}
+            {vinWarnings && <p className={styles.muted}>VIN check: {vinWarnings}</p>}
+          </>
+        ) : undefined
+      }
+    >
       {error !== undefined && (
         <ProblemMessage error={error} action="Could not change the vehicle" onDismiss={() => setError(undefined)} />
       )}
@@ -360,7 +429,7 @@ function EntryCard({
       >
         The entry is kept as history. The vehicle stays in the index, and its number on this report is never reused.
       </ConfirmDialog>
-    </li>
+    </OpeningRow>
   );
 }
 

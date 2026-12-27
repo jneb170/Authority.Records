@@ -6,7 +6,7 @@
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
 import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
-import { textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
+import { PersonInRowNote, textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -43,6 +43,7 @@ import {
   unlinkProperty,
   type PicklistItem,
   type ReportProperty,
+  SerialStates,
 } from './api';
 import { itemTitle, serialText } from './display';
 import { ItemPicker, type ChosenItem } from './ItemPicker';
@@ -75,7 +76,8 @@ import type { EvidenceListItem } from '../evidence/api';
 import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
-import { Dd, StandIn } from '../../components/Value';
+import { Dd, StandIn, isStandIn } from '../../components/Value';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -95,6 +97,12 @@ export interface IncidentPropertySectionProps {
   approval?: ApprovalState | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
+  /**
+   * The reading layout (roadmap 4.13, D4): each entry is a short row that opens to what the card holds. Left out, the
+   * cards of the report being edited. The entries are the same elements either way, so a form open in one keeps what
+   * was typed when the layout changes.
+   */
+  rows?: boolean | undefined;
 }
 
 export function IncidentPropertySection({
@@ -104,6 +112,7 @@ export function IncidentPropertySection({
   onDraft,
   approval,
   startAdding = false,
+  rows = false,
 }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -149,11 +158,12 @@ export function IncidentPropertySection({
       )}
       {entries && list.length === 0 && <p className={styles.muted}>No property is listed on this report.</p>}
       {list.length > 0 && (
-        <ul className={styles.entries} aria-labelledby={headingId}>
+        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
           {list.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
+              rows={rows}
               incidentId={incident.id}
               rules={rules}
               today={today}
@@ -214,6 +224,7 @@ export function IncidentPropertySection({
 /** One entry: the report's copy of the item, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
+  rows,
   incidentId,
   rules,
   today,
@@ -226,6 +237,8 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportProperty;
+  /** A short row that opens (the reading layout), not a card. */
+  rows: boolean;
   incidentId: string;
   settings: AgencySettings;
   /** The evidence item taken in from this entry's item on this report, where the user may see it. */
@@ -265,15 +278,57 @@ function EntryCard({
   };
 
   const headingId = `property-entry-${entry.involvementId}`;
+  // A form, a question and a refusal are never behind a closed row.
+  const kept = mode !== 'view' || confirmUnlink || busy || problem !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const closed = rows && !opened && !kept;
+  const serial = entry.itemWithheld
+    ? 'Withheld'
+    : serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked });
+  const value = formatValue(entry);
   return (
-    <li className={styles.entry} aria-labelledby={headingId}>
-      <div className={styles.entryHead}>
-        <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.entryTitle}>
-          {heading}
-        </h3>
-        <span className={styles.badge}>{entry.roleLabel}</span>
-        {date && <span className={styles.muted}>{date}</span>}
-      </div>
+    <OpeningRow
+      headingId={headingId}
+      headingRef={headingRef}
+      heading={heading}
+      about={`${heading} (${entry.roleLabel})`}
+      opens={rows}
+      open={opened}
+      onOpenChange={setOpened}
+      held={kept}
+      cardClassName={styles.entry}
+      headClassName={styles.entryHead}
+      titleClassName={styles.entryTitle}
+      marks={
+        <>
+          <span className={styles.badge}>{entry.roleLabel}</span>
+          {date && <span className={styles.muted}>{date}</span>}
+        </>
+      }
+      // The serial number and the value, in the words the opened row uses. Without their terms only what was entered
+      // says something: "None", "Unknown" and a missing value are left to the opened row.
+      facts={
+        <>
+          {(entry.itemWithheld || (entry.serialNumberState === SerialStates.known && !isStandIn(serial))) && (
+            <RowFact mono standIn={entry.itemWithheld}>
+              {serial}
+            </RowFact>
+          )}
+          {value && !entry.isValueUnknown && <RowFact>{value}</RowFact>}
+        </>
+      }
+      // What never folds (D3): that the item's record or its owner's name is withheld, a pseudonym to use on what leaves,
+      // and the evidence tag. The opened row says each below.
+      always={
+        closed ? (
+          <>
+            {!entry.propertyItemId && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
+            {held && <EvidenceTagLine item={held} />}
+          </>
+        ) : undefined
+      }
+    >
       <Facts entry={entry} zone={zone} clock={clock} />
       <p className={styles.muted}>
         {entry.propertyItemId ? (
@@ -392,7 +447,7 @@ function EntryCard({
       >
         The entry is kept in the report’s history. The item stays in the property index.
       </ConfirmDialog>
-    </li>
+    </OpeningRow>
   );
 }
 

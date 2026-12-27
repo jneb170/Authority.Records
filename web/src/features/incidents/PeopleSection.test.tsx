@@ -158,10 +158,11 @@ function show(
   rules: PeopleRules,
   permissions = ['records.read', 'records.write', 'name.read', 'picklist.read'],
   onDraft?: (hasInput: boolean) => void,
+  rows = false,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
-  const ui = (r: PeopleRules) => (
+  const ui = (r: PeopleRules, asRows = rows) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-people" tabIndex={-1}>
         People
@@ -174,11 +175,18 @@ function show(
         rules={r}
         onActivity={onActivity}
         onDraft={onDraft}
+        rows={asRows}
       />
     </QueryClientProvider>
   );
   const { rerender } = render(ui(rules));
-  return { client, onActivity, withRules: (r: PeopleRules) => rerender(ui(r)) };
+  return {
+    client,
+    onActivity,
+    withRules: (r: PeopleRules) => rerender(ui(r)),
+    /** The layout changes under the same people: rows while the report is read, cards while it is edited. */
+    withRows: (asRows: boolean, r = rules) => rerender(ui(r, asRows)),
+  };
 }
 
 beforeEach(() => {
@@ -933,5 +941,170 @@ describe('someone not identified (usability item 5)', () => {
         'Unidentified person added to the report as Witness 1, but the estimated age and description were not saved. The report changed meanwhile. Edit the person to give them again (about 20 to 30; “Red hoodie”).',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('the people as short rows while the report is read (roadmap 4.13, D4)', () => {
+  const victim = () =>
+    person({
+      nameId: '00000000-0000-0000-0000-000000000000',
+      nameRecordNumber: null,
+      pseudonym: 'A.B.',
+      nameWithheld: true,
+      snapshot: {
+        ...(person().snapshot as ReportPersonSnapshot),
+        displayName: 'A.B. (pseudonym)',
+        dateOfBirth: null,
+        address: null,
+      },
+    });
+
+  it('shows a closed row with the name, role, age, sex and race, and one button', async () => {
+    persons = { people: [person()], arrestees: [] };
+    show(all, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { level: 3, name: 'Victim 1: Lee, Ann' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(row).toHaveTextContent('Female / Asian');
+    expect(row).toHaveTextContent('(36)');
+    // What the card holds is behind the one button: no term, no action, no link to the name record yet.
+    expect(within(row).getAllByRole('button')).toHaveLength(1);
+    expect(within(row).queryByText('Statement taken')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('link', { name: /Open name/ })).not.toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Open Victim 1: Lee, Ann' }));
+    expect(within(row).getByText('Statement taken')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Open name No. 1042' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Edit Victim 1: Lee, Ann' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Close Victim 1: Lee, Ann' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('keeps a protected victim’s pseudonym, its note and its tag on the closed row, and never the name', async () => {
+    persons = { people: [victim()], arrestees: [] };
+    show(none, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { name: 'Victim 1: A.B. (pseudonym)' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(row).toHaveTextContent('Pseudonym on file: the victim is shown as A.B.');
+    expect(within(row).getByText('Pseudonym')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Lee');
+    await userEvent.click(within(row).getByRole('button', { name: /^Open Victim 1/ }));
+    // Opened, the row holds what the card holds: still no name record to open.
+    expect(row).toHaveTextContent('Pseudonym on file: the victim is shown as A.B.');
+    expect(within(row).queryByRole('link', { name: /Open name/ })).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Lee');
+  });
+
+  it('says on the closed row that the name record changed, and that the copy can be refreshed', async () => {
+    persons = {
+      people: [
+        person({ nameRecordDiffers: true }),
+        person({ involvementId: 'inv-2', sequenceNumber: 2, nameRecordDeleted: true }),
+      ],
+      arrestees: [],
+    };
+    show(all, undefined, undefined, true);
+    const changed = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
+    expect(changed).toHaveTextContent('The name record has changed since this report copied it.');
+    expect(changed).toHaveTextContent('Refresh the copy to take the record as it is now.');
+    expect(within(changed).getByText('Name record changed')).toBeInTheDocument();
+    const deleted = screen.getByRole('heading', { name: 'Victim 2: Lee, Ann' }).closest('li') as HTMLElement;
+    expect(deleted).toHaveTextContent('The name record was deleted.');
+  });
+
+  it('holds a row being edited open, and keeps what was typed when the layout becomes cards and rows again', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRows } = show(all, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: 'Open Victim 1: Lee, Ann' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit Victim 1: Lee, Ann' }));
+    const typed = await within(row).findByRole('textbox', { name: /Description and clothing at the time/ });
+    await userEvent.clear(typed);
+    await userEvent.type(typed, 'Half typed');
+    // A row with input offers no button to close it.
+    expect(within(row).queryByRole('button', { name: /^Close Victim 1/ })).not.toBeInTheDocument();
+
+    // Modify: the report is edited, and its people are cards.
+    withRows(false);
+    expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
+    expect(screen.queryByRole('button', { name: /^(Open|Close) Victim 1/ })).not.toBeInTheDocument();
+    // Save or Release: rows again, the one being edited still open.
+    withRows(true);
+    expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
+  });
+
+  it('keeps the Add form and what was typed in it through both layouts', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRows } = show(all, undefined, undefined, true);
+    await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    // The test's name picker chooses Doe, John when pressed.
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    withRows(false);
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    withRows(true);
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeInTheDocument();
+  });
+
+  it('opens the row of a person just added, where the focus goes, and leaves the others closed', async () => {
+    persons = { people: [person()], arrestees: [] };
+    linkPerson.mockImplementation(() => {
+      persons = {
+        people: [
+          person(),
+          person({
+            involvementId: 'inv-9',
+            roleId: 'role-witness',
+            roleLabel: 'Witness',
+            sequenceNumber: 2,
+            snapshot: { ...(person().snapshot as ReportPersonSnapshot), displayName: 'Doe, John' },
+          }),
+        ],
+        arrestees: [],
+      };
+      return Promise.resolve({ involvementId: 'inv-9', linkedToExisting: false });
+    });
+    show(all, undefined, undefined, true);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+
+    const added = await screen.findByRole('heading', { name: 'Witness 2: Doe, John' });
+    await waitFor(() => expect(added).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Edit Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Victim 1: Lee, Ann' })).toBeInTheDocument();
+  });
+
+  it('lists the linked arrests’ people as rows too, with their pseudonym note', async () => {
+    persons = {
+      people: [],
+      arrestees: [
+        {
+          recordType: 'Arrest',
+          recordId: 'arr-1',
+          recordNumber: 7,
+          recordNum: 'AR-2026-000007',
+          displayName: 'Carter, Marcus',
+          nameId: 'name-9',
+          nameRecordNumber: 1099,
+          dateOfBirth: '1994-03-12T00:00:00',
+          ageAtTime: 32,
+          sex: 'Male',
+          race: 'Black',
+          date: '2026-12-24T00:00:00',
+        } as unknown as ReportPersons['arrestees'][number],
+      ],
+    };
+    show(none, undefined, undefined, true);
+    expect(await screen.findByRole('link', { name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Arrest AR-2026-000007' })).toBeInTheDocument();
   });
 });

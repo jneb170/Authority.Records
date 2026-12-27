@@ -49,10 +49,13 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
   // The edit reached the server and the untouched number went back as it was: read the record again.
+  // A report that is not being edited reads as text (roadmap 4.13): the description in the column, the numbers beside it.
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(edited);
-  await expect(page.getByRole('textbox', { name: /Incident number/ })).toHaveValue(originalNumber);
-  await expect(page.getByRole('textbox', { name: /CFS number/ })).toHaveValue(original);
+  await expect(page.getByRole('region', { name: 'Description' })).toContainText(edited);
+  const numbers = page.getByRole('region', { name: 'Report numbers' });
+  await expect(numbers).toContainText(originalNumber);
+  if (original) await expect(numbers).toContainText(original);
+  else await expect(numbers.getByText('CFS number')).toHaveCount(0);
   noErrors();
 });
 
@@ -68,11 +71,13 @@ test('a record another user is editing is read only and says who when Modify is 
   await signInAsVisitor(b);
   await b.goto(url);
   await expect(b.getByText(/Read only while/)).toBeVisible();
-  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
+  // Read, not edited: the report is text, with no field of its form to type in (roadmap 4.13).
+  await expect(b.getByRole('region', { name: 'Description' })).toBeVisible();
+  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveCount(0);
   // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
   await pressModify(b);
   await expect(b.getByRole('alert').filter({ hasText: /is editing this incident/ })).toBeVisible();
-  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
+  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveCount(0);
 
   await a.getByRole('button', { name: /^Release/ }).click();
   await expect(a.getByRole('button', { name: /^Modify/ })).toBeVisible();

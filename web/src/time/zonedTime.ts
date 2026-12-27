@@ -173,7 +173,7 @@ const zoneInitials = (instant: number, timeZone: string) =>
  * The zone a stored time carries ("EST") when it is not `timeZone`: the record was entered on another zone's clock.
  * Undefined when it is this zone's, or none is stored. The label is the server's, which for a few zones is not the
  * browser's (Alaska's is AST there and AKST here), so both are this zone's own; `storedId`, the stored zone's id,
- * settles it where the record has one.
+ * settles it where the record has one: Alaska's AST is not Puerto Rico's, and two ids of one clock are one zone.
  */
 export function otherZoneLabel(
   stored: string | null | undefined,
@@ -182,12 +182,21 @@ export function otherZoneLabel(
 ): string | undefined {
   if (!stored || stored === timeZone || storedId === timeZone) return undefined;
   const year = new Date().getUTCFullYear();
-  const own = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].flatMap((t) => [
-    zoneAbbreviation(t, timeZone),
-    zoneInitials(t, timeZone),
-  ]);
+  const winterAndSummer = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)];
+  if (storedId && isKnownZone(storedId))
+    return winterAndSummer.every((t) => offsetMinutes(storedId, t) === offsetMinutes(timeZone, t)) ? undefined : stored;
+  const own = winterAndSummer.flatMap((t) => [zoneAbbreviation(t, timeZone), zoneInitials(t, timeZone)]);
   return own.includes(stored) ? undefined : stored;
 }
+
+const isKnownZone = (timeZone: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** The note under a time that is still on another zone's clock. */
 export const recordedInAnotherZone = (zone: string) =>

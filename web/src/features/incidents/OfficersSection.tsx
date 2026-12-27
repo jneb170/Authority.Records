@@ -35,6 +35,8 @@ export interface OfficersSectionProps {
   onChange: (next: StagedOfficer[]) => void;
   /** What the record calls its officers: a report's (the default), an arrest's or a field contact's. */
   parts?: OfficerParts;
+  /** A part of another card (the incident's side column while the report is read), not a card of its own. */
+  compact?: boolean;
 }
 
 export function OfficersSection({
@@ -43,15 +45,22 @@ export function OfficersSection({
   me,
   onChange,
   parts = incidentOfficerParts,
+  compact = false,
 }: OfficersSectionProps) {
   const answering = answeringOf(officers);
   const transporting = transportingOf(officers);
   const assisting = assistingOf(officers);
   return (
-    <section className={styles.card} aria-labelledby="sec-officers">
-      <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-        Officers
-      </h2>
+    <section className={compact ? styles.sidePart : styles.card} aria-labelledby="sec-officers">
+      {compact ? (
+        <h3 id="sec-officers" tabIndex={-1} className={`${styles.sideTitle} ${styles.anchorTarget}`}>
+          Officers
+        </h3>
+      ) : (
+        <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+          Officers
+        </h2>
+      )}
       {editing ? (
         <OfficersEditor officers={officers} me={me} onChange={onChange} parts={parts} />
       ) : (

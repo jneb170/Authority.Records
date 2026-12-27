@@ -6,7 +6,7 @@
 // another user and its receipt are covered by the screens' Vitest tests, not here.
 import { expect, test } from './test';
 import { choose, newVisitor, seizedBicycle, tabTo } from './evidenceHelpers';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 test('taken into evidence from the report, accepted at the scan station by a second person, checked out and in', async ({
   browser,
@@ -19,6 +19,7 @@ test('taken into evidence from the report, accepted at the scan station by a sec
   await officer.goto(`/app/incidents/${incidentId}`);
   const section = officer.getByRole('region', { name: 'Property', exact: true });
   const entry = section.getByRole('listitem', { name: new RegExp(`Item 1: Trek ${model}`) });
+  await openRow(entry);
   await entry.getByRole('button', { name: /Take into evidence/ }).click();
   await expect(entry.getByRole('heading', { name: 'Take item 1 into evidence' })).toBeFocused();
   // The screen says first what is missing, and sends nothing.
