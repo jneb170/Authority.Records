@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { agencySettingsQuery } from '../../api/agency';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
 import { HomeLists } from './HomeLists';
 import type { Notice } from './noticesApi';
 import type { ToDo } from './toDosApi';
@@ -244,6 +245,25 @@ describe('notifications, slow or refused', () => {
     expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
   });
 
+  it('keeps the keyboard on "Clear all" while it is answered and when it is refused', async () => {
+    notices = [notice(1), notice(2)];
+    const { user } = mount();
+    const list = await box('Notifications');
+    const release = hold('DELETE /notices');
+    failing = 'DELETE';
+    const button = within(list).getByRole('button', { name: /^Clear all/ });
+    await user.click(button);
+    await waitFor(() => expect(asked('DELETE')).toHaveLength(1));
+    // A button that is switched off drops the keyboard; this one only takes no second press.
+    expect(button).toBeEnabled();
+    await user.click(button);
+    release();
+    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(asked('DELETE')).toHaveLength(1);
+    expect(within(list).getAllByRole('link')).toHaveLength(2);
+  });
+
   it('says one was refused though the next went through, and puts it back', async () => {
     notices = [1, 2, 3].map((n) => notice(n));
     const { user } = mount();
@@ -294,6 +314,30 @@ describe('to-dos', () => {
     expect(asked('POST')).toHaveLength(1);
   });
 
+  it('adds a line with its button, and the keyboard goes on in the field', async () => {
+    const { user } = mount();
+    const list = await box('To-dos');
+    const field = within(list).getByRole('textbox');
+    await user.type(field, 'Call the lab back');
+    await user.tab();
+    expect(within(list).getByRole('button', { name: 'Add' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(boxes(list)).toHaveLength(1));
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+  });
+
+  it('counts as editing while a line is typed and not added', async () => {
+    const { user } = mount();
+    const field = within(await box('To-dos')).getByRole('textbox');
+    await user.type(field, '  ');
+    expect(unsavedChanges.any()).toBe(false);
+    await user.type(field, 'Call');
+    expect(unsavedChanges.any()).toBe(true);
+    await user.type(field, '{Enter}');
+    await waitFor(() => expect(unsavedChanges.any()).toBe(false));
+  });
+
   it('ticks a line off with one press and takes it back with another, and counts the open ones', async () => {
     toDos = [toDo(1), toDo(2)];
     const { user, client } = mount();
@@ -339,6 +383,30 @@ describe('to-dos', () => {
     expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
     expect(only).toBeInTheDocument();
     expect(only).toBeChecked();
+  });
+
+  it('says that one line was refused though the next line went through', async () => {
+    toDos = [toDo(1), toDo(2)];
+    const { user } = mount();
+    const list = await box('To-dos');
+    const [first, second] = boxes(list) as [HTMLElement, HTMLElement];
+    let release: () => void = () => {};
+    held = { start: 'PUT /to-dos/t1', until: new Promise<void>((resolve) => (release = resolve)) };
+    failing = 'PUT /to-dos/t1';
+    await user.click(first);
+    await user.click(second);
+    release();
+    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
+    await waitFor(() => expect(toDos.map((t) => t.id)).toEqual(['t1']));
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+    expect(within(list).getByText('The server said no.')).toBeInTheDocument();
+
+    // What is pressed next is a new try.
+    failing = undefined;
+    await user.click(first);
+    await waitFor(() => expect(toDos).toEqual([]));
+    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
   });
 
   it('keeps the box small: five, and the rest on asking', async () => {

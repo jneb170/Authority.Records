@@ -130,7 +130,8 @@ export function Notifications() {
           <Button
             variant="quiet"
             className={styles.action ?? ''}
-            isDisabled={clearAll.isPending}
+            // Not disabled: the keyboard is on it, and stays there if the server refuses.
+            isPending={clearAll.isPending}
             onPress={() => {
               setRefusal(undefined);
               if (items[0]) clearAll.mutate(items[0]);

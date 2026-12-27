@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { CheckboxField, TextField } from '../../components/fields';
 import { InfoTip } from '../../components/InfoTip';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { useAnnouncement } from '../arrests/useAnnouncement';
 import { addToDo, tickToDo, toDoMaxLength, toDosQuery, type ToDo } from './toDosApi';
 import home from './home.module.css';
@@ -26,6 +27,8 @@ export function ToDos() {
   const queryClient = useQueryClient();
   const list = useQuery(toDosQuery);
   const [text, setText] = useState('');
+  useReportUnsaved(text.trim() !== '');
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [all, setAll] = useState(false);
   /**
    * The last press on each line since the page was opened, which counts over the server's list: a ticked line has left that list,
@@ -33,6 +36,8 @@ export function ToDos() {
    */
   const lastPress = useRef(new Map<string, Press>());
   const [pressed, setPressed] = useState<readonly Press[]>([]);
+  // Of several quick presses any can be refused: kept here, for a mutation knows only its last one. The next press is a new try.
+  const [refusal, setRefusal] = useState<unknown>();
   const [announcement, say] = useAnnouncement();
 
   /** Changes the list this page holds, or asks for it where it could not be read; an answer that set out before the change is not waited for. */
@@ -68,8 +73,11 @@ export function ToDos() {
         press.isDone ? without(press.item)(items) : [press.item, ...without(press.item)(items)],
       );
     },
-    onError: (_, press) => {
-      if (lastPress.current.get(press.item.id) === press) hold({ ...press, isDone: !press.isDone });
+    onError: (error, press) => {
+      if (lastPress.current.get(press.item.id) === press) {
+        setRefusal(error);
+        hold({ ...press, isDone: !press.isDone });
+      }
       return queryClient.invalidateQueries({ queryKey: toDosQuery.queryKey });
     },
   });
@@ -85,11 +93,15 @@ export function ToDos() {
   const onAdd = (event: FormEvent) => {
     event.preventDefault();
     const typed = text.trim();
-    if (typed && !add.isPending) add.mutate(typed);
+    if (!typed || add.isPending) return;
+    // The button has nothing to add from here on, and would drop the keyboard: it goes back to the field, for the next line.
+    field.current?.focus();
+    add.mutate(typed);
   };
   const onTick = (item: ToDo, selected: boolean) => {
     const press = { item, isDone: selected };
     hold(press);
+    setRefusal(undefined);
     tick.mutate(press);
   };
 
@@ -114,10 +126,11 @@ export function ToDos() {
       </div>
       {list.error && <ProblemMessage error={list.error} action="Could not load your to-dos" />}
       {add.error && <ProblemMessage error={add.error} action="Could not add the to-do" />}
-      {tick.error && <ProblemMessage error={tick.error} action="Could not change the to-do" />}
+      {refusal !== undefined && <ProblemMessage error={refusal} action="Could not change the to-do" />}
       <form className={styles.add} onSubmit={onAdd}>
         <TextField
           label="Add a to-do"
+          inputRef={field}
           className={styles.addField ?? ''}
           placeholder="Add a to-do"
           value={text}

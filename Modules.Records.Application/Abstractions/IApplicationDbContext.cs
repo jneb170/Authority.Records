@@ -343,8 +343,8 @@ public interface IApplicationDbContext
     DbSet<RecentRecord> RecentRecords { get; }
 
     /// <summary>
-    /// What happened to each user's work (roadmap 4.4): ids and codes, one row per user, agency, thing and topic. Written only by
-    /// <c>WorkNoticeHandler</c>; the records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
+    /// What happened to each user's work (roadmap 4.4): ids and codes, one row per user, agency, thing and topic. Added only by
+    /// <c>WorkNoticeHandler</c> (and the demo's seed); their user clears them. The records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
     /// </summary>
     DbSet<WorkNotice> WorkNotices { get; }
 
