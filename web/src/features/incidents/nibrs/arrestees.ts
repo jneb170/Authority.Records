@@ -22,11 +22,14 @@ export const arresteeFindings = (arrestee: NibrsArrestee, findings: readonly Nib
     ? findings.filter((f) => f.segment === 'Arrestee' && f.itemId === arrestee.recordId)
     : [];
 
+/** The arrestee row a finding belongs to, for a row the reader may open; undefined for a finding about anything else. */
+export const arresteeOf = (finding: NibrsFinding, arrestees: readonly NibrsArrestee[]) =>
+  finding.segment === 'Arrestee' && finding.itemId
+    ? arrestees.find((a) => a.canOpen && a.recordId === finding.itemId)
+    : undefined;
+
 /** The findings the NIBRS check lists: all but those shown under an arrestee row. */
-export const checkFindings = (nibrs: IncidentNibrs) =>
-  nibrs.findings.filter(
-    (f) => !(f.segment === 'Arrestee' && f.itemId && nibrs.arrestees.some((a) => a.canOpen && a.recordId === f.itemId)),
-  );
+export const checkFindings = (nibrs: IncidentNibrs) => nibrs.findings.filter((f) => !arresteeOf(f, nibrs.arrestees));
 
 /** DE 41 to 44 in a line: the transaction number, the date, the type of arrest and DE 44. */
 export function arresteeLine(arrestee: NibrsArrestee): string {

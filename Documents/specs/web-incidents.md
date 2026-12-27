@@ -350,7 +350,8 @@ As built (`features/incidents/nibrs/`):
     the findings about it; an arrestee from a record the reader cannot open shows its line without the record, as the
     API withholds it. The meanings of DE 44, DE 45 and DE 52 are the server's (`IncidentArresteeDto`'s
     `MultipleArresteeMeaning`, `ArrestOffenseLabel`, `TypeOfArrestMeaning`), so no list is held here. The section's
-    check lists the other findings, without those shown under an arrestee.
+    check lists the other findings, without those shown under an arrestee; while the section is one closed line (roadmap 4.13,
+    PR 5) no arrestee is drawn and it lists them all.
   - *Texas segments*, shown only when the view carries `texas` and the lists carry their Texas part: the family
     violence indicator (`FamilyViolencePanel.tsx`; the derived answer and its reason, and the override for an editor,
     with "clear the override" where only the override keeps Segment 8), sexual assault lines (Segment 9,
