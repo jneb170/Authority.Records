@@ -573,7 +573,9 @@ html, body {
     box-shadow: 0 0 0 1px #5b6b80, 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
+/* Positioned, so the phone's shadow falls behind the words. */
 .ar-auth-picture figcaption {
+    position: relative;
     margin-top: 0.75rem;
     font-size: 0.875rem;
     color: var(--auth-muted);
