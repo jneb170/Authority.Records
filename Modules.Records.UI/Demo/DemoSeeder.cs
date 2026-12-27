@@ -217,7 +217,9 @@ public static class DemoSeeder
     /// records now: it takes minutes, longer than the deploy waits for the app to answer. Best-effort: a failure is logged.
     /// </summary>
     /// <param name="limit">Only the oldest this many incidents (tests); all of them when null.</param>
-    public static async Task SeedHistoryAsync(IServiceProvider services, ILogger logger, int? limit = null, CancellationToken stop = default)
+    /// <param name="renewSignIn">How often the seeder's sign-ins are renewed (tests); <see cref="DemoSeederSignIn.RenewalInterval"/> when null.</param>
+    public static async Task SeedHistoryAsync(
+        IServiceProvider services, ILogger logger, int? limit = null, TimeSpan? renewSignIn = null, CancellationToken stop = default)
     {
         try
         {
@@ -232,7 +234,7 @@ public static class DemoSeeder
                 return;
             }
 
-            await DemoDataset.SeedHistoryAsync(sp, admin, admin.JurisdictionId, admin.AgencyId, logger, limit, stop);
+            await DemoDataset.SeedHistoryAsync(sp, admin, admin.JurisdictionId, admin.AgencyId, logger, limit, renewSignIn, stop);
         }
         catch (Exception ex)
         {

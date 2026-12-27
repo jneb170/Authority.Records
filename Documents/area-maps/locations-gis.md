@@ -88,7 +88,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Persistence/EditedAdminGeofileGrant.cs` | | `RunAsync` | `admin.geofile` once to each edited Admin role that holds `location.read`. |
 | `Api/AreaApiEndpoints.cs` | | `MapAreaApi`, `ImportAsync` | The routes under `/area-layers`; the multipart import, read whole in memory within the upload deadline. |
 | `Api/ApiContracts.cs` | 500-702 | `LocationSearchRequest` (502), `LocationRequest` (566), `UpdateLocationRequest` (642), `ToSaveCommand` (685), `HasFieldsOfAWholeSave` (699) | The bodies. |
-| `Demo/DemoDataset.cs` | 522-711 | `Places` (545), `RelocateLegacyPlacesAsync` (611) | Seeded places, made up (`Demo/DemoPlaces.cs` has their former names), with source `Geocoder`, two of them intersections; old rows found by their point. `CreateLocationAsync` (1175). |
+| `Demo/DemoDataset.cs` | 522-711 | `Places` (545), `RelocateLegacyPlacesAsync` (611) | Seeded places, made up (`Demo/DemoPlaces.cs` has their former names), with source `Geocoder`, two of them intersections; old rows found by their point. `CreateLocationAsync` (1188). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Reports.Facts;
@@ -23,25 +22,19 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static partial class DemoDataset
 {
-    /// <summary>Signs the scope in as the demo admin, as a Blazor circuit would be, so the tenant, user and modification contexts read it.</summary>
-    private static async Task ActAsAsync(IServiceProvider sp, ApplicationUser actor)
-    {
-        var principalFactory = sp.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>();
-        var principal = await principalFactory.CreateAsync(actor);
-        if (sp.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
-    }
-
     /// <summary>
     /// Writes the year of history, once, on a database the seeder has just filled: the history's people, incidents and arrests,
     /// their NIBRS segments, their approval and closing, their dates, and their cases. A step that fails is logged and the rest go on.
     /// </summary>
     /// <param name="limit">Only the oldest this many incidents (tests); all of them when null.</param>
+    /// <param name="renewSignIn">How often the seeder's sign-ins are renewed (tests); <see cref="DemoSeederSignIn.RenewalInterval"/> when null.</param>
     internal static async Task SeedHistoryAsync(
-        IServiceProvider sp, ApplicationUser actor, Guid jurisdictionId, Guid agencyId, ILogger logger, int? limit, CancellationToken stop)
+        IServiceProvider sp, ApplicationUser actor, Guid jurisdictionId, Guid agencyId, ILogger logger, int? limit, TimeSpan? renewSignIn,
+        CancellationToken stop)
     {
-        await ActAsAsync(sp, actor);
+        await DemoSeederSignIn.SignInAsync(sp, actor);
+        // The app is open to everyone while this runs, the demo admin's own sign-in included.
+        await using var signedIn = await DemoSeederSignIn.KeepAsync(sp, logger, renewSignIn);
         var db = sp.GetRequiredService<AppDbContext>();
 
         // Done already (a visitor's reset has not emptied the database): the first of its people is there.
@@ -54,8 +47,15 @@ internal static partial class DemoDataset
         }
 
         var started = DateTime.UtcNow;
-        var seeder = new Seeder(sp, db, logger);
-        await seeder.RunHistoryAsync(jurisdictionId, agencyId, limit, stop);
+        var seeder = new Seeder(sp, db, logger) { RenewSignIn = renewSignIn ?? DemoSeederSignIn.RenewalInterval };
+        try
+        {
+            await seeder.RunHistoryAsync(jurisdictionId, agencyId, limit, stop);
+        }
+        finally
+        {
+            await seeder.SignOutAsync();
+        }
         logger.LogInformation(
             "Demo dataset: the year of history was seeded in {Seconds:0} s: {Names} names, {Incidents} incidents, {Arrests} arrests ({Failures} step(s) failed).",
             (DateTime.UtcNow - started).TotalSeconds, seeder.Names.Count, seeder.Incidents.Count, seeder.Arrests.Count, seeder.Failures);

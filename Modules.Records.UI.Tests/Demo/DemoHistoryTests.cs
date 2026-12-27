@@ -1,10 +1,18 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Demo;
+using Modules.Records.UI.Services;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Tests.Demo;
@@ -63,6 +71,20 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
             .Where(m => m.StartsWith("Demo dataset", StringComparison.Ordinal) || m.StartsWith("Demo seeding", StringComparison.Ordinal))
             .ToList();
         Assert.True(failures.Count == 0, "Demo seeding logged: " + string.Join(" | ", failures));
+    }
+
+    /// <summary>
+    /// The app is open while the history is written, and the demo admin it is written as may sign in for the first time then: setting up
+    /// the authenticator changes the account's security stamp, which used to sign the seeder out for good at the next minute's check,
+    /// with the rest of the year unwritten. <see cref="HistoryHost"/> changes the stamp as soon as the seeder is signed in.
+    /// </summary>
+    [Fact]
+    public async Task The_history_goes_on_when_its_admins_account_changes_meanwhile()
+    {
+        await _host.HistoryWritten;
+
+        Assert.True(_host.SignedInAgain, "the seeder's scope was signed in again after the account's stamp changed");
+        Assert.True(_host.PassedTheCheckAfterwards, "the check that every open circuit's user goes through passes the seeder");
     }
 
     [Fact]
@@ -203,15 +225,100 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
             .Where(i => !weeks.Contains(i.IncidentNum) && i.CreatedAt < cutoff).ToListAsync();
     }
 
-    /// <summary>The seeded host, with the oldest <see cref="Written"/> incidents of the history written once.</summary>
+    /// <summary>
+    /// The seeded host, with the oldest <see cref="Written"/> incidents of the history written once, while the demo admin's account
+    /// changes as it does when an authenticator is set up.
+    /// </summary>
     public sealed class HistoryHost : DemoDatasetSeedTests.SeededHost
     {
         private readonly Lazy<Task> _history;
+        private readonly SignedInUsers _signedIn = new();
 
-        public HistoryHost() =>
-            _history = new Lazy<Task>(() => DemoSeeder.SeedHistoryAsync(
-                Services, Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"), Written));
+        public HistoryHost() => _history = new Lazy<Task>(WriteAsync);
 
         public Task HistoryWritten => _history.Value;
+
+        /// <summary>Whether the scope the history is written in was signed in with the changed account while the history was written.</summary>
+        public bool SignedInAgain { get; private set; }
+
+        /// <summary>Whether the provider's own check, the one it runs every minute, passed the user that scope had then.</summary>
+        public bool PassedTheCheckAfterwards { get; private set; }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(_signedIn);
+                services.Replace(ServiceDescriptor.Scoped<AuthenticationStateProvider, WatchedProvider>());
+            });
+        }
+
+        private async Task WriteAsync()
+        {
+            var logger = Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"); // Starts the host, which seeds the weeks.
+            var first = _signedIn.NextAsync(_ => true);
+            var writing = DemoSeeder.SeedHistoryAsync(Services, logger, Written, renewSignIn: TimeSpan.FromMilliseconds(100));
+            var (provider, admin) = await first;
+
+            string changed;
+            using (var scope = Services.CreateScope())
+            {
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+                var account = (await users.GetUserAsync(admin))!;
+                await users.UpdateSecurityStampAsync(account);
+                changed = await users.GetSecurityStampAsync(account);
+            }
+
+            // Either the scope is signed in again as the account now stands, or the history ends without it.
+            var again = _signedIn.NextAsync(user => user.HasClaim(c => c.Value == changed));
+            SignedInAgain = await Task.WhenAny(again, writing) == again;
+            if (SignedInAgain && (await again).Provider == provider)
+                PassedTheCheckAfterwards = await provider.CheckAsync((await again).User);
+            await writing;
+        }
+    }
+
+    /// <summary>Tells who was signed in to a scope by the host, as it happens.</summary>
+    private sealed class SignedInUsers
+    {
+        private readonly List<(Func<ClaimsPrincipal, bool> When, TaskCompletionSource<(WatchedProvider Provider, ClaimsPrincipal User)> Seen)> _waiting = [];
+
+        public Task<(WatchedProvider Provider, ClaimsPrincipal User)> NextAsync(Func<ClaimsPrincipal, bool> when)
+        {
+            var seen = new TaskCompletionSource<(WatchedProvider, ClaimsPrincipal)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_waiting)
+                _waiting.Add((when, seen));
+            return seen.Task;
+        }
+
+        public void Add(WatchedProvider provider, ClaimsPrincipal user)
+        {
+            lock (_waiting)
+                foreach (var waiting in _waiting.Where(w => w.When(user)))
+                    waiting.Seen.TrySetResult((provider, user));
+        }
+    }
+
+    /// <summary>A scope's provider that holds the user it is given, reports it, and runs the real one's check when asked.</summary>
+    private sealed class WatchedProvider(SignedInUsers signedIn, ILoggerFactory loggers, IServiceScopeFactory scopes, CircuitClientAddress circuit)
+        : AuthenticationStateProvider, IHostEnvironmentAuthenticationStateProvider
+    {
+        private Task<AuthenticationState> _state = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => _state;
+
+        public void SetAuthenticationState(Task<AuthenticationState> authenticationStateTask)
+        {
+            _state = authenticationStateTask;
+            if (authenticationStateTask is { IsCompletedSuccessfully: true, Result.User: { Identity.IsAuthenticated: true } user })
+                signedIn.Add(this, user);
+        }
+
+        public async Task<bool> CheckAsync(ClaimsPrincipal user)
+        {
+            using var provider = new RevalidatingIdentityAuthenticationStateProvider(loggers, scopes, circuit);
+            return await CircuitCheck.PassesAsync(provider, user);
+        }
     }
 }

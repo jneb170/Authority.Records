@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -415,10 +414,7 @@ internal static class DemoRelease
         var clerk = await userMgr.FindByEmailAsync(Clerk.Email)
             ?? throw new InvalidOperationException("The demo records clerk is missing.");
         await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-        var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(clerk);
-        if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        await DemoSeederSignIn.SignInAsync(scope.ServiceProvider, clerk);
         await work(scope.ServiceProvider, Guid.Parse(clerk.Id));
     }
 }

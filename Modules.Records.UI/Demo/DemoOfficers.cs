@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -159,10 +158,7 @@ internal static class DemoOfficers
         var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
         try
         {
-            var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
-            if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-                throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-            hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+            await DemoSeederSignIn.SignInAsync(scope.ServiceProvider, user);
             return scope;
         }
         catch

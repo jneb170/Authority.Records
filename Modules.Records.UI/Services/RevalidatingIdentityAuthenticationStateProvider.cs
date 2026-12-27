@@ -89,6 +89,14 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         return false;
     }
 
+    /// <summary>
+    /// What the check asks of the account itself, its security stamp and its session aside: that it can sign in and need not set a new
+    /// password first. For work the host does as a user, which has no browser to sign in again (<see cref="DemoSeederSignIn"/>).
+    /// </summary>
+    internal static async Task<bool> MayStaySignedInAsync(
+        IServiceProvider services, SignInManager<ApplicationUser> signInManager, ApplicationUser user) =>
+        await signInManager.CanSignInAsync(user) && !await MustSetPasswordAsync(services, signInManager, user);
+
     /// <summary>As <c>MustChangePasswordMiddleware</c> decides for a request: by the account's reason, a demo account's aside (D16).</summary>
     private static async Task<bool> MustSetPasswordAsync(
         IServiceProvider services, SignInManager<ApplicationUser> signInManager, ApplicationUser user)
