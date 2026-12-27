@@ -612,7 +612,8 @@ function AddNarrative({
           setKindChoice(id);
           setErrors((e) => ({ ...e, kindId: undefined }));
         }}
-        onKey={(e) => keepHotkeys(e, hotkeys, () => formRef.current?.requestSubmit())}
+        hotkeys={hotkeys}
+        onSaveKey={() => formRef.current?.requestSubmit()}
       />
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not add the narrative" onDismiss={() => setProblem(undefined)} />
@@ -723,10 +724,13 @@ function NarrativeEditor({
   // The texts this editor's own saves replaced: a read that shows one of them is a copy of the narrative that has not
   // caught up with this editor's last save, not someone else's newer one.
   const replacedByOwnSaves = useRef<StoredNarrative[]>([]);
+  // The version of the last such read: a copy not caught up gets a new one on every read, so the same one read twice is
+  // the narrative as it stands, given back by somebody else to what this editor had replaced.
+  const lastBehind = useRef<string>(undefined);
   /**
    * What a read of the narrative is, against the text on screen began from: `same` (that text and kind: nobody's change
-   * to keep), `kind` (that text under another kind, and the user chose none here: theirs is taken over, and what was
-   * typed stays), `behind` (what this editor's own save replaced: a copy not yet caught up), or `newer` (someone else's).
+   * to keep), `behind` (what this editor's own save replaced: a copy not yet caught up), `kind` (that text under another
+   * kind, and the user chose none here: theirs is taken over, and what was typed stays), or `newer` (someone else's).
    */
   // The newer version on offer, for the reads that answer after it was set (the state an async step began with may be
   // older).
@@ -734,10 +738,14 @@ function NarrativeEditor({
   useEffect(() => {
     newerOnOffer.current = newer;
   }, [newer]);
-  const compareRead = (read: StoredNarrative): 'same' | 'kind' | 'behind' | 'newer' => {
+  const compareRead = (read: StoredNarrative, version: string | undefined): 'same' | 'kind' | 'behind' | 'newer' => {
     if (sameStored(read, baseText.current)) return 'same';
-    if (sameText(read, baseText.current) && kindNow.current === baseText.current.kindId) return 'kind';
-    return replacedByOwnSaves.current.some((t) => sameStored(read, t)) ? 'behind' : 'newer';
+    if (replacedByOwnSaves.current.some((t) => sameStored(read, t))) {
+      const settled = version !== undefined && version === lastBehind.current;
+      lastBehind.current = version;
+      if (!settled) return 'behind';
+    }
+    return sameText(read, baseText.current) && kindNow.current === baseText.current.kindId ? 'kind' : 'newer';
   };
   /** The version of a read whose text is the one the typing began from, and its kind where that is another. */
   const takeVersion = (fresh: Narrative) => {
@@ -818,7 +826,7 @@ function NarrativeEditor({
     try {
       const fresh = await readNewest();
       const latest = storedNarrative(fresh);
-      const read = compareRead(latest);
+      const read = compareRead(latest, fresh.version);
       if (!typed.current) {
         startFrom(fresh);
       } else if (read === 'newer') {
@@ -925,7 +933,7 @@ function NarrativeEditor({
     // The owner's list too, which may show the narrative as it is now.
     refresh();
     const latest = storedNarrative(fresh);
-    const read = compareRead(latest);
+    const read = compareRead(latest, fresh.version);
     if (read !== 'newer' && newerOnOffer.current) {
       // A newer version is already on offer and this read is older than it (a copy not caught up): the offer stands,
       // with its version, and says again why the save was refused.
@@ -1079,7 +1087,8 @@ function NarrativeEditor({
             setKeptMessage(false);
           }}
           isReadOnly={!editing}
-          onKey={(e) => keepHotkeys(e, hotkeys, () => editing && void save(true))}
+          hotkeys={hotkeys}
+          onSaveKey={() => editing && void save(true)}
         />
         {problem !== undefined && (
           <ProblemMessage
@@ -1161,7 +1170,8 @@ function NarrativeFields({
   errors,
   set,
   isReadOnly,
-  onKey,
+  hotkeys,
+  onSaveKey,
   contentRef,
   kinds,
   kindId,
@@ -1173,7 +1183,9 @@ function NarrativeFields({
   kindId: string;
   storedKind?: { id: string; label: string | null | undefined };
   setKind: (id: string) => void;
-  onKey: NonNullable<TextFieldProps['onKeyDown']>;
+  hotkeys: Hotkeys;
+  /** What the Save hotkey does in any of the fields. */
+  onSaveKey: () => void;
   /** The narrative box, for a template's insertion at its cursor. */
   contentRef?: Ref<HTMLTextAreaElement>;
   idPrefix: string;
@@ -1183,6 +1195,7 @@ function NarrativeFields({
   set: (field: keyof NarrativeValues) => (value: string) => void;
   isReadOnly?: boolean;
 }) {
+  const onKey: NonNullable<TextFieldProps['onKeyDown']> = (e) => keepHotkeys(e, hotkeys, onSaveKey);
   return (
     <>
       <TextField
@@ -1206,6 +1219,8 @@ function NarrativeFields({
           stored={storedKind}
           isReadOnly={isReadOnly || kinds === undefined}
           error={errors.kindId}
+          hotkeys={hotkeys}
+          onSaveKey={onSaveKey}
         />
       )}
       <TextField

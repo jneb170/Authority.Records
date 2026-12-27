@@ -90,6 +90,46 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("kind").ValueKind);
     }
 
+    [Fact]
+    public async Task ARolesARegionsAndAPersonsOwnTemplate_NameAKindToo_AndASaveWithoutOneClearsIt()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        // A jurisdiction administrator is an Admin with no home agency.
+        using var regionAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        await KeepsAKindAsync(admin, "/api/v1/narrative-templates", RoleNames.Officer);
+        await KeepsAKindAsync(regionAdmin, "/api/v1/region/narrative-templates");
+        await KeepsAKindAsync(officer, "/api/v1/me/narrative-templates");
+
+        async Task KeepsAKindAsync(ApiClient holder, string route, string? role = null)
+        {
+            var name = Unique("Statement");
+            // Who a template is for is said once, when it is added.
+            object Sent(string? kind, int? edition = null) =>
+                new { name, offenseCodes = Array.Empty<string>(), text = "Said:", role = edition is null ? role : null, kind, edition };
+            async Task<string?> OfferedKindAsync() => (await JsonAsync(await officer.GetAsync("/api/v1/narrative-templates/for-report"))).EnumerateArray()
+                .Single(t => t.GetProperty("name").GetString() == name).GetProperty("kind").GetString();
+
+            var added = await JsonAsync(await holder.PostAsync(route, Sent(NarrativeKinds.Statement)), HttpStatusCode.Created);
+            Assert.Equal(NarrativeKinds.Statement, added.GetProperty("kind").GetString());
+            Assert.Equal(NarrativeKinds.Statement, await OfferedKindAsync());
+
+            // The kind alone changed is a change: the template has a new edition, and the holder's own page says the new one.
+            var id = added.GetProperty("id").GetGuid();
+            var changed = await JsonAsync(await holder.PutAsync($"{route}/{id}", Sent(NarrativeKinds.FollowUp, edition: 1)));
+            Assert.Equal((NarrativeKinds.FollowUp, 2), (changed.GetProperty("kind").GetString(), changed.GetProperty("edition").GetInt32()));
+            var page = await JsonAsync(await holder.GetAsync(route));
+            var listed = (page.ValueKind == JsonValueKind.Array ? page : page.GetProperty("templates")).EnumerateArray()
+                .Single(t => t.GetProperty("id").GetGuid() == id);
+            Assert.Equal(NarrativeKinds.FollowUp, listed.GetProperty("kind").GetString());
+            Assert.Equal(NarrativeKinds.FollowUp, await OfferedKindAsync());
+
+            await JsonAsync(await holder.PutAsync($"{route}/{id}", Sent(null, edition: 2)));
+            Assert.Null(await OfferedKindAsync());
+        }
+    }
+
     private static async Task<List<string?>> OfferedAsync(ApiClient client, params string[] codes)
     {
         var query = string.Join("&", codes.Select(c => $"offenseCode={c}"));

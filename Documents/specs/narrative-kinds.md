@@ -103,9 +103,10 @@ whoever may read picklists (`picklist.read`, which the supplied roles that write
 not be read, the add form asks for no kind and the edit form shows the one the narrative has, to read. The kind is part of what the
 editor compares when somebody else saved meanwhile: where the writer chose no kind, theirs is taken over and the typed text stays;
 where the writer chose one, theirs is pointed out first, as other text is, and "Show the newest version" shows their kind with their
-text. `NarrativeTemplateDialog.tsx` has a "Kind" select for all three template screens, listing the kinds of the
-agency the user works in by value and keeping a value that is not among them, and each template list shows "Kind: …", as that
-agency's list calls it.
+text. A read that shows the kind this editor's own save replaced is a copy that has not caught up, unless the same version is read
+twice. The record's hotkeys stop at the select as they do at the title and the text: Save there saves the narrative.
+`NarrativeTemplateDialog.tsx` has a "Kind" select for all three template screens, listing the kinds of the agency the user works in
+by value and keeping a value that is not among them, and each template list shows "Kind: …", as that agency's list calls it.
 
 **Migration.** `AddNarrativeKinds` (records database): nullable `KindId` on `Narratives` and `NarrativeReadModels`, nullable
 `KindValue` on `NarrativeTemplates` and `LayerNarrativeTemplates`. No default, no data step; the previous image ignores them.

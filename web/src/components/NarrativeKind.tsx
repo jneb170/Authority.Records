@@ -4,11 +4,14 @@
 // keeps a kind that was switched off since, which stays in its own select, marked. Who wrote the narrative, and who
 // changed it last where that is somebody else, is the server's word (NarrativeWriterDto: a name and a badge number of
 // the record's agency, never an e-mail address).
+import { useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { AgencySettings } from '../api/agency';
 import { picklistQuery } from '../api/lookups';
 import type { Narrative } from '../api/narratives';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, useSession, type CurrentUser } from '../auth/session';
+import { useContainHotkeys } from '../layout/containHotkeys';
 import { SelectField, TextField } from './fields';
 
 /** PicklistTypes.NarrativeKind. */
@@ -80,31 +83,51 @@ export interface NarrativeKindFieldProps {
   stored?: { id: string; label: string | null | undefined } | undefined;
   isReadOnly?: boolean | undefined;
   error?: string | undefined;
+  hotkeys: AgencySettings['hotkeys'];
+  /** The Save hotkey pressed here saves the narrative, as in the fields beside it. */
+  onSaveKey: () => void;
 }
 
-/** The kind's select. Shown read-only as text, like the fields beside it, while the narrative's lock is not held or the list was not read. */
-export function NarrativeKindField({ id, items, value, onChange, stored, isReadOnly, error }: NarrativeKindFieldProps) {
+/**
+ * The kind's select. Shown read-only as text, like the fields beside it, while the narrative's lock is not held or the
+ * list was not read. The record's Save, Release and New stop here, as they do in the title and the text.
+ */
+export function NarrativeKindField({
+  id,
+  items,
+  value,
+  onChange,
+  stored,
+  isReadOnly,
+  error,
+  hotkeys,
+  onSaveKey,
+}: NarrativeKindFieldProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useContainHotkeys(box, hotkeys, onSaveKey, true);
   const options = narrativeKindOptions(items, stored);
-  if (isReadOnly)
-    return (
-      <TextField
-        id={id}
-        label="Kind"
-        value={options.find((o) => o.id === value)?.label ?? ''}
-        isReadOnly
-        error={error}
-      />
-    );
   return (
-    <SelectField
-      id={id}
-      label="Kind"
-      help="What this narrative is, shown beside its title and on prints. Leave it at No kind when none fits."
-      options={options}
-      selectedKey={value}
-      onSelectionChange={onChange}
-      error={error}
-    />
+    <div ref={box}>
+      {isReadOnly ? (
+        <TextField
+          id={id}
+          label="Kind"
+          value={options.find((o) => o.id === value)?.label ?? ''}
+          isReadOnly
+          error={error}
+        />
+      ) : (
+        <SelectField
+          id={id}
+          label="Kind"
+          help="What this narrative is, shown beside its title and on prints. Leave it at No kind when none fits."
+          options={options}
+          selectedKey={value}
+          onSelectionChange={onChange}
+          error={error}
+        />
+      )}
+    </div>
   );
 }
 

@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { ApiProblem } from '../api/problems';
 import type { AgencySettings } from '../api/agency';
 import type { Narrative } from '../api/narratives';
@@ -484,5 +484,77 @@ describe('a kind somebody else gave the narrative while it was edited', () => {
         expect.objectContaining({ expectedVersion: 'answer-v', kindId: 'k-arrest', changeKind: true }),
       ),
     );
+  });
+
+  it('keeps the kind it just saved when a copy not yet caught up still shows the last one, unless that copy stands', async () => {
+    const { editor, text } = await refusedOver(
+      { version: 'read-back', kindId: 'k-report', kind: 'Report' },
+      async (e) => {
+        mock.save.mockResolvedValueOnce(narrative({ version: 'answer-v' }));
+        await choose(e, 'Witness statement');
+        await userEvent.click(within(e).getByRole('button', { name: 'Save and keep editing' }));
+        await within(e).findByText('Saved. You are still editing.');
+        await type(e);
+      },
+    );
+    expect(await within(editor).findByText('Your text is not saved yet')).toBeInTheDocument();
+    expect(within(editor).queryByText(/Someone gave this narrative another kind/)).not.toBeInTheDocument();
+    expect(kindButton(editor)).toHaveTextContent('Witness statement');
+
+    // Refused again, and the same version read again: somebody did give it its old kind back.
+    mock.save.mockRejectedValueOnce(stale());
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(await within(editor).findByText(/Someone gave this narrative another kind/)).toBeInTheDocument();
+    expect(mock.save).toHaveBeenLastCalledWith(
+      'n1',
+      expect.objectContaining({ expectedVersion: 'answer-v', kindId: 'k-statement', changeKind: false }),
+    );
+    expect(kindButton(editor)).toHaveTextContent('Report');
+    expect(text).toHaveValue('Officer arrived. Mine.');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith(
+        'n1',
+        expect.objectContaining({ content: 'Officer arrived. Mine.', expectedVersion: 'read-back', changeKind: false }),
+      ),
+    );
+  });
+});
+
+describe('the keyboard in the kind of a narrative', () => {
+  it('saves the narrative on the Save hotkey, and keeps Save and Release from reaching the report', async () => {
+    const reachedWindow = vi.fn((e: KeyboardEvent) => e.key);
+    window.addEventListener('keydown', reachedWindow);
+    onTestFinished(() => window.removeEventListener('keydown', reachedWindow));
+    mock.list.mockResolvedValue([narrative({ kindId: 'k-report', kind: 'Report' })]);
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit/ }));
+    const editor = await screen.findByRole('form', { name: /Edit the narrative/ });
+    await waitFor(() => expect(kindButton(editor)).toBeInTheDocument());
+    await choose(editor, 'Witness statement');
+    await waitFor(() => expect(kindButton(editor)).toHaveFocus());
+
+    reachedWindow.mockClear();
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith(
+        'n1',
+        expect.objectContaining({ kindId: 'k-statement', changeKind: true }),
+      ),
+    );
+    await userEvent.keyboard('{Escape}{F2}');
+    // Modify goes on to the report, as from the title and the text.
+    expect(reachedWindow.mock.results.map((r) => r.value as string)).toEqual(['Control', 'F2']);
+    expect(editor).toBeInTheDocument();
+  });
+
+  it('adds the narrative on the Save hotkey', async () => {
+    show({ startKind: 'Report' });
+    const form = await screen.findByRole('form', { name: 'Add a narrative' });
+    await userEvent.type(within(form).getByRole('textbox', { name: /^Title/ }), 'Statement of a witness');
+    await choose(form, 'Witness statement');
+    await waitFor(() => expect(kindButton(form)).toHaveFocus());
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(mock.add).toHaveBeenCalledWith('Statement of a witness', '', 'k-statement'));
   });
 });
