@@ -1123,8 +1123,9 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// How many days an open to-do stays on a user's own list (roadmap 4.4) before it is deleted, up to
-    /// <see cref="MaxOwnToDoDays"/>; 0 gives the agency no to-do lists. An agency that has to keep what its officers write down
-    /// (a lawsuit, a records request) sets it higher or switches the lists off.
+    /// <see cref="MaxOwnToDoDays"/>; 0 gives the agency no to-do lists, and deletes those there are. A line that was ticked off
+    /// goes within a day whatever this says, so an agency that has to keep what its officers wrote (a lawsuit, a records request) sets it
+    /// higher and has them leave those lines open.
     /// </summary>
     public const string OwnToDoDays = "OwnToDoDays";
 

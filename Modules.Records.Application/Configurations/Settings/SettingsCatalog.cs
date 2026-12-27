@@ -2787,7 +2787,8 @@ public static class SettingsCatalog
             Title = "Days an open to-do is kept",
             Description = "How many days a line on a user's own to-do list is kept before it is deleted; one that is ticked off goes within " +
                           "about a day. Nobody else in the app can read the lists, and no search covers them, a court order's included. " +
-                          "Raise this when what employees write down has to be kept, or set 0 to have no to-do lists; that deletes the ones there are.",
+                          "When lines have to be kept, for a lawsuit or a records request, raise this and have users leave them open. " +
+                          "0 means no to-do lists, and deletes the ones there are.",
             Kind = SettingKind.WholeNumber,
             Minimum = 0,
             Maximum = ConfigurationKeys.MaxOwnToDoDays,
