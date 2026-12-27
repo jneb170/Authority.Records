@@ -34,6 +34,26 @@ describe('breakpoints (D20)', () => {
   });
 });
 
+describe("a screen's layout follows the page's room (roadmap 5.1)", () => {
+  // The Recent panel stands beside the page, so the window's width no longer says how much room a screen has: the fall to one
+  // column at 64 rem is `@container page (max-width: 52rem)` (AppFrame.module.css). The public features page has no frame.
+  const outsideTheFrame = /^features\/features-page\//;
+  const screens = stylesheets.filter((f) => /^(features|components)\//.test(f) && !outsideTheFrame.test(f));
+
+  it.each(screens)("%s does not ask for the window's 64 rem", (file) => {
+    expect(withoutComments(read(file)).match(/@media[^{]*64rem[^{]*\{/g) ?? []).toEqual([]);
+  });
+
+  it.each(stylesheets)('%s asks a container for the page at 52 rem and nothing else', (file) => {
+    const asked = withoutComments(read(file)).match(/@container[^{]*\{/g) ?? [];
+    expect(asked.filter((q) => q !== '@container page (max-width: 52rem) {')).toEqual([]);
+  });
+
+  it('has a container of that name in the frame', () => {
+    expect(read('layout/AppFrame.module.css')).toMatch(/container: page \/ inline-size;/);
+  });
+});
+
 describe('document order is the order on screen (R7)', () => {
   it.each(stylesheets)('%s reorders nothing', (file) => {
     const css = withoutComments(read(file));
@@ -43,7 +63,9 @@ describe('document order is the order on screen (R7)', () => {
 });
 
 describe('online only (R8)', () => {
+  // The sixth is the demo's guided tour: the stop a visitor is at, by name, and never a record (features/tour).
   const storageFiles = [
+    'features/tour/tourProgress.ts',
     'layout/maintenanceNotice.ts',
     'layout/menuFolds.ts',
     'layout/releaseNotes.ts',
@@ -51,7 +73,7 @@ describe('online only (R8)', () => {
     'theme/preferences.ts',
   ];
 
-  it('uses browser storage only in the five files that use it today', () => {
+  it('uses browser storage only in the six files that use it today', () => {
     const using = sources.filter((f) => /\b(localStorage|sessionStorage|indexedDB)\b/.test(read(f))).sort();
     expect(using).toEqual(storageFiles);
   });

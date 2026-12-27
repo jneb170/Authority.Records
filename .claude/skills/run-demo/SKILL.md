@@ -99,7 +99,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6), Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, whichever role is chosen, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6) unless "Patrol officer" (Officer) or "Records clerk" (Records) is chosen first, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Orchard-Signal-Basalt-3`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 | `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Granite-Meadow-Lantern-5`), a temporary one: the first sign-in goes to `/account/set-password` for the Super's own (the end-to-end tests set `DEMO_SUPER_OWN_PASSWORD`, default `Granite-Meadow-Lantern-6`, and use it from then on), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
@@ -138,7 +138,11 @@ officers' reports, and Lt. Robin Castellano #52 the ones the sergeant wrote or h
 served warrant is linked to arrest `10000`. Every arrest has a custody record: `10000`'s limits were met, `10001`'s clocks run, the juvenile's is past
 (`Modules.Records.UI/Demo/DemoDataset.Custody.cs`).
 **The whole story in one report** is burglary `10000` (`26-004512`): report, approval, arrest `10000` on warrant W-26-00871, the duffel bag
-in evidence, and the case filed with the prosecutor. **Places are made up** (`Demo/DemoPlaces.cs`, with the former names a kept database holds).
+in evidence, and the case filed with the prosecutor. **The guided tour** (`web/src/features/tour/`, demo visitors only: "Start here" on
+Home) walks that story in eight stops, opening the records by number `10000` and outlining the headings `incident-review-heading`,
+`activity-title`, `evidence-chain-title` and `filing-title`; its first stop is `/app/incoming`. Whoever changes the burglary's story, one of
+those headings or a visitor's permissions updates `web/src/features/tour/stops.ts` (`npx playwright test demo-tour --trace off` walks it; the
+place is kept in the browser, key `authority.demoTour`, so a script's second visitor in the same browser context resumes the first's tour). **Places are made up** (`Demo/DemoPlaces.cs`, with the former names a kept database holds).
 **Possible duplicate names** has one pair (`Demo/DemoDuplicateNames.cs`): Eleanor and Elenor Whitaker.
 
 **Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that
@@ -274,7 +278,9 @@ year with a draft report in it is (statistics wait until a period's blotters hav
 
 **Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor and InvestigationsSupervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users
-and locking works between them. The create limit (30 per hour) is per visitor; all visitors together are
+and locking works between them. `start({ role: 'patrol' })` or `start({ role: 'records' })` comes in as a patrol officer ("Demo
+Officer NNNN") or a records clerk ("Demo Clerk NNNN"); the banner's "Switch role" changes it, and each role a visitor takes is one more
+account of the hour's 120 (`Documents/specs/frontend-shell.md`, "As built: the demo's role"). The create limit (30 per hour) is per visitor; all visitors together are
 capped at 600 per hour (only records made by demo accounts count). Signing in with the `demo@…` password form still uses the shared account.
 For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
 For repeated or multi-user runs (an e2e spec with `--repeat-each`, several lock tests) also lift the cap on new

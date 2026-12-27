@@ -7,10 +7,15 @@ import { Permissions } from '../auth/permissions';
 import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
+import { RecentButton } from '../features/recent/RecentButton';
+import { RecentPanel } from '../features/recent/RecentPanel';
+import { RecentProvider } from '../features/recent/RecentProvider';
+import { TourGuide } from '../features/tour/TourGuide';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
+import { DemoBanner } from './DemoBanner';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
@@ -63,6 +68,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them). The notice for every
   // agency (roadmap 1.6, D32) belongs to none, so the third is shown it, and Super through a request of its own.
   const inAgency = worksInAgency(user);
+  // Recently opened records (roadmap 5.1) are read like the records themselves.
+  const recent = inAgency && hasPermission(user, Permissions.recordsRead);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const current = currentEntryOf(
     sections.flatMap((section) => section.entries),
@@ -99,7 +106,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   });
 
   return (
-    <>
+    <RecentProvider>
       <AppFrame
         currentPath={pathname}
         nav={
@@ -115,7 +122,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         header={
           <>
             <AgencySwitcher user={user} />
-            <CommandPalette sections={sections} inAgency={inAgency} />
+            <CommandPalette sections={sections} inAgency={inAgency} recent={recent} />
+            {recent && <RecentButton />}
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}
@@ -125,7 +133,12 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
                 <span className={frameStyles.userRole}>{user.roleNames.join(', ')}</span>
               </span>
             </div>
-            <Button variant="quiet" onPress={() => signOutAskingFirst(queryClient, router)} aria-label="Sign out">
+            <Button
+              variant="quiet"
+              className={styles.signOut ?? ''}
+              onPress={() => signOutAskingFirst(queryClient, router)}
+              aria-label="Sign out"
+            >
               <LogOut aria-hidden="true" />
               <span className={styles.signOutText}>Sign out</span>
             </Button>
@@ -133,12 +146,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         }
         banner={
           <>
-            {user.isDemoUser && (
-              <div className={styles.demo} role="status">
-                You are using the public demo as a visitor at a fictional agency. All people and records are made up.
-                Open a record in a second browser to see record locking.
-              </div>
-            )}
+            {user.isDemoUser && <DemoBanner user={user} pathname={pathname} search={search} />}
             <NoAgencyBanner user={user} />
             <SignInSettingsBanner user={user} />
             <InstallationNoticeBanner user={user} />
@@ -148,18 +156,21 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <SessionWarning inAgency={inAgency} />
           </>
         }
+        side={recent && <RecentPanel />}
       >
         {children}
         <WhatsNewPanel userId={user.userId} />
         {/* Classic B0: the notice for an editing tab whose session moved (D17), and a link's agency (D21). */}
         <AgencyChangedNotice user={user} />
         <AgencyLinkPrompt user={user} />
+        {/* The demo's guided tour: the stop a visitor is at, at the end of the bar (features/tour). */}
+        <TourGuide user={user} />
       </AppFrame>
       {/* The password again before an administrator's change (roadmap 1.5 PR 7b), over a dialog that made it too. */}
       <ReauthenticatePrompt user={user} page={pathname} />
       {/* Over the whole viewport, header and portals included (roadmap 1.5 PR 3b). */}
       <LockScreen user={user} />
-    </>
+    </RecentProvider>
   );
 }
 

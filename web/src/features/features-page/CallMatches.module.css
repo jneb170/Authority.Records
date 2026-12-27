@@ -1,0 +1,98 @@
+.figure {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.figure figcaption {
+  color: var(--color-text-muted);
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-4);
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.table tbody tr > * {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.table .group {
+  background: var(--color-surface-sunken);
+  font-family: var(--font-heading);
+}
+
+/* What starts the report carries the accent; the rest of the call does not. */
+.main .group {
+  background: var(--color-accent-subtle);
+}
+
+.main tr > :first-child {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.field {
+  display: block;
+  font-weight: 600;
+}
+
+.value {
+  display: block;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+}
+
+.how svg {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.15em;
+  color: var(--color-accent-text);
+}
+
+@media (width <= 40rem) {
+  .table th,
+  .table td {
+    padding: var(--space-2);
+  }
+
+  /* Room for dispatch's longest field name on one line. */
+  .table thead th:first-child {
+    width: 38%;
+  }
+
+  .table thead th:nth-child(2) {
+    width: 27%;
+  }
+
+  .field,
+  .how {
+    font-size: var(--font-size-200);
+  }
+
+  .how svg {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+}

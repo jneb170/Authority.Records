@@ -563,10 +563,11 @@ public sealed class RecordVisibilityCoverageTests
         ["Arrests/Queries/GetArrestsPage/GetArrestsPageHandler.cs"] = 1,
         ["Arrests/Queries/GetDeletedArrestsPage/GetDeletedArrestsPageQuery.cs"] = 1,
         ["Citations/Queries/CitationDtoMapper.cs"] = 1,
-        // The caller's own locks, recent work and pins: names by the ids the caller holds, each opened from the record before.
+        // The caller's own locks, recent work, pins and recently opened records (with the record each merged name went to, which its
+        // own page tells): names by the ids the caller holds, each opened from the record before.
         ["Common/Queries/GetMyLocks/GetMyLocksHandler.cs"] = 1,
         ["Common/Queries/GetMyRecentWork/GetMyRecentWorkHandler.cs"] = 1,
-        ["Pins/PinnableRecords.cs"] = 1,
+        ["OwnRecords/OwnRecordLabels.cs"] = 2,
         // A protected victim's own duplicate records, by the victim's stored name and never by typed text: their vehicles are
         // hidden with the victim's, and nobody is shown a name (the owner's ruling of 23 December 2026, 1.17).
         ["Printing/VictimVehicles.cs"] = 1,

@@ -96,9 +96,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
-- **Nothing in browser storage** but five things, none of them a record: the theme and density chosen on the
-  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded (`layout/menuFolds.ts`), the
-  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a sixth use
+- **Nothing in browser storage** but six things, none of them a record: the theme and density chosen on the
+  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded (`layout/menuFolds.ts`), the stop a demo visitor is at in the guided tour (`features/tour/tourProgress.ts`), the
+  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a seventh use
   fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 
@@ -301,8 +301,8 @@ skips `[data-info-tip]`.
   `scripts/run-local-demo.sh --fresh`, then `cd web && npx playwright test`. Sign in with `signInAsVisitor` (each
   visitor is its own user, so two contexts can test a lock conflict) and fail on console errors and CSP violations
   with `watchForErrors` (`web/e2e/helpers.ts`; pass the statuses a test provokes on purpose, such as 409). Query by
-  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
-  user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
+  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are supervisors unless you
+  pass a role (`signInAsVisitor(page, 'Patrol officer')` or `'Records clerk'`); for a user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
   `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
   Import `test` and `expect` from `./test`, not from `@playwright/test` (types such as `Page` still come from
   there): its fixture prints a failure report to the job log when a test fails (the comboboxes and their lists, the
@@ -319,6 +319,8 @@ skips `[data-info-tip]`.
   at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
   the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
   breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
+  A screen's grids fall to fewer columns by the page's own room, `@container page (max-width: 52rem)`, never by the window's
+  64 rem: the Recent panel can stand beside the page.
   Playwright's touch projects: `phone`, `tablet` and `laptop` run `layout.spec.ts`, `phone` and `tablet` the field
   tests (`field-*.spec.ts`), `laptop` the keyboard paths; a test that depends on the drawer keys on
   the viewport's width (52 rem and below), not on `isMobile`.

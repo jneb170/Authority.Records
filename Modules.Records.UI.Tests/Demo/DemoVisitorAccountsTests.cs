@@ -202,6 +202,48 @@ public sealed class DemoVisitorAccountsTests : IDisposable
         }
     }
 
+    /// <summary>The user name's index is what keeps one stay to one account a role: the second making of it fails and leaves nothing behind.</summary>
+    [Fact]
+    public async Task One_stay_gets_one_account_for_a_role_and_a_second_try_leaves_the_context_usable()
+    {
+        var template = await CreateTemplateAsync();
+        await EnsureOfficerRoleAsync();
+        using var scope = _host.Provider.CreateScope();
+        var (accounts, visit) = (Accounts(scope), DemoVisitorAccounts.NewVisit());
+
+        var officer = await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit);
+        Assert.Null(await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit));
+
+        Assert.Equal($"Demo Officer {visit.Number}", officer!.FullName);
+        var (found, usable) = await accounts.FindVisitorAsync(DemoVisitorRoles.Patrol, visit);
+        Assert.Equal((officer.Id, true), (found!.Id, usable));
+        Assert.Equal((null, false), await accounts.FindVisitorAsync(DemoVisitorRoles.Records, visit));
+        Assert.NotNull(await accounts.CreateVisitorAsync(template));
+    }
+
+    /// <summary>An account whose making stopped halfway, or that lost its role since, is not one to sign in to.</summary>
+    [Fact]
+    public async Task An_unfinished_account_is_found_and_not_usable()
+    {
+        var template = await CreateTemplateAsync();
+        await EnsureOfficerRoleAsync();
+        using var scope = _host.Provider.CreateScope();
+        var (accounts, visit) = (Accounts(scope), DemoVisitorAccounts.NewVisit());
+        var officer = await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit);
+
+        Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().RemoveFromRoleAsync(officer!, RoleNames.Officer)).Succeeded);
+
+        var (found, usable) = await accounts.FindVisitorAsync(DemoVisitorRoles.Patrol, visit);
+        Assert.NotNull(found);
+        Assert.False(usable);
+    }
+
+    private async Task EnsureOfficerRoleAsync()
+    {
+        using var scope = _host.Provider.CreateScope();
+        Assert.True((await scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>().CreateAsync(new IdentityRole(RoleNames.Officer))).Succeeded);
+    }
+
     private static DemoVisitorAccounts Accounts(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<DemoVisitorAccounts>();
 
     private async Task<ApplicationUser> CreateTemplateAsync()

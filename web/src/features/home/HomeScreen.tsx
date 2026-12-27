@@ -37,8 +37,11 @@ import {
 import { AgencyNumbers } from './AgencyNumbers';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
+import { FeaturesLink } from '../features-page/FeaturesLink';
 import { PinnedRecords } from '../pins/PinnedRecords';
+import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
+import { TourStartPanel } from '../tour/TourStartPanel';
 import { leadOf } from './workCards';
 import { WorkWaiting } from './WorkWaiting';
 import styles from './home.module.css';
@@ -95,7 +98,8 @@ export function HomeScreen() {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* The demo tour's "Start here" panel goes here (features/tour). */}
+      {/* For a demo visitor: the guided tour. */}
+      <TourStartPanel />
       {lead === 'field' && <StartActions can={can} />}
       <WorkWaiting can={can} lead={lead} />
       {can(Permissions.reportsRun) && (
@@ -114,6 +118,8 @@ export function HomeScreen() {
       )}
       {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
       {can(Permissions.recordsRead) && <PinnedRecords />}
+      {/* The latest five the user opened, by the same rules; the Recent button in the header has them all (roadmap 5.1). */}
+      {can(Permissions.recordsRead) && <RecentlyOpened />}
       {readsRecords && (
         <MyRecentWork
           timeZone={settings?.timeZoneId}
@@ -123,6 +129,7 @@ export function HomeScreen() {
       )}
       {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
       {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
+      <FeaturesLink />
     </>
   );
 }

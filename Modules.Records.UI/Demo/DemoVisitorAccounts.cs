@@ -25,8 +25,9 @@ public sealed class DemoVisitorOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Max visitor accounts created per hour across the whole site. Beyond it, visitors share the demo
-    /// account until the hour rolls over, so a bot can't fill the user table. 0 disables the cap.
+    /// Max visitor accounts created per hour across the whole site, whatever their role. Beyond it, visitors who enter as a
+    /// supervisor share the demo account until the hour rolls over and the other roles are refused, so a bot can't fill the
+    /// user table. 0 disables the cap.
     /// </summary>
     public int MaxNewAccountsPerHour { get; set; } = 120;
 
@@ -44,8 +45,8 @@ public sealed class DemoVisitorOptions
 /// demonstrated, and two strangers could edit the same record at once).
 /// </summary>
 /// <remarks>
-/// A visitor account is a copy of the demo account's tenant (jurisdiction, agency, agency memberships) and
-/// roles, with no password, marked with the <see cref="DemoUserMatching.DemoVisitorClaimType"/> user claim. The
+/// A visitor account is a copy of the demo account's tenant (jurisdiction, agency, agency memberships), with the
+/// demo account's roles or the one role of the <see cref="DemoVisitorRole"/> chosen, and no password, marked with the <see cref="DemoUserMatching.DemoVisitorClaimType"/> user claim. The
 /// claim value is the UTC creation time (round-trip "O" format, so values sort as strings), used for the hourly
 /// cap and for retention.
 /// </remarks>
@@ -54,7 +55,8 @@ public sealed class DemoVisitorAccounts(
     AuthDbContext authDb,
     IOptions<DemoVisitorOptions> options,
     TimeProvider timeProvider,
-    ILogger<DemoVisitorAccounts> logger)
+    ILogger<DemoVisitorAccounts> logger,
+    DemoRecentRecords? recentRecords = null) // none where only the accounts are there (their tests)
 {
     private readonly DemoVisitorOptions _options = options.Value;
 
@@ -62,9 +64,22 @@ public sealed class DemoVisitorAccounts(
 
     /// <summary>
     /// Creates a visitor account based on <paramref name="template"/>, or returns null when the hourly cap is
-    /// reached or creation fails (callers then fall back to the shared demo account).
+    /// reached or creation fails (callers then fall back to the shared demo account, or refuse).
     /// </summary>
-    public async Task<ApplicationUser?> CreateVisitorAsync(ApplicationUser template, CancellationToken cancellationToken = default)
+    public Task<ApplicationUser?> CreateVisitorAsync(ApplicationUser template, CancellationToken cancellationToken = default)
+        => CreateVisitorAsync(template, DemoVisitorRoles.Default, NewVisit(), cancellationToken);
+
+    /// <summary>A stay of its own, for a visitor who has just come in.</summary>
+    public static DemoVisit NewVisit() => new(
+        RandomNumberGenerator.GetInt32(1000, 10000).ToString(CultureInfo.InvariantCulture),
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant());
+
+    /// <summary>
+    /// As the overload without a role, for <paramref name="role"/> in <paramref name="visit"/>. Null too when that stay has an
+    /// account for the role already (<see cref="FindVisitorAsync"/>).
+    /// </summary>
+    public async Task<ApplicationUser?> CreateVisitorAsync(
+        ApplicationUser template, DemoVisitorRole role, DemoVisit visit, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -78,30 +93,38 @@ public sealed class DemoVisitorAccounts(
             if (createdLastHour >= _options.MaxNewAccountsPerHour)
             {
                 logger.LogWarning(
-                    "Demo visitor account cap reached ({Count} in the last hour); signing the visitor in to the shared demo account.",
+                    "Demo visitor account cap reached ({Count} in the last hour); the visitor gets no account of their own.",
                     createdLastHour);
                 return null;
             }
         }
 
-        var number = RandomNumberGenerator.GetInt32(1000, 10000);
-        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
-        var email = $"visitor-{number}-{token}@{DemoUserDefaults.VisitorEmailDomain}";
-
+        var email = visit.EmailFor(role);
         var visitor = new ApplicationUser
         {
             UserName = email,
             Email = email,
             EmailConfirmed = true,
             FirstName = DemoUserDefaults.VisitorFirstName,
-            LastName = $"{DemoUserDefaults.VisitorLastNamePrefix} {number}",
+            LastName = $"{role.LastNamePrefix} {visit.Number}",
             IsActive = true,
             JurisdictionId = template.JurisdictionId,
             AgencyId = template.AgencyId,
         };
 
         // No password: visitors only ever sign in through the demo button.
-        var created = await userManager.CreateAsync(visitor);
+        IdentityResult created;
+        try
+        {
+            created = await userManager.CreateAsync(visitor);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Two requests of one stay asked for the same role at once: the user name's index let one of them have it.
+            authDb.Entry(visitor).State = EntityState.Detached;
+            logger.LogWarning(ex, "Could not create a demo visitor account.");
+            return null;
+        }
         if (!created.Succeeded)
         {
             logger.LogWarning("Could not create a demo visitor account: {Errors}",
@@ -115,11 +138,7 @@ public sealed class DemoVisitorAccounts(
             if (!claim.Succeeded)
                 throw new InvalidOperationException(string.Join("; ", claim.Errors.Select(e => e.Description)));
 
-            var roles = await userManager.GetRolesAsync(template);
-            if (roles.Count == 0)
-                roles = [DemoUserDefaults.Role, DemoUserDefaults.CaseRole];
-            // Never hand a visitor more than the demo account has, and never platform-wide rights.
-            var grant = roles.Where(r => !string.Equals(r, RoleNames.Super, StringComparison.OrdinalIgnoreCase)).ToList();
+            var grant = await RolesForAsync(role, template);
             if (grant.Count > 0)
             {
                 var added = await userManager.AddToRolesAsync(visitor, grant);
@@ -136,6 +155,8 @@ public sealed class DemoVisitorAccounts(
 
             authDb.UserAgencies.AddRange(agencyIds.Distinct().Select(id => ApplicationUserAgency.Create(visitor.Id, id)));
             await authDb.SaveChangesAsync(cancellationToken);
+            if (recentRecords is not null)
+                await recentRecords.AddAsync(visitor, cancellationToken);
 
             return visitor;
         }
@@ -146,6 +167,44 @@ public sealed class DemoVisitorAccounts(
             return null;
         }
     }
+
+    /// <summary>Whether the demo account still is the supervisor it is seeded as, by the roles its visitors would copy.</summary>
+    public Task<bool> IsSupervisorAsync(ApplicationUser template) => userManager.IsInRoleAsync(template, DemoUserDefaults.Role);
+
+    /// <summary>
+    /// The product's roles an account for <paramref name="role"/> gets: its own one, or the demo account's, never platform-wide
+    /// rights.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> RolesForAsync(DemoVisitorRole role, ApplicationUser template)
+    {
+        if (role.ProductRole is { } only)
+            return [only];
+        var roles = await userManager.GetRolesAsync(template);
+        if (roles.Count == 0)
+            roles = [DemoUserDefaults.Role, DemoUserDefaults.CaseRole];
+        // Never hand a visitor more than the demo account has.
+        return roles.Where(r => !string.Equals(r, RoleNames.Super, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>
+    /// The account <paramref name="visit"/> already has for <paramref name="role"/>, or null. Only one this class made, and finished:
+    /// marked as a visitor's, a member of an agency (the last step of making it), and in the role it was made for.
+    /// </summary>
+    public async Task<(ApplicationUser? Account, bool Usable)> FindVisitorAsync(
+        DemoVisitorRole role, DemoVisit visit, CancellationToken cancellationToken = default)
+    {
+        var account = await userManager.FindByNameAsync(visit.EmailFor(role));
+        if (account is null)
+            return (null, false);
+        var usable = await IsVisitorAsync(account, cancellationToken)
+            && await authDb.UserAgencies.AnyAsync(ua => ua.UserId == account.Id, cancellationToken)
+            && (role.ProductRole is not { } needed || await userManager.IsInRoleAsync(account, needed));
+        return (account, usable);
+    }
+
+    /// <summary>Whether <paramref name="account"/> carries the mark only <see cref="CreateVisitorAsync(ApplicationUser, CancellationToken)"/> gives, as stored now.</summary>
+    public Task<bool> IsVisitorAsync(ApplicationUser account, CancellationToken cancellationToken = default) =>
+        authDb.UserClaims.AnyAsync(c => c.UserId == account.Id && c.ClaimType == DemoUserMatching.DemoVisitorClaimType, cancellationToken);
 
     /// <summary>Deletes visitor accounts older than <see cref="DemoVisitorOptions.RetentionDays"/>. Returns how many.</summary>
     public async Task<int> DeleteExpiredAsync(CancellationToken cancellationToken = default)

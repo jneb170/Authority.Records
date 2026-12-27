@@ -42,7 +42,7 @@ import { geofileRoutes } from './features/geofile/routes';
 import { helpRoutes } from './features/help/routes';
 import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
-import { aboutRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
+import { aboutRoute, featuresRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
@@ -68,6 +68,7 @@ const startRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   signInRoute,
   aboutRoute,
+  featuresRoute,
   signedInRoute.addChildren([
     homeRoute,
     startRoute,

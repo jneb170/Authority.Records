@@ -202,7 +202,12 @@ function subscribeShownOnce(listener: () => void): () => void {
 
 /** Whether something shown only once is on screen: a switch chosen in this tab would take it away (AgencySwitcher.tsx). */
 export function useHoldsShownOnce(): boolean {
-  return useSyncExternalStore(subscribeShownOnce, () => shownOnce.size > 0);
+  return useSyncExternalStore(subscribeShownOnce, holdsShownOnce);
+}
+
+/** Whether something shown only once is on screen now. */
+export function holdsShownOnce(): boolean {
+  return shownOnce.size > 0;
 }
 
 /**

@@ -2747,6 +2747,23 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.SearchSoundsLike, [SearchSettings.On, SearchSettings.Off]),
         },
 
+        // ---- Each user's own list of recently opened records (roadmap 5.1) ----
+        new()
+        {
+            Key = ConfigurationKeys.RecentRecordsDays,
+            Area = SettingAreas.RecentRecords,
+            Title = "Days a record stays under Recent",
+            Description = "How many days after a user last opened a record it stays on their own Recent list. Only the user sees the list, " +
+                          "and they can clear it. The audit log is separate and is not shortened by this.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinRecentRecordsDays,
+            Maximum = ConfigurationKeys.MaxRecentRecordsDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecentRecordsDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinRecentRecordsDays, ConfigurationKeys.MaxRecentRecordsDays,
+                $"RecentRecordsDays must be a whole number of days between {ConfigurationKeys.MinRecentRecordsDays} and {ConfigurationKeys.MaxRecentRecordsDays}."),
+        },
+
         // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
         new()
         {

@@ -21,7 +21,7 @@
   margin: 0 0 var(--space-5);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }

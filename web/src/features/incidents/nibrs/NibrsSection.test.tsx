@@ -424,6 +424,11 @@ describe('editing', () => {
     expect(within(dialog).getByText(/Its victims are disconnected from it/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(calls.removeOffense).toHaveBeenCalledWith('inc-1', 'off-1'));
+    const said = await screen.findByText('Removed 13A Aggravated Assault.');
+    // Seen through to the focus move after the dialog (focusAfterDialog, three frames from the save). Left pending, it
+    // ran in a later test, found the Offenses heading of that test's page and closed the list just opened there.
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+    expect(said.closest('[tabindex="-1"]')).toHaveFocus();
   });
 
   it('records "nothing known" only while there is no offender, and adds no numbered one beside it', async () => {

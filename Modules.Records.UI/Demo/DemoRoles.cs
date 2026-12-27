@@ -21,8 +21,9 @@ namespace Modules.Records.UI.Demo;
 /// </para>
 /// <para>
 /// The dispatchers start on Search (roadmap 3.11 PR 11), so "Settings by role" shows a role with a value: they look a
-/// record up before anything else and have no queue of their own. The visitors' role has none, so a visitor starts on the
-/// home page, and so do the records clerks, whose queues the home page holds (the clerks had Search until it did).
+/// record up before anything else and have no queue of their own. None of the roles a visitor may choose has one, so every
+/// visitor starts on the home page, and so do the records clerks, whose queues the home page holds (the clerks had Search
+/// until it did).
 /// </para>
 /// </summary>
 internal static class DemoRoles

@@ -77,6 +77,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.DoesNotContain("offline", list, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("expun", list, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Explore the live demo", html);
+        Assert.Contains("href=\"/app/features\"", html);
         Assert.Contains("href=\"/app/about\"", html);
     }
 
@@ -338,7 +339,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
     }
 
     /// <summary>Opens the sign-in page at <paramref name="page"/> and submits its "Explore the live demo" form as rendered.</summary>
-    private static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
+    internal static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
         => await SubmitDemoFormAsync(client, await client.Http.GetStringAsync(page), page);
 
     /// <summary>Submits the "Explore the live demo" form in <paramref name="html"/>, with its action and fields as rendered.</summary>

@@ -9,7 +9,9 @@ import styles from './AboutDemoScreen.module.css';
 
 export function AboutDemoScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
-  const builtBy = useQuery(signInOptionsQuery).data?.builtBy;
+  const options = useQuery(signInOptionsQuery).data;
+  const builtBy = options?.builtBy;
+  const offersRoles = (options?.demoRoles ?? []).length > 0;
   useEffect(() => {
     document.title = 'About this demo — Authority Records';
     heading.current?.focus();
@@ -34,8 +36,8 @@ export function AboutDemoScreen() {
 
         <h2>What it is</h2>
         <p>
-          Authority Records is a records management system for a police agency: the reports, people, vehicles,
-          property, arrests and citations an agency keeps, with the review, audit and reporting rules around them.
+          Authority Records is a records management system for a police agency: the reports, people, vehicles, property,
+          arrests and citations an agency keeps, with the review, audit and reporting rules around them.
         </p>
 
         <h2>What the demo shows</h2>
@@ -43,12 +45,20 @@ export function AboutDemoScreen() {
           <li>Incident reports from draft to supervisor approval, with narratives, people, vehicles and property.</li>
           <li>Arrests and citations linked to incidents, with charges from a code catalog.</li>
           <li>Case management: assignment, screening, tasks and filing with the prosecutor.</li>
-          <li>The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and merge for names.</li>
+          <li>
+            The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and
+            merge for names.
+          </li>
           <li>Search across records, standard reports and an analytics page.</li>
           <li>One app on a computer, a tablet and a phone, with a menu and actions that follow the role.</li>
           <li>NIBRS segments checked in the report, and warrants and protection orders.</li>
           <li>Roles and permissions checked on the server, record locks, and an audit trail of who viewed what.</li>
         </ul>
+        <p>
+          <Link className="standaloneLink" to="/features">
+            See the features, with pictures
+          </Link>
+        </p>
         <p className={styles.muted}>
           Not everything planned is built. For example, the app needs a connection to the server, and it does not check
           names or plates with the state and the FBI yet.
@@ -57,8 +67,18 @@ export function AboutDemoScreen() {
         <h2>How to explore it</h2>
         <ul>
           <li>
-            Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a visitor who is a
-            supervisor at a fictional agency, so you can approve reports and open the supervisor's screens.
+            {offersRoles ? (
+              <>
+                Choose your role on the sign-in page and press <strong>Explore the live demo</strong>. Each press starts a
+                new visitor at a fictional agency. <strong>Switch role</strong>, at the top of every page, shows the same
+                agency with another role's menu and actions.
+              </>
+            ) : (
+              <>
+                Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a new visitor at a
+                fictional agency.
+              </>
+            )}
           </li>
           <li>Create or change anything you like. Visitors have an hourly limit on new records.</li>
           <li>

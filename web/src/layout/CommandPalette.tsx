@@ -2,24 +2,47 @@
 // the navigation offers, or type a record number to open a record of a type with a by-number route (`byNumberTypes`)
 // (the by-number routes; no endpoint of its own), or search all records for what is typed (roadmap 1.14: the search
 // screen, with the term in the history entry's state and its request to run), or go to a section of the record that is
-// open, under "On this screen" (roadmap 1.23 D18). Arrow keys move through the list, Enter
-// opens, Escape closes.
-import { useEffect, useId, useRef, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+// open, under "On this screen" (roadmap 1.23 D18). Before anything is typed, the records the user opened lately come first
+// (roadmap 5.1), but the one on the screen now: Ctrl+K and Enter go back to the record before it. Arrow keys move through
+// the list, Enter opens, Escape closes.
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { Dialog, Heading, Input, Label, Modal, TextField } from 'react-aria-components';
 import { ModalOverlay } from './actionSlot';
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
 import { typedSearchState } from '../components/typedSearch';
-import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll, type PaletteItem } from './paletteItems';
+import { recordRoute } from '../features/pins/api';
+import { latestRecentQuery } from '../features/recent/api';
+import { recentDetail, recentTitle } from '../features/recent/recentList';
+import {
+  isMac,
+  isPaletteKey,
+  paletteHint,
+  paletteItems,
+  searchAll,
+  type PaletteItem,
+  type PaletteRecent,
+} from './paletteItems';
 import { goToSection, sectionsOnScreen } from './screenSections';
 import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
 
-/** `inAgency`: whether the session works in an agency, whose hotkeys the palette leaves alone; in none it reads none. */
-export function CommandPalette({ sections, inAgency }: { sections: readonly NavSection[]; inAgency: boolean }) {
+/** How many recent records the palette offers. */
+const recentShown = 8;
+
+export interface CommandPaletteProps {
+  sections: readonly NavSection[];
+  /** Whether the session works in an agency, whose hotkeys the palette leaves alone; in none it reads none. */
+  inAgency: boolean;
+  /** Whether the user has a list of recent records. */
+  recent: boolean;
+}
+
+export function CommandPalette({ sections, inAgency, recent }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const { data: settings } = useAgencySettings({ enabled: inAgency });
   const hotkeys = settings?.hotkeys;
@@ -42,7 +65,12 @@ export function CommandPalette({ sections, inAgency }: { sections: readonly NavS
 
   return (
     <>
-      <Button variant="quiet" onPress={() => setOpen(true)} aria-keyshortcuts="Control+K Meta+K">
+      <Button
+        variant="quiet"
+        className={styles.trigger ?? ''}
+        onPress={() => setOpen(true)}
+        aria-keyshortcuts="Control+K Meta+K"
+      >
         <Search aria-hidden="true" />
         <span className={styles.triggerText}>Go to…</span>
         <kbd className={styles.kbd}>{hint}</kbd>
@@ -50,7 +78,7 @@ export function CommandPalette({ sections, inAgency }: { sections: readonly NavS
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className={styles.overlay}>
         <Modal className={styles.modal}>
           <Dialog className={styles.dialog} data-palette aria-label="Go to">
-            <PaletteBody sections={sections} onClose={() => setOpen(false)} hint={hint} />
+            <PaletteBody sections={sections} recent={recent} onClose={() => setOpen(false)} hint={hint} />
           </Dialog>
         </Modal>
       </ModalOverlay>
@@ -58,25 +86,55 @@ export function CommandPalette({ sections, inAgency }: { sections: readonly NavS
   );
 }
 
+/** The latest records but the one that is open; asked for when the palette opens, and whether they still are. */
+function useLatestRecords(enabled: boolean): { records: PaletteRecent[]; asking: boolean } {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { data, isFetching } = useQuery({ ...latestRecentQuery(recentShown + 1), enabled });
+  const records = (data?.items ?? [])
+    .flatMap((item): PaletteRecent[] => {
+      const to = recordRoute(item);
+      return to && to !== pathname
+        ? [{ key: `recent:${to}`, label: recentTitle(item), note: recentDetail(item), to, kind: 'recent' }]
+        : [];
+    })
+    .slice(0, recentShown);
+  return { records, asking: isFetching };
+}
+
+/** The heading a choice stands under; none for the screens, a record by its number and the search. */
+const groupTitles: Partial<Record<PaletteItem['kind'], string>> = {
+  recent: 'Recently opened',
+  section: 'On this screen',
+};
+
 function PaletteBody({
   sections,
+  recent,
   onClose,
   hint,
 }: {
   sections: readonly NavSection[];
+  recent: boolean;
   onClose: () => void;
   hint: string;
 }) {
   const [text, setText] = useState('');
-  const [active, setActive] = useState(0);
+  // The choice the user moved to, by its key: the recent records arrive a moment after the rest and go above it. Until the
+  // user has moved, the first one.
+  const [active, setActive] = useState<string>();
   const navigate = useNavigate();
   const listId = useId();
   // The open screen's sections as they are now: the palette covers it, so they stay.
   const [onThisScreen] = useState(sectionsOnScreen);
-  const items = paletteItems(sections, text, onThisScreen);
-  const firstSection = items.findIndex((i) => i.kind === 'section');
-  const afterSections = items.findLastIndex((i) => i.kind === 'section') + 1;
-  const current = Math.min(active, items.length - 1);
+  const { records, asking } = useLatestRecords(recent);
+  const items = paletteItems(sections, text, onThisScreen, records);
+  const current = Math.max(
+    items.findIndex((i) => i.key === active),
+    0,
+  );
+  // Ctrl+K and Enter in one go, before the server has said which record is the latest: Enter waits for it. A second Enter
+  // does not.
+  const [entered, setEntered] = useState(false);
   const optionId = (i: number) => `${listId}-${i}`;
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -89,7 +147,7 @@ function PaletteBody({
     if (!item) return;
     onClose();
     if (item.kind === 'section') goToSection(item.sectionId);
-    else if (item.term !== undefined)
+    else if (item.kind === 'search' && item.term !== undefined)
       // The term in the entry's state, never the URL (#342); `run` asks the search screen to send it (A7).
       void navigate({
         to: item.to,
@@ -99,11 +157,21 @@ function PaletteBody({
     else void navigate({ to: item.to });
   };
 
+  const goToLatest = useEffectEvent(() => go(0));
+  useEffect(() => {
+    if (entered && !asking) goToLatest();
+  }, [entered, asking]);
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     // A key that belongs to an input method's composition (the Enter that commits it, an arrow in its candidates).
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'ArrowDown' && items.length) setActive((current + 1) % items.length);
-    else if (event.key === 'ArrowUp' && items.length) setActive((current - 1 + items.length) % items.length);
+    const move = (to: number) => {
+      setEntered(false);
+      setActive(items[(to + items.length) % items.length]?.key);
+    };
+    if (event.key === 'ArrowDown' && items.length) move(current + 1);
+    else if (event.key === 'ArrowUp' && items.length) move(current - 1);
+    else if (event.key === 'Enter' && asking && !entered && !active && !text.trim()) setEntered(true);
     else if (event.key === 'Enter') go(current);
     else return;
     event.preventDefault();
@@ -120,12 +188,22 @@ function PaletteBody({
       data-active={i === current || undefined}
       className={styles.option}
       onClick={() => go(i)}
-      onMouseMove={() => setActive(i)}
+      onMouseMove={() => setActive(item.key)}
     >
       {item.label}
       {item.kind === 'record' && <span className={styles.note}>by number</span>}
+      {item.kind === 'recent' && <span className={styles.note}>{item.note}</span>}
     </div>
   );
+
+  // The choices in their order, those of one kind that has a heading together under it.
+  const groups: { title?: string | undefined; from: number; items: PaletteItem[] }[] = [];
+  items.forEach((item, i) => {
+    const title = groupTitles[item.kind];
+    const last = groups.at(-1);
+    if (last && last.title === title) last.items.push(item);
+    else groups.push({ title, from: i, items: [item] });
+  });
 
   return (
     <>
@@ -137,7 +215,8 @@ function PaletteBody({
         value={text}
         onChange={(v) => {
           setText(v);
-          setActive(0);
+          setActive(undefined);
+          setEntered(false);
         }}
         aria-label="Go to a screen, or type a record number"
       >
@@ -157,20 +236,19 @@ function PaletteBody({
         />
       </TextField>
       <div id={listId} ref={listRef} role="listbox" aria-label="Choices" className={styles.list}>
-        {firstSection < 0 ? (
-          items.map(option)
-        ) : (
-          <>
-            {items.slice(0, firstSection).map(option)}
-            <div role="group" aria-labelledby={`${listId}-sections`}>
-              <div id={`${listId}-sections`} role="presentation" className={styles.groupTitle}>
-                On this screen
+        {groups.map((group) => {
+          const options = group.items.map((item, i) => option(item, group.from + i));
+          if (!group.title) return <Fragment key={group.from}>{options}</Fragment>;
+          const titleId = `${listId}-group-${group.from}`;
+          return (
+            <div key={group.title} role="group" aria-labelledby={titleId}>
+              <div id={titleId} role="presentation" className={styles.groupTitle}>
+                {group.title}
               </div>
-              {items.slice(firstSection, afterSections).map((item, i) => option(item, firstSection + i))}
+              {options}
             </div>
-            {items.slice(afterSections).map((item, i) => option(item, afterSections + i))}
-          </>
-        )}
+          );
+        })}
       </div>
       {/* Always mounted, so a screen reader announces the text when it appears. */}
       <p role="status" className={items.length === 0 ? styles.empty : 'sr-only'}>

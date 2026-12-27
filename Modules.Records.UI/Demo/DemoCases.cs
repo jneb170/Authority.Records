@@ -81,7 +81,7 @@ internal static class DemoCases
     /// <summary>
     /// What happened to each seeded incident's case. The shoplift, the car break-in and the parcel
     /// theft are left in the "To screen" queue on purpose, with the reporting officer's solvability
-    /// answers, so a visitor (a supervisor) has a real screening decision to make; the harassment
+    /// answers, so a visiting supervisor has a real screening decision to make; the harassment
     /// case goes quiet after one call, so the "No recent activity" queue has something to show.
     /// Cases given to a detective were screened in; the collision and the welfare check were
     /// screened out at intake. The library trespass was suspended at the detective's request with a

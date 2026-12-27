@@ -30,6 +30,7 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Pins;
 using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.RecentRecords;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Reports.Queries;
@@ -167,6 +168,7 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = lodger }],
         }));
         await Send(new PinRecordCommand(PinnedRecordTypes.Location, _home));
+        await Send(new NoteRecentRecordCommand(PinnedRecordTypes.Location, _home, RecentRecordAct.Opened));
         await Send(new AcquireLocationLockCommand(_home));
         long number, lodgerNumber, otherNumber, incidentNumber;
         await using (var db = CreateDb())
@@ -195,6 +197,7 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             ["contacts"] = Json(await Send(new GetFieldContactsPageQuery())),
             ["contacts file"] = System.Text.Encoding.UTF8.GetString((await Send(new ExportFieldContactListCommand(new GetFieldContactsPageQuery()))).Content),
             ["pins"] = Json(await Send(new GetMyPinsQuery())),
+            ["recent"] = Json(await Send(new GetMyRecentRecordsQuery())),
             ["locks"] = Json(await Send(new GetMyLocksQuery())),
         };
 
@@ -437,6 +440,15 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.True((await Send(new IsRecordPinnedQuery(PinnedRecordTypes.Location, _home))).Pinned);
         Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(hers));
         Assert.Contains(Surname, Json(await Send(new GetMyPinsQuery())));
+        Assert.Contains(_audit.Entries, e => e.Subjects.Contains(hers));
+
+        // The recent list says an address's own name under it, so its row names her too; noting the place shows nothing.
+        _audit.Clear();
+        await Send(new NoteRecentRecordCommand(PinnedRecordTypes.Location, _home, RecentRecordAct.Opened));
+        Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(hers));
+        await using (var db = CreateDb())
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Address, "4512 Harborview Ln, Plano"));
+        Assert.Contains("Quellinger residence", Json(await Send(new GetMyRecentRecordsQuery())));
         Assert.Contains(_audit.Entries, e => e.Subjects.Contains(hers));
     }
 

@@ -26,12 +26,15 @@ export function takePendingHeadingFocus(heading: HTMLElement | null) {
 // starts (`startNavigation`, useFocusOnNavigate.ts).
 let claimed = false;
 
-/** Focuses `element` in place of the page's heading for the navigation in progress. */
-export function claimFocus(element: HTMLElement | null) {
+/**
+ * Focuses `element` in place of the page's heading for the navigation in progress. `inPlace` leaves the page where it
+ * is scrolled: for an element stuck to the screen's edge, which is in view wherever the page stands.
+ */
+export function claimFocus(element: HTMLElement | null, inPlace = false) {
   if (!element) return;
   claimed = true;
   pendingSince = undefined;
-  element.focus();
+  element.focus({ preventScroll: inPlace });
 }
 
 /** A navigation started: the heading may take focus again unless a screen claims it. */

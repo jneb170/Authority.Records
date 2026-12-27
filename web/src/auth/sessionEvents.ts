@@ -67,11 +67,14 @@ class SessionEvents {
   private coverPage: (() => void) | undefined;
   private leaving = false;
   private sentToNewPassword = false;
+  // This page signed in as another user and is loading afresh: what the last user's requests are answered changes nothing.
+  private startingOver = false;
 
   connect(handlers: SessionHandlers) {
     this.handlers = handlers;
     this.leaving = false;
     this.sentToNewPassword = false;
+    this.startingOver = false;
     if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
       this.channel = new BroadcastChannel(channelName);
       this.channel.onmessage = (event: MessageEvent<Message>) => {
@@ -91,6 +94,7 @@ class SessionEvents {
    * Returns false when that happened, so the caller does not adopt the new user's data into this page.
    */
   setUser(userId: string | undefined, agencyId?: string | null): boolean {
+    if (this.startingOver) return userId === this.userId;
     if (this.userId !== undefined && userId !== undefined && userId !== this.userId) {
       this.handlers?.onUserChanged();
       return false;
@@ -120,6 +124,16 @@ class SessionEvents {
   announceSignedIn(userId: string, agencyId: string | null) {
     this.userId = userId;
     this.agencyId = agencyId;
+    this.channel?.postMessage({ type: 'signed-in', userId } satisfies Message);
+  }
+
+  /**
+   * This tab signed in as another user without signing out (a demo visitor's change of role, auth/demoRole.ts), and is about to load
+   * afresh as them: the other tabs do the same. This page keeps the user it loaded for until then, so if the browser brings it
+   * back it starts afresh too.
+   */
+  announceChangedUser(userId: string) {
+    this.startingOver = true;
     this.channel?.postMessage({ type: 'signed-in', userId } satisfies Message);
   }
 
@@ -184,6 +198,7 @@ class SessionEvents {
   /** The page came back from the browser's back-forward cache: a password still to be set leads to its page again. */
   pageRestored() {
     this.sentToNewPassword = false;
+    this.startingOver = false;
   }
 
   /**
@@ -203,6 +218,7 @@ class SessionEvents {
   }
 
   private signedOut(reason: 'expired' | 'elsewhere', broadcast: boolean) {
+    if (this.startingOver) return;
     this.userId = undefined;
     this.agencyId = undefined;
     if (broadcast) this.channel?.postMessage({ type: 'signed-out' } satisfies Message);
