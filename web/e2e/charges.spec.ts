@@ -62,3 +62,47 @@ test('an administrator adds a charge, changes it, switches it off and deletes it
   await expect(page.getByText('No charges found.')).toBeVisible();
   noErrors();
 });
+
+// Finding a charge faster (post-MVP item 11): the supplied shorthand finds its charge in a picker, with the readable
+// name over the state's own; the administrator adds a shorthand of the agency's and moves a charge up, the picker
+// follows both, and the list is left as it was found.
+test('shorthand finds a charge, and an administrator adds the agency’s own and moves a charge up', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await page.goto('/app/admin/charges');
+  await page.getByRole('button', { name: /^Shorthand and order/ }).click();
+  const panel = page.getByRole('region', { name: 'How officers find a charge' });
+  await expect(panel.getByRole('heading', { name: 'Shorthand' })).toBeVisible();
+
+  // The supplied list, in the panel's own picker.
+  const picker = panel.getByRole('combobox', { name: 'Move a charge up' });
+  await picker.fill('bmv');
+  const first = page.getByRole('option').first();
+  await expect(first).toContainText('Burglary of a vehicle');
+  await expect(first).toContainText('BURGLARY OF VEHICLES');
+  await picker.fill('theft 450');
+  await expect(page.getByRole('option').first()).toContainText('For a value of $450, by value alone');
+
+  // The agency's own shorthand.
+  const words = `e2e${Date.now()}`;
+  await picker.fill('');
+  await panel.getByRole('button', { name: /^Add shorthand/ }).click();
+  const add = page.getByRole('dialog', { name: 'Add a shorthand' });
+  await add.getByRole('textbox', { name: /^Officers type/ }).fill(words);
+  await add.getByRole('textbox', { name: /^It finds/ }).fill('PC 49.04');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect(panel.getByText(`“${words}” is added.`)).toBeVisible();
+  await picker.fill(words);
+  await expect(page.getByRole('option').first()).toContainText('Driving while intoxicated');
+
+  // Moved up: the charge joins the list, and leaves it again.
+  await page.getByRole('option').first().click();
+  const movedUp = panel.getByRole('list', { name: 'Charges moved up' });
+  await expect(movedUp.getByRole('listitem')).toContainText(['DRIVING WHILE INTOXICATED']);
+  await movedUp.getByRole('button', { name: /^Take off/ }).first().click();
+  await expect(movedUp).toHaveCount(0);
+
+  await panel.getByRole('button', { name: `Remove ${words}` }).click();
+  await expect(panel.getByText(`“${words}” is removed.`)).toBeVisible();
+  noErrors();
+});

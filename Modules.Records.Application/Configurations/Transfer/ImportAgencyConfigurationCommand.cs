@@ -87,12 +87,14 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly Roles.LastAdministratorRule _administrators;
     private readonly IRoleAssignments _assignments;
     private readonly IAgencyModules? _modules;
+    private readonly TimeProvider _clock;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
         Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, IRoleAssignments assignments,
-        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
@@ -134,6 +136,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        await ApplyChargeSearchAsync(plan.ChargeSearch, jurisdictionId, agencyId, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -268,6 +271,49 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             c => new Roles.RolePermissionChange(
                 Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
                 c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal)));
+
+    /// <summary>
+    /// The agency's shorthand and the charges it moved up, as the plan says (post-MVP item 11): lines set or removed by their
+    /// words, and the charges moved up put in the file's order, those it leaves out taken off.
+    /// </summary>
+    private async Task ApplyChargeSearchAsync(ChargeSearchChanges? changes, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (changes is not { Any: true })
+            return;
+
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var entries = await _dbContext.ChargeSearchEntries.Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken);
+        var shorthands = entries.Where(e => e.Kind == ChargeSearchEntryKind.Shorthand).ToDictionary(e => e.Key, StringComparer.Ordinal);
+        foreach (var key in changes.RemoveShorthands)
+            if (shorthands.TryGetValue(key, out var gone))
+                _dbContext.ChargeSearchEntries.Remove(gone);
+        foreach (var (words, finds, enabled) in changes.Set)
+        {
+            if (shorthands.TryGetValue(ChargeShorthand.Normalize(words), out var line))
+                line.SetShorthand(finds, enabled, now);
+            else
+                _dbContext.ChargeSearchEntries.Add(ChargeSearchEntry.Shorthand(jurisdictionId, agencyId, words, finds, enabled, now));
+        }
+
+        if (changes.MovedUp is not { } movedUp)
+            return;
+        var stored = entries.Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).ToDictionary(e => e.Key, StringComparer.Ordinal);
+        var kept = movedUp.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in stored.Values.Where(e => !kept.Contains(e.Key)))
+            _dbContext.ChargeSearchEntries.Remove(gone);
+        for (var i = 0; i < movedUp.Count; i++)
+        {
+            var charge = movedUp[i];
+            if (stored.TryGetValue(charge.Key, out var row))
+            {
+                if (row.Place != i + 1)
+                    row.MoveTo(i + 1, now);
+            }
+            else
+                _dbContext.ChargeSearchEntries.Add(ChargeSearchEntry.MovedUp(
+                    jurisdictionId, agencyId, charge.StateCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName, i + 1, now));
+        }
+    }
 
     private async Task ApplyPicklistsAsync(
         ConfigurationPlan plan, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)

@@ -278,6 +278,31 @@
         ],
         "type": "object"
       },
+      "AddChargeShorthandRequest": {
+        "properties": {
+          "finds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "isEnabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "words": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "finds"
+        ],
+        "type": "object"
+      },
       "AddCourtOrderMatterBody": {
         "properties": {
           "arrestOrConductOn": {
@@ -695,6 +720,16 @@
       },
       "AgencyConfigurationDocument": {
         "properties": {
+          "chargeSearch": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportedChargeSearch"
+              }
+            ]
+          },
           "exportedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -7720,6 +7755,9 @@
               "string"
             ]
           },
+          "gradedByValue": {
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -7781,6 +7819,12 @@
           "offenseName": {
             "type": "string"
           },
+          "readableName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "state": {
             "default": "",
             "type": "string"
@@ -7807,6 +7851,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "suggestedForValue": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
             ]
           },
           "ucrCategory": {
@@ -7845,6 +7896,91 @@
         "required": [
           "chargeId",
           "inEffect"
+        ],
+        "type": "object"
+      },
+      "ChargeSearchListDto": {
+        "properties": {
+          "hasSuppliedList": {
+            "type": "boolean"
+          },
+          "movedUp": {
+            "items": {
+              "$ref": "#/components/schemas/MovedUpChargeDto"
+            },
+            "type": "array"
+          },
+          "shorthands": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeShorthandDto"
+            },
+            "type": "array"
+          },
+          "takesStateCodes": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasSuppliedList",
+          "takesStateCodes",
+          "shorthands",
+          "movedUp"
+        ],
+        "type": "object"
+      },
+      "ChargeShorthandDto": {
+        "properties": {
+          "chargesFound": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "firstFound": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "suppliedFinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "words": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entryId",
+          "words",
+          "finds",
+          "isEnabled",
+          "source",
+          "suppliedFinds",
+          "chargesFound",
+          "firstFound"
         ],
         "type": "object"
       },
@@ -17219,6 +17355,87 @@
         },
         "required": [
           "quantity"
+        ],
+        "type": "object"
+      },
+      "ExportedChargeSearch": {
+        "properties": {
+          "movedUp": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedMovedUpCharge"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "shorthands": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedChargeShorthand"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "shorthands",
+          "movedUp"
+        ],
+        "type": "object"
+      },
+      "ExportedChargeShorthand": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "finds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "words": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "finds",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "ExportedMovedUpCharge": {
+        "properties": {
+          "offenseName": {
+            "type": "string"
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "offenseName"
         ],
         "type": "object"
       },
@@ -29874,6 +30091,18 @@
         ],
         "type": "object"
       },
+      "MoveChargeUpRequest": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chargeId"
+        ],
+        "type": "object"
+      },
       "MoveEvidenceLocationRequest": {
         "properties": {
           "expectedVersion": {
@@ -29891,6 +30120,49 @@
         "required": [
           "parentId",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "MovedUpChargeDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "place": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "entryId",
+          "place",
+          "offenseName",
+          "statute",
+          "stateCode",
+          "chargeId"
         ],
         "type": "object"
       },
@@ -36269,6 +36541,24 @@
         "required": [
           "kind",
           "locationId"
+        ],
+        "type": "object"
+      },
+      "OrderMovedUpChargesRequest": {
+        "properties": {
+          "entryIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "entryIds"
         ],
         "type": "object"
       },
@@ -54547,6 +54837,27 @@
         ],
         "type": "object"
       },
+      "UpdateChargeShorthandRequest": {
+        "properties": {
+          "finds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "finds",
+          "isEnabled"
+        ],
+        "type": "object"
+      },
       "UpdateCitationRequest": {
         "properties": {
           "atTimeOfName": {
@@ -60605,6 +60916,171 @@
           }
         },
         "summary": "Import the Texas DPS offense code list into the agency's catalog",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/search": {
+      "get": {
+        "description": "shorthands lists the state's supplied shorthand (Texas has a list) and the agency's own: source is supplied, changed (a supplied one the agency switched off or gave another meaning) or own. chargesFound says how many charges the pickers find by it today; a shorthand that is on and finds none is silent in the pickers. movedUp lists the charges the agency moved up, first place first; chargeId is null when the catalog no longer has the charge. No count of use is given. Needs charge.read.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeSearchListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The shorthand officers can type for a charge, and the charges the agency moved up",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/search/moved-up": {
+      "post": {
+        "description": "The charge goes after the charges the agency uses most and before the starting order, at the end of those already moved up. It is kept by its state code, or its statute and name, so it stays moved up when a new state list replaces its row. A charge that is not in the agency's catalog is a 404; one already moved up or switched off is a 422. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveChargeUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Move a charge up the agency's pickers",
+        "tags": [
+          "Charge catalog"
+        ]
+      },
+      "put": {
+        "description": "entryIds names every one of them once, first place first; a list that no longer matches is a 422. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderMovedUpChargesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Put the charges the agency moved up in a new order",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/search/shorthands": {
+      "post": {
+        "description": "words is what officers type (at most 60 characters; case, dots and the spaces at the ends are ignored). finds lists up to ten of what it finds, in order: a statute code and section (PC 30.04, which stands for every charge citing the section or a part of it) or, where the state publishes a code list, a state code of eight digits. With the words of a supplied shorthand the line replaces it; with isEnabled false and no finds it only switches the supplied one off. A second line for the same words is a 422: change the first. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChargeShorthandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a shorthand of the agency's own, or change or switch off a supplied one",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/search/shorthands/{id}": {
+      "put": {
+        "description": "Replaces finds and isEnabled; the words stay. A line that is not the agency's is a 404. Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChargeShorthandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Change what one of the agency's shorthand lines finds, or switch it on or off",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/search/{id}": {
+      "delete": {
+        "description": "A shorthand of the agency's own is gone; a supplied one it changed or switched off is back as supplied; a charge it moved up returns to its place by use and the starting order. A line that is not the agency's is a 404. Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove one of the agency's lines",
         "tags": [
           "Charge catalog"
         ]
@@ -67134,7 +67610,7 @@
     },
     "/api/v1/charges": {
       "get": {
-        "description": "The charges that cite a statute come first, then those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), each by offense name. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
+        "description": "q is what an officer types: words, a statute and section (PC 31.03 or 31.03, matched on the section, never 31.035), a code, a shorthand of the state's list or the agency's own (BMV), and optionally a value (theft 450). In order: the statute or code typed exactly; what a shorthand finds; charges whose name has every word at the start of a word; the rest. Within each, the charges the agency used most in the last 12 months (in steps, never a count), then those it moved up, then the state's starting order, then those that cite a statute before those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), then by name. readableName is a name easier to read than the state's literal, where there is one; offenseName stays what the record says. suggestedForValue is the value typed, on the charge that grades it by value alone: a suggestion, since the statute grades some cases without regard to value. gradedByValue marks the charges of such a ladder. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
         "parameters": [
           {
             "in": "query",
@@ -68687,7 +69163,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -68739,7 +69215,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists, roles admin.roles and chargeSearch admin.charges, or they are skipped. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {

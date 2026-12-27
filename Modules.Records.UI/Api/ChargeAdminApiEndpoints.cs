@@ -7,6 +7,7 @@ using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Queries.GetChargeStates;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
+using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.UI.Api;
@@ -93,7 +94,78 @@ public static class ChargeAdminApiEndpoints
                 + "at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. "
                 + "Import the offense code list first. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.");
 
+        MapSearchList(charges.MapGroup("/search"));
+
         return charges;
+    }
+
+    /// <summary>
+    /// What the agency set for finding a charge (post-MVP item 11): its shorthand beside the state's, and the charges it moved
+    /// up. The pickers' own search stays <c>/charges</c>.
+    /// </summary>
+    private static void MapSearchList(RouteGroupBuilder search)
+    {
+        search.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetChargeSearchListQuery(), ct))
+            .Produces<ChargeSearchListDto>()
+            .WithSummary("The shorthand officers can type for a charge, and the charges the agency moved up")
+            .WithDescription("shorthands lists the state's supplied shorthand (Texas has a list) and the agency's own: source is supplied, "
+                + "changed (a supplied one the agency switched off or gave another meaning) or own. chargesFound says how many charges the "
+                + "pickers find by it today; a shorthand that is on and finds none is silent in the pickers. movedUp lists the charges "
+                + "the agency moved up, first place first; chargeId is null when the catalog no longer has the charge. No count of use "
+                + "is given. Needs charge.read.");
+
+        search.MapPost("/shorthands", AddShorthandAsync)
+            .Produces<CreatedIdResponse>(StatusCodes.Status201Created)
+            .WithSummary("Add a shorthand of the agency's own, or change or switch off a supplied one")
+            .WithDescription("words is what officers type (at most 60 characters; case, dots and the spaces at the ends are ignored). "
+                + "finds lists up to ten of what it finds, in order: a statute code and section (PC 30.04, which stands for every charge "
+                + "citing the section or a part of it) or, where the state publishes a code list, a state code of eight digits. With the "
+                + "words of a supplied shorthand the line replaces it; with isEnabled false and no finds it only switches the supplied "
+                + "one off. A second line for the same words is a 422: change the first. Needs admin.charges; audited.");
+
+        search.MapPut("/shorthands/{id:guid}", UpdateShorthandAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Change what one of the agency's shorthand lines finds, or switch it on or off")
+            .WithDescription("Replaces finds and isEnabled; the words stay. A line that is not the agency's is a 404. Needs admin.charges; audited.");
+
+        search.MapPost("/moved-up", MoveUpAsync)
+            .Produces<CreatedIdResponse>(StatusCodes.Status201Created)
+            .WithSummary("Move a charge up the agency's pickers")
+            .WithDescription("The charge goes after the charges the agency uses most and before the starting order, at the end of those "
+                + "already moved up. It is kept by its state code, or its statute and name, so it stays moved up when a new state list "
+                + "replaces its row. A charge that is not in the agency's catalog is a 404; one already moved up or switched off is a 422. "
+                + "Needs admin.charges; audited.");
+
+        search.MapPut("/moved-up", OrderMovedUpAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Put the charges the agency moved up in a new order")
+            .WithDescription("entryIds names every one of them once, first place first; a list that no longer matches is a 422. "
+                + "Needs admin.charges; audited.");
+
+        search.MapDelete("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => NoContentAsync(new RemoveChargeSearchEntryCommand(id), sender, ct))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Remove one of the agency's lines")
+            .WithDescription("A shorthand of the agency's own is gone; a supplied one it changed or switched off is back as supplied; a "
+                + "charge it moved up returns to its place by use and the starting order. A line that is not the agency's is a 404. "
+                + "Needs admin.charges; audited.");
+    }
+
+    private static async Task<IResult> AddShorthandAsync(AddChargeShorthandRequest body, ISender sender, CancellationToken ct) =>
+        TypedResults.Created((string?)null, new CreatedIdResponse(await sender.Send(new AddChargeShorthandCommand(body.Words, body.Finds, body.IsEnabled), ct)));
+
+    private static async Task<IResult> UpdateShorthandAsync(Guid id, UpdateChargeShorthandRequest body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new UpdateChargeShorthandCommand(id, body.Finds, body.IsEnabled), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> MoveUpAsync(MoveChargeUpRequest body, ISender sender, CancellationToken ct) =>
+        TypedResults.Created((string?)null, new CreatedIdResponse(await sender.Send(new MoveChargeUpCommand(body.ChargeId), ct)));
+
+    private static async Task<IResult> OrderMovedUpAsync(OrderMovedUpChargesRequest body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new OrderMovedUpChargesCommand(body.EntryIds ?? []), ct);
+        return TypedResults.NoContent();
     }
 
     /// <param name="q">Words matched against the offense literal, statute, DPS offense code, NIBRS code and level.</param>

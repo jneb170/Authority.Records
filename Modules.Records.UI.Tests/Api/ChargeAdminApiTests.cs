@@ -297,6 +297,116 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
             r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Denied);
     }
 
+    /// <summary>
+    /// What the agency sets for finding a charge (post-MVP item 11): a shorthand of its own, a supplied one switched off, and
+    /// the charges it moved up, with what the pickers then answer.
+    /// </summary>
+    [Fact]
+    public async Task TheAgencysShorthandAndMovedUpCharges_AreKept_Used_AndAudited()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(account);
+        var first = (await JsonAsync(await admin.PostAsync(Route, Charge("Aardvark at large")), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var second = (await JsonAsync(await admin.PostAsync(Route, Charge("Zebra at large")), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        // Texas has a supplied list; this new agency has added nothing to it.
+        var list = await JsonAsync(await admin.GetAsync($"{Route}/search"));
+        Assert.True(list.GetProperty("hasSuppliedList").GetBoolean());
+        Assert.True(list.GetProperty("takesStateCodes").GetBoolean());
+        Assert.Contains(list.GetProperty("shorthands").EnumerateArray(),
+            s => s.GetProperty("words").GetString() == "DWI" && s.GetProperty("source").GetString() == "supplied");
+        Assert.Empty(list.GetProperty("movedUp").EnumerateArray());
+
+        // A shorthand of its own, by the ordinance its two charges cite.
+        var shorthand = (await JsonAsync(
+            await admin.PostAsync($"{Route}/search/shorthands", new { words = "Loose", finds = new[] { "LG Ord. 12-3" } }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(["Aardvark at large", "Zebra at large"], await PickerAsync(admin, "loose"));
+        var own = Assert.Single((await JsonAsync(await admin.GetAsync($"{Route}/search"))).GetProperty("shorthands").EnumerateArray(),
+            s => s.GetProperty("entryId").ValueKind == JsonValueKind.String && s.GetProperty("entryId").GetGuid() == shorthand);
+        Assert.Equal(("own", 2, "Aardvark at large"),
+            (own.GetProperty("source").GetString(), own.GetProperty("chargesFound").GetInt32(), own.GetProperty("firstFound").GetString()));
+
+        // Switched off with its meaning kept, then on again with another.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"{Route}/search/shorthands/{shorthand}",
+            new { finds = new[] { "LG Ord. 12-3" }, isEnabled = false })).StatusCode);
+        Assert.Empty(await PickerAsync(admin, "loose"));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"{Route}/search/shorthands/{shorthand}",
+            new { finds = new[] { "LG Ord. 12-3" }, isEnabled = true })).StatusCode);
+
+        // A charge moved up leads the picker; two can be put in order.
+        var zebra = (await JsonAsync(await admin.PostAsync($"{Route}/search/moved-up", new { chargeId = second }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        Assert.Equal(["Zebra at large", "Aardvark at large"], await PickerAsync(admin, "loose"));
+        var aardvark = (await JsonAsync(await admin.PostAsync($"{Route}/search/moved-up", new { chargeId = first }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"{Route}/search/moved-up", new { entryIds = new[] { aardvark, zebra } })).StatusCode);
+        var movedUp = (await JsonAsync(await admin.GetAsync($"{Route}/search"))).GetProperty("movedUp").EnumerateArray().ToList();
+        Assert.Equal([(1, first), (2, second)], movedUp.Select(m => (m.GetProperty("place").GetInt32(), m.GetProperty("chargeId").GetGuid())));
+        Assert.Equal("LG Ord. 12-3", movedUp[0].GetProperty("statute").GetString());
+
+        // The refusals: a second line for the same words, a charge moved up twice, an order that names only one.
+        var twice = await Problem.ReadAsync(
+            await admin.PostAsync($"{Route}/search/shorthands", new { words = "loose.", finds = new[] { "PC 30.04" } }), (HttpStatusCode)422);
+        Assert.Contains("already has a line", twice.GetProperty("detail").GetString());
+        await Problem.ReadAsync(await admin.PostAsync($"{Route}/search/moved-up", new { chargeId = first }), (HttpStatusCode)422);
+        await Problem.ReadAsync(await admin.PutAsync($"{Route}/search/moved-up", new { entryIds = new[] { zebra } }), (HttpStatusCode)422);
+        // What a shorthand finds is a statute or a state code, not a name: the field is named.
+        var name = await Problem.ReadAsync(
+            await admin.PostAsync($"{Route}/search/shorthands", new { words = "dog", finds = new[] { "dog at large" } }), HttpStatusCode.BadRequest);
+        Assert.True(name.GetProperty("errors").TryGetProperty("Finds", out _), name.GetRawText());
+
+        // Removed: the lines are gone, and gone is not found.
+        foreach (var id in new[] { shorthand, zebra, aardvark })
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"{Route}/search/{id}")).StatusCode);
+        await Problem.ReadAsync(await admin.DeleteAsync($"{Route}/search/{shorthand}"), HttpStatusCode.NotFound);
+        Assert.Empty(await PickerAsync(admin, "loose"));
+
+        var rows = (await host.AuditRowsForAsync(account.UserId)).ToList();
+        foreach (var request in new[]
+                 {
+                     "AddChargeShorthandCommand", "UpdateChargeShorthandCommand", "MoveChargeUpCommand", "OrderMovedUpChargesCommand",
+                     "RemoveChargeSearchEntryCommand",
+                 }) // reading the list is a reference read: recorded only when refused
+            Assert.Contains(rows, r => r.RequestName == request && r.Source == AuditSources.Api);
+    }
+
+    [Fact]
+    public async Task TheSearchList_IsReadWithChargeRead_ChangedOnlyWithAdminCharges_AndOnlyByItsOwnAgency()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var chargeId = (await JsonAsync(await admin.PostAsync(Route, Charge("Aardvark at large")), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var entry = (await JsonAsync(await admin.PostAsync($"{Route}/search/moved-up", new { chargeId }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+
+        // An officer reads the list (the pickers use it for them) and changes nothing.
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(account);
+        Assert.Single((await JsonAsync(await officer.GetAsync($"{Route}/search"))).GetProperty("movedUp").EnumerateArray());
+        await Problem.ReadAsync(
+            await officer.PostAsync($"{Route}/search/shorthands", new { words = "loose", finds = new[] { "LG Ord. 12-3" } }), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.PostAsync($"{Route}/search/moved-up", new { chargeId }), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.PutAsync($"{Route}/search/moved-up", new { entryIds = new[] { entry } }), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.DeleteAsync($"{Route}/search/{entry}"), HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "RemoveChargeSearchEntryCommand" && r.Outcome == AuditOutcomes.Denied);
+
+        // Another agency's administrator sees none of it and reaches none of it.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        Assert.Empty((await JsonAsync(await other.GetAsync($"{Route}/search"))).GetProperty("movedUp").EnumerateArray());
+        await Problem.ReadAsync(await other.DeleteAsync($"{Route}/search/{entry}"), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await other.PostAsync($"{Route}/search/moved-up", new { chargeId }), HttpStatusCode.NotFound);
+        Assert.Single((await JsonAsync(await admin.GetAsync($"{Route}/search"))).GetProperty("movedUp").EnumerateArray());
+    }
+
+    /// <summary>What the pickers answer, as the offense names in order.</summary>
+    private static async Task<List<string?>> PickerAsync(ApiClient client, string typed) =>
+        (await JsonAsync(await client.GetAsync($"/api/v1/charges?q={Uri.EscapeDataString(typed)}"))).EnumerateArray()
+        .Select(c => c.GetProperty("offenseName").GetString()).ToList();
+
     private static Task<HttpResponseMessage> UploadAsync(ApiClient client, string route, byte[] content)
     {
         var form = new MultipartFormDataContent();

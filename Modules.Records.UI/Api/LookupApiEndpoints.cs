@@ -39,9 +39,16 @@ public static class LookupApiEndpoints
 
         lookups.MapGet("/charges", SearchChargesAsync)
             .WithSummary("Search the agency's active charges, as the charge picker does")
-            .WithDescription("The charges that cite a statute come first, then those that cite none (citesStatute false: no "
-                + "section, or a DPS generic Class C code such as X CLASS C), each by offense name. At most 100; when more charges "
-                + "that cite a statute match, up to 20 places are kept for those that cite none.");
+            .WithDescription("q is what an officer types: words, a statute and section (PC 31.03 or 31.03, matched on the section, "
+                + "never 31.035), a code, a shorthand of the state's list or the agency's own (BMV), and optionally a value (theft 450). "
+                + "In order: the statute or code typed exactly; what a shorthand finds; charges whose name has every word at the start "
+                + "of a word; the rest. Within each, the charges the agency used most in the last 12 months (in steps, never a count), "
+                + "then those it moved up, then the state's starting order, then those that cite a statute before those that cite none "
+                + "(citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), then by name. readableName is a "
+                + "name easier to read than the state's literal, where there is one; offenseName stays what the record says. "
+                + "suggestedForValue is the value typed, on the charge that grades it by value alone: a suggestion, since the statute "
+                + "grades some cases without regard to value. gradedByValue marks the charges of such a ladder. At most 100; when "
+                + "more charges that cite a statute match, up to 20 places are kept for those that cite none.");
 
         lookups.MapGet("/charges/in-effect", GetChargesInEffectAsync)
             .WithSummary("Whether each of these charges was in effect on an offense date, by the rule a report's save applies")
@@ -81,7 +88,10 @@ public static class LookupApiEndpoints
     private static Task<IReadOnlyList<ChargeInEffectDto>> GetChargesInEffectAsync(DateOnly on, Guid[]? ids, ISender sender, CancellationToken ct) =>
         sender.Send(new GetChargesInEffectQuery(on, ids ?? []), ct);
 
-    /// <param name="q">Words matched against the offense literal, statute, DPS offense code, NIBRS code and level.</param>
+    /// <param name="q">
+    /// What an officer types: words of the offense, a statute ("PC 31.03", "31.03(e)"), a code, the agency's or the state's
+    /// shorthand ("BMV"), and optionally a value ("theft 450").
+    /// </param>
     /// <param name="citationEligibleOnly">Only charges a citation may carry.</param>
     /// <param name="effectiveOn">The offense date: charges in effect that day. Left out, the current list.</param>
     private static Task<IReadOnlyList<ChargeDto>> SearchChargesAsync(
