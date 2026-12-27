@@ -554,7 +554,8 @@ role of the product:
 | `patrol` | Patrol officer | Officer |
 | `records` | Records clerk | Records |
 
-Each has exactly what its role has in the product, as the demo agency configures it. No key leads to an administrator's role. A
+Each has exactly what its role has in the product, as the demo agency configures it. The supervisor's and the clerk's lines say that
+the guided tour is included: it is offered to a visitor who may open every stop, and an officer has no Incoming review. No key leads to an administrator's role. A
 missing or empty key is the supervisor, as before there was a choice, so scripts and the deploy's visitor check are unchanged;
 anything else is refused.
 

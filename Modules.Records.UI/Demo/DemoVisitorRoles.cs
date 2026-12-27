@@ -9,7 +9,11 @@ namespace Modules.Records.UI.Demo;
 /// <summary>One of the roles a visitor may take in the public demo.</summary>
 /// <param name="Key">What the sign-in form and <c>PUT /api/v1/auth/demo-role</c> send.</param>
 /// <param name="Name">What people read.</param>
-/// <param name="Description">One line on what the role does, for somebody who has never worked in a police department.</param>
+/// <param name="Description">
+/// One line on what the role does, for somebody who has never worked in a police department, and whether the guided tour comes with it:
+/// only who may open every stop is offered the tour (<c>mayTakeTour</c>, web/src/features/tour/stops.ts), and an officer has no Incoming
+/// review.
+/// </param>
 /// <param name="ProductRole">
 /// The one role of the product its account holds, and so everything it may do. Null for the supervisor, whose account copies the
 /// demo account's roles.
@@ -25,7 +29,7 @@ public sealed record DemoVisitorRole(string Key, string Name, string Description
 public static class DemoVisitorRoles
 {
     public static readonly DemoVisitorRole Supervisor = new("supervisor", "Supervisor",
-        "Reviews and approves reports, assigns cases and sees the whole agency's work.",
+        "Reviews and approves reports, assigns cases and sees the whole agency's work. Includes the guided tour.",
         ProductRole: null, DemoUserDefaults.VisitorLastNamePrefix);
 
     public static readonly DemoVisitorRole Patrol = new("patrol", "Patrol officer",
@@ -33,7 +37,7 @@ public static class DemoVisitorRoles
         RoleNames.Officer, "Officer");
 
     public static readonly DemoVisitorRole Records = new("records", "Records clerk",
-        "Checks what comes in, prepares the state's crime reports and answers records requests.",
+        "Checks what comes in, prepares the state's crime reports and answers records requests. Includes the guided tour.",
         RoleNames.Records, "Clerk");
 
     /// <summary>In the order they are offered; the first is chosen unless the visitor picks another.</summary>
