@@ -409,6 +409,11 @@ internal static partial class DemoDataset
         (ConfigurationKeys.CitationComplaintPhone, "972-555-0100"),
         (ConfigurationKeys.CitationComplaintMailingAddress, "Office of Professional Standards, 100 Example Street, Demo City, TX 00000"),
         (ConfigurationKeys.CitationComplaintEmail, "compliments.complaints@police.example"),
+        // Hot spots (roadmap 2.8): the demo writes about ten reports a month, so at the recommended 250 m, 28 days and 5
+        // records no square ever showed. A real agency's month fills them.
+        (ConfigurationKeys.HotSpotCellMeters, "400"),
+        (ConfigurationKeys.HotSpotWindowDays, "90"),
+        (ConfigurationKeys.HotSpotMinimumCount, "3"),
     ];
 
     /// <summary>
