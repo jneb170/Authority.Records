@@ -1,14 +1,16 @@
 // The analytics page (roadmap 1.21, D20 and D21; spec "UI (React)", /app/analytics): the agency-wide counts as defined
 // measures, for 7 days (the default), 28 days, the month or the year to date, each with the prior period and the same
 // period last year, its unit, period, as-of time and "How this is counted", and a link to the standard report that
-// counts it the same way; then the activity map of the records the reader may open, with type layers and a window, and
+// counts it the same way; where the period's offenses happened and the last twelve months as charts (AnalyticsCharts);
+// then the activity map of the records the reader may open, drawn over the agency's own boundaries (BeatMap) and, with a
+// map key, on the street map from a button, with type layers and a window, and
 // the list of those records, which is the map's data view. A tile or a layer of a type the reader cannot read is absent
 // and named (D11). Nothing refreshes on its own: each read is audited.
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Link as AriaLink } from 'react-aria-components';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, MapPin, RefreshCw } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -19,9 +21,12 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { areaLayersQuery } from '../../api/areaLayers';
 import { mapSettingsQuery } from '../../maps/mapSettings';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { reportKeys } from '../reports/api';
 import { ActivityMap } from './ActivityMap';
+import { AreaCountsChart, YearCharts } from './AnalyticsCharts';
 import {
   analyticsHotSpotsQuery,
   type AnalyticsHotSpots,
@@ -32,16 +37,26 @@ import {
   type HotSpotCell,
 } from './api';
 import { periodLabels, periods, windowLabels, windows, type AnalyticsSearch } from './analyticsSearch';
+import { BeatMap } from './BeatMap';
+import { firstLayer, reports } from './charts';
 import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
 import { comparison, figure, reportSearchOf, unitText } from './tiles';
+import { useAreaShapes } from './useAreaShapes';
 import styles from './analytics.module.css';
 
 export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
   const navigate = useNavigate({ from: '/analytics' });
   const user = useCurrentUser();
+  const client = useQueryClient();
+  const can = (permission: string) => hasPermission(user, permission);
   const { data: settings, error: settingsError } = useAgencySettings();
   const period = search.period ?? 'Last7Days';
   const summary = useQuery(analyticsSummaryQuery(period));
+  // The figures and the count by area are of one period, so one "Refresh" reads both again.
+  const refreshFigures = () => {
+    void summary.refetch();
+    void client.invalidateQueries({ queryKey: [...reportKeys.all, 'run', reports.offenses], type: 'active' });
+  };
 
   useEffect(() => {
     document.title = 'Analytics — Authority Records';
@@ -86,7 +101,7 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                 })
               }
             />
-            <Button variant="quiet" onPress={() => void summary.refetch()} isPending={summary.isFetching}>
+            <Button variant="quiet" onPress={refreshFigures} isPending={summary.isFetching}>
               <RefreshCw aria-hidden="true" />
               Refresh
             </Button>
@@ -100,26 +115,31 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
           </p>
         ) : (
           <div aria-busy={summary.isFetching || undefined}>
-            <p className={styles.note}>As of {asOf(summary.data.metadata.asOfUtc)}</p>
+            <p className={styles.figureNotes}>
+              <span>As of {asOf(summary.data.metadata.asOfUtc)}</span>
+              {summary.data.metadata.provisional && (
+                <span>Provisional: recent reports are still being written, reviewed and classified.</span>
+              )}
+            </p>
             {summary.data.metadata.refreshing && (
               <StatusMessage kind="info" title="The figures are being refreshed">
                 Changes made in the last few minutes may not show yet.
               </StatusMessage>
             )}
-            {summary.data.metadata.provisional && (
-              <p className={styles.note}>
-                Provisional: recent reports are still being written, reviewed and classified.
-              </p>
-            )}
             <NotIncluded items={summary.data.metadata.notIncluded ?? []} />
-            <ul className={styles.tiles}>
-              {summary.data.tiles.map((t) => (
-                <Tile key={t.key} tile={t} />
-              ))}
-            </ul>
+            {/* Beside each other on a wide screen, so the first screen holds the counts and where they happened. */}
+            <div className={styles.figuresRow}>
+              <ul className={styles.tiles}>
+                {summary.data.tiles.map((t) => (
+                  <Tile key={t.key} tile={t} />
+                ))}
+              </ul>
+              <AreaCountsChart period={period} can={can} />
+            </div>
           </div>
         )}
       </section>
+      <YearCharts can={can} timeZone={settings?.timeZoneId} />
       {hasPermission(user, Permissions.locationRead) ? (
         <ActivitySection search={search} settings={settings} />
       ) : (
@@ -140,9 +160,23 @@ function Tile({ tile }: { tile: AnalyticsTile }) {
   const id = `tile-${tile.key}`;
   return (
     <li className={styles.tile} aria-labelledby={id}>
-      <h3 id={id} className={styles.tileTitle}>
-        {tile.title}
-      </h3>
+      <div className={styles.tileHead}>
+        <h3 id={id} className={styles.tileTitle}>
+          {tile.title}
+        </h3>
+        {tile.report && (
+          <Link
+            to="/reports/standard/$key"
+            params={{ key: tile.report.key }}
+            search={reportSearchOf(tile.report.parameters)}
+            className={styles.tileLink}
+            aria-label={`See the report for ${tile.title.toLowerCase()}`}
+          >
+            <span className={styles.tileLinkText}>Report</span>
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        )}
+      </div>
       <p className={styles.tileValue}>
         <span className={styles.tileFigure}>{figure(tile.value)}</span> <span>{unitText(tile)}</span>
       </p>
@@ -157,18 +191,6 @@ function Tile({ tile }: { tile: AnalyticsTile }) {
         <summary>How this is counted</summary>
         <p>{tile.howCounted}</p>
       </details>
-      {tile.report && (
-        <Link
-          to="/reports/standard/$key"
-          params={{ key: tile.report.key }}
-          search={reportSearchOf(tile.report.parameters)}
-          className={styles.tileLink}
-          aria-label={`See the report for ${tile.title.toLowerCase()}`}
-        >
-          See the report
-          <ArrowRight aria-hidden="true" />
-        </Link>
-      )}
     </li>
   );
 }
@@ -202,6 +224,12 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   // The window of the records on screen: the previous one's stay, marked busy, while another's are read.
   const shownWindow = map.data?.window ?? window;
   const { data: mapSettings, error: mapSettingsError } = useQuery(mapSettingsQuery);
+  // The records are drawn first over the agency's own boundaries (its beats, where it has them): that needs no key and
+  // sends nothing to anybody. With a key, Google's street map opens from a button, as on the boundaries' own page.
+  const areaLayers = useQuery(areaLayersQuery);
+  const outline = firstLayer(areaLayers.data ?? []);
+  const { shapes: outlines } = useAreaShapes(outline, true);
+  const [onStreets, setOnStreets] = useState(false);
   const [hidden, setHidden] = useState<MappedType[]>([]);
   // What the points map shows; none while the heat map is on.
   const points = heat ? undefined : map.data;
@@ -349,7 +377,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                 : '…'}
             </p>
           )}
-          {mapSettings?.mapsApiKey ? (
+          {mapSettings?.mapsApiKey && (onStreets || !outlines) ? (
             <ActivityMap
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
@@ -363,15 +391,38 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               // The window the records shown are of: the map refits once the new window's records come.
               fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : (points?.window ?? window)}
               onSelect={setChosen}
+              opened={outlines ? { onClosed: () => setOnStreets(false), closeLabel: 'Show the drawing' } : undefined}
             />
+          ) : outlines && outline ? (
+            <>
+              <BeatMap
+                areas={outlines}
+                markers={heat ? noMarkers : shown}
+                heat={heat ? (hot.data?.cells ?? noCells) : undefined}
+                label={
+                  heat
+                    ? `Drawing of ${(hot.data?.cells.length ?? 0).toLocaleString()} hot-spot squares over ${outline.name}`
+                    : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
+                }
+                onSelect={setChosen}
+              />
+              {mapSettings?.mapsApiKey && (
+                <Button variant="quiet" onPress={() => setOnStreets(true)}>
+                  <MapPin aria-hidden="true" />
+                  Show on the street map
+                </Button>
+              )}
+            </>
           ) : mapSettingsError ? (
             <p className={styles.note}>
               The map settings could not be read, so the {heat ? 'squares are' : 'records are'} listed without a map.
             </p>
           ) : (
-            mapSettings && (
+            mapSettings &&
+            !areaLayers.isLoading && (
               <p className={styles.note}>
-                This jurisdiction has no map key, so the {heat ? 'squares are' : 'records are'} listed without a map.
+                This jurisdiction has no map key and no boundaries to draw, so the{' '}
+                {heat ? 'squares are' : 'records are'} listed without a map.
               </p>
             )
           )}
@@ -384,7 +435,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   <h3 id="analytics-chosen">
                     {chosenShown.length === 1
                       ? 'The record chosen on the map'
-                      : `${chosenShown.length} records at the place chosen`}
+                      : `${chosenShown.length} records ${samePlace(chosenShown) ? 'at' : 'near'} the place chosen`}
                   </h3>
                   <ul>
                     {chosenShown.map((m) => (
@@ -505,6 +556,10 @@ function HotSpotPanel({
     </section>
   );
 }
+
+/** Whether the records are all at one point (one address), as a street map's mark holds; the drawing's mark may hold neighbors. */
+const samePlace = (markers: readonly AnalyticsMapMarker[]) =>
+  markers.every((m) => m.lat === markers[0]?.lat && m.lng === markers[0]?.lng);
 
 // Stable empty lists, so the map's drawing effect does not rerun on every render while the heat map loads.
 const noMarkers: AnalyticsMapMarker[] = [];

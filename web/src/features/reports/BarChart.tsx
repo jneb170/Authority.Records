@@ -11,6 +11,8 @@ export interface BarItem {
   value: number | null;
   /** The figure as it reads ("12", "25.0%", "n/a"). */
   text: string;
+  /** A few quiet words under the label that the figure needs beside it ("7 last year", "2 of 5 cleared"). */
+  note?: string;
   /** Renders the bar's row as a link to its drill-down (a router Link with the given class and children). */
   link?: (props: { className: string; children: ReactNode }) => ReactNode;
 }
@@ -21,10 +23,12 @@ export interface BarChartProps {
   /** Under the title: the period, and that the table below holds the figures. */
   subtitle?: string;
   items: BarItem[];
+  /** The top of the scale where it is not the longest bar's own: 100 for shares, so half the track reads as half. */
+  max?: number;
 }
 
-export function BarChart({ title, subtitle, items }: BarChartProps) {
-  const max = Math.max(0, ...items.map((i) => i.value ?? 0));
+export function BarChart({ title, subtitle, items, max: top }: BarChartProps) {
+  const max = Math.max(top ?? 0, ...items.map((i) => i.value ?? 0));
   return (
     <figure className={styles.chart}>
       <figcaption className={styles.chartCaption}>
@@ -36,7 +40,10 @@ export function BarChart({ title, subtitle, items }: BarChartProps) {
           const share = max > 0 && item.value ? (item.value / max) * 100 : 0;
           const body = (
             <>
-              <span className={styles.barLabel}>{item.label}</span>
+              <span className={styles.barLabel}>
+                {item.label}
+                {item.note && <span className={styles.barNote}> {item.note}</span>}
+              </span>
               {/* A space between label and figure in the link's name; a grid lays no box for it. */}{' '}
               <span className={styles.barTrack}>
                 {/* The bar's length is the one computed value (frontend-conventions: no inline style but a computed value). */}

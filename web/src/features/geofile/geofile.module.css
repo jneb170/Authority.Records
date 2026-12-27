@@ -120,13 +120,13 @@
   color: var(--color-text-muted);
 }
 
-/* No taller than what leaves the list and the version's words in view. */
+/* No taller than what leaves the list and the version's words in view; a page that draws beside other things sets its own height. */
 .sheet {
   position: relative;
   aspect-ratio: 4 / 3;
-  max-height: 60vh;
+  max-height: var(--drawing-max-height, 60vh);
   margin-inline: auto;
-  max-width: calc(60vh * 4 / 3);
+  max-width: calc(var(--drawing-max-height, 60vh) * 4 / 3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
@@ -156,6 +156,13 @@
   stroke-width: 3px;
 }
 
+/* An area's figure as a shade over it: one hue, darker for more; the figure itself is written under the code. */
+.areaShade {
+  fill: var(--color-accent-text);
+  stroke: none;
+  pointer-events: none;
+}
+
 .before {
   fill: none;
   stroke: var(--color-text);
@@ -178,6 +185,22 @@
 .codeChosen {
   background: var(--color-accent);
   color: var(--color-on-accent);
+}
+
+/* The area's figure under its code: the count is the heavier of the two, the code names whose it is. */
+.codeFigure {
+  display: block;
+  font-size: var(--font-size-400);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+}
+
+@media (forced-colors: active) {
+  .areaShade {
+    display: none;
+  }
 }
 
 .streetMap {

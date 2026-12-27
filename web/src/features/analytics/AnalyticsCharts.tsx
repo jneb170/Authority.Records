@@ -1,0 +1,362 @@
+// The analytics page's charts (Documents/specs/1.21-reports.md, "As built: the analytics page's charts"): where the
+// period's offenses happened, on a drawing of the agency's beats with the count written in each and as bars beside it;
+// then the last twelve months: offenses by month against the year before and which offenses they were (the home page's
+// two charts, from the same run), arrests by month and for what, the share of offenses cleared, and the open cases by
+// age. Each is a run of a standard report (charts.ts), so a chart follows the reader's permissions exactly as its report
+// does: one whose records the reader cannot read is absent and named (D11), and one that counted nothing is left out.
+// Nothing here refreshes on its own, since each run is audited: "Refresh" reads again.
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { RefreshCw } from 'lucide-react';
+import { areaLayersQuery } from '../../api/areaLayers';
+import { ApiProblem } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { Button } from '../../components/Button';
+import { SelectField } from '../../components/fields';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { BoundaryDrawing, type AreaFigure } from '../geofile/BoundaryDrawing';
+import {
+  agencyToday,
+  hasEarlier,
+  homeNumbersKeys,
+  homeOffensesQuery,
+  lastTwelveMonths,
+  mixOf,
+  offensesParameters,
+  totalOf,
+  trendOf,
+} from '../home/numbers';
+import { reportKeys, reportRunQuery } from '../reports/api';
+import { BarChart } from '../reports/BarChart';
+import { LineChart } from '../reports/builder/LineChart';
+import type { AnalyticsPeriod } from './api';
+import { periodLabels } from './analyticsSearch';
+import {
+  areaBars,
+  areaCountsOf,
+  areaParameters,
+  arrestsParameters,
+  caseAges,
+  casesParameters,
+  clearanceBars,
+  clearanceParameters,
+  firstLayer,
+  formatDay,
+  hasEarlierAreas,
+  reports,
+  topRows,
+  type ReportParameters,
+  type ReportResult,
+} from './charts';
+import { figure, reportSearchOf } from './tiles';
+import { useAreaShapes } from './useAreaShapes';
+import styles from './analytics.module.css';
+
+type Can = (permission: string) => boolean;
+
+/** The server's answer until an agency's report figures are first built (ReportFactsReadiness.BuildingCode). */
+const isBuilding = (error: unknown) => error instanceof ApiProblem && error.code === 'report-facts-building';
+
+/** A link to the standard report a chart is a run of, with the run's own parameters. */
+function ReportLink({
+  report,
+  parameters,
+  children,
+}: {
+  report: string;
+  parameters: ReportParameters;
+  children: ReactNode;
+}) {
+  return (
+    <Link to="/reports/standard/$key" params={{ key: report }} search={reportSearchOf(parameters)}>
+      {children}
+    </Link>
+  );
+}
+
+/** What the report says of how it counted, less the line every internal output carries, which the page says once. */
+const ownCaptions = (result: ReportResult | undefined) =>
+  (result?.metadata.captions ?? []).filter((c) => !c.startsWith('Counts include only'));
+
+/**
+ * Where the period's offenses happened: the agency's beats (or another of its layers) drawn with the count in each, and
+ * the same counts as bars. For a reader of incidents and locations, as the report by area asks. An agency with no
+ * boundaries loaded gets nothing here: its reports still count by ZIP code and city.
+ */
+export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can: Can }) {
+  const allowed = can(Permissions.incidentRead) && can(Permissions.locationRead);
+  const layers = useQuery({ ...areaLayersQuery, enabled: allowed });
+  const [chosenLayer, setChosenLayer] = useState<string>();
+  const layer = layers.data?.find((l) => l.id === chosenLayer) ?? firstLayer(layers.data ?? []);
+  const parameters = layer ? areaParameters(period, layer.id) : undefined;
+  const run = useQuery({
+    ...reportRunQuery(reports.offenses, parameters ?? areaParameters(period, '')),
+    enabled: allowed && parameters !== undefined,
+  });
+  const { list, shapes } = useAreaShapes(layer, allowed);
+
+  if (!allowed || !layer || !parameters) return null;
+  if (run.error)
+    return isBuilding(run.error) ? null : (
+      <ProblemMessage error={run.error} action="Could not count the offenses by area" />
+    );
+  if (!run.data)
+    return (
+      <p role="status" className={`${styles.note} ${styles.where}`}>
+        Counting by area…
+      </p>
+    );
+
+  const counts = areaCountsOf(run.data, list);
+  const figures = new Map<string, AreaFigure>(
+    counts.areas.map((a) => [a.code, { text: figure(a.value), share: counts.most > 0 ? a.value / counts.most : 0 }]),
+  );
+  const meta = run.data.metadata;
+  const title = `Offenses by area: ${layer.name}`;
+  const span = `${periodLabels[period]}, ${formatDay(meta.from)} to ${formatDay(meta.to)}`;
+  return (
+    <section className={styles.where} aria-labelledby="analytics-where" aria-busy={run.isFetching || undefined}>
+      <div className={styles.sectionHeader}>
+        <div>
+          <h3 id="analytics-where" className={styles.chartHeading}>
+            Where it happened
+          </h3>
+          <p className={styles.note}>
+            {figure(counts.total)} {counts.total === 1 ? 'offense' : 'offenses'}. {span}.
+          </p>
+        </div>
+        {(layers.data?.length ?? 0) > 1 && (
+          <SelectField
+            label="Areas"
+            options={(layers.data ?? []).map((l) => ({ id: l.id, label: l.name }))}
+            selectedKey={layer.id}
+            onSelectionChange={(id) => setChosenLayer(String(id))}
+          />
+        )}
+      </div>
+      <div className={styles.whereCharts}>
+        {shapes && (
+          <div className={styles.whereDrawing}>
+            <BoundaryDrawing
+              areas={shapes}
+              chosen={undefined}
+              figures={figures}
+              label={`${title}, ${span}: a drawing with the count written in each area. The chart beside it lists the same counts.`}
+            />
+          </div>
+        )}
+        <BarChart
+          title={title}
+          subtitle={
+            hasEarlierAreas(counts)
+              ? 'The most first, with the same days last year under each.'
+              : 'The most first. An area that counted nothing keeps its row.'
+          }
+          items={areaBars(counts)}
+        />
+      </div>
+      <p className={styles.chartNotes}>
+        {ownCaptions(run.data).map((caption) => (
+          <span key={caption}>{caption}</span>
+        ))}
+        <ReportLink report={reports.offenses} parameters={parameters}>
+          See the report by area
+        </ReportLink>
+      </p>
+    </section>
+  );
+}
+
+/** The last twelve months, for whoever may read each chart's records. */
+export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | undefined }) {
+  const client = useQueryClient();
+  const today = agencyToday(timeZone);
+  const span = today ? lastTwelveMonths(today) : null;
+  const from = span?.from ?? '';
+  const to = span?.to ?? '';
+  const known = span !== null;
+  const incidents = known && can(Permissions.incidentRead);
+  const offenses = useQuery({ ...homeOffensesQuery(from, to), enabled: incidents });
+  const clearance = useQuery({
+    ...reportRunQuery(reports.clearance, clearanceParameters(from, to)),
+    enabled: incidents,
+  });
+  const arrests = useQuery({
+    ...reportRunQuery(reports.arrests, arrestsParameters(from, to)),
+    enabled: known && can(Permissions.arrestRead),
+  });
+  const cases = useQuery({
+    ...reportRunQuery(reports.cases, casesParameters(from, to)),
+    enabled: known && can(Permissions.caseRead),
+  });
+  const runs = [offenses, clearance, arrests, cases];
+
+  const trend = offenses.data ? trendOf(offenses.data) : [];
+  const mix = offenses.data ? mixOf(offenses.data) : [];
+  const total = offenses.data ? totalOf(offenses.data) : null;
+  const compared = hasEarlier(trend);
+  const arrestTrend = arrests.data ? trendOf(arrests.data) : [];
+  const arrestMix = arrests.data ? topRows(arrests.data, 5, 'All other charges') : [];
+  const arrestTotal = arrests.data ? totalOf(arrests.data) : null;
+  const arrestsCompared = hasEarlier(arrestTrend);
+  const cleared = clearance.data ? clearanceBars(clearance.data) : [];
+  const ages = cases.data ? caseAges(cases.data) : [];
+
+  const loading = runs.some((r) => r.isLoading);
+  const building = runs.some((r) => isBuilding(r.error));
+  const error = runs.map((r) => r.error).find((e) => e && !isBuilding(e));
+  const drawn = mix.length > 0 || arrestMix.length > 0 || cleared.length > 0 || ages.length > 0;
+  // What a role cannot read is named, never drawn as nothing (D11).
+  const withheld = [
+    !can(Permissions.incidentRead) && 'offenses and clearances (your role cannot read incidents)',
+    !can(Permissions.arrestRead) && 'arrests (your role cannot read arrests)',
+    !can(Permissions.caseRead) && 'open cases (your role cannot read cases)',
+  ].filter((w): w is string => typeof w === 'string');
+
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: homeNumbersKeys.offenses(from, to) });
+    for (const [report, parameters] of [
+      [reports.clearance, clearanceParameters(from, to)],
+      [reports.arrests, arrestsParameters(from, to)],
+      [reports.cases, casesParameters(from, to)],
+    ] as const)
+      void client.invalidateQueries({ queryKey: reportKeys.run(report, parameters) });
+  };
+
+  return (
+    <section
+      aria-labelledby="analytics-year"
+      className={styles.section}
+      aria-busy={runs.some((r) => r.isFetching) || undefined}
+    >
+      <div className={styles.sectionHeader}>
+        <div>
+          <h2 id="analytics-year" className={styles.sectionTitle}>
+            The last 12 months
+          </h2>
+          {span && (
+            <p className={styles.note}>
+              {formatDay(span.from)} to {formatDay(span.to)}
+            </p>
+          )}
+        </div>
+        <Button
+          variant="quiet"
+          aria-label="Refresh the last 12 months"
+          onPress={refresh}
+          isPending={runs.some((r) => r.isFetching)}
+        >
+          <RefreshCw aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
+      {error ? <ProblemMessage error={error} action="Could not load the last 12 months" /> : null}
+      {building && (
+        <p className={styles.note} role="status">
+          The agency&rsquo;s figures are being prepared for the first time. Press Refresh in a few minutes.
+        </p>
+      )}
+      {loading && !drawn && (
+        <p className={styles.note} role="status">
+          Counting…
+        </p>
+      )}
+      {!loading && !drawn && !error && !building && known && withheld.length < 3 && (
+        <p className={styles.note}>Nothing was counted in the last 12 months.</p>
+      )}
+      {mix.length > 0 && total && (
+        <div className={styles.charts}>
+          <LineChart
+            title="Offenses by month"
+            subtitle={[`${total.figure} in the last 12 months`, compared ? total.against?.text : null]
+              .filter(Boolean)
+              .join('. ')}
+            name="Last 12 months"
+            points={trend.map((p) => ({ key: p.key, label: p.label, value: p.value, text: p.text }))}
+            earlier={compared ? { name: 'The 12 months before', points: trend.map((p) => p.earlier) } : undefined}
+          />
+          <BarChart title="Most reported offenses" subtitle="By how many were reported." items={mix} />
+        </div>
+      )}
+      {arrestMix.length > 0 && arrestTotal && (
+        <div className={styles.charts}>
+          <LineChart
+            title="Arrests by month"
+            subtitle={[
+              `${arrestTotal.figure} in the last 12 months`,
+              arrestsCompared ? arrestTotal.against?.text : null,
+            ]
+              .filter(Boolean)
+              .join('. ')}
+            name="Last 12 months"
+            points={arrestTrend.map((p) => ({ key: p.key, label: p.label, value: p.value, text: p.text }))}
+            earlier={
+              arrestsCompared ? { name: 'The 12 months before', points: arrestTrend.map((p) => p.earlier) } : undefined
+            }
+          />
+          <BarChart
+            title="What the arrests were for"
+            subtitle="Each arrest by its most serious charge."
+            items={arrestMix}
+          />
+        </div>
+      )}
+      {(cleared.length > 0 || ages.length > 0) && (
+        <div className={`${styles.charts} ${styles.chartsEven}`}>
+          {cleared.length > 0 && (
+            <BarChart
+              title="Offenses cleared"
+              subtitle="Of the offenses that occurred in the 12 months, the share cleared since, by arrest or exceptionally."
+              items={cleared}
+              max={100}
+            />
+          )}
+          {ages.length > 0 && (
+            <BarChart
+              title="Open cases by age"
+              subtitle="The cases open now, by how long each has been open."
+              items={ages}
+            />
+          )}
+        </div>
+      )}
+      {drawn && (
+        <p className={styles.chartNotes}>
+          {(mix.length > 0 || arrestMix.length > 0) && !(compared || arrestsCompared) && (
+            <span>No line for the year before yet: the records do not reach back far enough to draw one.</span>
+          )}
+          {ownCaptions(cases.data).map((caption) => (
+            <span key={caption}>{caption}</span>
+          ))}
+          {withheld.length > 0 && <span>Not included: {withheld.join('; ')}.</span>}
+          <span className={styles.chartLinks}>
+            The reports that count these:
+            {mix.length > 0 && (
+              <ReportLink report={reports.offenses} parameters={offensesParameters(from, to)}>
+                Offenses
+              </ReportLink>
+            )}
+            {arrestMix.length > 0 && (
+              <ReportLink report={reports.arrests} parameters={arrestsParameters(from, to)}>
+                Arrests
+              </ReportLink>
+            )}
+            {cleared.length > 0 && (
+              <ReportLink report={reports.clearance} parameters={clearanceParameters(from, to)}>
+                Clearance
+              </ReportLink>
+            )}
+            {ages.length > 0 && (
+              <ReportLink report={reports.cases} parameters={casesParameters(from, to)}>
+                Case workload
+              </ReportLink>
+            )}
+          </span>
+        </p>
+      )}
+      {!drawn && withheld.length > 0 && <p className={styles.note}>Not included: {withheld.join('; ')}.</p>}
+    </section>
+  );
+}
