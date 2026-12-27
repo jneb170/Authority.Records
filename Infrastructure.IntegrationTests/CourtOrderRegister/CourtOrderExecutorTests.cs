@@ -98,6 +98,17 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
     {
         var r = await ArrestWithEverythingAsync();
         await Send(new Modules.Records.Application.Printing.Reports.PrintArrestReportCommand(Id: r.ArrestId, Recipient: "Harris County DA"));
+        await using (var db = CreateDb())
+        {
+            // Roadmap 4.4: what the home page told the officer of the arrest and of its report, and what two users keep on their to-do lists.
+            WorkNotice Told(string type, Guid id) => new(JurisdictionId, AgencyA, UserA, WorkNoticeKinds.Approved, type, id, id, UserB, DateTime.UtcNow);
+            db.WorkNotices.AddRange(Told(PinnedRecordTypes.Arrest, r.ArrestId), Told(PinnedRecordTypes.Incident, r.IncidentId));
+            db.OwnToDos.AddRange(
+                new OwnToDo(JurisdictionId, AgencyA, UserA, "Call Quillfeather's sister back", DateTime.UtcNow),
+                new OwnToDo(JurisdictionId, AgencyA, UserB, "Return the radio", DateTime.UtcNow),
+                new OwnToDo(JurisdictionId, AgencyB, UserB, "Not this agency's", DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
         await DeliverOutboxAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         HashSet<Guid> already;
@@ -119,6 +130,11 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         Assert.Equal((1, 1), (counts["Arrests"].Found, counts["Arrests"].Cleared));
         Assert.Equal((2, 2), (counts["NameAliases"].Found, counts["NameAliases"].Cleared));
         Assert.Equal((1, 1), (counts["RecordOutputs"].Found, counts["RecordOutputs"].Cleared));
+        // The notice goes with the arrest. The to-do lists are their writers' own: nobody reads them for the order, and it says how many there are.
+        Assert.Equal((1, 1), (counts["WorkNotices"].Found, counts["WorkNotices"].Cleared));
+        Assert.Equal([r.IncidentId], await after.WorkNotices.IgnoreQueryFilters().Select(n => n.RecordId).ToListAsync());
+        Assert.Equal((2, 0), (counts["OwnToDos"].Found, counts["OwnToDos"].Cleared));
+        Assert.Equal(3, await after.OwnToDos.IgnoreQueryFilters().CountAsync());
         // The trail's entries stay without what they said of the arrest.
         Assert.True(counts["AuditTrailEntries"].Found > 0);
         Assert.Equal(counts["AuditTrailEntries"].Found, counts["AuditTrailEntries"].Cleared);

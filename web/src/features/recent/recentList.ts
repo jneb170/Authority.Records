@@ -31,6 +31,9 @@ export function recentTitle(item: RecentRecord): string {
   return byNumber.includes(item.recordType) ? `${item.recordType} ${item.identifier}` : item.identifier;
 }
 
+/** What a form calls the record once it has it: a person with the middle name, as the name search writes them. */
+export const recentLabel = (item: RecentRecord): string => item.fullName ?? recentTitle(item);
+
 /** The second line: the kind of record, and what tells it from others of its kind or, for a report, where it stands. */
 export function recentDetail(item: RecentRecord): string {
   const kind = item.nameType === 'Business' ? 'Business' : (kinds[item.recordType] ?? item.recordType);

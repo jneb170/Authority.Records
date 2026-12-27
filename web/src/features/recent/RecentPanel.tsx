@@ -3,6 +3,8 @@
 // get too narrow it lies over its right edge; on a phone it is a sheet over the whole screen. Beside a page it is no dialog: it
 // stays open, from page to page, until the button, its Close or Escape inside it shuts it. On a phone it shuts when a record is
 // opened or the user goes Back, since the page would otherwise be behind it.
+// While a form is edited (PR 2) it is where the form's people, places and vehicles come from: its rows of a kind the form has a
+// field for are dragged there, or put there with "Use" (PanelRow.tsx, recordFields.tsx).
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
@@ -11,14 +13,15 @@ import { Dialog, Modal, ToggleButton, ToggleButtonGroup } from 'react-aria-compo
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { afterDialog, focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { ModalOverlay } from '../../layout/actionSlot';
 import { DRAWER_QUERY, useMediaQuery } from '../../layout/AppFrame';
 import { clearRecent, forgetRecent, recentPanelQuery, removeRecent, withoutRecent, type RecentRecord } from './api';
-import { recentFilters, recentGroups, recentTitle, zoneName, type RecentFilter } from './recentList';
+import { recentFilters, recentGroups, zoneName, type RecentFilter } from './recentList';
 import { recentButtonId, recentPanelId, useRecentPanel } from './RecentProvider';
-import { RecentRow } from './RecentRow';
+import { PanelRow } from './PanelRow';
+import { recordKind, useRecordFields, type RecordKind } from './recordFields';
 import styles from './recent.module.css';
 
 const button = () => document.getElementById(recentButtonId);
@@ -55,7 +58,16 @@ function Sheet({ close }: { close: () => void }) {
     <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} className={styles.sheetOverlay}>
       <Modal className={styles.sheet}>
         <Dialog id={recentPanelId} className={styles.panel} aria-labelledby="recent-title">
-          <PanelBody onClose={dismiss} onOpenRecord={close} />
+          <PanelBody
+            onClose={dismiss}
+            onOpenRecord={close}
+            canDrag={false}
+            // The form is behind the sheet: it is given the record once the sheet has gone.
+            use={(put) => {
+              close();
+              afterDialog(put);
+            }}
+          />
         </Dialog>
       </Modal>
     </ModalOverlay>
@@ -70,14 +82,20 @@ function Sheet({ close }: { close: () => void }) {
 function SidePanel({ column, close }: { column: boolean; close: () => void }) {
   // The keyboard goes on in the panel, which comes after the whole page in the document.
   useEffect(() => panelElement()?.focus(), []);
+  const { state } = useRecordFields();
+  const dragging = state.drag !== undefined;
   useEffect(() => {
-    if (column) return;
-    const onFocus = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target.closest('[data-page]')) close();
+    // A drag by keyboard goes from field to field in the page: the row it began on stays until it ends.
+    if (column || dragging) return;
+    const closeFor = (focused: EventTarget | null) => {
+      if (focused instanceof Element && focused.closest('[data-page]')) close();
     };
+    // Where such a drag ended.
+    closeFor(document.activeElement);
+    const onFocus = (event: FocusEvent) => closeFor(event.target);
     document.addEventListener('focusin', onFocus);
     return () => document.removeEventListener('focusin', onFocus);
-  }, [column, close]);
+  }, [column, dragging, close]);
   const dismiss = () => {
     close();
     button()?.focus();
@@ -90,6 +108,8 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
       tabIndex={-1}
       aria-labelledby="recent-title"
       className={`${styles.panel} ${column ? styles.column : styles.over}`}
+      // Over the page it would hide what a row can be dropped on.
+      data-dragging={dragging || undefined}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node))
           return;
@@ -97,12 +117,28 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
         dismiss();
       }}
     >
-      <PanelBody onClose={dismiss} />
+      <PanelBody
+        onClose={dismiss}
+        canDrag
+        use={(put) => {
+          // The pressed "Use" goes with the panel: a question the form asks first gives the focus back to what opened it.
+          if (!column) dismiss();
+          put();
+        }}
+      />
     </aside>
   );
 }
 
-function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecord?: () => void }) {
+interface PanelBodyProps {
+  onClose: () => void;
+  onOpenRecord?: () => void;
+  canDrag: boolean;
+  /** Puts a record in the form, with the panel out of the way first where it covers the form. */
+  use: (put: () => void) => void;
+}
+
+function PanelBody({ onClose, onOpenRecord, canDrag, use }: PanelBodyProps) {
   const queryClient = useQueryClient();
   const list = useQuery(recentPanelQuery);
   // An open panel goes along from page to page. What it shows is asked for again on the way when it is a minute old, so that a
@@ -129,12 +165,23 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
   const clock = settings?.timeDisplayFormat ?? '24h';
   const groups = list.data && timeZone ? recentGroups(list.data, filter, { timeZone, clock }) : undefined;
 
+  // What the form on the page takes, in words, and each row's fields. None while no form is edited: plain links.
+  const { fields, state } = useRecordFields();
+  const kinds = kindsInOrder.filter((kind) => state.fields.some((field) => field.kind === kind));
+  const takes = eitherOf.format(kinds.map((kind) => kindName[kind]));
+  const fieldsOf = (item: RecentRecord) => {
+    const kind = recordKind(item);
+    return (kind && fields?.fieldsFor(kind)) || [];
+  };
+
   // Up and Down move from record to record, as the hint in the footer of a list of links; Tab still visits everything.
   const onArrow = (event: React.KeyboardEvent) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.defaultPrevented) return;
     const links = [...(scroller.current?.querySelectorAll<HTMLElement>('[data-recent-link]') ?? [])];
     if (links.length === 0) return;
-    const at = links.indexOf(document.activeElement as HTMLElement);
+    // From any control of a row, so also from its grip or its "Use".
+    const row = document.activeElement?.closest('li');
+    const at = links.findIndex((link) => row?.contains(link));
     const next = event.key === 'ArrowDown' ? at + 1 : at < 0 ? links.length - 1 : at - 1;
     event.preventDefault();
     links[Math.min(Math.max(next, 0), links.length - 1)]?.focus();
@@ -151,6 +198,8 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
         </Button>
       </div>
       <p className={styles.hint}>
+        {kinds.length > 0 &&
+          (canDrag ? `Drag ${takes} onto the form, or press Use. ` : `Press Use to put ${takes} in the form. `)}
         Newest first.{timeZone && ` Times in ${zoneName(timeZone)}.`} Choose a record to open it.
       </p>
       <ToggleButtonGroup
@@ -169,7 +218,11 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
       </ToggleButtonGroup>
       {/* The arrow keys are a way through its links, which are controls of their own. */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div ref={scroller} className={styles.scroller} onKeyDown={onArrow}>
+      <div
+        ref={scroller}
+        className={[styles.scroller, canDrag && kinds.length > 0 && styles.withGrips].filter(Boolean).join(' ')}
+        onKeyDown={onArrow}
+      >
         {(list.error ?? agency.error) && (
           <ProblemMessage error={list.error ?? agency.error} action="Could not load your recent records" />
         )}
@@ -191,7 +244,10 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
                   <PanelRow
                     item={item}
                     when={when}
-                    {...(onOpenRecord && { onOpen: onOpenRecord })}
+                    fields={fieldsOf(item)}
+                    canDrag={canDrag}
+                    onOpen={onOpenRecord}
+                    onUse={(fieldId) => use(() => fields?.put(fieldId, item))}
                     onRemove={() => {
                       // The row goes, and the button with it: the keyboard stays in the panel.
                       panelElement()?.focus();
@@ -239,45 +295,8 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
   );
 }
 
-/**
- * A row with the button that takes it off the list. The button stands in the place of the time only while a mouse or a pen
- * points at the row, or the keyboard is on it: a finger on the time, on a computer whose screen can be touched too, opens the
- * record like the rest of the row (`:hover` cannot tell a finger from a mouse there).
- */
-function PanelRow({
-  item,
-  when,
-  onOpen,
-  onRemove,
-}: {
-  item: RecentRecord;
-  when: string;
-  onOpen?: () => void;
-  onRemove: () => void;
-}) {
-  const [pointedAt, setPointedAt] = useState(false);
-  return (
-    <RecentRow
-      item={item}
-      when={when}
-      {...(onOpen && { onOpen })}
-      data-pointed-at={pointedAt || undefined}
-      onPointerEnter={(event) => setPointedAt(event.pointerType !== 'touch')}
-      onPointerLeave={() => setPointedAt(false)}
-      end={
-        !item.pinned && (
-          <Button
-            variant="quiet"
-            className={styles.remove ?? ''}
-            aria-label={`Take ${recentTitle(item)} off the list`}
-            onPress={onRemove}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        )
-      }
-    />
-  );
-}
+const kindsInOrder: readonly RecordKind[] = ['person', 'place', 'vehicle'];
+const kindName: Record<RecordKind, string> = { person: 'a person', place: 'a place', vehicle: 'a vehicle' };
+const eitherOf = new Intl.ListFormat('en-US', { type: 'disjunction' });
 
 const days = (n: number) => (n === 1 ? '1 day' : `${n} days`);

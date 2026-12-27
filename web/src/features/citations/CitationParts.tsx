@@ -19,6 +19,8 @@ import { LocationPicker, locationLine, locationSub } from '../../components/Loca
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { PicklistField } from '../arrests/PicklistField';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { CitationPicklists, violationFlagsQuery, type Citation, type ViolationFlag } from './api';
 import { partWidths, type CitationFormValues } from './citationForm';
 import { otherZoneLabel, recordedInAnotherZone } from '../../time/zonedTime';
@@ -261,6 +263,8 @@ export function CourtAppearanceFields(props: PartsProps) {
               canReadPicklists={props.canReadPicklists}
               agencyState={settings.state}
               error={form.formState.errors.fAppearanceLocationId?.message}
+              takesRecent
+              saved={form.formState.defaultValues?.fAppearanceLocationId}
             />
           ) : (
             <LocationFact label="Appearance location" id={appearanceAt.value || null} />
@@ -282,6 +286,38 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
     form.setValue('oSourceNameId', id, { shouldDirty: true });
     form.setValue('oSourceNameRecordNumber', recordNumber, { shouldDirty: true });
   };
+  /** Takes the officer from a name record. As the classic page: it fills the officer's name only when none is typed. */
+  const takeFrom = (id: string, recordNumber: number, label: string) => {
+    setSource(id, String(recordNumber));
+    if (!form.getValues('oName').trim())
+      form.setValue('oName', label, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+  };
+  const noteUsed = useNoteUsed();
+  const recent = useRecordField({
+    kind: 'person',
+    label: 'Officer',
+    hint: 'Drop here to take the officer from this name record.',
+    enabled: editing && canReadNames,
+    value: sourceId,
+    saved: form.formState.defaultValues?.oSourceNameId,
+    take: (record) => {
+      const name = form.getValues('oName');
+      const label = recentLabel(record);
+      if (sourceId === record.recordId && name.trim())
+        return { text: `The officer is already taken from the name record of ${label}.` };
+      takeFrom(record.recordId, record.recordNumber, label);
+      const filled = form.getValues('oName');
+      return {
+        text: `Officer taken from the name record of ${label}.`,
+        undo: () => {
+          setSource(sourceId, sourceNumber);
+          // A name typed since is the user's own.
+          if (form.getValues('oName') === filled)
+            form.setValue('oName', name, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+        },
+      };
+    },
+  });
   const sourceText = sourceNumber ? `Name record #${sourceNumber}` : 'A name record';
   return (
     <>
@@ -299,7 +335,7 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
       </div>
       {/* The name record is another record type: without name.read it is not shown, and goes back as read. */}
       {canReadNames && (
-        <div className={styles.defendant}>
+        <div {...recent.fieldProps} className={`${styles.defendant} ${recent.fieldProps.className}`}>
           <p id={fieldId(formId, 'oSourceNameId')} tabIndex={-1}>
             <span className={styles.fakeLabel}>Taken from</span>{' '}
             {!sourceId ? (
@@ -321,16 +357,17 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
           {editing && (
             <NameSearch
               id={officerSearchId}
+              given={recent.given}
               label={sourceId ? 'Take the officer from another name record' : 'Take the officer from a name record'}
               onActivity={onActivity}
               onChoose={(n) => {
-                setSource(n.id, String(n.recordNumber));
-                // As the classic page: the name fills the officer's name only when none is typed.
-                if (!form.getValues('oName').trim())
-                  form.setValue('oName', n.label, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+                noteUsed('Name', n.id);
+                takeFrom(n.id, n.recordNumber, n.label);
               }}
             />
           )}
+          {recent.taken}
+          {recent.note}
         </div>
       )}
     </>

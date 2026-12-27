@@ -4,6 +4,8 @@
 import { Fragment, useEffect, useEffectEvent, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { declareFolded } from '../layout/screenSections';
+import type { RecentRecord } from '../features/recent/api';
+import { useRecordField, type RecordKind } from '../features/recent/recordFields';
 import { Button } from './Button';
 import styles from './EmptyParts.module.css';
 
@@ -18,6 +20,8 @@ export interface EmptyPart {
   add: readonly AddAction[];
   /** Shows the part without starting to add: what going to it from elsewhere does. */
   onOpen: () => void;
+  /** What of the Recent panel goes straight into the part, which opens with it (roadmap 5.1). None where nothing can be added now. */
+  takes?: { kind: RecordKind; take: (record: RecentRecord) => void } | undefined;
 }
 
 export function EmptyParts({ id, title, parts }: { id: string; title: string; parts: readonly EmptyPart[] }) {
@@ -39,11 +43,26 @@ export function EmptyParts({ id, title, parts }: { id: string; title: string; pa
 function FoldedPart({ part }: { part: EmptyPart }) {
   const open = useEffectEvent(() => part.onOpen());
   useEffect(() => declareFolded(part.headingId, () => open()), [part.headingId]);
+  const { takes } = part;
+  const recent = useRecordField({
+    kind: takes?.kind ?? 'person',
+    label: part.label,
+    enabled: takes !== undefined,
+    passesOn: true,
+    value: undefined,
+    take: (record) => {
+      takes?.take(record);
+      return undefined;
+    },
+  });
   return (
     <li id={part.headingId} tabIndex={-1}>
-      <AddControl add={part.add} className={styles.add}>
-        <span className={styles.name}>{part.label}</span>
-      </AddControl>
+      <div {...recent.fieldProps} className={`${styles.part} ${recent.fieldProps.className}`}>
+        <AddControl add={part.add} className={styles.add}>
+          <span className={styles.name}>{part.label}</span>
+        </AddControl>
+        {recent.note}
+      </div>
     </li>
   );
 }
