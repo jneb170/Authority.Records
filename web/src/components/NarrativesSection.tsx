@@ -213,11 +213,12 @@ export function NarrativesSection({
   const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
   useEffect(() => tellAddHasText(addHasText), [addHasText]);
   // A folded add form (`foldAddLabel`) once asked for: it stays for the visit, or until it is cancelled.
-  const [addOpen, setAddOpen] = useState(startAdding);
+  // A form asked for that does not fold (the report's own narrative, in Modify) does not open the other one after it.
+  const [addOpen, setAddOpen] = useState(startAdding && foldAddLabel !== undefined);
   const [askedToStart, setAskedToStart] = useState(startAdding);
   if (startAdding !== askedToStart) {
     setAskedToStart(startAdding);
-    if (startAdding) setAddOpen(true);
+    if (startAdding && foldAddLabel !== undefined) setAddOpen(true);
   }
   const foldButton = useRef<HTMLButtonElement>(null);
   const addFolded = foldAddLabel !== undefined && !addOpen && !addHasText;

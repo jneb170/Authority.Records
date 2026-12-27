@@ -53,6 +53,10 @@ export function focusIfLost(target: () => HTMLElement | null | undefined, frames
   look(frames);
 }
 
+/** Whether somebody is typing or choosing: the focus is in a field, a form or a dialog, and must not be taken from it. */
+export const isFocusInForm = () =>
+  Boolean(document.activeElement?.closest('input, textarea, select, [contenteditable="true"], form, [role="dialog"]'));
+
 /** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
 export function firstEditableField(formId: string): HTMLElement | null {
   return (

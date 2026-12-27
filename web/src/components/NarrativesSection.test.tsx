@@ -80,7 +80,7 @@ function show(
   sectionOptions: { foldAddLabel?: string; startAdding?: boolean } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const ui = (options: typeof sectionOptions) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-narratives" tabIndex={-1}>
         Narratives
@@ -100,11 +100,12 @@ function show(
         settings={settings(lockSeconds)}
         addTitleId="new-narrative-title"
         headingId="sec-narratives"
-        {...sectionOptions}
+        {...options}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return client;
+  const { rerender } = render(ui(sectionOptions));
+  return Object.assign(client, { withOptions: (options: typeof sectionOptions) => rerender(ui(options)) });
 }
 
 beforeEach(() => {
@@ -824,6 +825,16 @@ describe('NarrativesSection read like a report (roadmap 4.13, D4)', () => {
   it('opens with the form showing when its button elsewhere on the page was pressed', async () => {
     show(undefined, supplements, { foldAddLabel: 'Write a supplement', startAdding: true });
     expect(await screen.findByRole('form', { name: 'Write supplement' })).toBeInTheDocument();
+  });
+
+  it('puts the supplement form behind its button after Modify was pressed to add the report’s own narrative', async () => {
+    // "Add a narrative" on a report with none: pressed, then Modify, then Save, when supplements are what may be written.
+    const { withOptions } = show();
+    await screen.findByRole('form', { name: 'Add a narrative' });
+    withOptions({ startAdding: true });
+    withOptions({ startAdding: true, foldAddLabel: 'Write a supplement' });
+    expect(screen.queryByRole('form', { name: 'Add a narrative' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Write a supplement' })).toBeInTheDocument();
   });
 
   it('leaves the form open, as it always was, where nothing asks for it to be folded', async () => {

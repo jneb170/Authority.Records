@@ -6,7 +6,7 @@
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
 import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
-import { textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
+import { PersonInRowNote, textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -77,7 +77,7 @@ import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evi
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { Dd, StandIn, isStandIn } from '../../components/Value';
-import { OpeningRow, RowFact, isLinkedRow, openingRowList } from '../../components/OpeningRow';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -278,10 +278,9 @@ function EntryCard({
   };
 
   const headingId = `property-entry-${entry.involvementId}`;
-  // A row that is linked to opens, and one that was opened stays so for the visit.
-  const [opened, setOpened] = useState(() => isLinkedRow(headingId));
   // A form, a question and a refusal are never behind a closed row.
   const kept = mode !== 'view' || confirmUnlink || busy || problem !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
   const closed = rows && !opened && !kept;
   const serial = entry.itemWithheld
     ? 'Withheld'
@@ -318,11 +317,13 @@ function EntryCard({
           {value && !entry.isValueUnknown && <RowFact>{value}</RowFact>}
         </>
       }
-      // What never folds (D3): that the item's record is withheld, and the evidence tag. The opened row has both below.
+      // What never folds (D3): that the item's record or its owner's name is withheld, a pseudonym to use on what leaves,
+      // and the evidence tag. The opened row says each below.
       always={
         closed ? (
           <>
             {!entry.propertyItemId && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
             {held && <EvidenceTagLine item={held} />}
           </>
         ) : undefined

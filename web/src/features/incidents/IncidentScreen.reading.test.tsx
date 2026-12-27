@@ -19,6 +19,7 @@ const state = vi.hoisted(() => {
     incident: {} as Record<string, unknown>,
     denied: new Set<string>(),
     locationReads: 0,
+    lockAnswer: undefined as Promise<void> | undefined,
     lock: {
       get: () => mode,
       set: (next: string) => {
@@ -72,10 +73,11 @@ vi.mock('../../locks/useRecordLock', async () => {
   const { useSyncExternalStore } = await import('react');
   const calls = {
     noteActivity: vi.fn(),
-    // Modify: the lock is taken at once.
-    startEditing: vi.fn(() => {
+    // Modify: the lock is taken at once, or once a test's answer comes.
+    startEditing: vi.fn(async () => {
+      await state.lockAnswer;
       state.lock.set('editing');
-      return Promise.resolve(true);
+      return true;
     }),
     stopEditing: vi.fn(),
     markReleased: vi.fn(),
@@ -269,6 +271,7 @@ beforeEach(() => {
   state.incident = incident();
   state.denied.clear();
   state.locationReads = 0;
+  state.lockAnswer = undefined;
 });
 
 describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
@@ -409,6 +412,50 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     await user.click(screen.getByRole('button', { name: 'Modify' }));
     // The incident number is read-only: the first field that takes input is the next one.
     await waitFor(() => expect(screen.getByRole('textbox', { name: /^CFS number/ })).toHaveFocus());
+  });
+
+  it('leaves the focus with somebody who goes on typing while Modify waits for the lock', async () => {
+    const user = userEvent.setup();
+    await mount();
+    let take = () => {};
+    state.lockAnswer = new Promise((resolve) => (take = resolve));
+    await user.click(screen.getByRole('button', { name: 'Modify' }));
+    const supplement = screen.getByRole('textbox', { name: 'A supplement half written' });
+    await user.type(supplement, 'The caller ');
+    await act(async () => {
+      take();
+      await state.lockAnswer;
+    });
+    const cfs = await screen.findByRole('textbox', { name: /^CFS number/ });
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    await user.keyboard('said he saw');
+    expect(supplement).toHaveValue('The caller said he saw');
+    expect(cfs).toHaveValue('CFS-26-018834');
+  });
+
+  it.each([
+    ['Save or Release', 'view', /^Description/, 'sec-desc'],
+    ['Save or Release', 'view', /^CFS number/, 'sec-numbers'],
+    ['a lapsed lock', 'lapsed', /^Description/, 'sec-desc'],
+  ] as const)(
+    'takes the focus, after %s (%s), from a field of the form to where the report says that part',
+    async (_, mode, name, headingId) => {
+      await mount();
+      await setLock('editing');
+      act(() => screen.getByRole('textbox', { name }).focus());
+      await setLock(mode);
+      await waitFor(() => expect(document.getElementById(headingId)).toHaveFocus());
+    },
+  );
+
+  it('leaves the focus in another part when the form leaves the page', async () => {
+    await mount();
+    await setLock('editing');
+    const person = screen.getByRole('textbox', { name: 'A person half entered' });
+    act(() => person.focus());
+    await setLock('view');
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(person).toHaveFocus();
   });
 
   it('leaves the focus where it is when Modify takes the lock again over a form that stayed', async () => {

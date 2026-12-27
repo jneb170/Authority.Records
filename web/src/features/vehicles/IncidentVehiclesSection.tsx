@@ -26,7 +26,12 @@ import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { textWithheldHint, vehicleRoleHeldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
+import {
+  PersonInRowNote,
+  textWithheldHint,
+  vehicleRoleHeldHint,
+  vehicleWithheldHint,
+} from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
@@ -56,7 +61,7 @@ import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
 import { Dd, StandIn, isStandIn } from '../../components/Value';
-import { OpeningRow, RowFact, isLinkedRow, openingRowList } from '../../components/OpeningRow';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -281,10 +286,10 @@ function EntryCard({
   };
 
   const headingId = `vehicle-entry-${entry.involvementId}`;
-  // A row that is linked to opens, and one that was opened stays so for the visit.
-  const [opened, setOpened] = useState(() => isLinkedRow(headingId));
   // A question, a dialog and a refusal are never behind a closed row.
   const kept = editing !== undefined || confirm !== undefined || busy || error !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const vinWarnings = acceptedWarningsText(entry.vinWarnings ?? []);
   const plate = withheld
     ? 'Withheld'
     : entry.plateNumber
@@ -334,8 +339,19 @@ function EntryCard({
           )}
         </>
       }
-      // Why it is withheld never folds (D3); the opened row says it among its facts.
-      always={rows && !opened && !kept && withheld ? <p className={styles.muted}>{vehicleWithheldHint}</p> : undefined}
+      // What never folds (D3): why the vehicle is withheld, a driver's or owner's withheld name or the pseudonym to use on
+      // what leaves, and the warnings. The opened row says each among its facts.
+      always={
+        rows && !opened && !kept ? (
+          <>
+            {withheld && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Driver" pseudonym={entry.driverPseudonym} withheld={entry.driverWithheld} />
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
+            {entry.carriesHazardousMaterial && <p>Hazardous material</p>}
+            {vinWarnings && <p className={styles.muted}>VIN check: {vinWarnings}</p>}
+          </>
+        ) : undefined
+      }
     >
       {error !== undefined && (
         <ProblemMessage error={error} action="Could not change the vehicle" onDismiss={() => setError(undefined)} />

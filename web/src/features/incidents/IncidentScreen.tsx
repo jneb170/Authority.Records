@@ -3,7 +3,7 @@
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
 // citations, the supplements' reviews and the whole NIBRS section (its segments, arrestees, the Texas segments and the
 // report's status) are here; the classic page is gone (classic retirement B4), and its address opens this screen.
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,7 +56,14 @@ import { CorrectNumberDialog } from './CorrectNumberDialog';
 import { DuplicateWarning } from './DuplicateWarning';
 import { familyViolenceFormId, familyViolenceHeadingId } from './familyViolence';
 import { FamilyViolenceSection } from './FamilyViolenceSection';
-import { afterDialog, firstEditableField, focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
+import {
+  afterDialog,
+  firstEditableField,
+  focusAfterDialog,
+  focusIfLost,
+  focusWhenPresent,
+  isFocusInForm,
+} from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
@@ -475,7 +482,7 @@ function IncidentEditor({
   /** The part whose Add takes Modify first: shown, with its Add form, once the report is being edited. */
   const addAfterModify = useRef<PartKey>(undefined);
   const focusFormAfterModify = useRef(false);
-  const modify = async (thenAdd?: PartKey) => {
+  const modify = async (thenAdd?: PartKey, onArrival = false) => {
     if (askingModify.current) return;
     addAfterModify.current = thenAdd;
     askingModify.current = true;
@@ -497,8 +504,8 @@ function IncidentEditor({
     }
     // While the report is read the form is not on the page: Modify puts it first, so the focus goes to its first field,
     // which also brings it into view from wherever the reader was. A form that stayed (typed text after a lost lock)
-    // keeps the focus where it is.
-    focusFormAfterModify.current = document.getElementById(formId) === null;
+    // keeps the focus where it is, and an arrival leaves it on the page's heading, with the form right below.
+    focusFormAfterModify.current = !onArrival && document.getElementById(formId) === null;
     // The server may still say a reason is needed (the report was approved meanwhile, or the user's amendment lapsed
     // since the review was read): its refusal opens the dialog rather than leave the user to press Modify again.
     let amendmentRequired = false;
@@ -517,7 +524,7 @@ function IncidentEditor({
     if (!editingNow) focusFormAfterModify.current = false;
   };
   // The arrival with ?edit=1 (above) goes through Modify, from an effect.
-  const modifyOnArrival = useEffectEvent(() => void modify());
+  const modifyOnArrival = useEffectEvent(() => void modify(undefined, true));
   const addOnceEditing = useEffectEvent((part: PartKey) => startAdding(part));
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
@@ -535,7 +542,8 @@ function IncidentEditor({
     }
     // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
     if (amended) focusAfterDialog(() => firstEditableField(formId));
-    else if (formIsNew) focusWhenPresent(() => firstEditableField(formId));
+    // The lock takes a moment: somebody who has gone back to a supplement or a hold's reason meanwhile keeps typing there.
+    else if (formIsNew && !isFocusInForm()) focusWhenPresent(() => firstEditableField(formId));
   }, [editing]);
   const amend = async (reason: string) => {
     let refusal: unknown;
@@ -730,6 +738,15 @@ function IncidentEditor({
   // of those the lock's mode is `acquiring`, where neither `editing` nor `unsaved` holds and the values are still there.
   const showsForm = editing || unsaved || (lock.mode === 'acquiring' && pending);
   const reading = !showsForm;
+  // The form leaves the page when editing ends (Save or Release by its shortcut, Enter in a field, a lapsed lock). Who was
+  // in one of its fields is taken to where the report now says that part, or to the page's heading.
+  const partLeft = useRef<string>(undefined);
+  useEffect(() => {
+    const headingId = partLeft.current;
+    partLeft.current = undefined;
+    if (!reading || headingId === undefined) return;
+    focusIfLost(() => document.getElementById(headingId) ?? document.querySelector<HTMLElement>('[data-page-heading]'));
+  }, [reading]);
 
   const offensesCard = (
     <section className={styles.card} aria-labelledby="sec-offenses">
@@ -774,6 +791,7 @@ function IncidentEditor({
         }}
         className={styles.column}
       >
+        <OnLeavingForm onLeave={(headingId) => (partLeft.current = headingId)} />
         <section className={styles.card} aria-labelledby="sec-numbers">
           <h2 id="sec-numbers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
             Report numbers
@@ -1445,4 +1463,22 @@ function valuesOf(incident: Incident, zone: string): IncidentFormValues {
     description: incident.details.description ?? '',
     locationId: incident.locationId ?? null,
   };
+}
+
+/**
+ * Inside the form: says, as the form is taken off the page, which part had the focus, by the part's heading id. Read in
+ * the layout effect's cleanup, which runs while the focused field is still in the document.
+ */
+function OnLeavingForm({ onLeave }: { onLeave: (headingId: string) => void }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const leave = useEffectEvent(onLeave);
+  useLayoutEffect(() => {
+    const form = marker.current?.closest('form');
+    return () => {
+      const focused = document.activeElement;
+      if (focused && form?.contains(focused))
+        leave(focused.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby') ?? '');
+    };
+  }, []);
+  return <span ref={marker} hidden />;
 }

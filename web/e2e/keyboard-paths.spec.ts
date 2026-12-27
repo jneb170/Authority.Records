@@ -65,6 +65,8 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
   // Saved, the report reads as text (roadmap 4.13).
   await expect(page.getByRole('region', { name: 'Description' })).toContainText(words);
+  // The field left the page with its form: the focus is on the part that now says what was typed in it.
+  await expect(page.getByRole('heading', { level: 2, name: 'Description' })).toBeFocused();
 
   await modifyByKey(page);
   await page.getByRole('heading', { level: 1 }).focus(); // Escape in a picker is the picker's: from outside the form

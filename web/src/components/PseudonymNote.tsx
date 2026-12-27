@@ -25,6 +25,30 @@ export function PseudonymNote({
   );
 }
 
+/**
+ * What the closed row of a vehicle or an item says of its driver or owner who has a pseudonym: who they are shown as, where
+ * the name is withheld, or what to call them on anything that leaves. The opened row says the same beside the name.
+ */
+export function PersonInRowNote({
+  as,
+  pseudonym,
+  withheld,
+}: {
+  /** "Driver" or "Owner". */
+  as: string;
+  pseudonym: string | null | undefined;
+  withheld: boolean | null | undefined;
+}) {
+  if (!pseudonym && !withheld) return null;
+  return (
+    <p className="standIn">
+      {withheld
+        ? `${as}: ${pseudonym ?? 'Name withheld'} (pseudonym)`
+        : `${as}: pseudonym on file, use ${pseudonym} on anything that leaves`}
+    </p>
+  );
+}
+
 /** What a form says about free text shown with a victim's details replaced, which only a user who may see them can change. */
 export const textWithheldHint =
   'This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim’s name can change it.';

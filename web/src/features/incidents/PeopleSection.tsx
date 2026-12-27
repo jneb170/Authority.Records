@@ -78,7 +78,7 @@ import {
 } from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { Dd, StandIn } from '../../components/Value';
-import { OpeningRow, RowFact, isLinkedRow, openingRowList } from '../../components/OpeningRow';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -346,8 +346,9 @@ function PersonCard({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = `person-${p.involvementId}`;
-  // A row that is linked to opens, and one that was opened stays so for the visit.
-  const [opened, setOpened] = useState(() => isLinkedRow(headingId));
+  // A row being edited, a question about it and a refusal are never behind a closed row.
+  const held = (editing && rules.canEdit) || confirmRemove || busy || problem !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && held);
   const detailsId = `${headingId}-details`;
   const who = `${roleText(p)}: ${personName(p)}`;
   if (editing && !rules.canEdit) setEditing(false);
@@ -388,8 +389,7 @@ function PersonCard({
       opens={rows}
       open={opened}
       onOpenChange={setOpened}
-      // A row being edited, a question about it and a refusal are never behind a closed row.
-      held={(editing && rules.canEdit) || confirmRemove || busy || problem !== undefined}
+      held={held}
       cardClassName={styles.entry}
       headClassName={styles.entryHead}
       titleClassName={styles.entryTitle}

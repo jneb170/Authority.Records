@@ -240,6 +240,19 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
     expect(row.querySelector('a')).toBeNull();
   });
 
+  it('says on the closed row that the owner’s name is withheld, or which pseudonym to use on what leaves', async () => {
+    state.entries = [entry({ ownerNameId: null, ownerWithheld: true, ownerPseudonym: 'Jane Roe' })];
+    show(true);
+    expect(await rowOf(/^Item 1/)).toHaveTextContent('Owner: Jane Roe (pseudonym)');
+  });
+
+  it('says on the closed row which pseudonym to use for an owner whose name the reader may see', async () => {
+    state.entries = [entry({ ownerNameId: 'n1', ownerWithheld: false, ownerPseudonym: 'Jane Roe' })];
+    show(true);
+    const row = await rowOf(/^Item 1/);
+    expect(row).toHaveTextContent('Owner: pseudonym on file, use Jane Roe on anything that leaves');
+  });
+
   it('holds a row with its facts form open, and keeps what was typed when the layout changes', async () => {
     state.entries = [entry({ remarksWithheld: false, remarks: 'In the glove box.' })];
     const { withRows } = show(true);

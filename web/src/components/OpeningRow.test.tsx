@@ -1,12 +1,11 @@
-import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
-import { OpeningRow, RowFact, openingRowList } from './OpeningRow';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from './OpeningRow';
 
 function Rows({ opens = true, held = false }: { opens?: boolean; held?: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useOpenedRow('row-1', opens && held);
   return (
     <ul className={openingRowList} aria-label="People">
       <OpeningRow
@@ -83,6 +82,26 @@ describe('OpeningRow', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     rerender(<Rows held />);
     expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('half typed');
+  });
+
+  it('stays open once what held it is done, so that the focus has somewhere to go back to', () => {
+    const { rerender } = render(<Rows held />);
+    rerender(<Rows />);
+    expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens when a link in the page names it, and not for another row’s', () => {
+    render(<Rows />);
+    const follow = (hash: string) =>
+      act(() => {
+        window.history.replaceState(null, '', hash);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    follow('#row-2');
+    expect(screen.getByRole('button', { name: 'Open Victim: Doe, Jane' })).toBeInTheDocument();
+    follow('#row-1');
+    expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toBeInTheDocument();
+    window.history.replaceState(null, '', window.location.pathname);
   });
 
   it('is a card that is always open where rows do not open', () => {

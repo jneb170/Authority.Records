@@ -3,7 +3,7 @@
 // a form, a question or a message is `held` open, so nothing typed is ever behind a closed row. While the record is
 // edited the same element is a card that is always open (`opens` false): the entry keeps its place in the tree, so what
 // is typed in its slot survives the change of layout.
-import { useId, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useState, type ReactNode, type Ref } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from './Button';
 import styles from './OpeningRow.module.css';
@@ -35,8 +35,23 @@ export interface OpeningRowProps {
   children: ReactNode;
 }
 
-/** Whether a link in the address names this row (`#person-…`): a row that is linked to opens. */
-export const isLinkedRow = (headingId: string) => window.location.hash === `#${headingId}`;
+/**
+ * Whether a row is open. A row that the address links to (`#person-…`) opens, on arrival and when a link is followed
+ * later, and a row that was opened stays so for the visit. So does one that something held open while it was a row
+ * (`heldAsRow`): what opened its form or question is in the slot, and takes the focus back when that closes.
+ */
+export function useOpenedRow(headingId: string, heldAsRow: boolean) {
+  const [opened, setOpened] = useState(() => isLinkedRow(headingId));
+  if (heldAsRow && !opened) setOpened(true);
+  useEffect(() => {
+    const onHashChange = () => isLinkedRow(headingId) && setOpened(true);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [headingId]);
+  return [opened, setOpened] as const;
+}
+
+const isLinkedRow = (headingId: string) => window.location.hash === `#${headingId}`;
 
 export function OpeningRow({
   headingId,
