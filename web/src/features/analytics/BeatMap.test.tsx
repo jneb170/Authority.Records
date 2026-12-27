@@ -53,6 +53,43 @@ it('makes one mark of records in a cell, and joins two marks that stand either s
   expect(marks[0]?.x).toBeCloseTo((80 + 90 + 105) / 3);
 });
 
+it('leaves no two marks whose targets meet, however the records lie', () => {
+  const flat = (lng: number, lat: number): [number, number] => [lng, lat];
+  // A fixed sequence (a linear congruential generator), so a failure repeats.
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let layout = 0; layout < 200; layout++) {
+    const records = Array.from({ length: 40 }, (_, i) => marker('Incident', i, next() * 750, next() * 1000));
+    const marks = marksOf(records, flat, 75);
+    expect(marks.flatMap((m) => m.points)).toHaveLength(40);
+    const met = marks.flatMap((a, i) =>
+      marks.slice(i + 1).filter((b) => Math.abs(a.x - b.x) < 75 && Math.abs(a.y - b.y) < 75),
+    );
+    expect(met).toEqual([]);
+  }
+});
+
+it('keeps the beats in view when a record lies far away, and counts it under the drawing', () => {
+  const label = 'Drawing of 2 records over Patrol beats';
+  const near = marker('Incident', 1, 33.05, -96.75);
+  const width = () => {
+    const path = screen.getByRole('img', { name: label }).querySelector('path')?.getAttribute('d') ?? '';
+    const xs = [...path.matchAll(/[ML]([\d.]+) /g)].map((m) => Number(m[1]));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const { rerender } = render(<BeatMap areas={areas} markers={[near]} label={label} onSelect={() => {}} />);
+  const alone = width();
+  // An arrest in Houston.
+  rerender(
+    <BeatMap areas={areas} markers={[near, marker('Arrest', 2, 29.76, -95.37)]} label={label} onSelect={() => {}} />,
+  );
+  expect(width()).toBe(alone);
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(
+    screen.getByText('1 record lies too far from the boundaries to draw; the list below has it.'),
+  ).toBeInTheDocument();
+});
+
 it('names a mark by its record, or by how many of each type it holds', () => {
   expect(markName([marker('Incident', 1, 33, -96.7)])).toBe('Incident 26-000001');
   expect(

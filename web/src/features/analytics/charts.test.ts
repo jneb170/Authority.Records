@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   areaBars,
+  areaHeading,
   areaCountsOf,
   areaParameters,
   caseAges,
@@ -73,7 +74,12 @@ describe('the counts by area', () => {
       ['11', 0, 0],
     ]);
     expect(counts.areas[2]?.label).toBe('11 (Park Blvd west)');
-    expect(counts).toMatchObject({ elsewhere: 3, total: 9, most: 4 });
+    expect(counts).toMatchObject({
+      elsewhere: [{ label: 'No location', value: 3 }],
+      total: 9,
+      most: 4,
+      unplaced: false,
+    });
   });
 
   it('draws the bars the most first, last year beside each, and those with no area last', () => {
@@ -81,8 +87,68 @@ describe('the counts by area', () => {
       ['21 (Downtown west)', '4', '0 last year'],
       ['12 (Park Blvd east)', '2', '7 last year'],
       ['11 (Park Blvd west)', '0', '0 last year'],
-      ['No location, or outside every area', '3', undefined],
+      ['No location', '3', '0 last year'],
     ]);
+  });
+
+  it('takes no row of records outside the areas for an area, however many it holds', () => {
+    const rows = [
+      ['12', '12 (Park Blvd east)', 5],
+      ['outside', 'Outside the areas', 40],
+      ['no-coordinates', 'No coordinates', 7],
+      ['unreadable', 'Location not readable', 2],
+      ['none', 'No location', 0],
+    ] as const;
+    const counts = areaCountsOf(
+      result(
+        rows.map(([key, label, n]) => ({ key, label, cells: [cell('offenses', n)] })),
+        [cell('offenses', 54)],
+      ),
+      listed,
+    );
+    expect(counts.areas.map((a) => [a.code, a.value])).toEqual([
+      ['12', 5],
+      ['11', 0],
+      ['21', 0],
+    ]);
+    expect(counts.most).toBe(5);
+    expect(areaBars(counts).map((b) => [b.label, b.text])).toEqual([
+      ['12 (Park Blvd east)', '5'],
+      ['11 (Park Blvd west)', '0'],
+      ['21 (Downtown west)', '0'],
+      ['Outside the areas', '40'],
+      ['No coordinates', '7'],
+      ['Location not readable', '2'],
+    ]);
+  });
+
+  it('says of no area that it counted nothing while records wait to be placed', () => {
+    const waiting = (n: number | null) =>
+      areaCountsOf(
+        result([{ key: 'not-placed', label: 'Area not worked out yet', cells: [cell('offenses', n)] }]),
+        listed,
+      );
+    expect(waiting(9)).toMatchObject({ areas: [], unplaced: true });
+    expect(waiting(null)).toMatchObject({ areas: [], unplaced: true });
+    // None waiting now (only in last year's period): every area is accounted for.
+    expect(waiting(0).areas).toHaveLength(3);
+  });
+
+  it('matches an area by its code in capitals, as the reports key it', () => {
+    const counts = areaCountsOf(result([{ key: 'N1', label: 'n1 (North)', cells: [cell('offenses', 5)] }]), [
+      { code: 'n1', name: 'North' },
+      { code: 'n2', name: 'Beat N2' },
+    ]);
+    expect(counts.areas.map((a) => [a.code, a.label, a.value])).toEqual([
+      ['N1', 'n1 (North)', 5],
+      ['N2', 'Beat N2', 0],
+    ]);
+  });
+
+  it('heads an area as the reports do', () => {
+    expect(areaHeading('11', 'Beat 11')).toBe('Beat 11');
+    expect(areaHeading('11', '11')).toBe('11');
+    expect(areaHeading('1', 'Beat 11')).toBe('1 (Beat 11)');
   });
 
   it('writes no last year where there is none, and never draws a withheld figure as none', () => {

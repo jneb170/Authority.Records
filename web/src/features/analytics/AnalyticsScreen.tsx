@@ -51,6 +51,8 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
   const can = (permission: string) => hasPermission(user, permission);
   const { data: settings, error: settingsError } = useAgencySettings();
   const period = search.period ?? 'Last7Days';
+  // The areas the count by area is of, kept while the period changes.
+  const [areaLayer, setAreaLayer] = useState<string>();
   const summary = useQuery(analyticsSummaryQuery(period));
   // The figures and the count by area are of one period, so one "Refresh" reads both again.
   const refreshFigures = () => {
@@ -134,12 +136,18 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                   <Tile key={t.key} tile={t} />
                 ))}
               </ul>
-              <AreaCountsChart period={period} can={can} />
+              <AreaCountsChart
+                period={period}
+                can={can}
+                settings={settings}
+                chosenLayer={areaLayer}
+                onLayer={setAreaLayer}
+              />
             </div>
           </div>
         )}
       </section>
-      <YearCharts can={can} timeZone={settings?.timeZoneId} />
+      <YearCharts can={can} settings={settings} />
       {hasPermission(user, Permissions.locationRead) ? (
         <ActivitySection search={search} settings={settings} />
       ) : (
@@ -228,7 +236,17 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   // sends nothing to anybody. With a key, Google's street map opens from a button, as on the boundaries' own page.
   const areaLayers = useQuery(areaLayersQuery);
   const outline = firstLayer(areaLayers.data ?? []);
-  const { shapes: outlines } = useAreaShapes(outline, true);
+  const { shapes: outlines, state: outlineState } = useAreaShapes(outline, true);
+  // Until it is known whether there is a drawing, neither it nor the street map is offered: one would replace the other.
+  const awaitingOutlines = areaLayers.isLoading || outlineState === 'loading';
+  const noOutlines =
+    (areaLayers.error && !areaLayers.data) || outlineState === 'failed'
+      ? "The agency's boundaries could not be read"
+      : outline && outlineState === 'too-many'
+        ? `${outline.name} has too many areas to draw`
+        : outline
+          ? `${outline.name} has no boundaries to draw`
+          : 'The agency has no boundaries to draw';
   const [onStreets, setOnStreets] = useState(false);
   const [hidden, setHidden] = useState<MappedType[]>([]);
   // What the points map shows; none while the heat map is on.
@@ -377,7 +395,11 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                 : '…'}
             </p>
           )}
-          {mapSettings?.mapsApiKey && (onStreets || !outlines) ? (
+          {awaitingOutlines && !onStreets ? (
+            <p role="status" className={styles.note}>
+              Loading the boundaries…
+            </p>
+          ) : mapSettings?.mapsApiKey && (onStreets || !outlines) ? (
             <ActivityMap
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
@@ -395,17 +417,20 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             />
           ) : outlines && outline ? (
             <>
-              <BeatMap
-                areas={outlines}
-                markers={heat ? noMarkers : shown}
-                heat={heat ? (hot.data?.cells ?? noCells) : undefined}
-                label={
-                  heat
-                    ? `Drawing of ${(hot.data?.cells.length ?? 0).toLocaleString()} hot-spot squares over ${outline.name}`
-                    : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
-                }
-                onSelect={setChosen}
-              />
+              {/* The squares are drawn once they are read: until then the list's place says they are loading, or failed. */}
+              {(!heat || hot.data) && (
+                <BeatMap
+                  areas={outlines}
+                  markers={heat ? noMarkers : shown}
+                  heat={heat ? (hot.data?.cells ?? noCells) : undefined}
+                  label={
+                    heat
+                      ? `Drawing of ${squaresText(hot.data?.cells.length ?? 0)} over ${outline.name}`
+                      : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
+                  }
+                  onSelect={setChosen}
+                />
+              )}
               {mapSettings?.mapsApiKey && (
                 <Button variant="quiet" onPress={() => setOnStreets(true)}>
                   <MapPin aria-hidden="true" />
@@ -418,11 +443,10 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               The map settings could not be read, so the {heat ? 'squares are' : 'records are'} listed without a map.
             </p>
           ) : (
-            mapSettings &&
-            !areaLayers.isLoading && (
+            mapSettings && (
               <p className={styles.note}>
-                This jurisdiction has no map key and no boundaries to draw, so the{' '}
-                {heat ? 'squares are' : 'records are'} listed without a map.
+                {noOutlines}, and this jurisdiction has no map key, so the {heat ? 'squares are' : 'records are'} listed
+                without a map.
               </p>
             )
           )}
@@ -476,6 +500,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
     </section>
   );
 }
+
+const squaresText = (n: number) => `${n.toLocaleString()} hot-spot ${n === 1 ? 'square' : 'squares'}`;
 
 function HotSpotPanel({
   hot,

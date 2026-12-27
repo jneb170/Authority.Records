@@ -10,13 +10,16 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
+import type { AgencySettings } from '../../api/agency';
 import { areaLayersQuery } from '../../api/areaLayers';
 import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { SelectField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { BoundaryDrawing, type AreaFigure } from '../geofile/BoundaryDrawing';
+import { StatusMessage } from '../../components/StatusMessage';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { BoundaryDrawing, mostFigures, type AreaFigure } from '../geofile/BoundaryDrawing';
 import {
   agencyToday,
   hasEarlier,
@@ -38,6 +41,7 @@ import {
   areaBars,
   areaCountsOf,
   areaParameters,
+  areaRowKey,
   arrestsParameters,
   caseAges,
   casesParameters,
@@ -81,15 +85,31 @@ function ReportLink({
 const ownCaptions = (result: ReportResult | undefined) =>
   (result?.metadata.captions ?? []).filter((c) => !c.startsWith('Counts include only'));
 
+/** "As of 1:50 AM": when a run was counted, which nothing here does again by itself. */
+const asOfText = (utc: string, settings: AgencySettings | undefined) =>
+  settings ? `As of ${formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat)}.` : null;
+
 /**
  * Where the period's offenses happened: the agency's beats (or another of its layers) drawn with the count in each, and
  * the same counts as bars. For a reader of incidents and locations, as the report by area asks. An agency with no
  * boundaries loaded gets nothing here: its reports still count by ZIP code and city.
  */
-export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can: Can }) {
+export function AreaCountsChart({
+  period,
+  can,
+  settings,
+  chosenLayer,
+  onLayer,
+}: {
+  period: AnalyticsPeriod;
+  can: Can;
+  settings: AgencySettings | undefined;
+  /** The layer the user counts by, held by the page: this chart leaves it while another period's figures are read. */
+  chosenLayer: string | undefined;
+  onLayer: (id: string) => void;
+}) {
   const allowed = can(Permissions.incidentRead) && can(Permissions.locationRead);
   const layers = useQuery({ ...areaLayersQuery, enabled: allowed });
-  const [chosenLayer, setChosenLayer] = useState<string>();
   const layer = layers.data?.find((l) => l.id === chosenLayer) ?? firstLayer(layers.data ?? []);
   const parameters = layer ? areaParameters(period, layer.id) : undefined;
   const run = useQuery({
@@ -98,6 +118,8 @@ export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can:
   });
   const { list, shapes } = useAreaShapes(layer, allowed);
 
+  if (allowed && layers.error && !layers.data)
+    return <ProblemMessage error={layers.error} action="Could not read the agency's areas" />;
   if (!allowed || !layer || !parameters) return null;
   if (run.error)
     return isBuilding(run.error) ? null : (
@@ -111,9 +133,17 @@ export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can:
     );
 
   const counts = areaCountsOf(run.data, list);
+  // The report keys an area by its code in capitals; the drawing asks by the code its boundary carries.
+  const byKey = new Map(counts.areas.map((a) => [a.code, a.value]));
   const figures = new Map<string, AreaFigure>(
-    counts.areas.map((a) => [a.code, { text: figure(a.value), share: counts.most > 0 ? a.value / counts.most : 0 }]),
+    (shapes ?? []).flatMap((a) => {
+      const value = byKey.get(areaRowKey(a.code));
+      return value === undefined
+        ? []
+        : [[a.code, { text: figure(value), share: counts.most > 0 ? value / counts.most : 0 }] as const];
+    }),
   );
+  const written = (shapes?.length ?? 0) <= mostFigures ? 'a drawing with the count written in each area' : 'a drawing';
   const meta = run.data.metadata;
   const title = `Offenses by area: ${layer.name}`;
   const span = `${periodLabels[period]}, ${formatDay(meta.from)} to ${formatDay(meta.to)}`;
@@ -133,7 +163,7 @@ export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can:
             label="Areas"
             options={(layers.data ?? []).map((l) => ({ id: l.id, label: l.name }))}
             selectedKey={layer.id}
-            onSelectionChange={(id) => setChosenLayer(String(id))}
+            onSelectionChange={(id) => onLayer(String(id))}
           />
         )}
       </div>
@@ -144,21 +174,23 @@ export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can:
               areas={shapes}
               chosen={undefined}
               figures={figures}
-              label={`${title}, ${span}: a drawing with the count written in each area. The chart beside it lists the same counts.`}
+              label={`${title}, ${span}: ${written}. The chart beside it lists the same counts.`}
             />
           </div>
         )}
         <BarChart
           title={title}
           subtitle={
-            hasEarlierAreas(counts)
-              ? 'The most first, with the same days last year under each.'
-              : 'The most first. An area that counted nothing keeps its row.'
+            hasEarlierAreas(counts) ? 'The most first, with the same days last year under each.' : 'The most first.'
           }
           items={areaBars(counts)}
         />
       </div>
       <p className={styles.chartNotes}>
+        {counts.unplaced && (
+          <span>Some offenses are not placed in an area yet, so an area with no figure here may still have some.</span>
+        )}
+        <span>{asOfText(meta.asOfUtc, settings)}</span>
         {ownCaptions(run.data).map((caption) => (
           <span key={caption}>{caption}</span>
         ))}
@@ -171,18 +203,25 @@ export function AreaCountsChart({ period, can }: { period: AnalyticsPeriod; can:
 }
 
 /** The last twelve months, for whoever may read each chart's records. */
-export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | undefined }) {
+export function YearCharts({ can, settings }: { can: Can; settings: AgencySettings | undefined }) {
   const client = useQueryClient();
-  const today = agencyToday(timeZone);
+  // The day the page was opened, or last refreshed: each run is audited, so midnight passing asks for nothing.
+  const [readAt, setReadAt] = useState(() => new Date());
+  const timeZone = settings?.timeZoneId;
+  const today = agencyToday(timeZone, readAt);
   const span = today ? lastTwelveMonths(today) : null;
   const from = span?.from ?? '';
   const to = span?.to ?? '';
   const known = span !== null;
   const incidents = known && can(Permissions.incidentRead);
+  const readsClearances = can(Permissions.arrestRead) && can(Permissions.citationRead);
+  // Cases follow their incidents: the report asks for both reads.
+  const readsCases = can(Permissions.incidentRead) && can(Permissions.caseRead);
   const offenses = useQuery({ ...homeOffensesQuery(from, to), enabled: incidents });
   const clearance = useQuery({
     ...reportRunQuery(reports.clearance, clearanceParameters(from, to)),
-    enabled: incidents,
+    // The share cleared is counted through arrests and citations: a reader of not both is given none (D11).
+    enabled: incidents && readsClearances,
   });
   const arrests = useQuery({
     ...reportRunQuery(reports.arrests, arrestsParameters(from, to)),
@@ -190,9 +229,15 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
   });
   const cases = useQuery({
     ...reportRunQuery(reports.cases, casesParameters(from, to)),
-    enabled: known && can(Permissions.caseRead),
+    enabled: known && readsCases,
   });
   const runs = [offenses, clearance, arrests, cases];
+  const failures = [
+    { what: 'offenses', error: offenses.error },
+    { what: 'offenses cleared', error: clearance.error },
+    { what: 'arrests', error: arrests.error },
+    { what: 'open cases', error: cases.error },
+  ].filter((f) => f.error && !isBuilding(f.error));
 
   const trend = offenses.data ? trendOf(offenses.data, offenses.data.metadata?.to ?? to) : [];
   const mix = offenses.data ? mixOf(offenses.data) : [];
@@ -207,16 +252,30 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
 
   const loading = runs.some((r) => r.isLoading);
   const building = runs.some((r) => isBuilding(r.error));
-  const error = runs.map((r) => r.error).find((e) => e && !isBuilding(e));
+  // What the runs say of themselves: the oldest's time, since the offenses may be the home page's, read before the rest.
+  const metas = runs.flatMap((r) => (r.data?.metadata ? [r.data.metadata] : []));
+  const oldest = metas
+    .map((m) => m.asOfUtc)
+    .filter(Boolean)
+    .sort()[0];
   const drawn = mix.length > 0 || arrestMix.length > 0 || cleared.length > 0 || ages.length > 0;
+  const unreadForClearance = [!can(Permissions.arrestRead) && 'arrests', !can(Permissions.citationRead) && 'citations']
+    .filter(Boolean)
+    .join(' or ');
   // What a role cannot read is named, never drawn as nothing (D11).
   const withheld = [
     !can(Permissions.incidentRead) && 'offenses and clearances (your role cannot read incidents)',
     !can(Permissions.arrestRead) && 'arrests (your role cannot read arrests)',
-    !can(Permissions.caseRead) && 'open cases (your role cannot read cases)',
+    can(Permissions.incidentRead) && !readsClearances && `clearances (your role cannot read ${unreadForClearance})`,
+    !readsCases &&
+      `open cases (your role cannot read ${can(Permissions.caseRead) ? 'the incidents they belong to' : 'cases'})`,
   ].filter((w): w is string => typeof w === 'string');
 
   const refresh = () => {
+    const now = new Date();
+    setReadAt(now);
+    // On another day the runs are of other dates, and are read for being new.
+    if (agencyToday(timeZone, now) !== today) return;
     void client.invalidateQueries({ queryKey: homeNumbersKeys.offenses(from, to) });
     for (const [report, parameters] of [
       [reports.clearance, clearanceParameters(from, to)],
@@ -253,7 +312,9 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
           Refresh
         </Button>
       </div>
-      {error ? <ProblemMessage error={error} action="Could not load the last 12 months" /> : null}
+      {failures.map((f) => (
+        <ProblemMessage key={f.what} error={f.error} action={`Could not count the ${f.what}`} />
+      ))}
       {building && (
         <p className={styles.note} role="status">
           The agency&rsquo;s figures are being prepared for the first time. Press Refresh in a few minutes.
@@ -264,8 +325,13 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
           Counting…
         </p>
       )}
-      {!loading && !drawn && !error && !building && known && withheld.length < 3 && (
+      {!loading && !drawn && failures.length === 0 && !building && known && withheld.length < 3 && (
         <p className={styles.note}>Nothing was counted in the last 12 months.</p>
+      )}
+      {drawn && metas.some((m) => m.refreshing) && (
+        <StatusMessage kind="info" title="The figures are being refreshed">
+          Changes made in the last few minutes may not show yet.
+        </StatusMessage>
       )}
       {mix.length > 0 && total && (
         <div className={styles.charts}>
@@ -325,6 +391,10 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
       )}
       {drawn && (
         <p className={styles.chartNotes}>
+          {oldest && <span>{asOfText(oldest, settings)}</span>}
+          {metas.some((m) => m.provisional) && (
+            <span>Provisional: recent reports are still being written, reviewed and classified.</span>
+          )}
           {(mix.length > 0 || arrestMix.length > 0) && !(compared || arrestsCompared) && (
             <span>No line for the year before yet: the records do not reach back far enough to draw one.</span>
           )}

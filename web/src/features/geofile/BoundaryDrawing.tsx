@@ -2,7 +2,8 @@
 // administrator checks before a draft is put in force, beside the boundaries it changes. The list beside it holds every area, and is the
 // way a screen reader reads them.
 // The analytics page draws on the same sheet (its own map, with no key): a figure written in each area under its code, with the area shaded by
-// it, and marks of its own laid over the boundaries. The figure is always written, so the shade is never the only way to read it.
+// it, and marks of its own laid over the boundaries. The page writes every figure beside the drawing
+// too, so the shade is never the only way to read one.
 import { useMemo, type ReactNode } from 'react';
 import type { Area } from './api';
 import { boxOf, labelPoint, pathOf, projection, sheet, type Box, type Project } from './drawing';
@@ -23,6 +24,9 @@ const shadeTo = 0.75;
 /** With more areas than this, a code is written on the one chosen only: they would cover each other. */
 export const mostLabels = 60;
 
+/** The same where each area has a figure under its code, which takes twice the room on a smaller sheet. */
+export const mostFigures = 24;
+
 export function BoundaryDrawing({
   areas,
   before,
@@ -39,7 +43,7 @@ export function BoundaryDrawing({
   chosen: string | undefined;
   /** "Drawing of 4 areas". */
   label: string;
-  /** A figure for an area, by its code: written under the code, the area shaded by its share. None for an area that counted nothing. */
+  /** A figure for an area, by its code: written under the code, the area shaded by its share. None for an area whose count is not known. */
   figures?: ReadonlyMap<string, AreaFigure> | undefined;
   /** Room on the sheet for what lies outside every area (a record placed beyond the boundaries). */
   also?: Box | undefined;
@@ -61,7 +65,9 @@ export function BoundaryDrawing({
   }, [areas, before, also]);
   if (!drawn) return null;
   const labelled =
-    drawn.shapes.length <= mostLabels ? drawn.shapes : drawn.shapes.filter((s) => s.area.code === chosen);
+    drawn.shapes.length <= (figures ? mostFigures : mostLabels)
+      ? drawn.shapes
+      : drawn.shapes.filter((s) => s.area.code === chosen);
   // The one chosen last, so that its line is over its neighbors'.
   const inOrder = [...drawn.shapes].sort((a, b) => Number(a.area.code === chosen) - Number(b.area.code === chosen));
   return (

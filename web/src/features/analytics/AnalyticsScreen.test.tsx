@@ -5,11 +5,12 @@
 // twelve months, each asked only of a reader of its records, and the records drawn over the beats where there is no map key.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { AreaLayer } from '../../api/areaLayers';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import type { Area } from '../geofile/api';
 import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
@@ -304,7 +305,9 @@ it('lists the mapped records, a date-only one by its date, and hides a layer', a
   expect(within(list).getByText('Nov 30, 2026, 09:30 CST')).toBeInTheDocument();
   expect(within(list).getByText('Nov 29, 2026, time not entered')).toBeInTheDocument();
   expect(within(list).getByText('Nov 28, 2026, reported or entered (when it occurred is unknown)')).toBeInTheDocument();
-  expect(screen.getByText(/This jurisdiction has no map key/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/^The agency has no boundaries to draw, and this jurisdiction has no map key/),
+  ).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: 'Arrests (1)' }));
   expect(within(list).queryByText('Arrest AR-2026-000002')).toBeNull();
   expect(within(list).getByText('Incident 26-000001')).toBeInTheDocument();
@@ -425,14 +428,18 @@ const table = (
   total: Cell[],
   columns: { key: string; label: string }[] = [],
   captions: string[] = ['Counts include only the records you may open.'],
+  said: { asOfUtc?: string; provisional?: boolean; refreshing?: boolean } = {},
 ) =>
   ({
     rows,
     columns,
     total: { key: 'total', label: 'Total', cells: total },
     measures: [],
-    metadata: { from: '2026-11-25', to: '2026-12-01', captions },
+    metadata: { from: '2026-11-25', to: '2026-12-01', asOfUtc: '2026-12-01T12:00:00', captions, ...said },
   }) as unknown as ReportResult;
+
+/** The time a run was counted as the page writes it, in the agency's zone. */
+const asOf = (utc: string) => `As of ${formatInstant(utcInstant(utc), 'America/Chicago', '24h')}.`;
 
 const months = [
   { key: '202611', label: 'November 2026' },
@@ -518,7 +525,7 @@ it('draws where the offenses of the period happened, by beat, with an area that 
   expect(bars).toEqual([
     '12 (Park Blvd east) 6 last year 4',
     '11 (Park Blvd west) 0 last year 0',
-    'No location, or outside every area 1',
+    'No location 0 last year 1',
   ]);
   expect(within(where).getByText('Patrol beats: each record is in the area it happened in.')).toBeInTheDocument();
   expect(within(where).queryByText('Counts include only the records you may open.')).toBeNull();
@@ -538,6 +545,70 @@ it('draws where the offenses of the period happened, by beat, with an area that 
   );
 });
 
+it('keeps the areas the user chose when the period changes, and runs no other', async () => {
+  const user = userEvent.setup();
+  permissions = ['reports.run', 'incident.read', 'location.read'];
+  layers = [districtLayer, beatLayer];
+  areas = twoBeats;
+  answers = { 'offenses-by-period-and-area': table([], [cell('offenses', 0)]) };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { rerender } = mount({}, client);
+  await screen.findByText('Offenses by area: Patrol beats');
+  await user.click(screen.getByRole('button', { name: /Areas/ }));
+  await user.click(await screen.findByRole('option', { name: 'Patrol districts' }));
+  await screen.findByText('Offenses by area: Patrol districts');
+  runs.length = 0;
+  rerender(
+    <QueryClientProvider client={client}>
+      <AnalyticsScreen search={{ period: 'Last28Days' }} />
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() => expect(runs).not.toEqual([]));
+  expect(await screen.findByText('Offenses by area: Patrol districts')).toBeInTheDocument();
+  const byArea = runs.filter((r) => r.key === 'offenses-by-period-and-area').map((r) => r.parameters);
+  expect(byArea.map((p) => [p.relative, p.rows])).toEqual([['Last28Days', 'layer:11111111111141118111111111111111']]);
+});
+
+it('writes no figure on a beat while offenses wait to be placed, and finds a beat whose code is in small letters', async () => {
+  permissions = ['reports.run', 'incident.read', 'location.read'];
+  layers = [beatLayer];
+  areas = [beat('n1', 'North one', -96.75, -96.7), beat('n2', 'North two', -96.7, -96.65)];
+  answers = {
+    'offenses-by-period-and-area': table(
+      [
+        { key: 'N1', label: 'n1 (North one)', cells: [cell('offenses', 5)] },
+        { key: 'not-placed', label: 'Area not worked out yet', cells: [cell('offenses', 200)] },
+      ],
+      [cell('offenses', 205)],
+    ),
+  };
+  mount();
+  const where = await screen.findByRole('region', { name: 'Where it happened' });
+  const drawing = await within(where).findByRole('img', { name: /^Offenses by area: Patrol beats/ });
+  expect(within(drawing).getByText('n1 North one: 5')).toBeInTheDocument();
+  expect(within(drawing).getByText('n2 North two')).toBeInTheDocument();
+  expect(within(where).getByText(/^Some offenses are not placed in an area yet/)).toBeInTheDocument();
+  expect(
+    within(where)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent),
+  ).toEqual(['n1 (North one) 5', 'Area not worked out yet 200']);
+});
+
+it('draws nothing of a layer loaded as address ranges, which has no shapes', async () => {
+  permissions = ['reports.run', 'incident.read', 'location.read'];
+  layers = [beatLayer];
+  areas = twoBeats.map((a) => ({ ...a, geometry: null, box: null, addressRanges: 3 }));
+  answers = { 'offenses-by-period-and-area': table([], [cell('offenses', 0)]) };
+  mount();
+  const where = await screen.findByRole('region', { name: 'Where it happened' });
+  expect(await within(where).findAllByRole('listitem')).toHaveLength(2);
+  expect(
+    await screen.findByText(/^Patrol beats has no boundaries to draw, and this jurisdiction has no map key/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /^(Offenses by area|Drawing of)/ })).toBeNull();
+});
+
 it('counts nothing by area for a reader of no incidents, or an agency with no boundaries', async () => {
   layers = [beatLayer];
   areas = twoBeats;
@@ -548,8 +619,9 @@ it('counts nothing by area for a reader of no incidents, or an agency with no bo
 });
 
 it('draws the last 12 months for a reader of each record type, and names what it leaves out', async () => {
-  permissions = ['reports.run', 'incident.read', 'case.read'];
+  permissions = ['reports.run', 'incident.read', 'arrest.read', 'citation.read', 'case.read'];
   answers = {
+    'arrests-by-charge': table([], [], months),
     'offenses of the year': table(
       [
         { key: '23C', label: '23C Shoplifting', cells: byMonth('offenses', 3, 5) },
@@ -577,6 +649,7 @@ it('draws the last 12 months for a reader of each record type, and names what it
         { key: 'total', label: 'Total' },
       ],
       ['Counts include only the records you may open.', 'Suspended cases are not open cases.'],
+      { asOfUtc: '2026-12-01T09:00:00', provisional: true },
     ),
   };
   mount();
@@ -591,15 +664,82 @@ it('draws the last 12 months for a reader of each record type, and names what it
   expect(within(year).getByText('Suspended cases are not open cases.')).toBeInTheDocument();
   // Two months of records make no line for the year before, and the page says so.
   expect(within(year).getByText(/No line for the year before yet/)).toBeInTheDocument();
-  // No arrests for a reader without arrest.read: not asked, not drawn, and named.
-  expect(runs.some((r) => r.key === 'arrests-by-charge')).toBe(false);
+  // The time is the oldest run's, and one provisional run makes them so.
+  expect(within(year).getByText(/^As of /).textContent).toBe(asOf('2026-12-01T09:00:00'));
+  expect(within(year).getByText(/^Provisional: /)).toBeInTheDocument();
+  // Arrests that counted nothing have no chart and are not said to be withheld.
   expect(within(year).queryByText('Arrests by month')).toBeNull();
-  expect(within(year).getByText('Not included: arrests (your role cannot read arrests).')).toBeInTheDocument();
+  expect(within(year).queryByText(/^Not included/)).toBeNull();
   expect(within(year).getByRole('link', { name: 'Clearance' })).toHaveAttribute(
     'href',
     '/app/reports/standard/clearance',
   );
   expect(within(year).queryByRole('link', { name: 'Arrests' })).toBeNull();
+});
+
+it('asks for no share cleared without both arrests and citations, nor for cases without incidents, and says so', async () => {
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  answers = {
+    'offenses of the year': table([], [], months),
+    'arrests-by-charge': table([], [], months),
+  };
+  const { unmount } = mount();
+  const year = await screen.findByRole('region', { name: 'The last 12 months' });
+  expect(
+    await within(year).findByText(
+      'Not included: clearances (your role cannot read citations); open cases (your role cannot read cases).',
+    ),
+  ).toBeInTheDocument();
+  await vi.waitFor(() => expect(runs.map((r) => r.key).sort()).toEqual(['arrests-by-charge', 'offenses of the year']));
+  unmount();
+
+  runs.length = 0;
+  permissions = ['reports.run', 'case.read'];
+  mount();
+  expect(
+    await screen.findByText(/open cases \(your role cannot read the incidents they belong to\)/),
+  ).toBeInTheDocument();
+  expect(runs).toEqual([]);
+});
+
+it('names the chart that could not be counted and still draws the others', async () => {
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  answers = {
+    'offenses of the year': table(
+      [{ key: '23C', label: '23C Shoplifting', cells: byMonth('offenses', 3, 5) }],
+      byMonth('offenses', 3, 5),
+      months,
+    ),
+  };
+  mount();
+  expect(await screen.findByText('Could not count the arrests')).toBeInTheDocument();
+  expect(await screen.findByText('Offenses by month')).toBeInTheDocument();
+  expect(screen.queryByText('Could not count the offenses')).toBeNull();
+});
+
+it('asks nothing again when midnight passes, and the new day when refreshed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-30T18:00:00Z') });
+  try {
+    const user = userEvent.setup();
+    permissions = ['reports.run', 'arrest.read', 'location.read'];
+    answers = { 'arrests-by-charge': table([], [], months) };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = mount({}, client);
+    await waitFor(() => expect(runs.map((r) => r.parameters.to)).toEqual(['2026-11-30']));
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'));
+    rerender(
+      <QueryClientProvider client={client}>
+        <AnalyticsScreen search={{ window: 'Last28Days' }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(mapsAsked).toContain('Last28Days'));
+    expect(runs).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Refresh the last 12 months' }));
+    await waitFor(() => expect(runs.map((r) => r.parameters.to)).toEqual(['2026-11-30', '2026-12-01']));
+    expect(runs[1]?.parameters.from).toBe('2026-01-01');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('asks nothing of the year for a reader of no records, and names all it leaves out', async () => {
@@ -631,6 +771,18 @@ it('draws the records over the beats where there is no map key, and lists the re
   // A hidden layer's records leave the drawing with the list.
   await user.click(screen.getByRole('checkbox', { name: 'Arrests (1)' }));
   expect(screen.queryByRole('button', { name: 'Arrest AR-2026-000002' })).toBeNull();
+});
+
+it('draws no squares over the beats until they are read, and leaves the records behind', async () => {
+  const user = userEvent.setup();
+  hotHold = true;
+  layers = [beatLayer];
+  areas = twoBeats;
+  mount();
+  await screen.findByRole('img', { name: /^Drawing of 3 records/ });
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  expect(await screen.findByText('Loading the heat map…')).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /^Drawing of/ })).toBeNull();
 });
 
 it('with a map key, draws the beats first and opens the street map only from its button', async () => {

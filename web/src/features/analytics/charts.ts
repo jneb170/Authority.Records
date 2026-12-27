@@ -5,7 +5,6 @@
 // request of its own: what is here picks the parameters and shapes the answers. The offenses of the year, by month and
 // by offense, are the run the home page makes (features/home/numbers.ts), shaped by its functions, so the two pages
 // show the same line and the same bars and read them once between them.
-import { areaText } from '../../api/areaText';
 import type { BarItem } from '../reports/BarChart';
 import type { components } from '../../api/schema.gen';
 import type { AnalyticsPeriod } from './api';
@@ -86,11 +85,27 @@ const cellOf = (cells: readonly ReportCell[] | undefined, measure?: string, colu
         : c.column === column),
   );
 
-/** The key of the row that holds the records with no location, or none of the layer's areas (ReportTable). */
-export const noLocationRow = 'none';
+/** The row of the records the background job has not placed in an area yet (ReportAreaRows.NotPlaced). */
+const notPlacedRow = 'not-placed';
+
+/**
+ * The rows of a report by a layer's areas that are no area: outside them all, at a place with no coordinates, not
+ * worked out yet, at a location the reader cannot read, and with no location (ReportAreaRows, ReportLabels). An area's
+ * key is its code in capitals, so none of these can be one.
+ */
+const rowsOfNoArea: ReadonlySet<string> = new Set(['outside', 'no-coordinates', notPlacedRow, 'unreadable', 'none']);
+
+/** An area's code as the reports key it: in capitals, where its boundary keeps the code as it was loaded. */
+export const areaRowKey = (code: string) => code.toUpperCase();
+
+/** An area's heading as the reports write it (ReportAreaLayers.Heading): the name alone where it says the code. */
+export const areaHeading = (code: string, name: string) => {
+  const says = (word: string) => word.toLowerCase() === code.toLowerCase();
+  return says(name) || name.split(/[^\p{L}\p{N}]+/u).some(says) ? name : `${code} (${name})`;
+};
 
 export interface AreaCount {
-  /** The area's code, as its boundary carries it. */
+  /** The area's key in the report: its code in capitals. */
   code: string;
   /** "12 (Park Blvd east)", as the report names it. */
   label: string;
@@ -100,10 +115,12 @@ export interface AreaCount {
 }
 
 export interface AreaCounts {
-  /** Every area of the layer the report counted by, in its order, those that counted nothing too. */
+  /** The areas of the layer the report counted by, in its order, then those that counted nothing. */
   areas: AreaCount[];
-  /** The records with no location, or in none of the layer's areas. */
-  elsewhere: number;
+  /** The records in no area the report can name, by why, as it names each ("Outside the areas", "No location"). */
+  elsewhere: AreaCount[];
+  /** Some records are not placed in an area yet, so an area the report left out cannot be said to have none. */
+  unplaced: boolean;
   total: number | null;
   /** The largest figure of an area, for the shade and the bars. */
   most: number;
@@ -112,25 +129,29 @@ export interface AreaCounts {
 /**
  * The by-area run as counts per area. The report leaves out an area that counted nothing in the period and in the one
  * it is compared with; `listed`, the layer's areas as they are in force, gives each of those its row of none, so every
- * beat on the drawing is accounted for. A row whose figure is withheld is not drawn as none.
+ * beat on the drawing is accounted for. While records wait to be placed in an area, an area left out gets no row: they
+ * may be its own. A row whose figure is withheld is not drawn as none.
  */
 export function areaCountsOf(result: ReportResult, listed: readonly { code: string; name: string }[] = []): AreaCounts {
   const rows = result.rows ?? [];
   const counted: AreaCount[] = rows.flatMap((r) => {
     const cell = cellOf(r.cells);
-    if (r.key === noLocationRow || !cell || cell.value === null || cell.value === undefined) return [];
+    if (!cell || cell.value === null || cell.value === undefined) return [];
     return [{ code: r.key, label: r.label, value: cell.value, earlier: cell.samePeriodLastYear?.value ?? null }];
   });
   const inReport = new Set(rows.map((r) => r.key));
+  const waiting = rows.find((r) => r.key === notPlacedRow);
+  const unplaced = waiting !== undefined && cellOf(waiting.cells)?.value !== 0;
   const areas = [
-    ...counted,
-    ...listed
-      .filter((a) => !inReport.has(a.code))
-      .map((a) => ({ code: a.code, label: areaText(a.code, a.name, ''), value: 0, earlier: 0 })),
+    ...counted.filter((r) => !rowsOfNoArea.has(r.code)),
+    ...(unplaced ? [] : listed)
+      .map((a) => ({ code: areaRowKey(a.code), label: areaHeading(a.code, a.name), value: 0, earlier: 0 }))
+      .filter((a) => !inReport.has(a.code)),
   ];
   return {
     areas,
-    elsewhere: cellOf(rows.find((r) => r.key === noLocationRow)?.cells)?.value ?? 0,
+    elsewhere: counted.filter((r) => rowsOfNoArea.has(r.code) && r.value > 0),
+    unplaced,
     total: cellOf(result.total?.cells)?.value ?? null,
     most: Math.max(0, ...areas.map((a) => a.value)),
   };
@@ -139,29 +160,19 @@ export function areaCountsOf(result: ReportResult, listed: readonly { code: stri
 /** Whether any area's comparison holds a figure: without one (an agency's first year) last year's is not written. */
 export const hasEarlierAreas = (counts: AreaCounts) => counts.areas.some((a) => (a.earlier ?? 0) > 0);
 
-/** The areas as bars, the most first; one that counted nothing keeps its row, so every beat is accounted for. */
+/** The areas as bars, the most first, then the records in no area, by why, so the bars add up to the total. */
 export function areaBars(counts: AreaCounts): BarItem[] {
   const compared = hasEarlierAreas(counts);
-  const bars = [...counts.areas]
-    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label, undefined, { numeric: true }))
-    .map((a) => ({
-      key: a.code,
-      label: a.label,
-      value: a.value,
-      text: count(a.value),
-      ...(compared && a.earlier !== null ? { note: `${count(a.earlier)} last year` } : {}),
-    }));
-  return counts.elsewhere > 0
-    ? [
-        ...bars,
-        {
-          key: noLocationRow,
-          label: 'No location, or outside every area',
-          value: counts.elsewhere,
-          text: count(counts.elsewhere),
-        },
-      ]
-    : bars;
+  const mostFirst = [...counts.areas].sort(
+    (a, b) => b.value - a.value || a.label.localeCompare(b.label, undefined, { numeric: true }),
+  );
+  return [...mostFirst, ...counts.elsewhere].map((a) => ({
+    key: a.code,
+    label: a.label,
+    value: a.value,
+    text: count(a.value),
+    ...(compared && a.earlier !== null ? { note: `${count(a.earlier)} last year` } : {}),
+  }));
 }
 
 /**
@@ -207,7 +218,7 @@ export interface ClearanceBar extends BarItem {
  * The share of the period's offenses cleared since, by FBI category: the cohort rate (D7), which cannot pass 100%, with
  * both of its counts under its name ("40.0%", "2 of 5 cleared"), since a share of five offenses is not a share of five hundred. A
  * category with no offense has no share and no bar; one whose share is withheld (D11) reads "n/a"; and with every
- * share withheld there are no bars at all.
+ * share withheld (the reader lacks arrest.read or citation.read) there are no bars at all.
  */
 export function clearanceBars(result: ReportResult): ClearanceBar[] {
   const bars = (result.rows ?? []).flatMap((r): ClearanceBar[] => {
@@ -227,7 +238,7 @@ export function clearanceBars(result: ReportResult): ClearanceBar[] {
       },
     ];
   });
-  // With every share withheld (a reader of neither arrests nor citations) there is nothing to draw.
+  // With every share withheld (a reader who cannot read both arrests and citations) there is nothing to draw.
   return bars.some((b) => b.value !== null) ? bars : [];
 }
 

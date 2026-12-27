@@ -6,7 +6,7 @@
 // holds every record and is the way a screen reader reads them.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BoundaryDrawing } from '../geofile/BoundaryDrawing';
-import { sheet, type Box, type Project } from '../geofile/drawing';
+import { boxOf, sheet, type Box, type Project } from '../geofile/drawing';
 import type { Area } from '../geofile/api';
 import type { AnalyticsMapMarker, HotSpotCell } from './api';
 import { bounds } from './cluster';
@@ -24,7 +24,7 @@ export interface BeatMapProps {
   heat?: readonly HotSpotCell[] | undefined;
 }
 
-/** A mark's room on screen, in CSS pixels: a touch target, so marks never overlap. */
+/** A mark's room on screen, in CSS pixels: a touch target (3rem at its largest), so marks never overlap. */
 const markPx = 48;
 /** The sheet's width assumed before it is measured (and where it cannot be, in a test). */
 const assumedWidth = 640;
@@ -40,8 +40,8 @@ export interface Mark {
 }
 
 /**
- * The records as marks: those in the same cell of a grid over the sheet are one mark, at their middle, and two marks
- * that still stand closer than most of a cell (either side of a grid line) are joined, so no mark covers another.
+ * The records as marks: those in the same cell of a grid over the sheet are one mark, at their middle, and any two
+ * whose squares of a cell still meet (either side of a grid line) are joined, until no mark covers another.
  */
 export function marksOf(markers: readonly AnalyticsMapMarker[], project: Project, cell: number): Mark[] {
   const cells = new Map<string, { x: number; y: number; points: AnalyticsMapMarker[] }>();
@@ -61,12 +61,11 @@ export function marksOf(markers: readonly AnalyticsMapMarker[], project: Project
     y: c.y / c.points.length,
     points: c.points,
   }));
-  const near = cell * 0.7;
   for (let i = 0; i < marks.length; i++) {
     for (let j = i + 1; j < marks.length; j++) {
       const a = marks[i];
       const b = marks[j];
-      if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) >= near) continue;
+      if (!a || !b || Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) >= cell) continue;
       const n = a.points.length + b.points.length;
       marks[i] = {
         key: a.key,
@@ -75,8 +74,9 @@ export function marksOf(markers: readonly AnalyticsMapMarker[], project: Project
         points: [...a.points, ...b.points],
       };
       marks.splice(j, 1);
-      // The joined mark has moved: look at the others again from the start.
-      j = i;
+      // The joined mark has moved, perhaps onto one already passed: look at them all again.
+      i = -1;
+      break;
     }
   }
   return marks;
@@ -92,6 +92,31 @@ export function markName(points: readonly AnalyticsMapMarker[]): string {
     return n === 0 ? [] : [`${n.toLocaleString()} ${n === 1 ? word.replace(/s$/, '') : word}`];
   });
   return `${points.length.toLocaleString()} records: ${parts.join(', ')}`;
+}
+
+/**
+ * How far past the boundaries the sheet reaches for a record outside them, as a share of their own size on each side. A
+ * record farther off (an arrest in another county) would shrink every beat to a dot: it is counted under the drawing.
+ */
+const beyond = 0.5;
+
+/** The boundaries' box with the room round it in which a record is still drawn. */
+function drawnBox(areas: readonly Area[]): Box | undefined {
+  const box = boxOf(areas.map((a) => a.box));
+  if (!box) return undefined;
+  const [high, wide] = [(box.north - box.south) * beyond, (box.east - box.west) * beyond];
+  return { south: box.south - high, north: box.north + high, west: box.west - wide, east: box.east + wide };
+}
+
+const holds = (box: Box | undefined, lat: number, lng: number) =>
+  !box || (lat >= box.south && lat <= box.north && lng >= box.west && lng <= box.east);
+
+/** "2 records lie too far from the boundaries to draw; the list below has them." */
+function farOffText(n: number, squares: boolean) {
+  const what = squares ? 'square' : 'record';
+  return n === 1
+    ? `1 ${what} lies too far from the boundaries to draw; the list below has it.`
+    : `${n.toLocaleString()} ${what}s lie too far from the boundaries to draw; the list below has them.`;
 }
 
 const percent = (value: number, of: number) => `${(100 * value) / of}%`;
@@ -113,18 +138,26 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
     return () => observer.disconnect();
   }, []);
 
+  // What the sheet reaches: the rest is counted under the drawing, and is in the list with everything else.
+  const room = useMemo(() => drawnBox(areas), [areas]);
+  const near = useMemo(() => markers.filter((m) => holds(room, m.lat, m.lng)), [markers, room]);
+  const nearHeat = useMemo(
+    () => heat?.filter((c) => holds(room, (c.south + c.north) / 2, (c.west + c.east) / 2)),
+    [heat, room],
+  );
+  const farOff = heat ? heat.length - (nearHeat?.length ?? 0) : markers.length - near.length;
   // Room for a record placed outside every boundary, or a square beyond them.
   const also = useMemo<Box | undefined>(
     () =>
-      heat
+      nearHeat
         ? bounds(
-            heat.flatMap((c) => [
+            nearHeat.flatMap((c) => [
               { lat: c.south, lng: c.west },
               { lat: c.north, lng: c.east },
             ]),
           )
-        : bounds(markers),
-    [heat, markers],
+        : bounds(near),
+    [nearHeat, near],
   );
   const perPx = sheet.width / width;
   const most = Math.max(1, ...(heat ?? []).map((c) => c.count));
@@ -137,8 +170,8 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
         label={label}
         also={also}
         overlay={(project) =>
-          heat
-            ? heat.map((c) => {
+          nearHeat
+            ? nearHeat.map((c) => {
                 const [left, top] = project(c.west, c.north);
                 const [right, bottom] = project(c.east, c.south);
                 const wide = (right - left) / perPx;
@@ -160,7 +193,7 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
                   </span>
                 );
               })
-            : marksOf(markers, project, markPx * perPx).map((mark) => {
+            : marksOf(near, project, markPx * perPx).map((mark) => {
                 const [only] = mark.points;
                 const single = mark.points.length === 1 && only ? only : undefined;
                 // Named by its records, so the mark stays the one chosen only while it holds the same ones.
@@ -192,6 +225,7 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
           ? 'A darker square holds more records; the list below gives each count.'
           : 'A letter is one record (I incident, A arrest, C citation); a number is that many records near each other. Choose a mark to list its records.'}
       </p>
+      {farOff > 0 && <p className={styles.note}>{farOffText(farOff, heat !== undefined)}</p>}
     </div>
   );
 }
