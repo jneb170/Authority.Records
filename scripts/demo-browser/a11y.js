@@ -371,7 +371,9 @@ const DEFAULT_PAGES = [
     { route: '/app/property?q=duffel', clicks: [APP_FREE_ROW], as: 'property item' },
     { route: '/app/property?q=duffel', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },
     { route: '/app/property/new' },
-    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
+    // A report that is read lists its items, vehicles and people as short rows (roadmap 4.13 PR 4): the first is opened, so
+    // what a row holds is checked as well as the closed rows after it.
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-property"] li button[aria-expanded="false"]'], waitFor: 'section[aria-labelledby="sec-property"] li button[aria-expanded="true"]', as: 'incident property' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
     // Evidence custody (roadmap 1.11 PR 9): the list, an item with its chain (DemoEvidence.cs records three, the newest the
     // robbery cash), My evidence, the scan station, the scan station's act submitted with no tag (its error), and the
@@ -381,7 +383,7 @@ const DEFAULT_PAGES = [
     { route: '/app/evidence/mine' },
     { route: '/app/evidence/scan' },
     { route: '/app/evidence/scan', clicks: ['section[aria-labelledby="scan-act-title"] button[type="submit"]'], waitFor: '[role="alert"]', as: 'scan station error' },
-    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
+    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-property"] li button[aria-expanded="false"]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
     // The property room (roadmap 1.11 PR 10a): the storage locations with one chosen, the counts and the form that opens one,
     // the count the demo completed (DemoEvidence.cs: one discrepancy), the list's Missing tab, an item's correction and
     // reclassification forms, and a report's digital evidence with its form (the draft no review holds, 26-004595).
@@ -414,11 +416,12 @@ const DEFAULT_PAGES = [
     // Roadmap 1.8 PR 6b: an index record's files, added without Modify.
     { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'vehicle attachment upload dialog' },
     { route: '/app/vehicles/new' },
-    { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Vehicle 1:")', as: 'incident vehicles' },
+    // Both vehicles' rows opened (the same selector finds the next closed one), for the people each row links.
+    { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="false"]', 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="false"]'], waitFor: 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="true"]', as: 'incident vehicles' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a vehicle")'], waitFor: '[role="dialog"]', as: 'incident vehicles link' },
     // The People section (spec web-incidents, PR 5b): the people of the taproom report's arrest and citation
     // (26-004530), and the add form on the seeded draft no review holds (26-004595).
-    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
+    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-people"] li button[aria-expanded="false"]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add person")'], waitFor: 'h3:has-text("Add a person")', as: 'incident people add' },
     { route: '/app/cases' },
     { route: '/app/cases?queue=screening', as: 'cases to screen' },
