@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.RecordNumbering;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -77,5 +78,30 @@ public sealed class PostgresDuplicateNumberListTests : MasterIndexHarness
         Assert.Equal([arrests[0], arrests[2]], page.Items[0].Records.Select(r => r.Id));
         Assert.Equal(citations.Take(GetDuplicateNumbersHandler.MostRecords), page.Items[1].Records.Select(r => r.Id));
         Assert.Equal((2, 1), ((await Send(new GetDuplicateNumbersQuery(2, 1))).Page.TotalCount, (await Send(new GetDuplicateNumbersQuery(2, 1))).Page.Items.Count));
+    }
+
+    [PostgresFact]
+    public async Task A_large_database_with_one_number_on_very_many_records_is_filled_and_listed_in_time()
+    {
+        // 100,000 citations, half of them with one number. Statements that looked the list up again for each record took minutes here, past what a deploy waits
+        // for and a request may take; reading it once takes about a second. The minute is a guard far from both, not a measure.
+        await Send(new CreateCitationCommand("Speeding", new DateTime(2026, 7, 14, 22, 40, 0), [], "CT-1"));
+        await using var db = CreateDb();
+        foreach (var table in new[] { "Citations", "CitationReadModels" })
+#pragma warning disable EF1002 // The table's name is one of the two above.
+            await db.Database.ExecuteSqlRawAsync(
+                $$"""
+                INSERT INTO "{{table}}" SELECT r.* FROM (SELECT to_jsonb(c) AS j FROM "{{table}}" c) AS one, generate_series(1, 100000) AS i,
+                LATERAL jsonb_populate_record(NULL::"{{table}}", one.j || jsonb_build_object(
+                    'Id', md5(i::text)::uuid, 'RecordNumber', 5000000 + i, 'CitationNum', CASE WHEN i % 2 = 0 THEN 'NONE' ELSE 'OLD-' || i END)) AS r
+                """);
+#pragma warning restore EF1002
+
+        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        Assert.Equal(49_999, await RecordNumberList.SyncAsync(db, guard.Token));
+        var number = Assert.Single((await Send(new GetDuplicateNumbersQuery())).Page.Items);
+
+        Assert.Equal(("Citation", 50_000, GetDuplicateNumbersHandler.MostRecords), (number.RecordType, number.RecordCount, number.Records.Count));
+        Assert.Equal(100_001, await db.RecordNumbersInUse.IgnoreQueryFilters().CountAsync());
     }
 }

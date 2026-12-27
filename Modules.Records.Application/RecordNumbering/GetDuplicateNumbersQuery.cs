@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.RecordNumbering;
 
@@ -64,8 +65,9 @@ public sealed class GetDuplicateNumbersHandler(IApplicationDbContext db, ITenant
 
         // The rows of every number that was shared when the list was made, few or none; the visible ones among them are counted, not the rows.
         var listed = db.RecordNumbersInUse.AsNoTracking().Where(n => n.JurisdictionId == jurisdictionId && n.AgencyId == agencyId);
-        var shared = listed.Where(n => listed.Any(o =>
-            o.RecordType == n.RecordType && o.Number == n.Number && o.Occurrence > 1));
+        // The numbers first and then their rows: asked for each row whether another has its number, a list of 100,000 took longer than a request may.
+        var sharedNumbers = listed.Where(o => o.Occurrence > RecordNumberInUse.Holder).Select(o => new { o.RecordType, o.Number }).Distinct();
+        var shared = sharedNumbers.Join(listed, s => s, n => new { n.RecordType, n.Number }, (_, n) => n);
         var visible = shared.Where(n =>
             (n.RecordType == InvolvementOwnerTypes.Incident && incidents.Any(i => i.Id == n.RecordId))
             || (n.RecordType == InvolvementOwnerTypes.Arrest && arrests.Any(a => a.Id == n.RecordId))

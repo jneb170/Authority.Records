@@ -77,27 +77,6 @@ public sealed class PostgresRecordNumberTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task The_first_fill_of_a_large_database_with_one_number_on_very_many_records_ends_in_time()
-    {
-        // 100,000 citations, half of them with one number. Statements that looked the list up for each record took over three minutes here, past what a
-        // deploy waits for; reading it once takes about a second. The minute is a guard far from both, not a measure.
-        await MigrateAsync();
-        await using var db = Database.CreateAppContext();
-        db.Citations.Add(Citation("CT-1"));
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO "Citations" SELECT r.* FROM (SELECT to_jsonb(c) AS j FROM "Citations" c) AS one, generate_series(1, 100000) AS i,
-            LATERAL jsonb_populate_record(NULL::"Citations", one.j || jsonb_build_object(
-                'Id', gen_random_uuid(), 'RecordNumber', 5000000 + i, 'CitationNum', CASE WHEN i % 2 = 0 THEN 'NONE' ELSE 'OLD-' || i END)) AS r
-            """);
-
-        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        Assert.Equal(49_999, await RecordNumberList.SyncAsync(db, guard.Token));
-        Assert.Equal(100_001, await db.RecordNumbersInUse.IgnoreQueryFilters().CountAsync());
-    }
-
-    [PostgresFact]
     public async Task Two_saves_at_once_cant_take_one_number()
     {
         await MigrateAsync();
