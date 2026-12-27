@@ -121,7 +121,7 @@ export const stops = [
   {
     id: 'report',
     title: 'The report',
-    text: 'Burglary 26-004512, a pharmacy broken into overnight. Who, what, when and where are at the top; the dispatch call’s number, the property and the officer’s narrative follow.',
+    text: 'Burglary 26-004512, a pharmacy broken into overnight. Who, what, when and where are at the top; the officer’s narrative comes next, then the property. Its call number is there too.',
     screen: 'report',
     find: findReport,
   },
