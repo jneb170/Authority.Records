@@ -2798,7 +2798,8 @@ public static class SettingsCatalog
             Title = "Password again for administrator changes (minutes)",
             Description = "How long after giving their password an administrator may keep making changes to users, roles, units, agencies, " +
                           "outside systems' keys, and sign-in and audit settings before they are asked for it again. 0 asks before every change. " +
-                          "Reading is never asked for. Someone who belongs to several agencies gets the shortest among them. " +
+                          "Reading is never asked for. The same time applies to anyone who replaces their own authenticator app or recovery codes. " +
+                          "Someone who belongs to several agencies gets the shortest among them. " +
                           "A change reaches sessions already open within a minute or two.",
             Kind = SettingKind.WholeNumber,
             Layers = SettingLayers.Region | SettingLayers.Agency,

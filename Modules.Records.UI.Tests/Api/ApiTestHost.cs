@@ -521,6 +521,23 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.False(await store.ClearActiveAgencyAsync(sessionId, "nobody", Guid.NewGuid()));
     }
 
+    /// <summary>
+    /// Test arrangement only: makes the account's sign-in <paramref name="ago"/> ago, its latest activity left as it is: a session in
+    /// use whose password was given that long ago. Then drops this process's copy, so the next request reads the row.
+    /// </summary>
+    public async Task AgeSignInAsync(TestAccount account, TimeSpan ago)
+    {
+        var session = (await SessionsOfAsync(account.UserId)).Single(s => s.EndedUtc is null);
+        using (var scope = Services.CreateScope())
+        {
+            var at = DateTime.UtcNow - ago;
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>().UserSessions
+                .Where(s => s.Id == session.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, at).SetProperty(x => x.LastAuthenticatedUtc, at)));
+        }
+        await ForgetCachedSessionAsync(session.Id);
+    }
+
     /// <summary>Test check only: every audit row about <paramref name="userId"/>'s doings, any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsOfAsync(Guid userId)
     {

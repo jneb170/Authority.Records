@@ -263,6 +263,18 @@ public static class AuthenticationActions
     public const string ReauthenticationNotApplied = "ReauthenticationNotApplied";
 
     /// <summary>
+    /// Somebody asked to replace their own authenticator app or recovery codes without having given their password recently, so
+    /// nothing was changed (roadmap 1.5; CJIS IA-5 n). An administrator's change refused for that is the <c>Denied</c> row of its request.
+    /// </summary>
+    public const string ReauthenticationRequired = "ReauthenticationRequired";
+
+    /// <summary>
+    /// A change somebody made to their own authenticator app or recovery codes could not be saved, as when another request saved
+    /// the account at that moment (roadmap 1.5). What is saved is an <c>Account</c> row.
+    /// </summary>
+    public const string AuthenticatorNotChanged = "AuthenticatorNotChanged";
+
+    /// <summary>
     /// The session moved from one agency to another at its user's request (classic B0, D8): one row in the agency left and
     /// one in the agency entered, each naming the other, written before the session moves.
     /// </summary>
