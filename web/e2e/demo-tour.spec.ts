@@ -31,7 +31,7 @@ async function atStop(page: Page, n: number) {
   const heading = bar(page).getByRole('heading', { name: `Tour ${n} of ${stops.length} ${stop.title}` });
   await expect(heading).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: stop.page })).toBeVisible();
-  // The bar's heading has the focus, so the stop's name and words are read out and Next is one Tab away.
+  // The bar's heading has the focus, so the stop's name and words are read out and the tour's buttons come next.
   await expect(heading).toBeFocused();
   await expect(heading).toHaveAccessibleDescription(/\w/);
   if ('part' in stop) {
@@ -115,26 +115,85 @@ test('a visitor leaves the tour and picks it up again, as a new visitor in the s
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  /** Nothing scrolls sideways, every button of the bar is on the screen and a finger's size, and none lies on its name. */
+  async function fits(page: Page) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const name = await bar(page).getByRole('heading').boundingBox();
+    expect(name?.width ?? 0).toBeGreaterThan(40);
+    for (const button of await bar(page).getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const box = await button.boundingBox();
+      if (!box || !name) throw new Error('The bar is not drawn');
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      const apart = box.x >= name.x + name.width || box.y >= name.y + name.height || box.y + box.height <= name.y;
+      expect(apart || (await button.innerText()) === 'Got it').toBe(true);
+    }
+  }
+
   test('the tour fits the screen, and its words are put away with one tap', async ({ page }) => {
     const noErrors = watchForErrors(page);
     await home(page);
     await page.getByRole('button', { name: 'Start the tour' }).click();
-    for (let n = 1; n <= 3; n++) {
+    for (let n = 1; n <= stops.length; n++) {
       await atStop(page, n);
-      // Nothing scrolls sideways, the words are on the screen, and every button is a finger's size.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await expect(page.locator('#demo-tour-words')).toBeInViewport({ ratio: 1 });
-      for (const button of await bar(page).getByRole('button').all()) {
-        const box = await button.boundingBox();
-        expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
-      }
-      if (n < 3) await bar(page).getByRole('button', { name: 'Next' }).click();
+      await fits(page);
+      // The one place the frame's quarter of the screen (R5) is passed: the bar under a record's own lock bar.
+      expect(await stuckShare(page)).toBeLessThanOrEqual(0.28);
+      await bar(page).getByRole('button', { name: 'Got it' }).click();
+      await fits(page);
+      if (n < stops.length) await bar(page).getByRole('button', { name: 'Next' }).click();
     }
-
-    await bar(page).getByRole('button', { name: 'Got it' }).click();
-    await expect(page.locator('#demo-tour-words')).toHaveCount(0);
     await bar(page).getByRole('button', { name: 'What am I looking at?' }).click();
     await expect(page.locator('#demo-tour-words')).toBeVisible();
     noErrors();
   });
+
+  for (const width of [390, 320])
+    test(`the way back to the stop fits the screen too, ${width} px wide`, async ({ page }) => {
+      const noErrors = watchForErrors(page);
+      await page.setViewportSize({ width, height: 844 });
+      await home(page);
+      await page.getByRole('button', { name: 'Start the tour' }).click();
+      await atStop(page, 1);
+      await fits(page);
+      await bar(page).getByRole('button', { name: 'Next' }).click();
+      await atStop(page, 2);
+      await fits(page);
+      // Another report, with the Sections button and the lock's bar beside the tour's.
+      await page.goto('/app/incidents/by-number/10003');
+      await expect(page.getByRole('button', { name: 'Sections' })).toBeVisible();
+      await expect(bar(page).getByRole('button', { name: 'Show this stop' })).toBeVisible();
+      await fits(page);
+      noErrors();
+    });
+});
+
+test('a form with typing in it is asked about first, and keeping it keeps the tour', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await home(page);
+  await page.getByRole('button', { name: 'Start the tour' }).click();
+  await atStop(page, 1);
+  // The words are out of the way of a call chosen from the queue, which is the stop's screen still.
+  await page.locator('main a[href*="item="]').first().click();
+  await expect(page).toHaveURL(/item=/);
+  await expect(bar(page).getByRole('button', { name: 'Show this stop' })).toHaveCount(0);
+
+  await page.goto('/app/names/new');
+  await page
+    .getByLabel(/Last name/)
+    .first()
+    .fill('Whitlock');
+  await bar(page).getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/names\/new/);
+  await expect(bar(page).getByRole('heading', { name: 'Tour 1 of 8 The call' })).toBeVisible();
+
+  await bar(page).getByRole('button', { name: 'Next' }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: /^Leave/ })
+    .click();
+  await atStop(page, 2);
+  noErrors();
 });

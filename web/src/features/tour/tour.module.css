@@ -1,7 +1,6 @@
-/* The guided tour (demo only): the bar in the frame's action slot, the Start here panel on Home, and the outline on the
+/* The guided tour (demo only): the bar at the end of the frame's own, the Start here panel on Home, and the outline on the
    part of a screen a stop is about. In the demo notice's colours, so it reads as the demo speaking, not the product. */
 .bar {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2) var(--space-4);
@@ -37,7 +36,8 @@
   white-space: nowrap;
 }
 
-/* What the visitor is looking at: over the page's corner, above the bar, and not part of the bar's height. */
+/* What the visitor is looking at: over the page's corner, above the whole bar the frame keeps at the bottom (which is
+   what it is placed against: layout/AppFrame.module.css, .bar), and not part of its height. */
 .words {
   position: absolute;
   right: 0;
@@ -139,12 +139,19 @@
 
 @media (max-width: 40rem) {
   .bar {
+    flex-wrap: wrap;
     gap: var(--space-2);
     padding-left: var(--space-3);
   }
 
+  /* Where the buttons leave less than this (a small phone, or a page enlarged four times), they go under the name. */
   .stop {
+    flex-basis: 5.5rem;
     font-size: var(--font-size-300);
+  }
+
+  .buttons {
+    margin-left: auto;
   }
 
   .count {
@@ -155,12 +162,9 @@
     display: none;
   }
 
-  /* Across the screen, whatever shares the bar's line (the Sections button), above the whole action slot. */
   .words {
-    position: fixed;
-    right: var(--space-3);
-    bottom: calc(var(--main-actions-height, 0px) + var(--space-1));
-    left: var(--space-3);
+    bottom: 100%;
+    left: 0;
     flex-direction: column;
     align-items: flex-end;
     gap: 0;

@@ -3,6 +3,7 @@
 // wanders off to, where the bar then offers the way back. Two stops on one screen do not open it twice.
 import { useSyncExternalStore } from 'react';
 import type { RegisteredRouter } from '@tanstack/react-router';
+import type { OpenScreen, TourStop } from './stops';
 
 declare module '@tanstack/history' {
   interface HistoryState {
@@ -12,8 +13,6 @@ declare module '@tanstack/history' {
 }
 
 let history: RegisteredRouter['history'] | undefined;
-/** The tour is opening a screen: until it lands, the visitor has not wandered. */
-let opening = false;
 const listeners = new Set<() => void>();
 const notify = () => {
   for (const listener of listeners) listener();
@@ -27,25 +26,17 @@ export function followAddress(router: RegisteredRouter): () => void {
   return () => {
     stop();
     history = undefined;
-    opening = false;
   };
 }
 
-/** The stop's screen the open history entry was opened for, if the tour opened it. */
-export function screenOpen(): string | undefined {
-  return history?.location.state.tourScreen;
-}
-
-/** Runs `open`, which opens a stop's screen; while it runs, the visitor counts as on their way there. */
-export async function openScreen(open: () => Promise<void>): Promise<void> {
-  opening = true;
-  notify();
-  try {
-    await open();
-  } finally {
-    opening = false;
-    notify();
-  }
+/** True while the stop's screen is the one open. A stop with no screen is on any screen. */
+export function onScreen({ screen, path }: Pick<TourStop, 'screen' | 'path'>): boolean {
+  if (screen === undefined) return true;
+  const open = history?.location;
+  // The address may carry the app's base path before the route's.
+  return (
+    open !== undefined && (open.state.tourScreen === screen || (path !== undefined && open.pathname.endsWith(path)))
+  );
 }
 
 const subscribe = (listener: () => void) => {
@@ -53,7 +44,37 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-/** True while `screen` is the one open, re-rendering when the visitor moves. A stop with no screen is on any screen. */
-export function useOnScreen(screen: string | undefined): boolean {
-  return useSyncExternalStore(subscribe, () => screen === undefined || opening || screenOpen() === screen);
+/** `onScreen`, re-rendering when the visitor moves. */
+export function useOnScreen(stop: Pick<TourStop, 'screen' | 'path'>): boolean {
+  return useSyncExternalStore(subscribe, () => onScreen(stop));
+}
+
+let stopWaiting = () => {};
+
+/**
+ * Opens a screen, and resolves once its address is the one open, to what tells when its page is drawn. It never
+ * resolves where the visitor stays: a form with typing in it asks first ("Leave without saving?"), and the router says
+ * nothing of a refusal. So nothing may wait on it but the press that asked, which the next press forgets.
+ */
+export function openMarked(
+  router: RegisteredRouter,
+  screen: string,
+  open: OpenScreen,
+): Promise<{ drawn: Promise<void> }> {
+  forgetOpening();
+  return new Promise((resolve) => {
+    let drawn: Promise<void> = Promise.resolve();
+    stopWaiting = router.history.subscribe(() => {
+      if (router.history.location.state.tourScreen !== screen) return;
+      forgetOpening();
+      resolve({ drawn });
+    });
+    drawn = open(router, { tourScreen: screen });
+  });
+}
+
+/** The screen being opened, if any, is no longer waited for. */
+export function forgetOpening(): void {
+  stopWaiting();
+  stopWaiting = () => {};
 }

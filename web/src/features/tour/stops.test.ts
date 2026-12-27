@@ -13,9 +13,9 @@ describe('the tour’s stops', () => {
   });
 
   it('each open a screen, but the last, which is said in words', () => {
-    for (const stop of all.slice(0, -1)) expect(stop.screen && stop.open, stop.id).toBeTruthy();
+    for (const stop of all.slice(0, -1)) expect(stop.screen && stop.find, stop.id).toBeTruthy();
     expect(all.at(-1)).not.toHaveProperty('screen');
-    expect(all.at(-1)).not.toHaveProperty('open');
+    expect(all.at(-1)).not.toHaveProperty('find');
   });
 
   // On a phone the words share the screen with the page they describe.

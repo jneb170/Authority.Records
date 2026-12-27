@@ -155,7 +155,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         {/* Classic B0: the notice for an editing tab whose session moved (D17), and a link's agency (D21). */}
         <AgencyChangedNotice user={user} />
         <AgencyLinkPrompt user={user} />
-        {/* The demo's guided tour: the stop a visitor is at, in the action slot (features/tour). */}
+        {/* The demo's guided tour: the stop a visitor is at, at the end of the bar (features/tour). */}
         <TourGuide user={user} />
       </AppFrame>
       {/* The password again before an administrator's change (roadmap 1.5 PR 7b), over a dialog that made it too. */}

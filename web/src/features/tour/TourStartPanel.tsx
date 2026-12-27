@@ -1,16 +1,16 @@
 // "Start here" (demo only): the panel at the top of Home that begins the guided tour, or picks it up where the
-// visitor left it. Anyone but a demo visitor gets nothing: the tour follows records only the demo's seed holds.
+// visitor left it. Anyone the tour is not for (stops.ts, `mayTakeTour`) gets nothing.
 import { Compass } from 'lucide-react';
 import { useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { stops } from './stops';
+import { mayTakeTour, stops } from './stops';
 import { useTour } from './useTour';
 import styles from './tour.module.css';
 
 const headingId = 'demo-tour-start';
 
 export function TourStartPanel() {
-  return useCurrentUser().isDemoUser ? <StartPanel /> : null;
+  return mayTakeTour(useCurrentUser()) ? <StartPanel /> : null;
 }
 
 function StartPanel() {

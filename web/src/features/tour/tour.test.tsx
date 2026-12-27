@@ -14,11 +14,17 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { axe } from 'vitest-axe';
+import { useState } from 'react';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useFocusOnNavigate } from '../../layout/useFocusOnNavigate';
 
-let user = { userId: 'visitor', isDemoUser: true } as CurrentUser;
+/** What opens every stop, as the demo's supervisor visitor holds. */
+const everyStop = ['interface.review', 'incident.read', 'case.read', 'arrest.read', 'evidence.read'];
+const visitor = (userId = 'visitor', permissions = everyStop) =>
+  ({ userId, isDemoUser: true, permissions }) as unknown as CurrentUser;
+let user = visitor();
 let incidentFound = true;
 let caseAnswers: Promise<void> = Promise.resolve();
 let evidence: { id: string; status: string }[] = [{ id: 'bag', status: 'InStorage' }];
@@ -84,6 +90,26 @@ function Page({ title, parts = [] }: { title: string; parts?: string[] }) {
   );
 }
 
+/** A form with typing in it: leaving asks first, as the app's own forms do. */
+function Form() {
+  const [typed, setTyped] = useState('');
+  const { status, proceed, reset } = useUnsavedGuard(typed !== '');
+  return (
+    <>
+      <h1 tabIndex={-1} data-page-heading>
+        New name
+      </h1>
+      <input aria-label="Last name" value={typed} onChange={(event) => setTyped(event.target.value)} />
+      {status === 'blocked' && (
+        <>
+          <button onClick={reset}>Stay</button>
+          <button onClick={proceed}>Leave the form</button>
+        </>
+      )}
+    </>
+  );
+}
+
 function setUp(at = '/') {
   const root = createRootRoute({ component: Frame });
   const page = (path: string, title: string, parts?: string[]) =>
@@ -110,6 +136,7 @@ function setUp(at = '/') {
       page('/arrests/$arrestId', 'Arrest'),
       page('/evidence/$evidenceId', 'Evidence', ['evidence-chain-title']),
       page('/names', 'Names'),
+      createRoute({ getParentRoute: () => root, path: '/names/new', component: Form }),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
@@ -139,7 +166,7 @@ async function walkTo(title: string) {
 beforeEach(() => {
   window.localStorage.clear();
   forgetTourProgress();
-  user = { userId: 'visitor', isDemoUser: true } as CurrentUser;
+  user = visitor();
   incidentFound = true;
   caseAnswers = Promise.resolve();
   evidence = [{ id: 'bag', status: 'InStorage' }];
@@ -147,7 +174,19 @@ beforeEach(() => {
 
 describe('the Start here panel', () => {
   it('is for demo visitors only, and so is the bar', async () => {
-    user = { userId: 'officer', isDemoUser: false } as CurrentUser;
+    user = { ...visitor('officer'), isDemoUser: false };
+    window.localStorage.setItem('authority.demoTour', JSON.stringify({ status: 'on', stop: 'report' }));
+    setUp();
+    await screen.findByRole('heading', { name: 'Home' });
+    expect(screen.queryByRole('heading', { name: 'Start here' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it.each(everyStop)('is not offered to a visitor whose role lacks %s, which a stop needs', async (lacking) => {
+    user = visitor(
+      'patrol',
+      everyStop.filter((permission) => permission !== lacking),
+    );
     window.localStorage.setItem('authority.demoTour', JSON.stringify({ status: 'on', stop: 'report' }));
     setUp();
     await screen.findByRole('heading', { name: 'Home' });
@@ -202,22 +241,97 @@ describe('walking the tour', () => {
     expect(router.history.length).toBe(entries);
   });
 
-  it('ends on the stop asked for last when Next is pressed again before a record is found', async () => {
-    const { router } = setUp();
+  /** At the approval, with the case, the next stop's screen, still being looked up until the returned function is called. */
+  async function nextWithSlowCase() {
+    const view = setUp();
     await walkTo('The approval');
     let answer = () => {};
     caseAnswers = new Promise<void>((resolve) => (answer = resolve));
+    await press('Next');
+    return { ...view, answer: () => act(async () => answer()) };
+  }
 
+  it('moves the bar when the next screen is found, one stop however often Next was pressed meanwhile', async () => {
+    const { router, answer } = await nextWithSlowCase();
     await press('Next');
-    await press('Next');
-    await screen.findByRole('heading', { name: 'Tour 5 of 8 The arrest' });
+    expect(within(bar()).getByRole('heading', { name: 'Tour 3 of 8 The approval' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/incidents/incident-1');
-    // The case, the slower of the two, is found only now: it must not be the screen the visitor is left on.
-    await act(async () => answer());
 
+    await answer();
+    await screen.findByRole('heading', { name: 'Case' });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tour 4 of 8 The investigation' })).toHaveFocus());
+  });
+
+  it('ends on the stop asked for last: Back overtakes a Next whose record is not found yet', async () => {
+    const { router, answer } = await nextWithSlowCase();
+    await press('Back');
+    await screen.findByRole('heading', { name: 'Tour 2 of 8 The report' });
+    await answer();
+    expect(router.state.location.pathname).toBe('/incidents/incident-1');
+    expect(screen.getByRole('heading', { name: 'Tour 2 of 8 The report' })).toBeInTheDocument();
+  });
+
+  it('does not pull back a visitor who went elsewhere, or left, while a record was being looked up', async () => {
+    const { router, answer, unmount } = await nextWithSlowCase();
+    await userEvent.click(screen.getByRole('link', { name: 'A name on the record' }));
+    await screen.findByRole('heading', { name: 'Names' });
+    await answer();
+    expect(router.state.location.pathname).toBe('/names');
+    unmount();
+
+    window.localStorage.clear();
+    forgetTourProgress();
+    caseAnswers = Promise.resolve();
+    const again = await nextWithSlowCase();
+    await press('Leave the tour');
+    await again.answer();
+    expect(again.router.state.location.pathname).toBe('/incidents/incident-1');
+    expect(screen.queryByRole('region', { name: /^Tour/ })).not.toBeInTheDocument();
+  });
+
+  it('stays at its stop when the visitor keeps the form they were asked about, and goes on when they leave it', async () => {
+    const { router } = setUp();
+    await walkTo('The approval');
+    await act(() => router.navigate({ to: '/names/new' }));
+    await userEvent.type(await screen.findByLabelText('Last name'), 'Whit');
+
+    await press('Next');
+    await press('Stay');
+    expect(router.state.location.pathname).toBe('/names/new');
+    expect(within(bar()).getByRole('heading', { name: 'Tour 3 of 8 The approval' })).toBeInTheDocument();
+    expect(within(bar()).getByRole('button', { name: 'Show this stop' })).toBeInTheDocument();
+
+    // The refusal is no dead end: pressed again, and left this time.
+    await press('Next');
+    await press('Leave the form');
+    await screen.findByRole('heading', { name: 'Case' });
+    const heading = await screen.findByRole('heading', { name: 'Tour 4 of 8 The investigation' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await press('Next');
     await screen.findByRole('heading', { name: 'Arrest' });
-    expect(router.state.location.pathname).toBe('/arrests/arrest-1');
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tour 5 of 8 The arrest' })).toHaveFocus());
+  });
+
+  it('keeps the tour on when Finish is refused by a form', async () => {
+    const { router } = setUp();
+    await walkTo('The record of it all');
+    await act(() => router.navigate({ to: '/names/new' }));
+    await userEvent.type(await screen.findByLabelText('Last name'), 'Whit');
+    await press('Finish');
+    await press('Stay');
+    expect(within(bar()).getByRole('heading', { name: 'Tour 8 of 8 The record of it all' })).toBeInTheDocument();
+    await press('Finish');
+    await press('Leave the form');
+    expect(await screen.findByRole('heading', { name: 'You finished the guided tour.' })).toBeInTheDocument();
+  });
+
+  it('counts a call chosen from the queue as the first stop still', async () => {
+    const { router } = setUp();
+    await walkTo('The call');
+    await screen.findByRole('heading', { name: 'Incoming review' });
+    // The queue's own link to a call: the same page, without the tour's mark.
+    await act(() => router.navigate({ to: '/incoming', search: { item: 'call-1' } as never }));
+    expect(router.state.location.search).toEqual({ item: 'call-1' });
+    expect(within(bar()).queryByRole('button', { name: 'Show this stop' })).not.toBeInTheDocument();
   });
 
   it('finds the evidence through the report it was taken in on', async () => {
@@ -256,6 +370,9 @@ describe('walking the tour', () => {
     await userEvent.click(screen.getByRole('link', { name: 'A name on the record' }));
     await screen.findByRole('heading', { name: 'Names' });
     expect(within(bar()).getByRole('button', { name: 'Show this stop' })).toBeInTheDocument();
+    // The stop's words are about its own screen, not this one.
+    expect(within(bar()).queryByText(stops[1].text)).not.toBeInTheDocument();
+    expect(within(bar()).queryByRole('button', { name: 'What am I looking at?' })).not.toBeInTheDocument();
 
     act(() => router.history.back());
     await screen.findByRole('heading', { name: 'Incident' });
@@ -268,6 +385,7 @@ describe('walking the tour', () => {
     await press('Show this stop');
     await screen.findByRole('heading', { name: 'Incident' });
     expect(router.state.location.pathname).toBe('/incidents/incident-1');
+    expect(within(bar()).getByText(stops[1].text)).toBeInTheDocument();
   });
 
   it('puts the words away on "Got it" and when the focus goes into the page, and shows them at the next stop', async () => {
@@ -278,8 +396,13 @@ describe('walking the tour', () => {
 
     await press('Got it');
     expect(within(bar()).queryByText(stops[1].text)).not.toBeInTheDocument();
+    // Each of the two buttons goes when it is pressed: the bar's heading keeps the focus, and reads the words out.
+    const heading = within(bar()).getByRole('heading', { name: 'Tour 2 of 8 The report' });
+    expect(heading).toHaveFocus();
     await press('What am I looking at?');
     expect(within(bar()).getByText(stops[1].text)).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+    expect(heading).toHaveAccessibleDescription(stops[1].text);
 
     act(() => screen.getByRole('link', { name: 'A name on the record' }).focus());
     expect(within(bar()).queryByText(stops[1].text)).not.toBeInTheDocument();
@@ -310,9 +433,13 @@ describe('leaving and coming back', () => {
   it('puts the bar away, gives the focus to the page, and continues from the same stop', async () => {
     const { router } = setUp();
     await walkTo('The approval');
+    const pageHeading = screen.getByRole('heading', { name: 'Incident' });
+    const focus = vi.spyOn(pageHeading, 'focus');
     await press('Leave the tour');
     expect(screen.queryByRole('region', { name: /^Tour/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Incident' })).toHaveFocus();
+    expect(pageHeading).toHaveFocus();
+    // The page stays where the visitor was reading.
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(stored()).toEqual({ status: 'left', stop: 'approval' });
 
     await act(() => router.navigate({ to: '/' }));
@@ -324,7 +451,7 @@ describe('leaving and coming back', () => {
 
   it('is where the visitor left it in a browser opened again, as another visitor account', async () => {
     window.localStorage.setItem('authority.demoTour', JSON.stringify({ status: 'left', stop: 'arrest' }));
-    user = { userId: 'another-visitor', isDemoUser: true } as CurrentUser;
+    user = visitor('another-visitor');
     setUp();
     expect(await screen.findByText('You are at stop 5 of 8: The arrest')).toBeInTheDocument();
     await press('Start over');
