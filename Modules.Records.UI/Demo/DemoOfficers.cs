@@ -27,9 +27,9 @@ internal static class DemoOfficers
     internal static readonly Officer Ramirez = new("ramirez", "officer.ramirez@demo.authorityrecords.dev", "Jordan", "Ramirez", "214");
     internal static readonly Officer Chen = new("chen", "officer.chen@demo.authorityrecords.dev", "Morgan", "Chen", "231");
     internal static readonly Officer Thompson = new("thompson", "sergeant.thompson@demo.authorityrecords.dev", "Leslie", "Thompson", "108", Supervises: true);
-    internal static readonly Officer Okafor = new("okafor", "lieutenant.okafor@demo.authorityrecords.dev", "Dana", "Okafor", "52", Supervises: true);
+    internal static readonly Officer Castellano = new("castellano", "lieutenant.castellano@demo.authorityrecords.dev", "Robin", "Castellano", "52", Supervises: true);
 
-    internal static readonly IReadOnlyList<Officer> All = [Ramirez, Chen, Thompson, Okafor];
+    internal static readonly IReadOnlyList<Officer> All = [Ramirez, Chen, Thompson, Castellano];
 
     /// <summary>Each seeded report's reporting officer and assisting officers, by the report's seed key (as its narrative tells it).</summary>
     internal static readonly IReadOnlyDictionary<string, (string Reporting, string[] Assisting)> ForIncidents = WithHistory(
@@ -70,7 +70,7 @@ internal static class DemoOfficers
     /// <summary>Who approves a seeded report: the sergeant, or the lieutenant when the sergeant wrote it or helped with it.</summary>
     internal static Officer ApproverOf(string incidentKey) =>
         ForIncidents.TryGetValue(incidentKey, out var named) && (named.Reporting == Thompson.Key || named.Assisting.Contains(Thompson.Key))
-            ? Okafor
+            ? Castellano
             : Thompson;
 
     /// <summary>The seeded weeks' officers of record, and the year of history's (<see cref="DemoHistory"/>), by seed key.</summary>

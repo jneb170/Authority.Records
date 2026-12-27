@@ -73,6 +73,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var first = pending.MinBy(i => i.Reviews.Single().SubmittedAtUtc)!;
         Assert.Equal("26-004590", first.IncidentNum);
         Assert.True(await db.IncidentChargeLinks.IgnoreQueryFilters().AnyAsync(l => l.IncidentId == first.Id));
+        Assert.Equal(IncidentOffender.UnknownSequenceNumber, Assert.Single(first.Offenders).SequenceNumber);
 
         Assert.Contains(incidents, i => i.Status == RecordStatus.Draft && i.ReviewStatus == ReviewStatuses.NotSubmitted);
         // Every opened report has its case, opened by the approval.
@@ -125,7 +126,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var officers = await DemoOfficers.FindAsync(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
-        Assert.Equal(["chen", "okafor", "ramirez", "thompson"], officers.Keys.Order());
+        Assert.Equal(["castellano", "chen", "ramirez", "thompson"], officers.Keys.Order());
         var named = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         var ids = officers.Values.ToHashSet();
 

@@ -63,7 +63,8 @@ Q&A cheat sheet (six likely questions):
 
 ### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the
-   register cash and medication stolen, a duffel bag as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
+   register cash and medication stolen, a duffel bag as evidence), **People** (the store manager who called it in, the suspect, and the arrestee from
+   the linked arrest), the linked arrest, and **Supervisor review** (written by Ofc. Ramirez, approved by Sgt. Thompson).
 2. Press **Print report**: a PDF downloads with persons, the charge and statute (PC 30.02(c)(1)), a
    **Property** section, the narrative, the arrest and the case.
    *Why:* what the officer enters is what the prosecutor receives.
@@ -72,8 +73,8 @@ Q&A cheat sheet (six likely questions):
    *Why:* a report is not part of the record until a supervisor opens it. (It then says "You submitted a report you
    didn't write, so someone else must approve it": you cannot approve this one.)
 4. Open **26-004593** (`10013`, found property, waiting for review). Press **Approve**, then **Confirm
-   approval** in the dialog. (A Supervisor may approve their own report: an agency setting, shown as
-   "self-approved" on other records.)
+   approval** in the dialog. (Whether a Supervisor may approve their own report is an agency setting; one approved that way
+   says "self-approved". None of the seeded reports is.)
 5. Optional, if time allows: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
    asks for a reason. Press Cancel.
 

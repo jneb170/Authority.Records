@@ -297,6 +297,10 @@ internal static class DemoNibrs
             incident.AddOffender(details, context);
         }
 
+        // Nobody was seen or known: the unknown offender (00), without which the report fails the check (error 075).
+        if (script.Offenders.Length == 0)
+            incident.AddUnknownOffender(context);
+
         foreach (var seed in script.Victims)
         {
             var details = new IncidentVictimDetails
