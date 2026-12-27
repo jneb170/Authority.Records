@@ -1,7 +1,7 @@
 // "Notifications" on home (roadmap 4.4): what others did to the reader's work, the latest first, each a link to its record. Opening
 // one clears it, and so does its own button; what is still to be done stands under "Waiting for you" until it is done.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Briefcase, CircleCheck, CircleHelp, ClipboardList, RefreshCw, Undo2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
@@ -18,6 +18,7 @@ import {
   clearNotices,
   forgetNotice,
   noticesQuery,
+  restoreNotice,
   type Notice,
   type Notices,
 } from './noticesApi';
@@ -48,20 +49,31 @@ const clearing = ['me', 'notices', 'clear'] as const;
 export function Notifications() {
   const queryClient = useQueryClient();
   const [all, setAll] = useState(false);
-  const list = useQuery({ ...noticesQuery(all ? undefined : shown), placeholderData: keepPreviousData });
+  // Every one is asked for once "Show all" is pressed, and the few stay on the screen until it is answered, or if it is refused.
+  const [allAsked, setAllAsked] = useState(false);
+  const every = useQuery({ ...noticesQuery(), enabled: allAsked, gcTime: 0 });
+  const few = useQuery({ ...noticesQuery(shown), enabled: !every.data });
+  const list = every.data ? every : few;
   const { data: settings } = useAgencySettings();
   const [announcement, say] = useAnnouncement();
   const title = useRef<HTMLHeadingElement>(null);
   const rows = useRef<HTMLUListElement>(null);
 
+  // Of several quick presses any can be refused: kept here, for a mutation knows only its last one. The next press is a new try.
+  const [refusal, setRefusal] = useState<unknown>();
+
   const clear = useMutation({
     mutationKey: clearing,
     mutationFn: clearNotice,
     onMutate: (notice: Notice) => forgetNotice(queryClient, notice),
+    onError: (error, notice) => {
+      setRefusal(error);
+      restoreNotice(queryClient, notice);
+    },
     onSettled: (_, error) => {
       // Not while another is on its way: the answer would still have that one.
       if (queryClient.isMutating({ mutationKey: clearing }) > 1) return;
-      const held = queryClient.getQueryData<Notices>(noticesQuery(all ? undefined : shown).queryKey);
+      const held = queryClient.getQueryData<Notices>(noticesQuery(every.data ? undefined : shown).queryKey);
       if (error || !held || held.items.length < held.totalCount) return askNoticesAgain(queryClient);
     },
   });
@@ -71,12 +83,14 @@ export function Notifications() {
     onSuccess: () => {
       title.current?.focus();
       say('Notifications cleared.');
-      return askNoticesAgain(queryClient);
     },
+    onError: setRefusal,
+    onSettled: () => askNoticesAgain(queryClient),
   });
 
   if (!settings || (!list.data && !list.error)) return null;
-  const items = list.data?.items ?? [];
+  const open = all && !!every.data;
+  const items = (list.data?.items ?? []).slice(0, open ? undefined : shown);
   const total = list.data?.totalCount ?? 0;
   const { timeZoneId: timeZone, timeDisplayFormat: clock } = settings;
   // The day the list was read.
@@ -89,11 +103,18 @@ export function Notifications() {
       : recentWhen({ lastAtUtc: notice.happenedAtUtc }, { timeZone, clock });
   };
 
+  const onMore = () => {
+    setAll(!open);
+    setAllAsked(true);
+    // Refused before: asked once more.
+    if (every.error) void every.refetch();
+  };
   const onClear = (notice: Notice, at: number) => {
     // The row goes, and its button with it: the keyboard goes on to the next one's, so several are cleared in a row.
     const buttons = rows.current?.querySelectorAll<HTMLElement>('[data-clear-notice]') ?? [];
     (buttons[at + 1] ?? buttons[at - 1] ?? title.current)?.focus();
     say('Cleared.');
+    setRefusal(undefined);
     clear.mutate(notice);
   };
 
@@ -110,16 +131,19 @@ export function Notifications() {
             variant="quiet"
             className={styles.action ?? ''}
             isDisabled={clearAll.isPending}
-            onPress={() => items[0] && clearAll.mutate(items[0])}
+            onPress={() => {
+              setRefusal(undefined);
+              if (items[0]) clearAll.mutate(items[0]);
+            }}
           >
             Clear all
           </Button>
         )}
       </div>
-      {list.error && <ProblemMessage error={list.error} action="Could not load your notifications" />}
-      {(clear.error ?? clearAll.error) && (
-        <ProblemMessage error={clear.error ?? clearAll.error} action="Could not clear the notification" />
+      {(list.error ?? every.error) && (
+        <ProblemMessage error={list.error ?? every.error} action="Could not load your notifications" />
       )}
+      {refusal !== undefined && <ProblemMessage error={refusal} action="Could not clear the notification" />}
       {items.length > 0 && (
         <ul ref={rows} className={styles.rows}>
           {items.map((notice, i) => (
@@ -149,9 +173,9 @@ export function Notifications() {
           ))}
         </ul>
       )}
-      {(all || items.length < total) && items.length > 0 && total > shown && (
-        <Button variant="quiet" className={styles.more ?? ''} onPress={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${total}`}
+      {items.length > 0 && total > shown && (
+        <Button variant="quiet" className={styles.more ?? ''} onPress={onMore}>
+          {open ? 'Show fewer' : `Show all ${total}`}
         </Button>
       )}
       <span role="status" className="sr-only">

@@ -26,7 +26,10 @@ public sealed record GetMyNoticesQuery(int? Take = null) : IRequest<MyNoticesDto
 /// <param name="Kind">One of <see cref="WorkNoticeKinds"/>: the screen has the words.</param>
 /// <param name="RecordType">One of <see cref="WorkNoticeRecordTypes"/>.</param>
 /// <param name="Identifier">The record's number as the agency writes it.</param>
-/// <param name="ByName">Who did it; null where the account has no name.</param>
+/// <param name="ByName">
+/// Who did it, as the record's own page names them; null where it names nobody (who returned a field contact) or the account has no
+/// name. For a task the user was given it is who the case says gave it.
+/// </param>
 /// <param name="DueOn">When the task a notice tells of is due, as the task says now.</param>
 public sealed record WorkNoticeDto(
     Guid Id,
@@ -120,13 +123,21 @@ public sealed class GetMyNoticesHandler(
             _ => true,
         }).ToList();
         var shown = told.Take(request.Take ?? told.Count).ToList();
+        // Whoever the record's page names for it. A returned contact keeps no reviewer, and a task handed on still names who gave it.
+        Guid? By(WorkNotice n) => n switch
+        {
+            { RecordType: RestrictableRecordTypes.FieldContact } => null,
+            { Kind: WorkNoticeKinds.TaskAssigned } => tasks[n.AboutId].By is var giver && giver != me ? giver : null,
+            _ => n.ByUserId,
+        };
         var names = await users.GetNamesInJurisdictionAsync(
-            shown.Select(n => n.ByUserId).Distinct().ToList(), tenant.GetJurisdictionId(), cancellationToken);
+            shown.Select(By).OfType<Guid>().Distinct().ToList(), tenant.GetJurisdictionId(), cancellationToken);
 
         return new MyNoticesDto(
             [.. shown.Select(n => new WorkNoticeDto(
                 n.Id, n.Kind, n.RecordType, n.RecordId, records[n.RecordId].RecordNumber, records[n.RecordId].Identifier,
-                names.GetValueOrDefault(n.ByUserId), n.Kind == WorkNoticeKinds.TaskAssigned ? tasks[n.AboutId] : null, n.HappenedAtUtc))],
+                By(n) is { } by ? names.GetValueOrDefault(by) : null,
+                n.Kind == WorkNoticeKinds.TaskAssigned ? tasks[n.AboutId].DueOn : null, n.HappenedAtUtc))],
             told.Count, keptDays);
     }
 
@@ -155,16 +166,17 @@ public sealed class GetMyNoticesHandler(
     }
 
     /// <summary>
-    /// The tasks told of that still are as told, each with the day it is due: open and the user's, or done.
+    /// The tasks told of that still are as told, open and the user's, or done: each with the day it is due and who gave it.
     /// </summary>
-    private async Task<Dictionary<Guid, DateOnly>> TasksAsync(List<WorkNotice> rows, Guid me, CancellationToken cancellationToken)
+    private async Task<Dictionary<Guid, (DateOnly DueOn, Guid By)>> TasksAsync(List<WorkNotice> rows, Guid me, CancellationToken cancellationToken)
     {
         var ids = rows.Where(n => n.Kind is WorkNoticeKinds.TaskAssigned or WorkNoticeKinds.TaskDone).Select(n => n.AboutId).ToList();
         return ids.Count == 0
             ? []
-            : await db.CaseTasks.AsNoTracking()
+            : (await db.CaseTasks.AsNoTracking()
                 .Where(t => ids.Contains(t.Id) && (t.Status == CaseTaskStatus.Done || (t.Status == CaseTaskStatus.Open && t.AssigneeUserId == me)))
-                .ToDictionaryAsync(t => t.Id, t => t.DueOn, cancellationToken);
+                .Select(t => new { t.Id, t.DueOn, t.AssignedByUserId }).ToListAsync(cancellationToken))
+            .ToDictionary(t => t.Id, t => (t.DueOn, t.AssignedByUserId));
     }
 }
 

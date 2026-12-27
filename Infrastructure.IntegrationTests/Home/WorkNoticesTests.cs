@@ -213,6 +213,8 @@ public sealed class WorkNoticesTests : FieldContactHarness
         Assert.Equal([(Returned, RestrictableRecordTypes.FieldContact, contact.Id), (Returned, PinnedRecordTypes.Arrest, arrest)],
             told.Select(t => (t.Kind, t.RecordType, t.RecordId)));
         Assert.Equal($"#{told[0].RecordNumber}", told[0].Identifier);
+        // As their pages say it: the arrest names who returned it, the contact only that its reviewer did.
+        Assert.Equal([null, "Sam Sergeant"], told.Select(t => t.ByName));
         // Ids and codes only: nobody's name, and nothing the reviewer wrote.
         Assert.All(await RowsAsync(), row => Assert.Equal(row.RecordId, row.AboutId));
         Assert.DoesNotContain("Quellinger", string.Join('|', told));
@@ -339,9 +341,10 @@ public sealed class WorkNoticesTests : FieldContactHarness
         var later = Assert.Single((await ListAsync(Officer)).Items);
         Assert.Equal((told.HappenedAtUtc, Today.AddDays(2)), (later.HappenedAtUtc, later.DueOn));
 
-        await OnTaskAsync(task, t => t.Change(Colleague, Today.AddDays(2), Supervisor, DateTime.UtcNow, Today));
+        await OnTaskAsync(task, t => t.Change(Colleague, Today.AddDays(2), SecondSupervisor, DateTime.UtcNow, Today));
         Assert.Empty(await KindsAsync(Officer));
-        Assert.Equal([TaskAssigned], await KindsAsync(Colleague));
+        // Handed on by another supervisor, it is still from the one the case names.
+        Assert.Equal([(TaskAssigned, "Sam Sergeant")], (await ListAsync(Colleague)).Items.Select(i => (i.Kind, i.ByName)));
 
         await using (var db = CreateDb())
         {
@@ -427,6 +430,52 @@ public sealed class WorkNoticesTests : FieldContactHarness
         Assert.Empty((await Send(new GetMyNoticesQuery())).Items);
         await SealAsync(PinnedRecordTypes.Incident, sealedOne, sealedNow: false);
         Assert.Equal([open, sealedOne], (await ListAsync(Officer)).Items.Select(i => i.RecordId));
+    }
+
+    [Fact]
+    public async Task One_about_an_arrest_a_case_or_a_field_contact_drops_out_as_one_about_a_report_does()
+    {
+        var caseId = await CaseAsync();
+        await OnCaseAsync(caseId, c => c.Assign(Officer, null, null, Supervisor, DateTime.UtcNow));
+        await ReviewEverythingAsync();
+        As(Officer);
+        var arrest = await ArrestAsync(await CreateNameAsync("Quellinger", "Marcus"));
+        var review = await Send(new SubmitArrestForReviewCommand(arrest));
+        As(Supervisor);
+        await Send(new ReturnArrestReportCommand(arrest, review, "The place is missing."));
+        var contact = await SubmittedAsync();
+        As(Supervisor);
+        await WithLockAsync(contact.Id, () => Send(new ReturnFieldContactCommand(contact.Id, "Say why you stopped them.")));
+
+        Assert.Equal([contact.Id, arrest, caseId], (await ListAsync(Officer)).Items.Select(i => i.RecordId));
+
+        Guid incident;
+        await using (var db = CreateDb())
+            incident = await db.Cases.Where(c => c.Id == caseId).Select(c => c.IncidentId).SingleAsync();
+        foreach (var (type, record, gone) in new[]
+                 {
+                     (RestrictableRecordTypes.FieldContact, contact.Id, contact.Id),
+                     (PinnedRecordTypes.Arrest, arrest, arrest),
+                     (PinnedRecordTypes.Incident, incident, caseId), // a case is out of sight with its report
+                 })
+        {
+            await SealAsync(type, record);
+            var list = await ListAsync(Officer);
+            Assert.DoesNotContain(gone, list.Items.Select(i => i.RecordId));
+            Assert.Equal((2, 2), (list.Items.Count, list.TotalCount));
+            await SealAsync(type, record, sealedNow: false);
+        }
+        // Nor without the read of it, which is how a module that is switched off takes them too (AgencyModulesTests).
+        foreach (var (permission, gone) in new[]
+                 {
+                     (Permissions.FieldContactRead, contact.Id), (Permissions.ArrestRead, arrest), (Permissions.CaseRead, caseId),
+                 })
+        {
+            ActWith(OfficerWithout(permission));
+            var list = await Send(new GetMyNoticesQuery());
+            Assert.DoesNotContain(gone, list.Items.Select(i => i.RecordId));
+            Assert.Equal((2, 2), (list.Items.Count, list.TotalCount));
+        }
     }
 
     [Fact]

@@ -132,6 +132,21 @@ public sealed class OwnToDosTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Typing_and_ticking_all_day_keeps_only_the_latest_ticked_ones()
+    {
+        var first = await AddAsync("The first");
+        await Send(new TickToDoCommand(first.Id, Done: true));
+        for (var i = 0; i < OwnToDo.MaxTicked; i++)
+            await Send(new TickToDoCommand((await AddAsync($"To-do {i}")).Id, Done: true));
+        await AddAsync("Still open");
+
+        await using var db = CreateDb();
+        var rows = await db.OwnToDos.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        Assert.Equal((OwnToDo.MaxTicked, 1), (rows.Count(t => t.DoneAtUtc != null), rows.Count(t => t.DoneAtUtc == null)));
+        Assert.DoesNotContain(rows, t => t.Id == first.Id);
+    }
+
+    [Fact]
     public async Task Lines_past_a_shorter_setting_do_not_fill_the_list()
     {
         for (var i = 0; i < OwnToDo.MaxOpen; i++)

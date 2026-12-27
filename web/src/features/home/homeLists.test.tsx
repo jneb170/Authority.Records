@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -38,6 +38,8 @@ let toDos: ToDo[] = [];
 let offered = true;
 let requests: string[] = [];
 let failing: string | undefined;
+/** Holds the answers to the requests that start with it until the test lets them go. */
+let held: { start: string; until: Promise<void> } | undefined;
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -51,6 +53,7 @@ beforeEach(() => {
   offered = true;
   requests = [];
   failing = undefined;
+  held = undefined;
   let added = 0;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
@@ -58,7 +61,9 @@ beforeEach(() => {
     const path = pathname.replace('/api/v1/me', '');
     if (pathname.endsWith('/auth/antiforgery')) return json(200, { headerName: 'X-T', requestToken: 't' });
     requests.push(`${request.method} ${path}`);
-    if (failing && `${request.method} ${path}`.startsWith(failing))
+    const refused = failing;
+    if (held && `${request.method} ${path}${searchParams.has('take') ? '?take' : ''}` === held.start) await held.until;
+    if (refused && `${request.method} ${path}`.startsWith(refused))
       return json(422, { title: 'Refused', status: 422, detail: 'The server said no.', code: 'refused' });
     const id = path.split('/')[2];
     if (path.startsWith('/notices')) {
@@ -204,6 +209,69 @@ describe('notifications', () => {
   });
 });
 
+describe('notifications, slow or refused', () => {
+  /** Lets the held answers go. */
+  const hold = (start: string) => {
+    let release: () => void = () => {};
+    held = { start, until: new Promise<void>((resolve) => (release = resolve)) };
+    return () => release();
+  };
+
+  it('keeps the few as they read while all are asked for, and when they are refused', async () => {
+    notices = [notice(1, { kind: 'TaskAssigned', recordType: 'Case', dueOn: `${new Date().getFullYear()}-12-31` })];
+    notices.push(...[2, 3, 4, 5, 6].map((n) => notice(n)));
+    const { user } = mount();
+    const list = await box('Notifications');
+    const read = () =>
+      within(list)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent);
+    const before = read();
+    expect(before[0]).toMatch(/due Dec 31 \d\d:\d\d C[SD]T$/);
+
+    const release = hold('GET /notices');
+    failing = 'GET /notices';
+    await user.click(within(list).getByRole('button', { name: 'Show all 6' }));
+    await waitFor(() => expect(asked('GET /notices')).toHaveLength(2));
+    expect(read()).toEqual(before);
+    release();
+    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
+    expect(read()).toEqual(before);
+
+    failing = undefined;
+    await user.click(within(list).getByRole('button', { name: 'Show all 6' }));
+    await waitFor(() => expect(read()).toHaveLength(6));
+    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
+  });
+
+  it('says one was refused though the next went through, and puts it back', async () => {
+    notices = [1, 2, 3].map((n) => notice(n));
+    const { user } = mount();
+    const list = await box('Notifications');
+    const release = hold('DELETE /notices/n2');
+    failing = 'DELETE /notices/n1';
+    const [first, second] = ['1', '2'].map((n) =>
+      within(list).getByRole('button', { name: new RegExp(`^Clear: Report 26-00000${n} `) }),
+    );
+    act(() => {
+      first?.click();
+      second?.click();
+    });
+    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(2));
+    expect(within(list).getAllByRole('link')[0]).toHaveAccessibleName(/26-000001/);
+    expect(within(list).getByText('The server said no.')).toBeInTheDocument();
+    expect(list).toHaveTextContent(/^Notifications2/);
+
+    // What is pressed next is a new try: the old refusal goes with it.
+    failing = undefined;
+    await user.click(within(list).getByRole('button', { name: 'Clear all' }));
+    expect(await within(list).findByText('Nothing new.')).toBeInTheDocument();
+    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
+  });
+});
+
 describe('to-dos', () => {
   const boxes = (list: HTMLElement) => within(list).queryAllByRole('checkbox');
 
@@ -295,6 +363,18 @@ describe('to-dos', () => {
     await user.click(within(list).getByRole('checkbox'));
     await waitFor(() => expect(within(list).getAllByText('The server said no.')).toHaveLength(2));
     expect(within(list).getByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('shows the list with the line that was added where it could not be read before', async () => {
+    toDos = [toDo(1)];
+    failing = 'GET /to-dos';
+    const { user } = mount();
+    const list = await box('To-dos');
+    expect(within(list).getByText('The server said no.')).toBeInTheDocument();
+    failing = undefined;
+    await user.type(within(list).getByRole('textbox'), 'One more{Enter}');
+    await waitFor(() => expect(boxes(list)).toHaveLength(2));
+    expect(within(list).queryByText('The server said no.')).not.toBeInTheDocument();
   });
 
   it('is not there where the agency keeps no lists', async () => {

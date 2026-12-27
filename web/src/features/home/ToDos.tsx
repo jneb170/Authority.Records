@@ -35,9 +35,11 @@ export function ToDos() {
   const [pressed, setPressed] = useState<readonly Press[]>([]);
   const [announcement, say] = useAnnouncement();
 
-  /** Changes the list this page holds; an answer that set out before the change is not waited for. */
+  /** Changes the list this page holds, or asks for it where it could not be read; an answer that set out before the change is not waited for. */
   const change = async (to: (items: ToDo[]) => ToDo[]) => {
     await queryClient.cancelQueries({ queryKey: toDosQuery.queryKey });
+    if (!queryClient.getQueryData(toDosQuery.queryKey))
+      return queryClient.invalidateQueries({ queryKey: toDosQuery.queryKey });
     queryClient.setQueryData(toDosQuery.queryKey, (data) => data && { ...data, items: to(data.items) });
   };
   const without = (item: ToDo) => (items: readonly ToDo[]) => items.filter((i) => i.id !== item.id);
@@ -62,7 +64,9 @@ export function ToDos() {
     // An answer to an earlier press than the last changes nothing here: the last one's is on its way.
     onSuccess: (_, press) => {
       if (lastPress.current.get(press.item.id) !== press) return;
-      return change((items) => (press.isDone ? without(press.item)(items) : [press.item, ...without(press.item)(items)]));
+      return change((items) =>
+        press.isDone ? without(press.item)(items) : [press.item, ...without(press.item)(items)],
+      );
     },
     onError: (_, press) => {
       if (lastPress.current.get(press.item.id) === press) hold({ ...press, isDone: !press.isDone });

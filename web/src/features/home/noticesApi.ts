@@ -47,5 +47,17 @@ export async function forgetNotice(queryClient: QueryClient, cleared: Notice) {
   queryClient.setQueriesData<Notices>({ queryKey: noticesKey }, (data) => data && withoutNotice(data, cleared));
 }
 
+/** Puts back one that the server did not clear, at its place, for what is held now can be all there is to see until the next read. */
+export const restoreNotice = (queryClient: QueryClient, kept: Notice) =>
+  queryClient.setQueriesData<Notices>({ queryKey: noticesKey }, (data) =>
+    !data || data.items.some((n) => n.id === kept.id)
+      ? data
+      : {
+          ...data,
+          items: [...data.items, kept].sort((a, b) => b.happenedAtUtc.localeCompare(a.happenedAtUtc)),
+          totalCount: data.totalCount + 1,
+        },
+  );
+
 /** Asks the list on the screen again: one that was cut has another to show, and a refusal means it is not as it was. */
 export const askNoticesAgain = (queryClient: QueryClient) => queryClient.invalidateQueries({ queryKey: noticesKey });

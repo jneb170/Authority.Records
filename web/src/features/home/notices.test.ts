@@ -19,8 +19,8 @@ it.each([
   ['Returned', {}, 'Report 26-004512 was returned to you by Sam Sergeant'],
   [
     'Returned',
-    { recordType: 'FieldContact', identifier: '#1024' },
-    'Field contact #1024 was returned to you by Sam Sergeant',
+    { recordType: 'FieldContact', identifier: '#1024', byName: null },
+    'Field contact #1024 was returned to you',
   ],
   ['Approved', { recordType: 'Arrest', identifier: 'A26-0101' }, 'Arrest report A26-0101 was approved by Sam Sergeant'],
   ['BackForReview', {}, 'Report 26-004512 you returned was sent in again by Sam Sergeant'],

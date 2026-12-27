@@ -123,6 +123,11 @@ public sealed class AddToDoHandler(IApplicationDbContext db, ITenantProvider ten
         var toDo = new OwnToDo(tenant.GetJurisdictionId(), agencyId, me, request.Text, now);
         db.OwnToDos.Add(toDo);
         await db.SaveChangesAsync(cancellationToken);
+        // The ticked ones wait for the daily pass. Only the latest do, so the rows have an end however many are typed and ticked in a day.
+        await MyToDos.Of(db, me, agencyId).Where(t => t.DoneAtUtc != null)
+            .OrderByDescending(t => t.DoneAtUtc).ThenBy(t => t.Id)
+            .Skip(OwnToDo.MaxTicked)
+            .ExecuteDeleteAsync(cancellationToken);
         return new ToDoDto(toDo.Id, toDo.Text, toDo.CreatedAtUtc);
     }
 }

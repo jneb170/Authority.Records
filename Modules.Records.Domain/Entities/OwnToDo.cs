@@ -6,7 +6,7 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>
 /// A line on a user's own to-do list on the home page (roadmap 4.4). Nobody else reads it, it belongs to no record, and it is meant
 /// to be short-lived: ticked off, it is deleted at the next daily pass, and left alone it is deleted after the agency's days. The
-/// text can name a person all the same, so a court order's certificate counts the lists as not cleared
+/// text can name a person all the same, so a court order that removes records counts the lists as not cleared
 /// (<c>CourtOrderStoreCatalog</c>).
 /// </summary>
 public sealed class OwnToDo : IMultiTenant, IAgencyOwned
@@ -16,6 +16,9 @@ public sealed class OwnToDo : IMultiTenant, IAgencyOwned
 
     /// <summary>The most open to-dos a user may have in an agency.</summary>
     public const int MaxOpen = 50;
+
+    /// <summary>The most ticked-off ones kept until the daily pass; the one ticked longest ago goes first.</summary>
+    public const int MaxTicked = 50;
 
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
