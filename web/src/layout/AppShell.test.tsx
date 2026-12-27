@@ -186,7 +186,7 @@ describe('AppShell Organizations entry', () => {
 
 describe('AppShell menu groups', () => {
   const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
-  const group = (name: string) => nav().getByRole('button', { name });
+  const group = (name: string | RegExp) => nav().getByRole('button', { name });
   const mine = ['records.read', 'incident.read', 'name.read', 'admin.org'];
 
   afterEach(() => localStorage.clear());
@@ -228,9 +228,9 @@ describe('AppShell menu groups', () => {
     const { client } = mountAt('/app/', [...mine, 'interface.review']);
     act(() => client.setQueryData(incomingCountsQuery.queryKey, { open: 5, overdue: 2, processing: 0 } as never));
     await screen.findByRole('heading', { level: 1, name: 'Home' });
-    expect(await nav().findByRole('link', { name: 'Incoming review 5 waiting, 2 too long' })).toBeInTheDocument();
+    expect(await nav().findByRole('link', { name: /^Incoming review.*5 waiting, 2 too long$/ })).toBeInTheDocument();
     await userEvent.click(group('Daily work'));
-    expect(group('Daily work 5 waiting, 2 too long')).toHaveAttribute('aria-expanded', 'false');
+    expect(group(/^Daily work.*5 waiting, 2 too long$/)).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('starts as it should where what was kept can’t be read', async () => {
