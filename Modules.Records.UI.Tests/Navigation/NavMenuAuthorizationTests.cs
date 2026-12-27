@@ -104,7 +104,7 @@ public sealed class NavMenuAuthorizationTests
     /// </summary>
     [Theory]
     [InlineData(RoleNames.Officer, 22)]
-    [InlineData(RoleNames.Records, 27)]
+    [InlineData(RoleNames.Records, 28)]
     public void The_features_page_counts_each_role_s_menu_right(string role, int entries)
     {
         var held = RolePermissions.For(role);

@@ -27,6 +27,7 @@ import { incomingRoutes } from './features/incoming/routes';
 import { interfaceRoutes } from './features/interfaces/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
+import { recordNumberRoutes } from './features/record-numbers/routes';
 import { nameRoutes } from './features/names/routes';
 import { nibrsRoutes } from './features/nibrs/routes';
 import { protectionOrderRoutes } from './features/protection-orders/routes';
@@ -74,6 +75,7 @@ const routeTree = rootRoute.addChildren([
     startRoute,
     ...incidentRoutes,
     ...locationRoutes,
+    ...recordNumberRoutes,
     ...geofileRoutes,
     ...nameRoutes,
     ...arrestRoutes,

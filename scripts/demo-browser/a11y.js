@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -91,7 +91,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
 // region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
-// too (roadmap 3.11 PR 13c). Record numbers are the fresh-database seed (see run-demo skill).
+// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -233,6 +233,9 @@ const DEFAULT_PAGES = [
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },
+    // Roadmap 3.10: the numbers records share, for whoever may correct a report's number (empty on a fresh demo).
+    { route: '/app/record-numbers/duplicates', admin: true, waitFor: 'h1:has-text("Duplicate numbers")' },
+    { route: '/app/record-numbers/duplicates', admin: true, sharedNumbers: true, waitFor: 'a:has-text("Arrest record")', as: 'duplicate numbers listed' },
     { route: '/app/names/duplicates', clicks: ['button:has-text("Scan now")'], waitFor: '[role="status"]:has-text("Scan finished"), [role="status"]:has-text("already running")', as: 'duplicate scan' },
     { route: '/app/names/merge' },
     { route: '/app/names/merge?first=10000&second=10001', waitFor: 'button:has-text("Merge No.")', as: 'merge compare' },
@@ -652,6 +655,21 @@ async function showLockScreen(page) {
   });
 }
 
+// Two records with one number, for `sharedNumbers` entries: the server has refused a second use since the list was made.
+const SHARED_NUMBERS = '**/api/v1/record-numbers/duplicates*';
+async function showSharedNumbers(page) {
+  const record = (n, number, on, status) => ({ id: `00000000-0000-4000-8000-0000000${n}`, recordNumber: n, number, on, status });
+  await page.route(SHARED_NUMBERS, (route) => route.fulfill({
+    json: {
+      items: [
+        { recordType: 'Arrest', recordCount: 2, records: [record(10000, '26-A0012', '2026-07-14', 'Closed'), record(10001, '26-a0012', '2026-07-15', 'Open')] },
+        { recordType: 'Citation', recordCount: 1202, records: [record(10002, 'NONE', '2026-07-14', 'Issued'), record(10003, 'NONE', null, 'Draft')] },
+      ],
+      pageNumber: 1, pageSize: 50, totalCount: 2,
+    },
+  }));
+}
+
 // Every change of an account refused until the password is given again (401 `reauthentication-required`), for `asksPassword` entries.
 const USER_ROUTES = '**/api/v1/users/**';
 async function askForPassword(page) {
@@ -986,6 +1004,7 @@ async function runAxe(page) {
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
           if (p.asksPassword) await askForPassword(t.page);
+          if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
             // waitFor holds the check until the lock screen shows.
@@ -1017,6 +1036,7 @@ async function runAxe(page) {
           await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
           if (p.asksPassword) await t.page.unroute(USER_ROUTES);
+          if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.notices) await stopShowingNotices(t.page);
           if (p.modify) await leaveModify(t);
@@ -1027,6 +1047,7 @@ async function runAxe(page) {
         } catch (e) {
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
           if (p.asksPassword) await t.page.unroute(USER_ROUTES).catch(() => {});
+          if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           if (p.notices) await stopShowingNotices(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);

@@ -45,10 +45,14 @@ const values: SetupValues = {
 
 describe('the setup form', () => {
   it('previews the first number of the year as the server writes it', () => {
-    const at = new Date(Date.UTC(2026, 2, 7));
-    expect(previewNumber('yyyy-xxxxxx', at)).toBe('2026-000001');
-    expect(previewNumber('INC-yy-mmdd-xxx', at)).toBe('INC-26-0307-001');
-    expect(previewNumber('AR-yyyy-X', at)).toBe('AR-2026-1');
+    const at = new Date(Date.UTC(2026, 2, 7, 18));
+    expect(previewNumber('yyyy-xxxxxx', at, 'America/Chicago')).toBe('2026-000001');
+    expect(previewNumber('INC-yy-mmdd-xxx', at, 'America/Chicago')).toBe('INC-26-0307-001');
+    expect(previewNumber('AR-yyyy-X', at, 'America/Chicago')).toBe('AR-2026-1');
+    // The evening of 31 December in Texas, already the new year in UTC.
+    const evening = new Date(Date.UTC(2031, 0, 1, 3));
+    expect(previewNumber('yyyy-mmdd-xxx', evening, 'America/Chicago')).toBe('2030-1231-001');
+    expect(previewNumber('yyyy-mmdd-xxx', evening, 'no zone yet')).toBe('2031-0101-001');
   });
 
   it('refuses the formats the server refuses (IncidentNumFormatter.Problem)', () => {
