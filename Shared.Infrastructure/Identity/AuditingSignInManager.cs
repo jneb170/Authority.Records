@@ -218,17 +218,21 @@ public sealed class AuditingSignInManager(
         return new Restore(() => AcknowledgedNotice.Value = previous);
     }
 
-    /// <summary>True while a demo visitor changes role: their session in the other role takes this one's place.</summary>
-    private static readonly AsyncLocal<bool> DemoRoleChange = new();
+    /// <summary>
+    /// When the session of a demo visitor who is changing role began, while they do: their session in the other role takes that
+    /// one's place, its limit included.
+    /// </summary>
+    private static readonly AsyncLocal<DateTime?> DemoRoleChange = new();
 
     /// <summary>
     /// Marks the demo sign-in the caller is about to make as a visitor changing role in the demo they are in, so its rows say so. No
-    /// notice is shown again, and none is named: the visitor acknowledged it on the way in.
+    /// notice is shown again, and none is named: the visitor acknowledged it on the way in. The new session counts from
+    /// <paramref name="signedInUtc"/>, when they came in, so changing role does not put off its end.
     /// </summary>
-    public static IDisposable ChangingDemoRole()
+    public static IDisposable ChangingDemoRole(DateTime signedInUtc)
     {
         var previous = DemoRoleChange.Value;
-        DemoRoleChange.Value = true;
+        DemoRoleChange.Value = signedInUtc;
         return new Restore(() => DemoRoleChange.Value = previous);
     }
 
@@ -532,7 +536,7 @@ public sealed class AuditingSignInManager(
 
             await CreateSessionAsync(user, sessionId, attribution, MethodsOf(CredentialStep.Value, demo));
             var how = CredentialStep.Value is { } step ? $"Signed in with {step}."
-                : demo && DemoRoleChange.Value ? "Signed in to the demo without a password: the visitor changed role."
+                : demo && DemoRoleChange.Value is not null ? "Signed in to the demo without a password: the visitor changed role."
                 : demo ? "Signed in to the demo without a password."
                 : "Signed in without a password.";
             try
@@ -591,7 +595,7 @@ public sealed class AuditingSignInManager(
                 AgencyId = attribution?.Agency,
                 JurisdictionId = attribution?.Jurisdiction,
                 AuthenticationMethods = methods,
-                SignedInUtc = now,
+                SignedInUtc = DemoRoleChange.Value ?? now,
                 LastAuthenticatedUtc = now,
                 LastActivityUtc = now,
             });
@@ -638,7 +642,7 @@ public sealed class AuditingSignInManager(
         {
             if (await sessions.EndAsync(previousSession, SessionEndReasons.Replaced))
                 await audit.RecordAsync(AuthenticationActions.SessionReplaced, "SignInWithClaims", previous,
-                    DemoRoleChange.Value
+                    DemoRoleChange.Value is not null
                         ? "Session ended: the demo visitor changed role, and a session in the other role took its place."
                         : "Session ended: a new sign-in in the same browser took its place.");
         }

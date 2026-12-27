@@ -3,10 +3,10 @@
 // cached belongs to the user left, the page loads afresh, and the other tabs start again. The server decides which roles there are
 // and which accounts are the visitor's.
 import type { QueryClient } from '@tanstack/react-query';
-import { api, forgetAntiforgeryToken, unwrap } from '../api/client';
+import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { EditingInProgress, holdsShownOnce, page, tabEditing } from './activeAgency';
-import type { CurrentUser } from './session';
+import { hidePage, type CurrentUser } from './session';
 import { sessionEvents } from './sessionEvents';
 
 export type DemoRole = components['schemas']['DemoRoleResponse'];
@@ -25,7 +25,9 @@ export async function changeDemoRole(
   const user = await unwrap(() => api.PUT('/api/v1/auth/demo-role', { body: { role } }));
   // Before anything else: an answer still on its way to the user left (a 401, /auth/me) must not send this page to sign-in or to the start.
   sessionEvents.announceChangedUser(user.userId);
-  forgetAntiforgeryToken();
+  // Nothing of this page can be used as the new user, should its load be stopped: it is hidden, and its antiforgery token, the last
+  // user's, stays the one it sends.
+  hidePage();
   queryClient.clear();
   page.load(whereTo(user));
 }

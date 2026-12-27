@@ -23,7 +23,7 @@ internal static class DemoRoleApi
 {
     public const string Description =
         "For a visitor of the public demo only: signs them in to their own account for one of demoRoles from GET /auth/options, made " +
-        "the first time they take it, and ends the session they had. A role's account keeps its drafts, so changing back finds them. " +
+        "the first time they take it, and ends the session they had; the new one ends when that one would have. A role's account keeps its drafts, so changing back finds them. " +
         "Answers /me for the new session. Fetch the antiforgery token again afterwards. 400 validation for any other role. 404 " +
         "not-found for anybody but a demo visitor, and where the server offers no choice. 409 demo-role-unavailable while another " +
         "request makes that account, or when it may not sign in. 429 demo-limit once the hour's visitor accounts are used up: the " +
@@ -45,7 +45,7 @@ internal static class DemoRoleApi
             if (refusal.IsRefused)
                 return SignInTryRefusal.Problem(http, refusal);
         }
-        await demo.RecordRefusalAsync(result, DemoEntry.ChangeRoleStep);
+        await demo.RecordRefusalAsync(result, DemoEntry.ChangeRoleStep, user);
         return result.Outcome switch
         {
             DemoEntryOutcome.UnknownRole => ApiProblems.Invalid(nameof(DemoRoleRequest.Role), "The demo does not offer that role."),

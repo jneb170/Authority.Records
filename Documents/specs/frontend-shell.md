@@ -565,8 +565,8 @@ visitor did in a role stays under that account's name, so changing back finds it
 
 **Entering** is the demo button's form post, with `DemoRole`. **Changing** is `PUT /api/v1/auth/demo-role` (`{"role": key}`,
 `Api/DemoRoleApi.cs`); both go through `Demo/DemoEntry.cs`, the one place that signs a visitor in without a password. A change of role
-is a new session: the one held ends, the new one has its own 12 hours, and the audit has a row for each that says the visitor changed
-role. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
+is a new session: the one held ends, the new one ends when that one would have (12 hours after the visitor came in), and the audit has
+a row for each that says the visitor changed role. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
 
 - Anybody but a demo visitor gets 404, and so does everyone where the choice is not offered.
 - A role not on the list: 400. The page is shown again with a message, on the way in.
@@ -580,15 +580,15 @@ button signs in to the seeded demo account. Where an administrator pointed it at
 that account is, with no choice. `GET /api/v1/auth/options` lists the roles (`demoRoles`, empty where there is no choice) and
 `/auth/me` names the visitor's (`demoRole`).
 
-**The limits are the same for all three.** Each account has the visitor's create quota, write size and session length, counts toward
-the hour's cap and the quota all visitors share, is deleted with the others after its retention, and cannot change its password or
+**The limits are the same for all three.** Each account has the visitor's create quota (its own, as a new visit has) and write size,
+counts toward the hour's cap and the quota all visitors share, is deleted with the others after its retention, and cannot change its password or
 address. The Records role holds the court order register's permissions, which a visitor could not reach before, so every change of a
 court order is refused to a visitor in any role (`court-order.demo`, `CourtOrderRules.ChangesCourtOrder`): visitors share the demo's
 records, and an order can close or remove them for everybody.
 
 **In the app** (`web/src/layout/DemoBanner.tsx`, `web/src/auth/demoRole.ts`): the banner names the role and opens "Switch role". The
 button is disabled, with the reason beside it, while the page holds an edit, typed input or something shown only once. After the
-server agrees, the page tells the other tabs (another user is signed in, so they start afresh), clears the cache and loads the same
+server agrees, the page tells the other tabs (another user is signed in, so they start afresh), hides itself, clears the cache and loads the same
 address when the other role's menu has its entry, otherwise that role's starting screen. The page still open ignores what the last
 user's requests are answered meanwhile (`sessionEvents.announceChangedUser`). The administration pages the host serves show the
 banner without the button.

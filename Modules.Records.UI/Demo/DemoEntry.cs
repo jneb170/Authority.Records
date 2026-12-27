@@ -51,6 +51,7 @@ public sealed class DemoEntry(
     UserManager<ApplicationUser> userManager,
     DemoVisitorAccounts visitors,
     DemoRoleChoice choice,
+    ISessionStore sessions,
     SignInAuditRecorder audit,
     IConfiguration configuration,
     TimeProvider clock)
@@ -94,7 +95,7 @@ public sealed class DemoEntry(
             return NoAccount("Sign-in refused");
 
         using (AuditingSignInManager.AcknowledgingNotice(noticeVersion))
-            return await SignInAsync(account ?? demoUser);
+            return await SignInAsync(account ?? demoUser, clock.GetUtcNow());
     }
 
     /// <summary>
@@ -105,7 +106,8 @@ public sealed class DemoEntry(
     {
         // Not the claims alone: the stay is read from the account as it is stored now.
         var account = choice.CurrentOf(caller) is null ? null : await userManager.GetUserAsync(caller);
-        if (account is null || !await MaySignInAsync(account))
+        var session = caller.FindFirstValue(AuditClaims.SessionId) is { } id ? await sessions.FindAsync(id, cancellationToken) : null;
+        if (account is null || session is null || !await MaySignInAsync(account))
             return Refused(DemoEntryOutcome.NotOffered, "Change of role refused: the account is not a demo visitor's, or this server offers no choice of role.");
         if (string.IsNullOrEmpty(roleKey) || Offered(roleKey) is not { } role)
             return Refused(DemoEntryOutcome.UnknownRole, "Change of role refused: the demo does not offer the role asked for.", account);
@@ -132,17 +134,24 @@ public sealed class DemoEntry(
         if (target is null || !usable || !await MaySignInAsync(target))
             return Refused(DemoEntryOutcome.RoleUnavailable, "Change of role refused: the visitor's account for that role is not ready or may not sign in.", account);
 
-        using (AuditingSignInManager.ChangingDemoRole())
-            return await SignInAsync(target);
+        // The stay ends when it would have ended: a change of role is no new visit.
+        var since = DateTime.SpecifyKind(session.SignedInUtc, DateTimeKind.Utc);
+        using (AuditingSignInManager.ChangingDemoRole(since))
+            return await SignInAsync(target, since);
     }
 
-    /// <summary>Writes the audit row of a refusal (roadmap 1.4). The caller counts the try first, because each is a row.</summary>
-    public async Task RecordRefusalAsync(DemoEntryResult result, string step)
+    /// <summary>
+    /// Writes the audit row of a refusal (roadmap 1.4), about the account it found, or else <paramref name="caller"/>, who is signed in
+    /// when it is a change of role. The caller of this method counts the try first, because each is a row.
+    /// </summary>
+    public async Task RecordRefusalAsync(DemoEntryResult result, string step, ClaimsPrincipal? caller = null)
     {
         if (result.Refusal is not { } message)
             return;
         if (result.About is { } account)
             await audit.RecordAsync(AuthenticationActions.NotAllowed, step, account, message);
+        else if (caller?.Identity?.IsAuthenticated == true)
+            await audit.RecordAsync(AuthenticationActions.NotAllowed, step, caller, message);
         else
             await audit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, step, message);
     }
@@ -177,13 +186,13 @@ public sealed class DemoEntry(
     private async Task<bool> MaySignInAsync(ApplicationUser account) =>
         await signInManager.CanSignInAsync(account) && !await userManager.IsLockedOutAsync(account);
 
-    private async Task<DemoEntryResult> SignInAsync(ApplicationUser account)
+    private async Task<DemoEntryResult> SignInAsync(ApplicationUser account, DateTimeOffset since)
     {
-        // An absolute 12-hour ticket, so demo sessions don't accumulate indefinitely.
+        // An absolute 12-hour ticket from the visitor's arrival, so demo sessions don't accumulate indefinitely.
         var properties = new AuthenticationProperties
         {
             IsPersistent = true,
-            ExpiresUtc = clock.GetUtcNow().Add(DemoUserDefaults.SessionLifetime),
+            ExpiresUtc = since.Add(DemoUserDefaults.SessionLifetime),
             AllowRefresh = false,
         };
         // Named, so the audit records a new demo session even for a browser already signed in to the shared account.

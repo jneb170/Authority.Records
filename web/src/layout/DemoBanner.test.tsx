@@ -68,6 +68,7 @@ afterEach(() => {
   done();
   done = () => {};
   window.history.replaceState(null, '', '/');
+  document.documentElement.style.visibility = '';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -137,6 +138,8 @@ describe('switching role', () => {
     expect(asked).toEqual([{ role: 'records' }]);
     expect(sessionEvents.announceChangedUser).toHaveBeenCalledWith(clerk.userId);
     expect(page.load).toHaveBeenCalledWith('/app/names?status=open');
+    // Should the load be stopped, nothing of the last role's page is left to use.
+    expect(document.documentElement).not.toBeVisible();
   });
 
   it('changes nothing when cancelled', async () => {

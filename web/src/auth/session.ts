@@ -192,10 +192,15 @@ export function showSignIn(queryClient: QueryClient, router: AnyRouter, reason: 
  */
 export function startAfreshForAnotherUser(queryClient: QueryClient) {
   unsavedChanges.leaveWithoutAsking();
-  document.documentElement.style.visibility = 'hidden';
-  document.title = 'Authority Records';
+  hidePage();
   queryClient.clear();
   window.location.assign(startPath);
+}
+
+/** Takes the page out of view and off the title, for a load as another user that is about to happen. */
+export function hidePage() {
+  document.documentElement.style.visibility = 'hidden';
+  document.title = 'Authority Records';
 }
 
 /** True when a sign-in was refused because the account must first enrol a second factor (no session was made). */

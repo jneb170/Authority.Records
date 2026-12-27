@@ -187,6 +187,24 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Contains("changed role", rows[1].Message);
     }
 
+    /// <summary>A visit lasts 12 hours however often the visitor changes role: the new session ends when the first would have.</summary>
+    [Fact]
+    public async Task Changing_role_does_not_put_off_the_end_of_the_visit()
+    {
+        using var client = host.NewClient();
+        await EnterAsync(client, "patrol");
+        var officer = (await MeAsync(client)).GetProperty("userId").GetString();
+        var arrived = DateTime.UtcNow.AddHours(-3);
+        await InAuthAsync(db => db.UserSessions.Where(s => s.UserId == officer).ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, arrived)));
+
+        var clerk = (await ChangeAsync(client, "records")).GetProperty("userId").GetString();
+
+        var session = await host.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthDbContext>()
+            .UserSessions.AsNoTracking().SingleAsync(s => s.UserId == clerk);
+        Assert.Equal(arrived, session.SignedInUtc, TimeSpan.FromSeconds(1));
+        Assert.True(session.LastAuthenticatedUtc > arrived.AddHours(2));
+    }
+
     [Fact]
     public async Task Changing_to_the_role_already_held_does_nothing()
     {
@@ -256,7 +274,9 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.PutAsync(RolePath, new { role = "records" }), HttpStatusCode.NotFound)));
 
         Assert.Equal(me.GetProperty("userId").GetGuid(), (await MeAsync(client)).GetProperty("userId").GetGuid());
-        Assert.Equal("DemoRoleChange", Assert.Single((await host.AuthenticationRowsAsync()).Skip(rows)).EventType);
+        // The row names who tried.
+        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(rows));
+        Assert.Equal(("DemoRoleChange", me.GetProperty("userId").GetGuid()), (row.EventType, row.UserId!.Value));
     }
 
     /// <summary>
