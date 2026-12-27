@@ -2764,6 +2764,39 @@ public static class SettingsCatalog
                 $"RecentRecordsDays must be a whole number of days between {ConfigurationKeys.MinRecentRecordsDays} and {ConfigurationKeys.MaxRecentRecordsDays}."),
         },
 
+        // ---- The home page's notifications and to-dos (roadmap 4.4) ----
+        new()
+        {
+            Key = ConfigurationKeys.WorkNoticeDays,
+            Area = SettingAreas.HomePage,
+            Title = "Days a notification stays",
+            Description = "How many days a notification, such as a report that was returned or a case that was assigned, stays on a user's " +
+                          "home page when they do not clear it. Each user sees only their own. The record keeps its own history.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinWorkNoticeDays,
+            Maximum = ConfigurationKeys.MaxWorkNoticeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultWorkNoticeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinWorkNoticeDays, ConfigurationKeys.MaxWorkNoticeDays,
+                $"WorkNoticeDays must be a whole number of days between {ConfigurationKeys.MinWorkNoticeDays} and {ConfigurationKeys.MaxWorkNoticeDays}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.OwnToDoDays,
+            Area = SettingAreas.HomePage,
+            Title = "Days an open to-do is kept",
+            Description = "How many days a line on a user's own to-do list is kept before it is deleted; one that is ticked off goes within " +
+                          "about a day. Nobody else in the app can read the lists, and no search covers them, a court order's included. " +
+                          "Raise this when what employees write down has to be kept, or set 0 to have no to-do lists; that deletes the ones there are.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ConfigurationKeys.MaxOwnToDoDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultOwnToDoDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ConfigurationKeys.MaxOwnToDoDays,
+                $"OwnToDoDays must be a whole number of days between 0 and {ConfigurationKeys.MaxOwnToDoDays}."),
+        },
+
         // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
         new()
         {

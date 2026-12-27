@@ -343,6 +343,15 @@ public interface IApplicationDbContext
     DbSet<RecentRecord> RecentRecords { get; }
 
     /// <summary>
+    /// What happened to each user's work (roadmap 4.4): ids and codes, one row per user, agency, thing and topic. Written only by
+    /// <c>WorkNoticeHandler</c>; the records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
+    /// </summary>
+    DbSet<WorkNotice> WorkNotices { get; }
+
+    /// <summary>Each user's own to-dos (roadmap 4.4). Nobody reads another user's rows, an administrator included.</summary>
+    DbSet<OwnToDo> OwnToDos { get; }
+
+    /// <summary>
     /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through
     /// <c>MySettings</c>, never the row.
     /// </summary>

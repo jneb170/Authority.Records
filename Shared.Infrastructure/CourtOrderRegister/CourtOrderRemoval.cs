@@ -118,6 +118,7 @@ internal sealed partial class CourtOrderRemoval(
                 _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
+            await CountToDosAsync(cancellationToken);
             _restricted = await RestrictedAsync(db, _tables, _lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }

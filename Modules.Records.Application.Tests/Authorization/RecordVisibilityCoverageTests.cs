@@ -161,6 +161,10 @@ public sealed class RecordVisibilityCoverageTests
         ["Citations/Queries/GetCitationsByIncident/GetCitationsByIncidentHandler.cs"] = 1,
         // The ids alone of the reports with an entry naming a person (roadmap 4.13); each report is then read through WhereVisibleTo.
         ["Involvements/LastReports.cs"] = 1,
+        // Telling users what happened to their work (roadmap 4.4): the event handler reads the task an event is about and writes ids and codes
+        // only; the list reads when a task told of is due, for a notice shown only where its case passes OwnRecordLabels.
+        ["WorkNotices/WorkNoticeHandler.cs"] = 1,
+        ["WorkNotices/WorkNoticeRequests.cs"] = 1,
         // A case's tasks, activity and filings, read by the id of a case the handler or its caller read through the
         // Visibility filter (Cases is filtered by its incident's restrictions), or of a filing reached through one.
         ["Cases/CaseActivityClock.cs"] = 4,
