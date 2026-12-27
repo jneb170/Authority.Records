@@ -237,6 +237,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+    public DbSet<IncidentRecordsCheck> IncidentRecordsChecks => Set<IncidentRecordsCheck>();
     public DbSet<OfficerOfRecord> OfficersOfRecord => Set<OfficerOfRecord>();
     public DbSet<ArrestContributor> ArrestContributors => Set<ArrestContributor>();
 
@@ -1831,6 +1832,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<IncidentContributor>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // Records' check of a report (post-MVP item 14): the same filters by hand, as for its contributors.
+        modelBuilder.Entity<IncidentRecordsCheck>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<IncidentRecordsCheck>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The officers named on a report (post-MVP item 1): the same filters by hand, as for its contributors.

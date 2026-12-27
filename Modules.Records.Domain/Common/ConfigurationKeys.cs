@@ -891,6 +891,17 @@ public static class ConfigurationKeys
     public const string ReportAmendmentMode = "ReportAmendmentMode";
 
     /// <summary>
+    /// Records' own check of incident reports after a supervisor approves them (post-MVP item 14,
+    /// <c>Documents/specs/records-review.md</c>): "Off" (default), or the day it starts, written yyyy-MM-dd. Reports approved
+    /// from that day, in the agency's time zone, are listed for Records; older ones never are. The day is today or later
+    /// when it is set.
+    /// </summary>
+    public const string RecordsReviewFrom = "RecordsReviewFrom";
+
+    /// <summary>The value of <see cref="RecordsReviewFrom"/> that switches the check off.</summary>
+    public const string RecordsReviewOff = "Off";
+
+    /// <summary>
     /// Who may write a supplement on an opened report (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>).
     /// One of <see cref="SupplementWriters"/>, each taking in the one before it: "Case" (only those working the report's
     /// case), "Involved" (default: also anyone who may edit the report, and the officers named on it) or "ReportWriters" (also anyone who writes reports and can see it).

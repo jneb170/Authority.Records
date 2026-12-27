@@ -126,6 +126,9 @@ public static partial class RolePermissions
         // Correcting a report's incident number (the owner's ruling of 14 December 2026): the records unit fixes the numbers
         // the state rejects. Admin holds it too; no other role by default.
         Permissions.IncidentCorrectNumber,
+        // Records' own check of approved reports (post-MVP item 14): the records unit's alone. Admin does not hold it by
+        // default; it does nothing until the agency switches the check on.
+        Permissions.IncidentRecordsCheck,
         // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
         // alone, restricted access, kept apart from administration as release.issue is.
         Permissions.NibrsSubmit,

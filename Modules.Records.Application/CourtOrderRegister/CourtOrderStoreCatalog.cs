@@ -230,6 +230,8 @@ public static class CourtOrderStoreCatalog
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
         Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
+        // Records' check after approval (post-MVP item 14): what Records asked the officer to correct, and the officer's answer.
+        Row("IncidentRecordsChecks", CourtOrderStoreClass.PartOf, Incidents, "Note").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
         Row("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason").GoesWith("IncidentId"),
         Row("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason")
