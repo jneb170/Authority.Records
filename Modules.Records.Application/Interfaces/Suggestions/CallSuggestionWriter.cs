@@ -25,12 +25,15 @@ internal sealed record CallAsHeld(
 /// <list type="bullet">
 /// <item><b>New report</b>: the call's disposition says a report is needed and no report is linked to it, deleted and voided ones aside.
 /// Made once for each time dispatch comes to say so: a call whose suggestion was answered makes no other until dispatch has said
-/// otherwise in between. In an agency that has draft reports made from its calls (<c>InterfaceCallDrafts</c>, D17) the engine is asked
-/// to make one of it, by each message that says a report is needed (<see cref="CallDraftMaker"/>).</item>
+/// otherwise in between.</item>
 /// <item><b>Change to a report</b>: a value the report took from the call and still holds has changed: the call number, when the
 /// call was received (the report's "reported on"), or, for a report with a place, the address. Nothing else of the call makes one,
 /// and the caller and the remarks are neither compared nor mentioned (D11).</item>
 /// </list>
+/// The engine is asked to answer one itself (D17) by each message that proposes it: either kind on a connection that accepts by itself
+/// (<see cref="InterfaceConnection.AcceptsAutomatically"/>), and a new report in an agency that has drafts made from its calls
+/// (<c>InterfaceCallDrafts</c>). See <see cref="CallDraftMaker"/> and <see cref="CallChangeApplier"/>.
+///
 /// One that waits while its question is settled (a report was started from the call, or the report a change is for was deleted) is kept
 /// in step with what dispatch says rather than withdrawn, because deleting, voiding or restoring that report can open it again
 /// (<see cref="SuggestionScope.WhereOpen"/>), and dispatch may never send another message of the call.
@@ -65,12 +68,23 @@ internal static class CallSuggestionWriter
         }
 
         var suggested = ApplyNewReport(db, message, call, before, reports, made, nowUtc, out var unanswered);
+        List<InterfaceSuggestion> changes = [];
+        foreach (var report in reports)
+        {
+            suggested |= ApplyChange(db, message, call, before!, report, made, nowUtc, out var change);
+            if (change is not null)
+                changes.Add(change);
+        }
+        if (unanswered is null && changes.Count == 0)
+            return suggested;
+
         // Asked again by each message, whatever it changed: the officer dispatch names is no part of what is proposed, and a message
         // that comes while a draft is being made ends that try, so no draft is of what dispatch no longer says.
-        if (unanswered is not null && (await InterfaceSettings.ReadAsync(db, call.AgencyId, cancellationToken)).CallDrafts)
-            unanswered.AskForDraft(nowUtc);
-        foreach (var report in reports)
-            suggested |= ApplyChange(db, message, call, before!, report, made, nowUtc);
+        var automatic = await EngineAnswer.IsAutomaticAsync(db, call.ConnectionId, call.AgencyId, cancellationToken);
+        if (unanswered is not null && (automatic || (await InterfaceSettings.ReadAsync(db, call.AgencyId, cancellationToken)).CallDrafts))
+            unanswered.AskEngine(nowUtc);
+        if (automatic)
+            changes.ForEach(c => c.AskEngine(nowUtc, message));
         return suggested;
     }
 
@@ -105,10 +119,12 @@ internal static class CallSuggestionWriter
         return true;
     }
 
+    /// <param name="unanswered">The suggestion of a change to the report that waits after this message; null when none does, or the report is deleted.</param>
     private static bool ApplyChange(
         IApplicationDbContext db, InterfaceMessage message, CallForService call, CallAsHeld before, LinkedReport report,
-        List<InterfaceSuggestion> made, DateTime nowUtc)
+        List<InterfaceSuggestion> made, DateTime nowUtc, out InterfaceSuggestion? unanswered)
     {
+        unanswered = null;
         var mine = made.Where(s => s.Kind == InterfaceSuggestionKind.ReportChange && s.RecordId == report.Id).ToList();
         var waiting = mine.FirstOrDefault(s => s.IsOpen);
         // Nothing new is suggested for a deleted report.
@@ -123,8 +139,12 @@ internal static class CallSuggestionWriter
         }
 
         if (waiting is not null)
+        {
+            unanswered = report.Deleted ? null : waiting;
             return waiting.Refresh(message, proposed, nowUtc) && !report.Deleted;
-        db.InterfaceSuggestions.Add(InterfaceSuggestion.ReportChange(message, call, report.Id, proposed, nowUtc));
+        }
+        unanswered = InterfaceSuggestion.ReportChange(message, call, report.Id, proposed, nowUtc);
+        db.InterfaceSuggestions.Add(unanswered);
         return true;
     }
 
@@ -154,26 +174,26 @@ internal static class CallSuggestionWriter
         CallForService call, CallAsHeld before, LinkedReport report, IReadOnlyList<InterfaceProposedValue>? waiting, List<InterfaceSuggestion> made)
     {
         InterfaceProposedValue? Waiting(string field) => waiting?.FirstOrDefault(v => v.Field == field);
+        var fields = new SuggestedFieldsOfReport(report.CfsNum, report.ReportedOnUtc, report.LocationId);
         List<InterfaceProposedValue> values = [];
 
         // A number or a time: what the report holds, when dispatch once said it and says otherwise now. Asked again only by a message that
         // changes it, so what a reviewer rejected doesn't come back with each message.
-        void Compare(string field, string earlier, string now, Func<string, string, bool> same, Func<string, bool> holds)
+        void Compare(string field, string earlier, string now, Func<string, string, bool> same)
         {
             IEnumerable<string> said = Waiting(field)?.Earlier is { } compared
                 ? [compared]
                 : same(earlier, now)
                     ? []
                     : [earlier, .. made.SelectMany(s => s.Proposed).Where(v => v.Field == field).Select(v => v.Earlier).OfType<string>()];
-            if (said.FirstOrDefault(holds) is { } held && !same(held, now))
+            if (said.FirstOrDefault(value => fields.Says(field, value)) is { } held && !same(held, now))
                 values.Add(new(field, now, held));
         }
 
-        Compare(CallForServiceMessage.CallNumber, before.CallNumber, call.CallNumber, Same, number => Same(report.CfsNum.Trim(), number));
+        Compare(CallForServiceMessage.CallNumber, before.CallNumber, call.CallNumber, Same);
         Compare(
             CallForServiceMessage.ReceivedAt, SuggestedValues.Instant(before.CallReceivedUtc), SuggestedValues.Instant(call.CallReceivedUtc),
-            (one, other) => SuggestedValues.Minute(one) == SuggestedValues.Minute(other),
-            at => report.ReportedOnUtc is { } reported && SuggestedValues.ToTheMinute(reported) == SuggestedValues.Minute(at));
+            (one, other) => SuggestedValues.Minute(one) == SuggestedValues.Minute(other));
 
         // The report holds a place of the location index, chosen by whoever wrote it, not the address: so it is a change of the
         // address that is suggested, for a report that has a place. Dispatch leaving the address out corrects nothing, and neither does

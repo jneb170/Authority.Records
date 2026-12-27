@@ -175,6 +175,53 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task A_connection_set_to_accept_by_itself_corrects_the_report_and_says_that_nobody_did()
+    {
+        var (agency, admin, connection) = await DispatchAsync();
+        using var _ = admin;
+        var path = $"{Connections}/{connection}/automatic-acceptance";
+        async Task<JsonElement> ShownAsync() => await JsonAsync(await admin.GetAsync($"{Connections}/{connection}"));
+        var before = await ShownAsync();
+        Assert.Equal((true, false), (before.GetProperty("canAcceptAutomatically").GetBoolean(), before.GetProperty("acceptsAutomatically").GetBoolean()));
+        var version = before.GetProperty("version").GetInt64();
+
+        // Turning it on takes the right to turn a connection on, the version read and the token.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        foreach (var client in new[] { officer, auditor })
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsync(path, new { on = true, expectedVersion = version })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsync(path, new { on = true, expectedVersion = version })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(path, new { on = true, expectedVersion = version - 1 })).StatusCode);
+        Assert.False((await admin.Http.PutAsync(path, System.Net.Http.Json.JsonContent.Create(new { on = true, expectedVersion = version }))).IsSuccessStatusCode);
+        Assert.False((await ShownAsync()).GetProperty("acceptsAutomatically").GetBoolean());
+        var on = await JsonAsync(await admin.PutAsync(path, new { on = true, expectedVersion = version }));
+        Assert.True(on.GetProperty("acceptsAutomatically").GetBoolean());
+        var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"))).EnumerateArray().First();
+        Assert.Equal(("AutomaticAcceptance", "Set to accept incoming data automatically."), (history.GetProperty("kind").GetString(), history.GetProperty("summary").GetString()));
+
+        await ImportAsync(admin, connection, "26-0001,1,2026-01-05T14:05,THEFT,1 Oak St,,,");
+        var call = (await JsonAsync(await officer.GetAsync("/api/v1/calls"))).GetProperty("items")[0].GetProperty("id").GetGuid();
+        var report = (await JsonAsync(await officer.PostAsync($"/api/v1/calls/{call}/reports", new { description = "Started from the call" }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        await ImportAsync(admin, connection, "26-0001,2,2026-01-05T13:45,THEFT,1 Oak St,,,");
+        await host.MakeCallDraftsAsync();
+
+        var corrected = await JsonAsync(await officer.GetAsync($"{Incidents}/{report}"));
+        Assert.Equal(("2026-01-05T19:45:00Z", "Started from the call"),
+            (corrected.GetProperty("reportedOn").GetString(), corrected.GetProperty("details").GetProperty("description").GetString()));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        Assert.Empty(await ItemsAsync(supervisor));
+        var item = (await ItemsAsync(supervisor, "?view=Accepted")).Single();
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (item.GetProperty("answeredBy").ValueKind, item.GetProperty("draftedFor").ValueKind));
+        var source = (await JsonAsync(await officer.GetAsync($"{Incidents}/{report}/sources"))).EnumerateArray().Single();
+        Assert.Equal((false, JsonValueKind.Null, "ReportedOn"),
+            (source.GetProperty("madeReport").GetBoolean(), source.GetProperty("acceptedBy").ValueKind, source.GetProperty("fields").EnumerateArray().Single().GetString()));
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{Suggestions}/{Id(item)}/undo", new { })).StatusCode);
+        Assert.Equal("2026-01-05T20:05:00Z", (await JsonAsync(await officer.GetAsync($"{Incidents}/{report}"))).GetProperty("reportedOn").GetString());
+    }
+
+    [Fact]
     public async Task A_change_needs_the_version_read_and_names_who_holds_the_report()
     {
         var (agency, admin, connection) = await DispatchAsync();

@@ -139,8 +139,8 @@ function Upload({ onUploaded }: { onUploaded: (batchId: string) => void }) {
     <section aria-labelledby="upload-title" className={styles.section}>
       <h2 id="upload-title">Upload a file</h2>
       <p className={styles.note}>
-        Its calls are added to the calls list, or brought up to date. No report changes until a person accepts it in
-        Incoming review. Your agency may have draft reports started automatically from calls that need one.
+        Its calls are added to the calls list, or brought up to date. What they would add to your reports waits for a
+        person in Incoming review, unless your agency has it done automatically.
       </p>
       <div className={styles.uploadForm}>
         {connections.length === 1 ? (
