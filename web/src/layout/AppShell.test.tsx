@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
@@ -20,6 +21,7 @@ import { mySettingsQuery, type MySettings } from '../api/mySettings';
 import { mySettingsOf } from '../test/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { latestRecentQuery, type RecentRecord } from '../features/recent/api';
+import { useRecordField, useRecordFields } from '../features/recent/recordFields';
 import { DRAWER_QUERY } from './AppFrame';
 import {
   installationNoticeQuery,
@@ -52,12 +54,14 @@ function mountAt(
     installation = null,
     installationSetting = null,
     mine = { canSave: false, settings: [] },
+    page = <h1>Home</h1>,
   }: {
     session?: Partial<CurrentUser>;
     agencyReads?: boolean;
     installation?: MaintenanceNotice | null;
     installationSetting?: InstallationNotice | null;
     mine?: MySettings;
+    page?: ReactNode;
   } = {},
 ) {
   const root = createRootRoute({
@@ -67,7 +71,7 @@ function mountAt(
       </AppShell>
     ),
   });
-  const home = createRoute({ getParentRoute: () => root, path: '/', component: () => <h1>Home</h1> });
+  const home = createRoute({ getParentRoute: () => root, path: '/', component: () => page });
   const names = createRoute({ getParentRoute: () => root, path: '/names', component: () => <h1>Names</h1> });
   const incident = createRoute({
     getParentRoute: () => root,
@@ -281,6 +285,25 @@ describe('Recent (roadmap 5.1)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
   });
+
+  it('gives people to a form only for a role that finds every one of them without it: by "New name…" (name.write)', async () => {
+    function Form() {
+      const options = { enabled: true, value: null, take: () => undefined };
+      useRecordField({ ...options, kind: 'person', label: 'Arrestee' });
+      useRecordField({ ...options, kind: 'place', label: 'Location' });
+      const { state } = useRecordFields();
+      return <h1>{`Takes: ${state.fields.map(({ label }) => label).join()}`}</h1>;
+    }
+    const reads = ['records.read', 'name.read', 'records.pseudonym'];
+    for (const [permissions, takes] of [
+      [[...reads, 'name.write'], 'Arrestee,Location'],
+      [reads, 'Location'],
+    ] as const) {
+      const { unmount } = mountAt('/app/', [...permissions], undefined, null, { page: <Form /> });
+      expect(await screen.findByRole('heading', { level: 1, name: `Takes: ${takes}` })).toBeInTheDocument();
+      unmount();
+    }
+  });
 });
 
 describe('command palette', () => {
@@ -342,6 +365,7 @@ describe('command palette', () => {
       identifier,
       detail: null,
       nameType: null,
+      fullName: null,
       dateOfBirth: null,
       status: 'Open',
       pinned: false,

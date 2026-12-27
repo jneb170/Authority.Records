@@ -107,7 +107,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   });
 
   return (
-    <RecentProvider hasPanel={recent}>
+    <RecentProvider hasPanel={recent} takesPeople={hasPermission(user, Permissions.nameWrite)}>
       <AppFrame
         currentPath={pathname}
         nav={

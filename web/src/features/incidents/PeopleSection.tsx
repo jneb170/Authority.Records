@@ -34,7 +34,7 @@ import { NewNameDialog } from '../arrests/NewNameDialog';
 import { picklistOptions } from '../arrests/PicklistField';
 import { NamePicklists } from '../names/api';
 import type { RecentRecord } from '../recent/api';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { incidentKeys, type Incident } from './api';
 import {
@@ -157,7 +157,8 @@ export function PeopleSection({
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({ ...incidentPersonsQuery(incident.id), enabled: () => notDeleted() });
-  const [adding, setAdding] = useState(startAdding);
+  // With a person from the Recent panel the form opens as they are put in it, so that Undo shuts it again.
+  const [adding, setAdding] = useState(startAdding && !startWith);
   const [done, setDone] = useState<Done>();
   // The entry whose heading takes focus once the list shows it (after a save: a change of role makes a new entry).
   const [focusEntry, setFocusEntry] = useState<string>();
@@ -210,11 +211,11 @@ export function PeopleSection({
     label: 'People',
     hint: 'Drop here to add this person to the report.',
     // Never by who is on the report: the server says so when the person is added, as after a search.
-    enabled: rules.takesRecent && (adding || !rows) && !choiceFixed,
+    enabled: rules.canAdd && (adding || !rows) && !choiceFixed,
     // Somebody described instead is another choice, whoever was chosen before.
     value: choice.unknown ? undefined : choice.chosen?.id,
     take: (record) => {
-      const label = recentTitle(record);
+      const label = recentLabel(record);
       onActivity?.();
       setDone(undefined);
       setAdding(true);
@@ -317,6 +318,7 @@ export function PeopleSection({
             onUnknown={(unknown) => setChoice((c) => ({ ...c, unknown }))}
             onFixed={setChoiceFixed}
             chosenNote={recent.taken}
+            given={recent.given}
             onHasInput={onAddInput}
             incidentId={incident.id}
             user={user}
@@ -870,6 +872,7 @@ function AddPersonForm({
   onUnknown,
   onFixed,
   chosenNote,
+  given,
   onHasInput,
   incidentId,
   user,
@@ -888,6 +891,8 @@ function AddPersonForm({
   onFixed: (isFixed: boolean) => void;
   /** What the section says of a person who came from the Recent panel. */
   chosenNote: React.ReactNode;
+  /** How many people came from there: what was typed to search for somebody goes with each. */
+  given: number;
   /** Whether anything is entered, and whether anything besides the person chosen is. */
   onHasInput: (hasInput: boolean, hasMore: boolean) => void;
   incidentId: string;
@@ -915,6 +920,11 @@ function AddPersonForm({
   const [createdNumber, setCreatedNumber] = useState<number>();
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
+  const [givenBefore, setGivenBefore] = useState(given);
+  if (given !== givenBefore) {
+    setGivenBefore(given);
+    setTyped('');
+  }
   // Ticked, the box counts as input; unticked, what was described is hidden and sends nothing, so it does not count.
   const hasMore = Boolean(roleId || typed || unknown);
   const hasInput = Boolean(chosen) || hasMore;
@@ -1125,6 +1135,7 @@ function AddPersonForm({
               id={searchId}
               label={chosen ? 'Choose another person' : 'Person (required)'}
               fieldError={nameIssue}
+              given={given}
               onActivity={onActivity}
               onTyped={setTyped}
               onChoose={({ id, label }) => onChoose({ id, label })}

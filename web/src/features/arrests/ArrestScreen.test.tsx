@@ -1161,6 +1161,23 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
   });
 
+  it('offers nothing to undo once the arrestee from the Recent panel is saved, though the editing goes on', async () => {
+    saved.length = 0;
+    const roe = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    saveAnswer = { ...base, nameId: roe, version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', roe, 'Roe, Rick'), 'Arrestee');
+    expect(recent.line()).toBe('Roe, Rick will be the arrestee on save.');
+    record = saveAnswer as Arrest;
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(recent.line()).toBeUndefined();
+    expect(recent.undo()).toBe(false);
+  });
+
   it('puts back what was staged for the arrestee with a phone’s Undo', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

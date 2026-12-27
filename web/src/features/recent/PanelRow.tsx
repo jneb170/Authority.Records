@@ -30,7 +30,10 @@ export interface PanelRowProps {
 export function PanelRow({ item, when, fields, canDrag, onOpen, onUse, onRemove }: PanelRowProps) {
   const [pointedAt, setPointedAt] = useState(false);
   const title = recentTitle(item);
-  const draggable = canDrag && fields.length > 0;
+  // A drag under way stays the row's to end, also when the form is no longer edited (its lock ran out, or it was just saved):
+  // without the browser's "dragend" the row, and the fields with it, would take it for going on.
+  const [held, setHeld] = useState(false);
+  const draggable = canDrag && (fields.length > 0 || held);
   // A drag with the mouse begins with the browser's own event; React Aria's keyboard drag has none.
   const byKeyboard = useRef(true);
   const { dragProps, dragButtonProps, isDragging } = useDrag({
@@ -38,7 +41,11 @@ export function PanelRow({ item, when, fields, canDrag, onOpen, onUse, onRemove 
     isDisabled: !draggable,
     getItems: () => recordDragItems(item),
     getAllowedDropOperations: () => ['copy'],
-    onDragEnd: () => (byKeyboard.current = true),
+    onDragStart: () => setHeld(true),
+    onDragEnd: () => {
+      setHeld(false);
+      byKeyboard.current = true;
+    },
   });
   useDragForFields(item, isDragging, byKeyboard);
   return (

@@ -18,7 +18,7 @@ import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 
 export interface ArresteePickerProps {
@@ -71,10 +71,11 @@ export function ArresteePicker({
     hint: 'Drop here to make this person the arrestee.',
     enabled: editing,
     value: staged?.id ?? current.id,
+    saved: current.id,
     take: (record) => {
       onActivity?.();
       const putBack = keepStaged();
-      const said = choose({ id: record.recordId, label: recentTitle(record) });
+      const said = choose({ id: record.recordId, label: recentLabel(record) });
       // The arrestee as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
       return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
     },
@@ -116,6 +117,7 @@ export function ArresteePicker({
       </p>
       {editing && (
         <NameSearch
+          given={recent.given}
           onActivity={onActivity}
           onChoose={(n) => {
             noteUsed('Name', n.id);
@@ -140,6 +142,7 @@ export function NameSearch({
   id = searchId,
   fieldError,
   onTyped,
+  given = 0,
 }: {
   /** The name chosen, with its record number (a citation's officer keeps it with the name record) and date of birth. */
   onChoose: (name: {
@@ -155,8 +158,15 @@ export function NameSearch({
   fieldError?: string | undefined;
   /** What is typed, when it is a name term (never an identifier): the new-name dialog starts from it. */
   onTyped?: ((term: string) => void) | undefined;
+  /** How many people the field was given from the Recent panel: with each, what was typed goes, as after a choice here. */
+  given?: number;
 }) {
   const [text, setText] = useState('');
+  const [givenBefore, setGivenBefore] = useState(given);
+  if (given !== givenBefore) {
+    setGivenBefore(given);
+    setText('');
+  }
   const blocked = looksLikeIdentifier(text);
   // More words than the server reads is refused there: kept back here, and the hint says why.
   const tooMany = !blocked && tooManyNameWords(text);

@@ -82,7 +82,7 @@ import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { StopQuestion } from '../field-contacts/StopQuestion';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -201,7 +201,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     value: arrestee?.id,
     take: (record) => {
       if (arrestee?.id === record.recordId) return { text: `${arrestee.label} is already the arrestee.` };
-      const label = recentTitle(record);
+      const label = recentLabel(record);
       // With the date of birth, as from the search: the custody answers below are a juvenile's or an adult's by it.
       setArresteeTo({ id: record.recordId, label, dateOfBirth: record.dateOfBirth });
       return { text: `${label} is the arrestee.`, undo: () => setArresteeTo(arrestee) };
@@ -524,6 +524,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               id={fieldId(formId, 'nameId')}
               label={arrestee ? 'Choose another arrestee' : 'Arrestee (required)'}
               fieldError={formState.errors.nameId?.message}
+              given={recentArrestee.given}
               onTyped={setNameTyped}
               onChoose={chooseArrestee}
             />

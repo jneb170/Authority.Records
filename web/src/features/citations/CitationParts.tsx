@@ -19,7 +19,7 @@ import { LocationPicker, locationLine, locationSub } from '../../components/Loca
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { PicklistField } from '../arrests/PicklistField';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { CitationPicklists, violationFlagsQuery, type Citation, type ViolationFlag } from './api';
 import { partWidths, type CitationFormValues } from './citationForm';
@@ -300,7 +300,7 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
     value: sourceId,
     take: (record) => {
       const name = form.getValues('oName');
-      const label = recentTitle(record);
+      const label = recentLabel(record);
       if (sourceId === record.recordId && name.trim())
         return { text: `The officer is already taken from the name record of ${label}.` };
       takeFrom(record.recordId, record.recordNumber, label);
@@ -355,6 +355,7 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
           {editing && (
             <NameSearch
               id={officerSearchId}
+              given={recent.given}
               label={sourceId ? 'Take the officer from another name record' : 'Take the officer from a name record'}
               onActivity={onActivity}
               onChoose={(n) => {

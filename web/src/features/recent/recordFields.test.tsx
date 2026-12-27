@@ -31,6 +31,7 @@ const row = (recordType: string, recordId: string, identifier: string, more?: Pa
   recordNumber: 10001,
   detail: null,
   nameType: null,
+  fullName: null,
   dateOfBirth: null,
   status: null,
   pinned: false,
@@ -124,10 +125,10 @@ const threeFields = (
   </>
 );
 
-async function open(form: React.ReactNode, { hasPanel = true } = {}) {
+async function open(form: React.ReactNode, { takesPeople = true } = {}) {
   const root = createRootRoute({
     component: () => (
-      <RecentProvider hasPanel={hasPanel}>
+      <RecentProvider hasPanel takesPeople={takesPeople}>
         <AppFrame nav={null} header={<RecentButton />} side={<RecentPanel />}>
           {form}
           <UsedRecordLine />
@@ -242,7 +243,7 @@ describe('where no form takes anything', () => {
   it('is a field like any other for a user who has no list', async () => {
     const root = render(
       <QueryClientProvider client={new QueryClient()}>
-        <RecentProvider hasPanel={false}>
+        <RecentProvider hasPanel={false} takesPeople>
           <Field kind="place" label="Location" />
         </RecentProvider>
       </QueryClientProvider>,
@@ -301,6 +302,66 @@ describe('Use', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Choose another Location' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('for a user who could not find every person without the panel', () => {
+  it('no field takes a person, whoever they are; a place goes as before', async () => {
+    await open(threeFields, { takesPeople: false });
+    expect(screen.getAllByRole('button', { name: /^Use / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Use 2300 E 14th St',
+    ]);
+    expect(screen.getByText(/Drag a place onto the form, or press Use\./)).toBeInTheDocument();
+  });
+});
+
+describe('the offer to undo', () => {
+  /** A field whose record waits for the form's save, beside one that asks first and may take nothing. */
+  function Staged() {
+    const [saved, setSaved] = useState('n0');
+    const [staged, setStaged] = useState<string>();
+    const arrestee = useRecordField({
+      kind: 'person',
+      label: 'Arrestee',
+      enabled: true,
+      value: staged ?? saved,
+      saved,
+      take: (record) => {
+        setStaged(record.recordId);
+        return { text: `${recentTitle(record)} on save.`, undo: () => setStaged(staged) };
+      },
+    });
+    const asks = useRecordField({
+      kind: 'place',
+      label: 'Location',
+      enabled: true,
+      value: null,
+      take: () => undefined,
+    });
+    return (
+      <>
+        <div {...arrestee.fieldProps}>{arrestee.taken}</div>
+        <div {...asks.fieldProps} />
+        <button type="button" onClick={() => [setSaved(staged ?? saved), setStaged(undefined)]}>
+          Save
+        </button>
+      </>
+    );
+  }
+
+  it('goes with the save of what was staged', async () => {
+    const { user } = await open(<Staged />);
+    await user.click(screen.getByRole('button', { name: 'Use Carter, Marcus' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('stays when another field takes nothing yet', async () => {
+    const { user } = await open(<Staged />);
+    await user.click(screen.getByRole('button', { name: 'Use Carter, Marcus' }));
+    await user.click(screen.getByRole('button', { name: 'Use 2300 E 14th St' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
   });
 });
 
@@ -389,6 +450,29 @@ describe('a drag with the mouse', () => {
     expect(notes).toEqual([]);
     await user.click(screen.getByRole('textbox', { name: 'Location search' }));
     expect(within(screen.getByTestId('Arrestee')).queryByText(why)).toBeNull();
+  });
+
+  it('is over when it is let go, though the form stopped being edited meanwhile', async () => {
+    function Lapsing() {
+      const [editing, setEditing] = useState(true);
+      return (
+        <>
+          <Field kind="person" label="Arrestee" enabled={editing} />
+          <button type="button" onClick={() => setEditing(!editing)}>
+            {editing ? 'Lapse' : 'Modify'}
+          </button>
+        </>
+      );
+    }
+    const { container } = await open(<Lapsing />);
+    const transfer = await take(carter);
+    expect(screen.getByText('Drop here for Arrestee.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lapse' }));
+    expect(screen.queryByText('Drop here for Arrestee.')).toBeNull();
+    send('dragEnd', rowOf(carter), transfer);
+    fireEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(screen.queryByText('Drop here for Arrestee.')).toBeNull();
+    expect(container.querySelector('[data-dragging]')).toBeNull();
   });
 
   it('leaves a piece of text dragged into a box alone', async () => {

@@ -8,7 +8,7 @@ import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
 import { NewLocationDialog } from '../features/locations/NewLocationDialog';
-import { recentTitle } from '../features/recent/recentList';
+import { recentLabel } from '../features/recent/recentList';
 import { useNoteUsed, useRecordField } from '../features/recent/recordFields';
 import { useDebounced } from './useDebounced';
 import styles from './pickers.module.css';
@@ -95,7 +95,7 @@ function LocationSearch({
     value,
     take: (record) => {
       setText('');
-      const place = recentTitle(record);
+      const place = recentLabel(record);
       if (value === record.recordId) return { text: `${label} is already ${place}.` };
       onChange(record.recordId);
       return { text: `${label} set to ${place}.`, undo: () => onChange(value) };

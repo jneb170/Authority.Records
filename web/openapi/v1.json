@@ -43130,6 +43130,12 @@
               "string"
             ]
           },
+          "fullName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "identifier": {
             "type": "string"
           },
@@ -43174,6 +43180,7 @@
           "identifier",
           "detail",
           "nameType",
+          "fullName",
           "dateOfBirth",
           "status",
           "pinned",

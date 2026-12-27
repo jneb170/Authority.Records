@@ -79,8 +79,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   `features/recent/recordFields.tsx`): `useRecordField({ kind, label, enabled, value, take })`, with `fieldProps` on the
   field's element and `note` and `taken` in it. `LocationPicker` has it built in (`takesRecent`). `enabled` is whether the
   form is being edited, never anything about the record: a field that knows who may be added tells who is behind a pseudonym.
-  `take` calls the function the field's own search calls, and no recent choices are shown beside a field (owner). Not in a
-  dialog. A test gives a field a record with `test/recentFields.tsx`.
+  `take` calls the function the field's own search calls, with `recentLabel` for the words, and no recent choices are shown beside
+  a field (owner). Where the form only stages the record, pass `saved` (the record saved there), so that Undo goes with the save;
+  give the `NameSearch` beside it `given`. Not in a dialog. A test gives a field a record with `test/recentFields.tsx`.
 - **Icons** are `lucide-react`, always `aria-hidden="true"`; an icon-only button has an `aria-label`
   (`web/src/components/Pager.tsx`).
 

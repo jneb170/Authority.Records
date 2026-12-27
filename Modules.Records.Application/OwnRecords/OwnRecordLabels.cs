@@ -71,11 +71,12 @@ internal static class OwnRecordLabels
             case PinnedRecordTypes.Name:
                 foreach (var r in await db.NameReadModels.AsNoTracking().WhereVisibleTo(access)
                              .Where(r => r.JurisdictionId == jurisdictionId && r.MergedIntoNameId == null && ids.Contains(r.Id))
-                             .Select(r => new { r.Id, r.RecordNumber, r.LastOrBusinessName, r.FirstName, r.NameType, r.DateOfBirth }).ToListAsync(ct))
+                             .Select(r => new { r.Id, r.RecordNumber, r.LastOrBusinessName, r.FirstName, r.MiddleName, r.NameType, r.DateOfBirth }).ToListAsync(ct))
                     found[r.Id] = new Visible(r.RecordNumber, NameIdentifier(r.RecordNumber, r.LastOrBusinessName, r.FirstName, r.NameType), null)
                     {
                         Detail = () => r.DateOfBirth is { } born ? "born " + born.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) : null,
                         NameType = r.NameType,
+                        FullName = NameIdentifier(r.RecordNumber, r.LastOrBusinessName, string.Join(' ', new[] { r.FirstName?.Trim(), r.MiddleName?.Trim() }.Where(n => !string.IsNullOrEmpty(n))), r.NameType),
                         DateOfBirth = r.DateOfBirth,
                     };
                 break;
@@ -195,6 +196,9 @@ internal static class OwnRecordLabels
 
         /// <summary>For a name record, whether it is a person or a business (<see cref="NameTypes"/>).</summary>
         public string? NameType { get; init; }
+
+        /// <summary>For a name record, the name with the middle name, as the name search writes it, for a form that is given the person.</summary>
+        public string? FullName { get; init; }
 
         /// <summary>For a name record, the date <see cref="Detail"/> says in words, for a form that asks a child's answers of whom it is given.</summary>
         public DateTime? DateOfBirth { get; init; }

@@ -34,7 +34,7 @@ import {
 } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import type { RecentRecord } from '../recent/api';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
@@ -117,7 +117,7 @@ export function IncidentVehiclesSection({
     // The form is a window with its own ways back, "Choose another vehicle" and Cancel, so nothing more is offered here.
     take: (record) => {
       setDone(undefined);
-      setGiven({ id: record.recordId, recordNumber: record.recordNumber, title: recentTitle(record) });
+      setGiven({ id: record.recordId, recordNumber: record.recordNumber, title: recentLabel(record) });
       setAdding('vehicle');
       return undefined;
     },

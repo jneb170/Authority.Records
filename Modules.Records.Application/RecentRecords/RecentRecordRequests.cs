@@ -31,6 +31,7 @@ public sealed record GetMyRecentRecordsQuery(int? Take = null, bool IncludePinne
 /// <param name="Identifier">The record's number as the agency writes it, a name's "Last, First", a location's place or address, a vehicle's year, make and model.</param>
 /// <param name="Detail">What tells it from others of its kind: a person's date of birth, a place's address or name, a vehicle's plate, an item's make and model. Null for a report.</param>
 /// <param name="NameType">For a name, Person or Business; null otherwise.</param>
+/// <param name="FullName">For a name, <paramref name="Identifier"/> with the middle name, as the name search writes it: what a form given the person calls them, and saves where it keeps a name.</param>
 /// <param name="DateOfBirth">For a person, the date <paramref name="Detail"/> says in words: a form given the person asks what it asks of one chosen in its search, a new arrest a juvenile's answers.</param>
 /// <param name="Status">The record's status where it has one.</param>
 /// <param name="Pinned">Whether the user has pinned it too.</param>
@@ -42,6 +43,7 @@ public sealed record RecentRecordItemDto(
     string Identifier,
     string? Detail,
     string? NameType,
+    string? FullName,
     DateTime? DateOfBirth,
     string? Status,
     bool Pinned,
@@ -178,7 +180,7 @@ public sealed class GetMyRecentRecordsHandler(
         }
 
         RecentRecordItemDto Item(string type, Guid id, OwnRecordLabels.Visible row, DateTime? lastAtUtc) => new(
-            type, id, row.RecordNumber, row.Identifier, row.Detail(), row.NameType, row.DateOfBirth, row.Status, pinned.Contains(id), lastAtUtc);
+            type, id, row.RecordNumber, row.Identifier, row.Detail(), row.NameType, row.FullName, row.DateOfBirth, row.Status, pinned.Contains(id), lastAtUtc);
 
         // Cut to the number asked for only after the records out of the user's sight are gone, so a short answer never says
         // that something was left out.

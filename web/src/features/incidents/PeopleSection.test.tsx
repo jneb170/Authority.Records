@@ -76,16 +76,21 @@ vi.mock('../arrests/ArresteePicker', () => ({
     id,
     label,
     onChoose,
+    onTyped,
     fieldError,
   }: {
     id: string;
     label: string;
     onChoose: (n: unknown) => void;
+    onTyped?: (term: string) => void;
     fieldError?: string;
   }) => (
     <div>
       <button id={id} type="button" onClick={() => onChoose({ id: 'name-9', label: 'Doe, John' })}>
         {label}
+      </button>
+      <button type="button" onClick={() => onTyped?.('Do')}>
+        Type the start of a name
       </button>
       {fieldError && <p>{fieldError}</p>}
     </div>
@@ -101,7 +106,6 @@ const user = (...permissions: string[]) => ({ userId: 'me', permissions, roles: 
 const incident = { id: 'inc-1', status: 'Open', reviewStatus: 'NotSubmitted', isDeleted: false } as Incident;
 const all: PeopleRules = {
   canAdd: true,
-  takesRecent: true,
   canEdit: true,
   canChooseRole: true,
   canRefresh: true,
@@ -110,7 +114,6 @@ const all: PeopleRules = {
 };
 const none: PeopleRules = {
   canAdd: false,
-  takesRecent: false,
   canEdit: false,
   canChooseRole: false,
   canRefresh: false,
@@ -1205,6 +1208,17 @@ describe('a person from the Recent panel (roadmap 5.1)', () => {
     expect(screen.getByRole('form')).toHaveTextContent('Person: Doe, John');
   });
 
+  it('lets go of what was typed to search for somebody, so that Undo leaves nothing unsaved', async () => {
+    const onDraft = vi.fn();
+    const { recent } = show(all, undefined, onDraft);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Type the start of a name' }));
+    expect(onDraft).toHaveBeenLastCalledWith(true);
+    await fromRecent(recent);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+  });
+
   it('leaves the form open after Undo where a role was chosen meanwhile', async () => {
     const { recent } = show(all);
     await screen.findByText('No people are recorded on this report.');
@@ -1226,12 +1240,6 @@ describe('a person from the Recent panel (roadmap 5.1)', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hat');
     expect(recent.undo()).toBe(false);
     expect(screen.getByRole('textbox', { name: /Description and clothing/ })).toHaveValue('Red hat');
-  });
-
-  it('is not taken by a user who could not find a victim whose name is kept from them', async () => {
-    const { recent } = show({ ...all, takesRecent: false });
-    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
-    expect(recent.offers('person')).toEqual([]);
   });
 
   it('takes the place of somebody not identified who was being described, and Undo brings the description back', async () => {
@@ -1277,10 +1285,12 @@ describe('a person from the Recent panel (roadmap 5.1)', () => {
     expect(recent.offers('person')).toEqual(['People']);
   });
 
-  it('is in the form of a part that was folded and opens with them', async () => {
+  it('is in the form of a part that was folded and opens with them, and Undo shuts it', async () => {
     show(all, undefined, undefined, false, { startWith: carter });
     const form = await screen.findByRole('form', { name: 'Add a person' });
     expect(form).toHaveTextContent('Person: Doe, John');
     await waitFor(() => expect(within(form).getByRole('button', { name: /Role/ })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('form', { name: 'Add a person' })).toBeNull();
   });
 });

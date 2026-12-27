@@ -39,7 +39,7 @@ import { IncidentSearch } from '../arrests/IncidentLinks';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
 import { useAnnouncement } from '../arrests/useAnnouncement';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import type { IncidentRef, StagedCharge } from './citationLinks';
 import { CitationPicklists, citationKeys, postCitation } from './api';
@@ -148,7 +148,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     value: defendant?.id,
     take: (record) => {
       if (defendant?.id === record.recordId) return { text: `${defendant.label} is already the defendant.` };
-      const label = recentTitle(record);
+      const label = recentLabel(record);
       setDefendantTo({ id: record.recordId, label });
       return { text: `${label} is the defendant.`, undo: () => setDefendantTo(defendant) };
     },
@@ -501,6 +501,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 defendant ? 'Choose another defendant' : mustChooseDefendant ? 'Defendant (required)' : 'Defendant'
               }
               fieldError={formState.errors.defendantNameId?.message}
+              given={recentDefendant.given}
               onTyped={setNameTyped}
               onChoose={chooseDefendant}
             />

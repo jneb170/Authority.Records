@@ -10,6 +10,7 @@ const record = (over: Partial<RecentRecord>): RecentRecord => ({
   identifier: '26-000001',
   detail: null,
   nameType: null,
+  fullName: null,
   dateOfBirth: null,
   status: null,
   lastAtUtc: null,

@@ -24,7 +24,7 @@ import { RecentPanel } from './RecentPanel';
 import { RecentProvider } from './RecentProvider';
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-const none = { detail: null, nameType: null, dateOfBirth: null, status: null };
+const none = { detail: null, nameType: null, fullName: null, dateOfBirth: null, status: null };
 const report: RecentRecord = {
   ...none,
   recordType: 'Incident',
@@ -134,7 +134,7 @@ afterEach(() => vi.unstubAllGlobals());
 function mount(at = '/', home = <h1>Home</h1>) {
   const root = createRootRoute({
     component: () => (
-      <RecentProvider>
+      <RecentProvider hasPanel takesPeople>
         <AppFrame
           nav={null}
           header={<RecentButton />}

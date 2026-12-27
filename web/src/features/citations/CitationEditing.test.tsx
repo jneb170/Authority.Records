@@ -683,6 +683,14 @@ describe('the defendant and the snapshot', () => {
     expect(saved[0]).toMatchObject({ defendantNameId: 'name1', refreshAtTimeOfName: true });
   });
 
+  it('lets go of what was typed in the search when a person comes from the Recent panel, as a choice there does', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Di');
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(screen.getByRole('combobox', { name: 'Change the defendant' })).toHaveValue('');
+  });
+
   it('says that a person is the defendant already only until another is staged', async () => {
     mount();
     await modify();
@@ -1349,7 +1357,7 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     mount();
     await modify();
     const name = screen.getByRole('textbox', { name: 'Officer name' });
-    const diaz = recentRecord('Name', 'name2', 'Diaz, Marco', { recordNumber: 20002 });
+    const diaz = recentRecord('Name', 'name2', 'Diaz, Marco', { recordNumber: 20002, fullName: 'Diaz, Marco Luis' });
     recent.use(diaz, 'Officer');
     expect(await screen.findByText('Name record #20002')).toBeInTheDocument();
     expect(name).toHaveValue('Ofc. Chen');
@@ -1357,7 +1365,8 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(screen.queryByText('Name record #20002')).toBeNull();
     await userEvent.clear(name);
     recent.use(diaz, 'Officer');
-    expect(name).toHaveValue('Diaz, Marco');
+    // With the middle name, as the search fills it: it is saved.
+    expect(name).toHaveValue('Diaz, Marco Luis');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(name).toHaveValue('');
     // A name typed after the drop is the user's own: Undo leaves it.
@@ -1372,12 +1381,14 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     recent.use(diaz, 'Officer');
     // The same person again changes nothing, and says so.
     recent.use(diaz, 'Officer');
-    expect(screen.getByText('The officer is already taken from the name record of Diaz, Marco.')).toBeInTheDocument();
+    expect(
+      screen.getByText('The officer is already taken from the name record of Diaz, Marco Luis.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({
-      officerProfile: { sourceNameId: 'name2', sourceNameRecordNumber: 20002, officerName: 'Diaz, Marco' },
+      officerProfile: { sourceNameId: 'name2', sourceNameRecordNumber: 20002, officerName: 'Diaz, Marco Luis' },
     });
   });
 

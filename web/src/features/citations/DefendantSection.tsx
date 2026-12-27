@@ -18,7 +18,7 @@ import { PicklistField } from '../arrests/PicklistField';
 import { snapshotFields } from '../arrests/arrestForm';
 import { NameTypeField, SsnField } from '../arrests/SnapshotSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
-import { recentTitle } from '../recent/recentList';
+import { recentLabel } from '../recent/recentList';
 import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { CitationPicklists, type NameSnapshot } from './api';
 import type { CitationFormValues } from './citationForm';
@@ -160,9 +160,11 @@ export function DefendantSection({
     hint: 'Drop here to make this person the defendant.',
     enabled: editing && canReadNames,
     value: staged?.id ?? (removeStaged ? undefined : defendant.id),
+    saved: defendant.id,
     take: (record) => {
       const putBack = keepStaged();
-      const said = stage({ id: record.recordId, label: recentTitle(record) });
+      setNameTyped('');
+      const said = stage({ id: record.recordId, label: recentLabel(record) });
       // The defendant as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
       return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
     },
@@ -267,6 +269,7 @@ export function DefendantSection({
           <>
             <NameSearch
               id={defendantSearchId}
+              given={recent.given}
               label={defendant.id || staged ? 'Change the defendant' : 'Choose the defendant'}
               onActivity={onActivity}
               onTyped={setNameTyped}

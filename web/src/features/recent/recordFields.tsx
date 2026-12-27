@@ -13,6 +13,7 @@ import {
   useEffectEvent,
   useId,
   useRef,
+  useState,
   useSyncExternalStore,
   type HTMLAttributes,
   type ReactNode,
@@ -99,8 +100,9 @@ export function createRecordFields() {
   const put = (fieldId: string, record: RecentRecord) => {
     const field = state.fields.find(({ id }) => id === fieldId);
     if (!field) return;
-    set({ unchanged: undefined, taken: undefined });
+    set({ unchanged: undefined });
     const taken = field.take(record);
+    // It went on in a dialog, or asks first: what was put in a form before may still be undone.
     if (!taken) return;
     set({
       taken: { ...taken, fieldId, recordId: record.recordId },
@@ -183,6 +185,15 @@ function isInSight(element: HTMLElement) {
 /** Null outside the shell, and for a user who has no Recent panel: no field takes anything then. */
 export const RecordFieldsContext = createContext<RecordFields | null>(null);
 
+/**
+ * Whether people go from the panel into a form at all, for this user (`RecentProvider`). The name search leaves out a victim whose
+ * name is kept from the user, while the panel has one whose own record the user opened; put on a report, or on an arrest or a
+ * citation of it, they would be told apart by what the report then says. Only "New name…", with its possible matches, finds such a
+ * person without the panel: so it goes by that permission (name.write) in every form. By the user's role, never by the person,
+ * which would tell.
+ */
+export const TakesPeopleContext = createContext(true);
+
 const nothing: FieldsState = { fields: [], said: { text: '', count: 0 } };
 const never = () => () => {};
 const getNothing = () => nothing;
@@ -203,6 +214,11 @@ export interface RecordFieldOptions {
   enabled: boolean;
   /** The record the field holds, so that Undo goes once it holds another. */
   value: string | null | undefined;
+  /**
+   * Where a record is only staged in the field: the one saved. Once a save, or a newer version, changes that, what was said of the
+   * staged one is no longer so, and there is nothing to take back.
+   */
+  saved?: string | null | undefined;
   take: (record: RecentRecord) => Taken | undefined;
   /** The element has a role and a name of its own: a section under its heading. */
   named?: boolean;
@@ -219,6 +235,8 @@ export interface RecordFieldView<E extends HTMLElement> {
   taken: ReactNode;
   /** Gives the field a record as "Use" does, for a part of the form that opens with one. */
   put: (record: RecentRecord) => void;
+  /** How many records it was given: a name search beside it lets go of what was typed, as after a choice of its own. */
+  given: number;
 }
 
 /** Makes a part of a form a field that takes records from the Recent panel. Without the shell it does nothing. */
@@ -226,8 +244,9 @@ export function useRecordField<E extends HTMLElement = HTMLDivElement>({
   kind,
   label,
   hint,
-  enabled,
+  enabled: isEdited,
   value,
+  saved,
   take,
   named = false,
   passesOn = false,
@@ -236,8 +255,12 @@ export function useRecordField<E extends HTMLElement = HTMLDivElement>({
   const id = useId();
   const ref = useRef<E>(null);
   const noteUsed = useNoteUsed();
+  const takesPeople = useContext(TakesPeopleContext);
+  const enabled = isEdited && (kind !== 'person' || takesPeople);
+  const [given, setGiven] = useState(0);
   const takeRecord = useEffectEvent((record: RecentRecord) => {
     if (!passesOn) noteUsed(record.recordType as PinRecordType, record.recordId);
+    setGiven((n) => n + 1);
     return take(record);
   });
   useEffect(
@@ -261,12 +284,12 @@ export function useRecordField<E extends HTMLElement = HTMLDivElement>({
 
   const mine = state.taken?.fieldId === id ? state.taken : undefined;
   const held = mine !== undefined && mine.recordId === value;
-  const wasHeld = useRef(false);
+  const before = useRef({ held, saved });
   useEffect(() => {
-    // The next change of the field ends the offer to undo.
-    if (wasHeld.current && mine && !held) fields?.forgetTaken();
-    wasHeld.current = held;
-  }, [fields, mine, held]);
+    // The next change of the field ends the offer to undo, and so does a save of what is staged in it.
+    if (mine && ((before.current.held && !held) || before.current.saved !== saved)) fields?.forgetTaken();
+    before.current = { held, saved };
+  }, [fields, mine, held, saved]);
 
   const lit = listening && drag.kind === kind;
   return {
@@ -297,6 +320,7 @@ export function useRecordField<E extends HTMLElement = HTMLDivElement>({
     ),
     taken: fields && held && mine.undo && !mine.hasOwnUndo && <TakenNote fields={fields} text={mine.text} />,
     put: (record) => fields?.put(id, record),
+    given,
   };
 }
 

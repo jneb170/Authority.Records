@@ -18,6 +18,7 @@ export const recentRecord = (recordType: string, recordId: string, identifier: s
     recordNumber: 10001,
     detail: null,
     nameType: recordType === 'Name' ? 'Person' : null,
+    fullName: null,
     dateOfBirth: null,
     status: null,
     pinned: false,
