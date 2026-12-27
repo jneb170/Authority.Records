@@ -6,8 +6,8 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Records' check of an approved incident report (post-MVP item 14, <c>Documents/specs/records-review.md</c>), under
 /// <c>/api/v1/incidents</c>. The check is a row beside the report: none of these routes takes the report's lock or
-/// changes the report, its review or its version. With the agency's check off, the reads answer <c>on: false</c> and
-/// the three steps are refused (422 <c>records-review.off</c>).
+/// changes the report, its review or its version. With the agency's check off the list is a 404, the other two reads answer
+/// <c>on: false</c> and the three steps are refused (422 <c>records-review.off</c>).
 /// </summary>
 public static class RecordsCheckApiEndpoints
 {
@@ -17,7 +17,8 @@ public static class RecordsCheckApiEndpoints
             .WithSummary("Approved reports for Records to check, or those sent back that are with the officer")
             .WithDescription("Needs incident.records-check. list is ToCheck (the default; oldest approval first) or WithOfficer. Only reports you can see and your "
                 + "incident.records-check reaches; unitId, officerUserId and approvedDaysAgo narrow both counts. A report you wrote, submitted or approved is "
-                + "listed with cannotCheckReason. A report somebody is changing right now is in neither list until they finish.");
+                + "listed with cannotCheckReason. A report somebody is changing right now is not to check until they finish. 404 while the agency's check is off.")
+            .Produces(StatusCodes.Status404NotFound);
         incidents.MapGet("/records-check/sent-back", SentBackToMeAsync).Produces<RecordsCheckListDto>()
             .WithSummary("Your reports Records sent back for a correction, with the note")
             .WithDescription("Reports you made, are the reporting officer of, or submitted the approved version of, that Records sent back and nobody has changed or answered since.");
@@ -38,10 +39,17 @@ public static class RecordsCheckApiEndpoints
             .WithDescription("By the report's reporting officer, its creator or whoever submitted its approved version, who needs incident.write. The report returns to Records' list.");
     }
 
-    private static Task<RecordsCheckListDto> ListAsync([AsParameters] RecordsCheckListParameters parameters, ISender sender, CancellationToken ct) =>
-        sender.Send(new GetReportsForRecordsCheckQuery(
+    private static async Task<IResult> ListAsync([AsParameters] RecordsCheckListParameters parameters, ISender sender, CancellationToken ct)
+    {
+        var list = await sender.Send(new GetReportsForRecordsCheckQuery(
             parameters.List ?? RecordsCheckLists.ToCheck, parameters.UnitId, parameters.OfficerUserId, parameters.ApprovedDaysAgo,
             parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+        // Off means off: the page of an agency that does not have Records check reports is not there.
+        return list.On
+            ? TypedResults.Ok(list)
+            : ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found",
+                "Your agency does not have Records check approved reports.");
+    }
 
     private static Task<RecordsCheckListDto> SentBackToMeAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetReportsSentBackByRecordsToMeQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);

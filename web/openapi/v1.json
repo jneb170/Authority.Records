@@ -9157,6 +9157,9 @@
             },
             "type": "array"
           },
+          "recordsReviewOn": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           },
@@ -9193,7 +9196,8 @@
           "arrestNumberAsked",
           "arrestLimitsSet",
           "arrestMagistrateLimitSet",
-          "juvenileCustodyUnderAge"
+          "juvenileCustodyUnderAge",
+          "recordsReviewOn"
         ],
         "type": "object"
       },
@@ -22757,6 +22761,67 @@
         ],
         "type": "object"
       },
+      "IncidentRecordsCheckDto": {
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/RecordsCheckActionsDto"
+          },
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "beingChanged": {
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckEntryDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordsCheckEntryDto"
+              }
+            ]
+          },
+          "newSinceLast": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckChangeDto"
+            },
+            "type": "array"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "on",
+          "state",
+          "basisUtc",
+          "beingChanged",
+          "last",
+          "newSinceLast",
+          "history",
+          "actions"
+        ],
+        "type": "object"
+      },
       "IncidentReopenRequestDto": {
         "properties": {
           "decidedAtUtc": {
@@ -36059,6 +36124,19 @@
               "string"
             ]
           },
+          "recordsCheckState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordsSentBackAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reportId": {
             "format": "uuid",
             "type": "string"
@@ -36091,7 +36169,9 @@
           "acceptedNumber",
           "acceptedOn",
           "changedAtUtc",
-          "changeSummary"
+          "changeSummary",
+          "recordsCheckState",
+          "recordsSentBackAtUtc"
         ],
         "type": "object"
       },
@@ -44508,6 +44588,387 @@
           "pseudonym",
           "basis",
           "formReceivedOn"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckActionsDto": {
+        "properties": {
+          "canAnswer": {
+            "type": "boolean"
+          },
+          "canCheck": {
+            "type": "boolean"
+          },
+          "canSendBack": {
+            "type": "boolean"
+          },
+          "cannotAnswerReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotCheckReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotSendBackReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "howToCorrect": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "canCheck",
+          "cannotCheckReason",
+          "canSendBack",
+          "cannotSendBackReason",
+          "canAnswer",
+          "cannotAnswerReason",
+          "howToCorrect"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckAnswerRequest": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "note"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckChangeDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "atUtc",
+          "byUserId",
+          "byName",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckEntryDto": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answerLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noteHidden": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "outcomeLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "outcomeLabel",
+          "answer",
+          "answerLabel",
+          "byUserId",
+          "byName",
+          "atUtc",
+          "note",
+          "noteHidden"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckListDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckListItemDto"
+            },
+            "type": "array"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "toCheckCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "withOfficerCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "on",
+          "toCheckCount",
+          "withOfficerCount"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckListItemDto": {
+        "properties": {
+          "approvedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cannotCheckReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "dueReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "lastAnswer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastAnswerLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owningUnitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unitName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "description",
+          "occurredOn",
+          "owningUnitId",
+          "unitName",
+          "officerUserId",
+          "officerName",
+          "approvedAtUtc",
+          "dueReason",
+          "lastOutcome",
+          "lastAnswer",
+          "lastAnswerLabel",
+          "lastByUserId",
+          "lastByName",
+          "lastAtUtc",
+          "lastNote",
+          "cannotCheckReason"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckRequest": {
+        "properties": {
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "basisUtc"
+        ],
+        "type": "object"
+      },
+      "RecordsSendBackRequest": {
+        "properties": {
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "basisUtc",
+          "note"
         ],
         "type": "object"
       },
@@ -74221,6 +74682,118 @@
         ]
       }
     },
+    "/api/v1/incidents/records-check": {
+      "get": {
+        "description": "Needs incident.records-check. list is ToCheck (the default; oldest approval first) or WithOfficer. Only reports you can see and your incident.records-check reaches; unitId, officerUserId and approvedDaysAgo narrow both counts. A report you wrote, submitted or approved is listed with cannotCheckReason. A report somebody is changing right now is not to check until they finish. 404 while the agency's check is off.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "List",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "UnitId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OfficerUserId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ApprovedDaysAgo",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsCheckListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        },
+        "summary": "Approved reports for Records to check, or those sent back that are with the officer",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/records-check/sent-back": {
+      "get": {
+        "description": "Reports you made, are the reporting officer of, or submitted the approved version of, that Records sent back and nobody has changed or answered since.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsCheckListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your reports Records sent back for a correction, with the note",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/reopen-requests/awaiting": {
       "get": {
         "description": "Needs incident.reopen. Leaves out your own requests.",
@@ -76965,6 +77538,173 @@
           }
         },
         "summary": "What the incident still needs before it can be opened or closed, under the agency's required-fields setting",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check": {
+      "get": {
+        "description": "state is NotCovered, Due, WithOfficer or Checked. basisUtc is the time of the report's latest change: send it back unchanged with a check or a send-back. Notes are given to holders of incident.records-check and to the report's officers; others see noteHidden.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Where the report stands in Records' check, what is new since the last check, and what you may do",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/answer": {
+      "post": {
+        "description": "By the report's reporting officer, its creator or whoever submitted its approved version, who needs incident.write. The report returns to Records' list.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsCheckAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Answer Records on a report sent back: NothingToChange or Fixed, with a few words",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/check": {
+      "post": {
+        "description": "Needs incident.records-check. Refused (422) for the report's writers, the submitter of its approved version and its approver unless the agency allows self-approval (records-review.own-report), when something changed after basisUtc (records-review.changed), while somebody is changing the report (records-review.being-changed), and when it is already checked (records-review.checked). Checking a report that is with the officer takes the request back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that Records checked the report as it stands",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/send-back": {
+      "post": {
+        "description": "Needs incident.records-check. The note is required. The same refusals as a check, and records-review.with-officer when it is already with the officer.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsSendBackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Send the report back to its officer for a correction, with a note; the report stays approved",
         "tags": [
           "Incidents"
         ]
