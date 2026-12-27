@@ -214,6 +214,20 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        // The shorthand and the charges moved up, by the rules of the state the agency will be in.
+        ChargeSearchChanges? chargeSearch = null;
+        if (chosen.Contains(ConfigurationSections.ChargeSearch) && document.ChargeSearch is { } fileChargeSearch)
+        {
+            if (MaySection(ConfigurationSections.ChargeSearch, currentUser) is { } skipped)
+                rows.AddRange(skipped);
+            else
+            {
+                var planned = PlanChargeSearch(fileChargeSearch, configuration, state);
+                rows.AddRange(planned.Rows);
+                chargeSearch = planned.Changes;
+            }
+        }
+
         // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), its charges found in the state the agency will be in.
         var entryTypeChanges = new List<EntryTypeChange>();
         if (chosen.Contains(ConfigurationSections.EntryTypes))
@@ -249,7 +263,8 @@ internal static partial class ConfigurationImportPlan
             plannedRoles.Values.ToList(),
             picklistChanges.Items,
             picklistChanges.Required,
-            entryTypeChanges);
+            entryTypeChanges,
+            chargeSearch);
     }
 
     /// <summary>
@@ -306,7 +321,7 @@ internal static partial class ConfigurationImportPlan
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
         ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true
             ? [new ImportRow(section, section, null, ImportRowKind.Skipped, null, null,
-                $"Importing the {section} needs the {permission} permission, so they are left as they are.")]
+                $"Importing the {ConfigurationSections.Words(section)} needs the {permission} permission, so they are left as they are.")]
             : null;
 
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>

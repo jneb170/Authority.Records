@@ -2185,6 +2185,20 @@ public sealed record UpdateChargeRequest(
             StatuteCode, StatuteCitation, DpsOffenseCode);
 }
 
+/// <summary>A shorthand for the agency's pickers (post-MVP item 11): the words, what they find and whether it is on.</summary>
+/// <param name="Words">What officers type, at most 60 characters.</param>
+/// <param name="Finds">Up to ten, in order: "PC 30.04" (a statute code and section) or a state code of eight digits.</param>
+public sealed record AddChargeShorthandRequest(string Words, IReadOnlyList<string>? Finds, bool IsEnabled = true);
+
+/// <summary>What one of the agency's shorthand lines finds from now on, and whether it is on.</summary>
+public sealed record UpdateChargeShorthandRequest(IReadOnlyList<string>? Finds, [property: JsonRequired] bool IsEnabled);
+
+/// <summary>The charge to move up the agency's pickers.</summary>
+public sealed record MoveChargeUpRequest([property: JsonRequired] Guid ChargeId);
+
+/// <summary>Every charge the agency moved up, by its line's id, first place first.</summary>
+public sealed record OrderMovedUpChargesRequest(IReadOnlyList<Guid>? EntryIds);
+
 /// <summary>An item added to one of the agency's picklists (roadmap 1.25 PR 14); the list is the route's.</summary>
 /// <param name="Value">The code stored on a record; unique in the list, and never changed once added.</param>
 /// <param name="Label">What the pickers show.</param>

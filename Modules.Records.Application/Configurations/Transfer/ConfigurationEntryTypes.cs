@@ -23,7 +23,7 @@ internal sealed record EntryTypeChange(
     ImportRowKind Kind, string Key, EntryTypeContent Content, bool IsActive, int SortOrder, IReadOnlyList<Guid>? ChargeIds);
 
 /// <summary>
-/// The agency's "What happened?" list as the configuration file carries it (roadmap 4.13, entry by type, E6): the fourth
+/// The agency's "What happened?" list as the configuration file carries it (roadmap 4.13, entry by type, E6): a
 /// section, matched by each type's key. A charge means nothing to another agency by its id, so the file names it by its state
 /// offense code, else by statute code and name, and the import finds it again in its own agency's catalog, of its own state.
 /// One it does not find is left off and said so; the type is kept. A type the agency has that the file leaves out is left as it

@@ -109,6 +109,9 @@ public interface IApplicationDbContext
     DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
+    DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
+
     /// <summary>
     /// An agency's "What happened?" list (roadmap 4.13, entry by type). An aid to entry and nothing else (E5): only the files listed
     /// in <c>EntryTypeAccessTests</c> read it.

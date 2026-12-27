@@ -81,6 +81,13 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// What the state supplies for finding a charge (post-MVP item 11): the shorthand its officers type, the charges that
+    /// come first for a new agency, readable names and the ladders by value. Only Texas has a list
+    /// (<see cref="TexasChargeSearch"/>); elsewhere none, so no Texas word or DPS code is offered there.
+    /// </summary>
+    public ChargeSearchProfile ChargeSearch => HasDpsOffenseCodeList ? TexasChargeSearch.Profile : ChargeSearchProfile.None;
+
+    /// <summary>
     /// The Texas DPS NIBRS addendum (roadmap 1.2): the Texas rules on NIBRS segments 1 to 7, the
     /// family violence indicator (Segment 8) and the sexual assault lines (Segment 9). Commands refuse
     /// them for other states, and the check and the report leave them out.

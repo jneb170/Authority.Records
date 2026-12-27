@@ -319,6 +319,10 @@ test('adds a charge and links an incident in Modify, saved together and read bac
 
   const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
   await focusInView(chargeSearch);
+  // A citation takes fine-only charges: a higher value has none here, and the charge that is listed says so.
+  await page.keyboard.type('theft 450');
+  await expect(page.getByRole('option').first()).toContainText('Not for a value of $450');
+  await chargeSearch.press('ControlOrMeta+a');
   await page.keyboard.type(charge?.offenseName ?? '');
   await page
     .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })

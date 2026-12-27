@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -26,6 +27,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
 /// file from before it was written.
 /// </param>
+/// <param name="ChargeSearch">
+/// What the agency set for finding a charge (post-MVP item 11): its shorthand lines and the charges it moved up, each charge named
+/// by the state's code or by its statute and name, never by a row. The file holds the whole list: a line of the agency's the file
+/// leaves out is removed, which puts a supplied shorthand it changed back as supplied.
+/// </param>
 /// <param name="EntryTypes">
 /// The agency's "What happened?" list (roadmap 4.13, entry by type, E6): every type, on or off, matched by its key. A type of
 /// the agency's that the file leaves out is left as it is.
@@ -40,6 +46,7 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<ExportedPicklist>? Picklists = null,
     IReadOnlyList<ExportedRole>? Roles = null,
     IReadOnlyList<InheritedSetting>? Inherited = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportedChargeSearch? ChargeSearch = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedEntryType>? EntryTypes = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
@@ -113,6 +120,25 @@ public sealed record ExportedRole(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasedOn = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Retired = null);
 
+/// <summary>The agency's shorthand lines and the charges it moved up, first place first.</summary>
+public sealed record ExportedChargeSearch(IReadOnlyList<ExportedChargeShorthand>? Shorthands, IReadOnlyList<ExportedMovedUpCharge>? MovedUp);
+
+/// <summary>One of the agency's shorthand lines: its own, or one that replaces or switches off the supplied shorthand of the same words.</summary>
+/// <param name="Finds">What the words find, in order, each a statute code and section ("PC 30.04") or a state code; empty for a line that only switches a supplied shorthand off.</param>
+public sealed record ExportedChargeShorthand(string Words, IReadOnlyList<string>? Finds, bool Enabled);
+
+/// <summary>A charge the agency moved up, as its pickers tell it: by the state's code where it has one, else by its statute and name.</summary>
+public sealed record ExportedMovedUpCharge(
+    string OffenseName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StateCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCitation = null)
+{
+    /// <summary>What tells the charge (<see cref="ChargeKey"/>).</summary>
+    [JsonIgnore]
+    public string Key => ChargeKey.Of(StateCode, StatuteCode, StatuteCitation, OffenseName ?? string.Empty);
+}
+
 /// <summary>
 /// One type of the agency's "What happened?" list in the file (roadmap 4.13, entry by type, E6), matched by <paramref name="Key"/>.
 /// The name and the hint are an administrator's words on a list of choices; the file holds no record.
@@ -143,10 +169,21 @@ public static class ConfigurationSections
     public const string Picklists = "picklists";
     public const string Roles = "roles";
 
+    /// <summary>The agency's shorthand for charges and the charges it moved up (post-MVP item 11).</summary>
+    public const string ChargeSearch = "chargeSearch";
+
     /// <summary>The agency's "What happened?" list (roadmap 4.13, entry by type).</summary>
     public const string EntryTypes = "entryTypes";
 
-    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles, EntryTypes];
+    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles, ChargeSearch, EntryTypes];
+
+    /// <summary>The section in a sentence.</summary>
+    public static string Words(string section) => section switch
+    {
+        ChargeSearch => "charge shorthand and charges moved up",
+        EntryTypes => "entry types",
+        _ => section,
+    };
 
     /// <summary>
     /// The permission a section needs beyond <see cref="Permissions.AdminConfig"/>, to export it or import it: the one
@@ -156,6 +193,7 @@ public static class ConfigurationSections
     {
         Picklists => Abstractions.Permissions.AdminPicklists,
         Roles => Abstractions.Permissions.AdminRoles,
+        ChargeSearch => Abstractions.Permissions.AdminCharges,
         // The permission that manages the list on its own page (E6).
         EntryTypes => Abstractions.Permissions.AdminPicklists,
         _ => null,
@@ -252,6 +290,32 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .WithMessage("Two roles in the file have the same name.")
             .When(d => d.Roles is not null);
 
+        // What a line may find is the import's to say, row by row, for the state the agency will be in; this bounds the file.
+        RuleFor(d => d.ChargeSearch)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.ChargeSearch) == true)
+            .WithMessage("The file lists a charge search section but holds none.");
+        RuleFor(d => d.ChargeSearch)
+            .Must(c => (c!.Shorthands?.Count ?? 0) <= ChargeSearchEntry.MaxShorthands && (c.MovedUp?.Count ?? 0) <= ChargeSearchEntry.MaxMovedUp)
+            .WithMessage($"A file can hold at most {ChargeSearchEntry.MaxShorthands} shorthand lines and {ChargeSearchEntry.MaxMovedUp} charges moved up.")
+            .Must(c => (c!.Shorthands ?? []).All(s => s is not null && ChargeShorthandRules.ValidWords(s.Words)
+                && (s.Finds?.Count ?? 0) <= ChargeShorthand.MaxFinds
+                && (s.Finds ?? []).All(f => f is { Length: > 0 and <= ChargeTarget.MaxLength })))
+            .WithMessage($"Each shorthand needs words of at most {ChargeShorthand.MaxWordsLength} characters and at most {ChargeShorthand.MaxFinds} codes or sections, "
+                + $"each of at most {ChargeTarget.MaxLength} characters.")
+            .Must(c => (c!.Shorthands ?? []).Where(s => s?.Words is not null).Select(s => ChargeShorthand.Normalize(s.Words))
+                .Distinct(StringComparer.Ordinal).Count() == (c.Shorthands ?? []).Count(s => s?.Words is not null))
+            .WithMessage("A shorthand appears more than once in the file.")
+            .Must(c => (c!.MovedUp ?? []).All(m => m is not null
+                && !string.IsNullOrWhiteSpace(m.OffenseName) && m.OffenseName.Trim().Length <= ChargeSearchEntry.OffenseNameMaxLength
+                && m.StateCode is not { Length: > Charge.DpsOffenseCodeLength }
+                && m.StatuteCode is not { Length: > 10 } && m.StatuteCitation is not { Length: > 50 }))
+            .WithMessage($"Each charge moved up needs a name of at most {ChargeSearchEntry.OffenseNameMaxLength} characters, a state code of at most "
+                + $"{Charge.DpsOffenseCodeLength}, a statute code of at most 10 and a section of at most 50.")
+            .Must(c => (c!.MovedUp ?? []).Where(m => m?.OffenseName is not null).Select(m => m.Key)
+                .Distinct(StringComparer.Ordinal).Count() == (c.MovedUp ?? []).Count(m => m?.OffenseName is not null))
+            .WithMessage("A charge moved up appears more than once in the file.")
+            .When(d => d.ChargeSearch is not null);
         // What a type may say is the import's to judge, row by row; this only bounds the file.
         RuleFor(d => d.EntryTypes)
             .NotNull()

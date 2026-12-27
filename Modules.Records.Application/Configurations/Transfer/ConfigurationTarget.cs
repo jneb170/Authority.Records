@@ -31,8 +31,17 @@ internal sealed record ConfigurationTarget(
     IReadOnlySet<string>? RegionLockedPicklists = null,
     IReadOnlyList<AgencyRole>? StoredRoles = null,
     IReadOnlySet<string>? UsedRoleKeys = null,
+    IReadOnlyList<ChargeSearchEntry>? ChargeSearchEntries = null,
     ConfigurationEntryTypes? StoredEntryTypes = null)
 {
+    /// <summary>The agency's shorthand lines, by their words.</summary>
+    public IReadOnlyList<ChargeSearchEntry> Shorthands { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.Shorthand).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>The charges the agency moved up, first place first.</summary>
+    public IReadOnlyList<ChargeSearchEntry> MovedUp { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).OrderBy(e => e.Place).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
+
     /// <summary>The agency's "What happened?" list, and the catalog charges it and the file name (roadmap 4.13, entry by type, E6).</summary>
     public ConfigurationEntryTypes EntryTypes { get; } = StoredEntryTypes ?? ConfigurationEntryTypes.None;
 
@@ -111,6 +120,7 @@ internal sealed record ConfigurationTarget(
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
             usedKeys,
+            await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
             await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, cancellationToken));
     }
 
@@ -173,6 +183,10 @@ internal sealed record ConfigurationTarget(
             Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
                 string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
 
+        foreach (var line in Shorthands)
+            Part("shorthand", line.Key, line.Words, line.Finds, line.IsEnabled);
+        foreach (var charge in MovedUp)
+            Part("moved-up", charge.Key, charge.Place);
         foreach (var part in EntryTypes.FingerprintParts())
             Part(part);
 
@@ -195,6 +209,14 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
                 role.Name, role.Description, role.BasedOn, role.Retired);
+        if (document?.ChargeSearch is { } chargeSearch)
+        {
+            Part("charge-search");
+            foreach (var line in chargeSearch.Shorthands ?? [])
+                Part("shorthand", line?.Words, string.Join('\n', line?.Finds ?? []), line?.Enabled);
+            foreach (var charge in chargeSearch.MovedUp ?? [])
+                Part("moved-up", charge?.StateCode, charge?.StatuteCode, charge?.StatuteCitation, charge?.OffenseName);
+        }
         foreach (var part in ConfigurationEntryTypes.FingerprintParts(document?.EntryTypes))
             Part(part);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");

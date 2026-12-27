@@ -190,7 +190,15 @@ vi.mock('../evidence/DigitalEvidenceCard', () => ({
 vi.mock('./FamilyViolenceSection', () => ({
   FamilyViolenceSection: () => <Heading id="sec-family-violence">Family violence</Heading>,
 }));
-vi.mock('./nibrs/NibrsSection', () => ({ NibrsSection: () => <Draft label="A NIBRS entry half made" /> }));
+vi.mock('./nibrs/NibrsSection', () => ({
+  NibrsSection: ({ headingId, reading }: { headingId: string; reading: boolean }) => (
+    <>
+      <Heading id={headingId}>NIBRS</Heading>
+      <Draft label="A NIBRS entry half made" />
+      <span data-testid="nibrs-line">{String(reading)}</span>
+    </>
+  ),
+}));
 vi.mock('./LinkedRecordsSections', () => ({
   IncidentArrestsSection: ({ headingId }: { headingId: string }) => <Heading id={headingId}>Arrests</Heading>,
   IncidentCitationsSection: ({ headingId }: { headingId: string }) => <Heading id={headingId}>Citations</Heading>,
@@ -298,8 +306,9 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
       'sec-officers',
       'sec-evidence-holds',
     ]);
-    // The people, the property and the vehicles are short rows, and an empty supplement form waits behind its button.
-    for (const part of ['people-rows', 'property-rows', 'vehicle-rows'])
+    // The people, the property and the vehicles are short rows, the state report is one line (D5), and an empty
+    // supplement form waits behind its button.
+    for (const part of ['people-rows', 'property-rows', 'vehicle-rows', 'nibrs-line'])
       expect(screen.getByTestId(part)).toHaveTextContent('true');
   });
 
@@ -325,7 +334,7 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
       'facts-title',
       'sec-evidence-holds',
     ]);
-    for (const part of ['people-rows', 'property-rows', 'vehicle-rows'])
+    for (const part of ['people-rows', 'property-rows', 'vehicle-rows', 'nibrs-line'])
       expect(screen.getByTestId(part)).toHaveTextContent('false');
   });
 
@@ -403,6 +412,8 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     kept();
     await setLock('lost');
     kept();
+    // The rest of the page keeps the editing layout with it, the state report in full too.
+    expect(screen.getByTestId('nibrs-line')).toHaveTextContent('false');
     // The form is on the page once: the side column does not say the numbers beside it.
     expect(screen.queryByText('CFS-26-018834')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Report numbers' })).toHaveLength(1);
