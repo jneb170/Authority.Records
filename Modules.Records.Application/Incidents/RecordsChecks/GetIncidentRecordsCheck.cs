@@ -103,7 +103,8 @@ public sealed class GetIncidentRecordsCheckHandler(
         var mayWrite = await RecordScopeCheck.HoldsForAsync(
             db, currentUser, Permissions.IncidentWrite, RecordTarget.Incident(incident.Id), cancellationToken);
         var isOfficer = officers.Contains(me);
-        var mayReadNotes = currentUser.HasPermission(Permissions.IncidentRecordsCheck) || isOfficer;
+        // The notes go to whoever may check this report (the permission at a scope that covers it) and to its officers.
+        var mayReadNotes = mayCheck || isOfficer;
 
         var refusal = RecordsCheckSteps.Refusal(terms, reading, out _);
         var own = mayCheck && refusal is null

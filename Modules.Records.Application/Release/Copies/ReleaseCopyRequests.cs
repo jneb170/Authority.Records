@@ -600,9 +600,12 @@ public sealed class GetReleaseCopyHandler(
         // Names only, never the e-mail address a user with no name set would fall back to.
         var preparers = await users.GetNamesInJurisdictionAsync(copy.Preparers.Select(p => p.UserId), tenant.GetJurisdictionId(), cancellationToken);
 
-        // Records' check after approval (post-MVP item 14): a plain mark for the preparer, never part of the copy.
-        var recordsCheck = (await RecordsCheckMarks.ForAsync(db, agencyId, [copy.RecordId], clock ?? TimeProvider.System, cancellationToken))
-            .GetValueOrDefault(copy.RecordId);
+        // Records' check after approval (post-MVP item 14): a plain mark for the preparer, never part of the copy, and
+        // only while the copy is a draft: an issued or discarded copy tells nothing of where the report stands now.
+        var recordsCheck = copy.Status == ReleaseCopies.Draft
+            ? (await RecordsCheckMarks.ForAsync(db, agencyId, [copy.RecordId], clock ?? TimeProvider.System, cancellationToken))
+                .GetValueOrDefault(copy.RecordId)
+            : default;
 
         return new ReleaseCopyDto(
             copy.Id, copy.RequestId, ReleaseRequests.FormatNumber(number.Year, number.Number), copy.Sequence, copy.Kind, copy.Status,

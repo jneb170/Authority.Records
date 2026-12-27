@@ -133,7 +133,9 @@ internal static class RecordsCheckSteps
 
     public static void EnsureUnchangedSince(DateTime basisUtc, RecordsCheckReading reading)
     {
-        if (reading.LatestChangeUtc > basisUtc)
+        // The read's own value, sent back unchanged: a later one was never shown by any read, so it is refused as well and
+        // nobody checks a report over changes their screen did not show by sending a time of their own.
+        if (reading.LatestChangeUtc != basisUtc)
             throw new DomainException("records-review.changed", "This report changed since you opened it. Read what is new, then check it.");
     }
 }

@@ -547,6 +547,11 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Equal("records-review.changed", await RefusedAsync(() => Send(new CheckIncidentForRecordsCommand(incident.Id, read.BasisUtc!.Value))));
         Assert.Equal("records-review.changed",
             await RefusedAsync(() => Send(new SendIncidentBackFromRecordsCommand(incident.Id, read.BasisUtc!.Value, "Note."))));
+        // A time no read gave, later than anything on the report, is refused as well: the basis is the read's own value.
+        var never = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal("records-review.changed", await RefusedAsync(() => Send(new CheckIncidentForRecordsCommand(incident.Id, never))));
+        Assert.Equal("records-review.changed",
+            await RefusedAsync(() => Send(new SendIncidentBackFromRecordsCommand(incident.Id, never, "Note."))));
         await using (var db = CreateDb())
             Assert.False(await db.IncidentRecordsChecks.AnyAsync(c => c.IncidentId == incident.Id));
 
