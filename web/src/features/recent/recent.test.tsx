@@ -16,7 +16,7 @@ import { axe } from 'vitest-axe';
 import { agencySettingsQuery } from '../../api/agency';
 import { sessionQuery, type CurrentUser } from '../../auth/session';
 import { AppFrame } from '../../layout/AppFrame';
-import { latestRecentQuery, type RecentRecord } from './api';
+import { latestRecentQuery, recentFreshMs, recentPanelQuery, type RecentRecord } from './api';
 import { NoteOpened } from './NoteOpened';
 import { RecentButton } from './RecentButton';
 import { RecentlyOpened } from './RecentlyOpened';
@@ -221,6 +221,24 @@ describe('at a desk', () => {
     expect(screen.queryByRole('complementary', { name: 'Recent' })).toBeNull();
   });
 
+  it('asks again on the way to another page when what it shows is a minute old, so a record out of reach goes', async () => {
+    const user = userEvent.setup();
+    const { router, client } = mount();
+    await user.click(await recentButton());
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    items = [report];
+    await act(() => router.navigate({ to: '/incidents/i1' }));
+    await screen.findByRole('heading', { name: 'The report' });
+    expect(requests).toEqual(['GET /me/recent?pinned=true']);
+
+    const { queryKey } = recentPanelQuery;
+    act(() => void client.setQueryData(queryKey, (data) => data, { updatedAt: Date.now() - recentFreshMs - 1 }));
+    await act(() => router.navigate({ to: '/' }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(screen.queryByText('Carter, Marcus')).toBeNull();
+    expect(requests).toEqual(['GET /me/recent?pinned=true', 'GET /me/recent?pinned=true']);
+  });
+
   it('moves through the records with the arrow keys, and Escape gives the focus back to the button', async () => {
     const user = userEvent.setup();
     mount();
@@ -408,6 +426,18 @@ describe('on a phone', () => {
     expect((await axe(baseElement)).violations).toEqual([]);
     await user.click(within(sheet).getByRole('link', { name: /Incident 26-004613/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('shuts when the user goes Back, which changes the page behind it', async () => {
+    windowOf(24);
+    const user = userEvent.setup();
+    const { router } = mount();
+    await act(() => router.navigate({ to: '/incidents/i1' }));
+    await user.click(await recentButton());
+    await screen.findByRole('dialog', { name: 'Recent' });
+    act(() => router.history.back());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

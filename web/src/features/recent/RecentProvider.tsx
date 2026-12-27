@@ -21,5 +21,5 @@ export function RecentProvider({ children }: { children: ReactNode }) {
   return <RecentContext value={state}>{children}</RecentContext>;
 }
 
-/** The Recent panel, or null where there is none: outside the shell, or for a user who may not have the list. */
+/** The Recent panel's state, or null outside the shell. Whether the user may have the list is `AppShell`'s to say (`recent`). */
 export const useRecentPanel = () => useContext(RecentContext);

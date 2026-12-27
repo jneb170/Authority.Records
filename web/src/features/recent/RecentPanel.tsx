@@ -2,9 +2,10 @@
 // there is room it is a column of the frame beside the page, which makes room for it and covers nothing; where the page would
 // get too narrow it lies over its right edge; on a phone it is a sheet over the whole screen. Beside a page it is no dialog: it
 // stays open, from page to page, until the button, its Close or Escape inside it shuts it. On a phone it shuts when a record is
-// opened, which would otherwise be behind it.
+// opened or the user goes Back, since the page would otherwise be behind it.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { Dialog, Modal, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { useAgencySettings } from '../../api/agency';
@@ -35,23 +36,30 @@ export function RecentPanel() {
   const sheet = useMediaQuery(DRAWER_QUERY);
   const column = useMediaQuery(RECENT_COLUMN_QUERY);
   if (!panel?.isOpen) return null;
-  if (sheet) {
-    // React Aria gives the focus back to what had it, which is the page itself where a tap does not focus a button (Safari).
-    const dismiss = () => {
-      panel.close();
-      focusAfterDialog(button);
-    };
-    return (
-      <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} className={styles.sheetOverlay}>
-        <Modal className={styles.sheet}>
-          <Dialog id={recentPanelId} className={styles.panel} aria-labelledby="recent-title">
-            <PanelBody onClose={dismiss} onOpenRecord={panel.close} />
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    );
-  }
-  return <SidePanel column={column} close={panel.close} />;
+  return sheet ? <Sheet close={panel.close} /> : <SidePanel column={column} close={panel.close} />;
+}
+
+/** Over the whole screen, so it shuts when the page behind it changes: a record opened, or the phone's Back. */
+function Sheet({ close }: { close: () => void }) {
+  const path = useLocation({ select: (location) => location.pathname });
+  const openedAt = useRef(path);
+  useEffect(() => {
+    if (path !== openedAt.current) close();
+  }, [path, close]);
+  // React Aria gives the focus back to what had it, which is the page itself where a tap does not focus a button (Safari).
+  const dismiss = () => {
+    close();
+    focusAfterDialog(button);
+  };
+  return (
+    <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} className={styles.sheetOverlay}>
+      <Modal className={styles.sheet}>
+        <Dialog id={recentPanelId} className={styles.panel} aria-labelledby="recent-title">
+          <PanelBody onClose={dismiss} onOpenRecord={close} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
 }
 
 /**
@@ -97,6 +105,12 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
 function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecord?: () => void }) {
   const queryClient = useQueryClient();
   const list = useQuery(recentPanelQuery);
+  // An open panel goes along from page to page. What it shows is asked for again on the way when it is a minute old, so that a
+  // record the user may no longer see does not stay on it.
+  const path = useLocation({ select: (location) => location.pathname });
+  useEffect(() => {
+    void queryClient.refetchQueries({ queryKey: recentPanelQuery.queryKey, stale: true }, { cancelRefetch: false });
+  }, [path, queryClient]);
   const agency = useAgencySettings();
   const settings = agency.data;
   const [filter, setFilter] = useState<RecentFilter>('all');
