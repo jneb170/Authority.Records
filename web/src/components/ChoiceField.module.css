@@ -83,6 +83,14 @@
   background: var(--color-accent);
 }
 
+/* Forced colours drop the dot's background, which would leave the chosen answer looking like the others. */
+@media (forced-colors: active) {
+  [data-selected] > .dot::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 .description {
   margin: 0;
   font-size: var(--font-size-200);

@@ -314,6 +314,78 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Equal("patrol", (await MeAsync(client)).GetProperty("demoRole").GetString());
     }
 
+    /// <summary>Two requests of one stay for a role it has not had yet: one account is made, and neither ends as an error of the server.</summary>
+    [Fact]
+    public async Task Two_changes_to_a_new_role_at_once_make_one_account()
+    {
+        using var client = host.NewClient();
+        await EnterAsync(client, "patrol");
+        await client.RefreshAntiforgeryTokenAsync();
+        var stay = DemoVisit.Parse((await MeAsync(client)).GetProperty("email").GetString())!.Value.Visit;
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => client.PutAsync(RolePath, new { role = "records" }))));
+
+        // One changes role; another finds the account being made (409), the account made (200), or the session already left (401, 404).
+        Assert.Contains(answers, a => a.StatusCode == HttpStatusCode.OK);
+        Assert.All(answers, a => Assert.True((int)a.StatusCode < 500, $"{(int)a.StatusCode}"));
+        var name = stay.EmailFor(DemoVisitorRoles.Records).ToUpperInvariant();
+        Assert.Equal(1, await InAuthAsync(db => db.Users.CountAsync(u => u.NormalizedUserName == name)));
+        Assert.Equal("records", (await MeAsync(client)).GetProperty("demoRole").GetString());
+    }
+
+    /// <summary>
+    /// The demo account keeps a password an administrator can use. Who signs in with it is the shared supervisor: a change of role
+    /// starts a stay of their own, and the shared account gets no other role.
+    /// </summary>
+    [Fact]
+    public async Task The_shared_demo_account_signed_in_with_its_password_changes_role_to_an_account_of_the_visitor_s_own()
+    {
+        var shared = await InAuthAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Email == DemoUserDefaults.Email));
+        using var client = host.NewClient();
+        var signedIn = await client.SignInAsync(new TestAccount(Guid.Parse(shared.Id), DemoUserDefaults.Email, shared.FullName, null), DemoUserDefaults.Password);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var me = await MeAsync(client);
+        Assert.Equal((shared.Id, "supervisor"), (me.GetProperty("userId").GetString(), me.GetProperty("demoRole").GetString()));
+
+        var clerk = await ChangeAsync(client, "records");
+
+        Assert.NotEqual(shared.Id, clerk.GetProperty("userId").GetString());
+        Assert.NotNull(DemoVisit.Parse(clerk.GetProperty("email").GetString()));
+        var supervisor = await ChangeAsync(client, "supervisor");
+        Assert.Equal(NumberOf(clerk), NumberOf(supervisor));
+        Assert.NotEqual(shared.Id, supervisor.GetProperty("userId").GetString());
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.DoesNotContain(RoleNames.Records, await users.GetRolesAsync(shared));
+    }
+
+    /// <summary>An administrator who gave the demo account less than a supervisor's role meant visitors to have less, so no other role is opened.</summary>
+    [Fact]
+    public async Task No_other_role_is_given_while_the_demo_account_is_no_supervisor()
+    {
+        using var visitor = host.NewClient();
+        await EnterAsync(visitor, "patrol");
+        var shared = await InAuthAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Email == DemoUserDefaults.Email));
+        await InRolesAsync(shared.Id, (users, user) => users.RemoveFromRoleAsync(user, DemoUserDefaults.Role));
+        try
+        {
+            var visitors = await VisitorCountAsync();
+            using var client = host.NewClient();
+            var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo", ("DemoRole", "records"));
+            Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+
+            await visitor.RefreshAntiforgeryTokenAsync();
+            await Problem.ReadAsync(await visitor.PutAsync(RolePath, new { role = "records" }), HttpStatusCode.Conflict);
+            Assert.Equal("patrol", (await MeAsync(visitor)).GetProperty("demoRole").GetString());
+            Assert.Equal(visitors, await VisitorCountAsync());
+        }
+        finally
+        {
+            await InRolesAsync(shared.Id, (users, user) => users.AddToRoleAsync(user, DemoUserDefaults.Role));
+        }
+    }
+
     [Fact]
     public async Task It_needs_a_session_and_the_antiforgery_token()
     {
@@ -393,6 +465,13 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
     {
         using var scope = host.Services.CreateScope();
         return await read(scope.ServiceProvider.GetRequiredService<AuthDbContext>());
+    }
+
+    private async Task InRolesAsync(string userId, Func<UserManager<ApplicationUser>, ApplicationUser, Task<IdentityResult>> change)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True((await change(users, (await users.FindByIdAsync(userId))!)).Succeeded);
     }
 
     private Task<int> VisitorCountAsync() =>

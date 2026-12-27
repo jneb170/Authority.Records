@@ -51,7 +51,8 @@
                     <label class="ar-auth-role">
                         <input type="radio" name="DemoRole" value="@role.Key" checked="@(role == Model.ChosenDemoRole)" aria-describedby="@id-@role.Key" />
                         <span class="ar-auth-role-name">@role.Name</span>
-                        <span class="ar-auth-role-what" id="@id-@role.Key">@role.Description</span>
+                        @* Read as the button's description, not as part of its name too (as ChoiceField.tsx has it). *@
+                        <span class="ar-auth-role-what" id="@id-@role.Key" aria-hidden="true">@role.Description</span>
                     </label>
                 }
             </fieldset>

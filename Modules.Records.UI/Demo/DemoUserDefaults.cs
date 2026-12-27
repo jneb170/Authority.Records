@@ -67,7 +67,7 @@ public static class DemoUserDefaults
     /// </summary>
     public const string VisitorEmailDomain = "visitors.demo.authorityrecords.dev";
 
-    /// <summary>Visitor accounts are named "Demo Visitor 4821".</summary>
+    /// <summary>A visitor's account is named "Demo Visitor 4821", or by the role it was made for (<see cref="DemoVisitorRole.LastNamePrefix"/>).</summary>
     public const string VisitorFirstName = "Demo";
     public const string VisitorLastNamePrefix = "Visitor";
 

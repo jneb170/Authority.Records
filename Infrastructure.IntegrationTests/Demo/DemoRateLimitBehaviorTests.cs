@@ -770,7 +770,6 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
     private static CreateIncidentCommand SampleCommand(string description = "test") =>
         new(new IncidentDetails { IncidentNum = "INC-1", LocalNum = "L-1", Description = description });
 
-    /// <param name="demoAccounts">The users that are demo accounts; null treats every user as one.</param>
     /// <summary>
     /// A visitor who takes the records clerk's role holds the court order permissions, but the demo is one database that every visitor
     /// shares: nothing that changes an order runs for them, and what only reads the register does.
@@ -808,6 +807,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         Assert.DoesNotContain(typeof(GetCourtOrdersQuery), refused);
     }
 
+    /// <param name="demoAccounts">The users that are demo accounts; null treats every user as one.</param>
     private Task<long> Handle(
         CreateIncidentCommand command, bool isDemo, DemoRateLimitOptions options, Action onNext,
         Guid[]? demoAccounts = null)

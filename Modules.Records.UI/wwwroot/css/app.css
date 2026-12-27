@@ -875,6 +875,16 @@ html, body {
         display: block;
     }
 
+    /* Forced colours paint the three alike, and here no radio button is seen: the chosen one takes the system's own selection. */
+    @media (forced-colors: active) {
+        .ar-auth-about-cta .ar-auth-role input:checked + .ar-auth-role-name {
+            border-color: Highlight;
+            background: Highlight;
+            color: HighlightText;
+            forced-color-adjust: none;
+        }
+    }
+
     .ar-auth-picture-phone {
         width: 30%;
         border-width: 3px;
