@@ -17,6 +17,7 @@ import { useContainHotkeys } from '../../../layout/containHotkeys';
 import { formatCalendarDate } from '../people';
 import type { NibrsReportStatus } from './api';
 import { SaveProblem } from './NibrsFields';
+import { useHold, type HoldReporter } from './NibrsPart';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
 
@@ -39,7 +40,13 @@ export type ReportRecord = 'incident' | 'arrest' | 'citation';
 export function reportStatusLine(
   status: NibrsReportStatus,
   record: ReportRecord = 'incident',
-): { badge?: string; tone?: string; text: string } {
+): {
+  badge?: string;
+  tone?: string;
+  /** The status in a few words, where it has no badge. */
+  brief?: string;
+  text: string;
+} {
   switch (status.status) {
     case 'Accepted':
       return {
@@ -52,8 +59,9 @@ export function reportStatusLine(
         badge: 'Changed since acceptance',
         tone: styles.tagWarning,
         text:
-          `The state accepted it on ${date(status.acceptedOn)}${reference(status)}, and it has changed since` +
-          `${status.changeSummary ? `: ${status.changeSummary}` : ''}. Resubmit it, then record the new acceptance.`,
+          // The summary is the server's own sentence: "Changed since the state accepted it: Offense." (NibrsReportState.cs).
+          `The state accepted it on ${date(status.acceptedOn)}${reference(status)}. ` +
+          `${status.changeSummary || 'It has changed since.'} Resubmit it, then record the new acceptance.`,
       };
     case 'DeletionNeeded':
       return {
@@ -72,13 +80,20 @@ export function reportStatusLine(
           (status.isReported ? " It is reported again now: submit it, then record the state's acceptance." : ''),
       };
     default:
+      if (status.isReported) return { text: 'Not recorded as accepted by the state yet.' };
       return {
-        text: status.isReported
-          ? 'Not recorded as accepted by the state yet.'
-          : `Not reported to NIBRS now${status.notReportedReason ? `: ${status.notReportedReason}` : '.'}`,
+        brief: 'Not reported to NIBRS now.',
+        text: `Not reported to NIBRS now${status.notReportedReason ? `: ${status.notReportedReason}` : '.'}`,
       };
   }
 }
+
+/**
+ * The badge alone does not say enough: the status asks somebody to do something at the state, or "Deleted" could be read
+ * of the record and not of the state's report of it.
+ */
+export const needsItsSentence = (status: NibrsReportStatus) =>
+  status.status === 'ChangedSinceAcceptance' || status.status === 'DeletionNeeded' || status.status === 'Deleted';
 
 /** An acceptance holds the fingerprint of the report shown when it was opened: that is the report it records. */
 type Form =
@@ -100,6 +115,8 @@ export interface ReportStatusPanelProps {
   reread: () => Promise<unknown>;
   /** Whether a form holds input: leaving asks first. */
   onDraft: (hasInput: boolean) => void;
+  /** Whether the panel holds a form, a refusal or a message: the incident's section then stays open. */
+  onHold?: HoldReporter | undefined;
   /** A save the panel made: the section says so, and its message takes the focus. */
   onRecorded: (text: string) => void;
 }
@@ -122,6 +139,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
     onDraft(typed);
     return () => onDraft(false);
   }, [typed, onDraft]);
+  useHold(props.onHold, 'report-status', form !== undefined || problem !== undefined || changed);
   // Another record's status (the same section reused): no form and no message carried over.
   const source = `${status.sourceKind}:${status.sourceId}`;
   const [shownFor, setShownFor] = useState(source);

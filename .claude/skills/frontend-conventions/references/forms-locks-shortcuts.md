@@ -149,6 +149,11 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
     few facts somebody entered; opened, the rest and the actions. Pass `held` while the row holds a form, a question or a
     refusal (and to `useOpenedRow`, which keeps whether it is open), and `opens={false}` to draw the same content as a card while editing. A closed row keeps every warning and
     every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
+  - A whole part most readers do not need is one line that opens (D5; the state report, `nibrs/NibrsPart.tsx`): the heading,
+    what it says in a few words, and `OpenToggle`. What asks somebody to act (a finding, a refusal, a message, an answer from
+    outside) is drawn under the closed line, in the same place of the tree as in the open part. Each panel says what it holds
+    (`useHold`), and a part that holds something is open and offers no Close. While closed it declares every heading id inside
+    it (`declareFolded`), and a test compares that list with the headings of the open part.
   - The form leaves the page when editing ends, so give the focus of a field in it a place to go: the heading of the same
     part in the reading order. Never move the focus while somebody is typing (`isTyping`): a lock takes a moment.
   - A form that adds something and is not needed by most readers is a button until asked for (`foldAddLabel` on
