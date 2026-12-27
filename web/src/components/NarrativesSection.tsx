@@ -165,6 +165,14 @@ export interface NarrativesSectionProps {
   addTitleId: string;
   /** The section heading's id: the focus goes there after a narrative is deleted. */
   headingId: string;
+  /**
+   * The add form waits behind a button with this label until it is asked for (the incident's supplements while the report
+   * is read, roadmap 4.13 D4): an empty form takes no room on a report somebody only reads. A form that holds text is
+   * never folded. Left out, the form stands open whenever it may be used.
+   */
+  foldAddLabel?: string | undefined;
+  /** Opens with the add form showing, though it would be folded: its button on another part of the page was pressed. */
+  startAdding?: boolean | undefined;
 }
 
 /** After a narrative changes: the owner's list, and what else the owner says the change makes stale. */
@@ -173,7 +181,15 @@ async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeOwne
   for (const queryKey of owner.alsoInvalidates ?? []) await queryClient.invalidateQueries({ queryKey });
 }
 
-export function NarrativesSection({ owner, user, settings, addTitleId, headingId }: NarrativesSectionProps) {
+export function NarrativesSection({
+  owner,
+  user,
+  settings,
+  addTitleId,
+  headingId,
+  foldAddLabel,
+  startAdding = false,
+}: NarrativesSectionProps) {
   const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
   const mayRead = hasPermission(user, Permissions.recordsRead);
@@ -196,6 +212,15 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   const [addHasText, setAddHasText] = useState(false);
   const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
   useEffect(() => tellAddHasText(addHasText), [addHasText]);
+  // A folded add form (`foldAddLabel`) once asked for: it stays for the visit, or until it is cancelled.
+  const [addOpen, setAddOpen] = useState(startAdding);
+  const [askedToStart, setAskedToStart] = useState(startAdding);
+  if (startAdding !== askedToStart) {
+    setAskedToStart(startAdding);
+    if (startAdding) setAddOpen(true);
+  }
+  const foldButton = useRef<HTMLButtonElement>(null);
+  const addFolded = foldAddLabel !== undefined && !addOpen && !addHasText;
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;
@@ -264,7 +289,21 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
           )}
         </ol>
       )}
-      {(isEditing || addHasText) && mayWrite && (
+      {(isEditing || addHasText) && mayWrite && addFolded && (
+        <div className={styles.formActions}>
+          <Button
+            ref={foldButton}
+            onPress={() => {
+              setAddOpen(true);
+              focusWhenPresent(() => document.getElementById(addTitleId));
+            }}
+          >
+            <Plus aria-hidden="true" />
+            {foldAddLabel}
+          </Button>
+        </div>
+      )}
+      {(isEditing || addHasText) && mayWrite && !addFolded && (
         <AddNarrative
           // A new form when the owner gives another kind of narrative (the incident's supplements outside Modify, its own
           // narratives in it), so the form starts from that kind's title; typed text keeps its owner (`onAddHasText`).
@@ -276,6 +315,14 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
           onHasText={setAddHasText}
           hotkeys={settings.hotkeys}
           user={user}
+          onClose={
+            foldAddLabel !== undefined
+              ? () => {
+                  setAddOpen(false);
+                  focusWhenPresent(() => foldButton.current);
+                }
+              : undefined
+          }
         />
       )}
     </>
@@ -347,6 +394,25 @@ function NarrativeView({
           Written {written}
           {updated ? ` · changed ${updated}` : ''}
         </p>
+        {/* On the title's line (roadmap 4.13, D4): below it there is only the text. */}
+        {(canEdit || canDelete) && (
+          <div className={styles.narrativeActions}>
+            {canEdit && (
+              // Not disabled by the list's lock flag: taking the lock decides, and its refusal says who holds it.
+              <Button ref={editRef} onPress={onEdit}>
+                <Pencil aria-hidden="true" />
+                Edit <span className="sr-only">{narrative.title}</span>
+              </Button>
+            )}
+            {canDelete && (
+              // The server's delete does not check the narrative's lock, so the screen keeps a writer's text safe here.
+              <Button variant="quiet" onPress={() => setConfirming(true)} isDisabled={heldByOther}>
+                <Trash2 aria-hidden="true" />
+                Delete <span className="sr-only">{narrative.title}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </header>
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
       {/* Roadmap 1.27: the server refuses a change to text it showed with a victim's details replaced. */}
@@ -365,24 +431,6 @@ function NarrativeView({
           action="Could not delete the narrative"
           onDismiss={() => setProblem(undefined)}
         />
-      )}
-      {(canEdit || canDelete) && (
-        <div className={styles.formActions}>
-          {canEdit && (
-            // Not disabled by the list's lock flag: taking the lock decides, and its refusal says who holds it.
-            <Button ref={editRef} onPress={onEdit}>
-              <Pencil aria-hidden="true" />
-              Edit <span className="sr-only">{narrative.title}</span>
-            </Button>
-          )}
-          {canDelete && (
-            // The server's delete does not check the narrative's lock, so the screen keeps a writer's text safe here.
-            <Button variant="quiet" onPress={() => setConfirming(true)} isDisabled={heldByOther}>
-              <Trash2 aria-hidden="true" />
-              Delete <span className="sr-only">{narrative.title}</span>
-            </Button>
-          )}
-        </div>
       )}
       <ConfirmDialog
         isOpen={confirming}
@@ -405,7 +453,10 @@ function AddNarrative({
   onHasText,
   hotkeys,
   user,
+  onClose,
 }: {
+  /** The form can be put away again (it was opened from a button): Cancel is offered, and asks first when text is typed. */
+  onClose?: (() => void) | undefined;
   user: CurrentUser;
   owner: NarrativeOwner;
   titleId: string;
@@ -518,6 +569,12 @@ function AddNarrative({
             Discard
           </Button>
         )}
+        {isEditing && onClose && (
+          <Button variant="quiet" onPress={() => (dirty ? setConfirmDiscard(true) : onClose())} isDisabled={busy}>
+            <X aria-hidden="true" />
+            Cancel
+          </Button>
+        )}
       </div>
       <ConfirmDialog
         isOpen={confirmDiscard}
@@ -527,6 +584,7 @@ function AddNarrative({
         onConfirm={() => {
           setConfirmDiscard(false);
           setValues({ title: defaultTitle, content: '' });
+          if (isEditing) onClose?.();
         }}
       >
         The narrative you typed is not saved and is lost.

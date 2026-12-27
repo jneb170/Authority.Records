@@ -74,7 +74,11 @@ const settings = (lockSeconds = 600) =>
     hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
   }) as unknown as AgencySettings;
 
-function show(lockSeconds?: number, ownerOptions: Partial<NarrativeOwner> = {}) {
+function show(
+  lockSeconds?: number,
+  ownerOptions: Partial<NarrativeOwner> = {},
+  sectionOptions: { foldAddLabel?: string; startAdding?: boolean } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -96,6 +100,7 @@ function show(lockSeconds?: number, ownerOptions: Partial<NarrativeOwner> = {}) 
         settings={settings(lockSeconds)}
         addTitleId="new-narrative-title"
         headingId="sec-narratives"
+        {...sectionOptions}
       />
     </QueryClientProvider>,
   );
@@ -765,5 +770,65 @@ describe('NarrativesSection given another kind of owner', () => {
     await screen.findByRole('form', { name: 'Write supplement' });
     expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveValue('Supplement');
     expect(told).not.toHaveBeenCalledWith(true);
+  });
+});
+
+describe('NarrativesSection read like a report (roadmap 4.13, D4)', () => {
+  const supplements = { addLabel: 'Write supplement', defaultTitle: 'Supplement' };
+
+  it('keeps Edit and Delete on the narrative’s title line', async () => {
+    show();
+    const article = await screen.findByRole('article', { name: 'Initial report' });
+    const header = article.querySelector('header');
+    expect(header).toContainElement(screen.getByRole('button', { name: /^Edit/ }));
+    expect(header).toContainElement(screen.getByRole('button', { name: /^Delete/ }));
+  });
+
+  it('keeps the add form behind its button until it is asked for, and puts it away again on Cancel', async () => {
+    show(undefined, supplements, { foldAddLabel: 'Write a supplement' });
+    await screen.findByRole('article', { name: 'Initial report' });
+    expect(screen.queryByRole('form', { name: 'Write supplement' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Write a supplement' }));
+    expect(screen.getByRole('form', { name: 'Write supplement' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Write a supplement' })).not.toBeInTheDocument();
+
+    // Nothing typed: Cancel puts the form away without a question, and the button takes the focus back.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Write supplement' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Write a supplement' })).toHaveFocus());
+  });
+
+  it('asks before Cancel discards a supplement that holds text, and keeps the text when the answer is no', async () => {
+    show(undefined, supplements, { foldAddLabel: 'Write a supplement' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Write a supplement' }));
+    const text = screen.getByRole('textbox', { name: /^Narrative/ });
+    await userEvent.type(text, 'Half typed');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Discard this narrative?' });
+    await userEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: /^Narrative/ })).toHaveValue('Half typed');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Discard this narrative?' })).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Write supplement' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Write a supplement' })).toBeInTheDocument();
+  });
+
+  it('opens with the form showing when its button elsewhere on the page was pressed', async () => {
+    show(undefined, supplements, { foldAddLabel: 'Write a supplement', startAdding: true });
+    expect(await screen.findByRole('form', { name: 'Write supplement' })).toBeInTheDocument();
+  });
+
+  it('leaves the form open, as it always was, where nothing asks for it to be folded', async () => {
+    show();
+    expect(await screen.findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 });

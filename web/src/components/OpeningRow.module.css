@@ -1,0 +1,98 @@
+/* A part's entries as short rows that open in place (OpeningRow.tsx; roadmap 4.13, D4). */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.row:last-child {
+  padding-bottom: 0;
+}
+
+.row > p {
+  margin: 0;
+}
+
+/* The heading, its tags and the short facts on one line where they fit; the button stays at the first line's end. */
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  /* Beside the button, whose height the first line takes. */
+  min-height: var(--control-height);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-300);
+  overflow-wrap: anywhere;
+}
+
+/* What was entered, in the value look (theme/global.css); the app's stand-ins in it stay quiet. */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+.fact {
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.toggle {
+  flex: none;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.slot > p {
+  margin: 0;
+}
+
+/* An open row's slot is set off from the rows around it. */
+.open > .slot {
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}

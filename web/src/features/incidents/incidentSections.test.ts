@@ -9,6 +9,7 @@ import { incidentSections } from './incidentSections';
 // The files that render the report's headings: a section in a file of its own is added here.
 const sources = [
   'IncidentScreen.tsx',
+  'IncidentSideColumn.tsx',
   'OfficersSection.tsx',
   'FamilyViolenceSection.tsx',
   'review/ReviewSlot.tsx',

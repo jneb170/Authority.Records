@@ -90,6 +90,67 @@
   gap: var(--space-4);
 }
 
+/* While the report is read (roadmap 4.13, D4) the side column also holds the times, the numbers, the officers and the
+   evidence holds with their forms, so it is a little wider. */
+.layout.reading {
+  grid-template-columns: minmax(0, 1fr) 20rem;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* A part of the Record card with a heading of its own: the report's numbers, its officers. */
+.sidePart {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.sideTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-300);
+}
+
+/* Terms one above the other, each over its value: a time with its zone does not fit beside its term here. */
+.sideFacts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-300);
+}
+
+.sideFacts dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.sideFacts dd {
+  margin: 0;
+}
+
+/* A term and its value as one row of a two-column fact list (the list's own grid places them). */
+.factPair {
+  display: contents;
+}
+
+.sideNumber:not([data-stand-in]) {
+  font-family: var(--font-mono);
+}
+
+/* The report's own words as text, at a reading width of about 76 characters. */
+.reportText {
+  max-width: 76ch;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--line-height);
+}
+
 .card {
   padding: var(--space-4) var(--space-5) var(--space-5);
   border: var(--border-width) solid var(--color-border);
@@ -162,7 +223,8 @@
     grid-column: 1 / -1;
   }
 
-  .layout {
+  .layout,
+  .layout.reading {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -78,6 +78,7 @@ import {
 } from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { Dd, StandIn } from '../../components/Value';
+import { OpeningRow, RowFact, isLinkedRow, openingRowList } from '../../components/OpeningRow';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -97,6 +98,12 @@ export interface PeopleSectionProps {
   onEditDraft?: ((hasInput: boolean) => void) | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
+  /**
+   * The reading layout (roadmap 4.13, D4): each person is a short row that opens to what the card holds. Left out, the
+   * cards of the report being edited. The entries are the same elements either way, so a row being edited keeps what
+   * was typed when the layout changes.
+   */
+  rows?: boolean | undefined;
 }
 
 type Done = { kind: 'success' | 'info' | 'warning'; text: string };
@@ -130,6 +137,7 @@ export function PeopleSection({
   onDraft,
   onEditDraft,
   startAdding = false,
+  rows = false,
 }: PeopleSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
@@ -205,11 +213,12 @@ export function PeopleSection({
         <p className={styles.muted}>No people are recorded on this report.</p>
       )}
       {people.length > 0 && (
-        <ul className={styles.entries} aria-labelledby={headingId}>
+        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
           {people.map((p) => (
             <PersonCard
               key={p.involvementId}
               person={p}
+              rows={rows}
               incidentId={incident.id}
               rules={rules}
               hotkeys={settings.hotkeys}
@@ -235,9 +244,9 @@ export function PeopleSection({
             From the linked arrests and citations
           </h3>
           <p className={styles.muted}>They are changed on those records.</p>
-          <ul className={styles.entries} aria-labelledby={arresteesId}>
+          <ul className={rows ? openingRowList : styles.entries} aria-labelledby={arresteesId}>
             {arrestees.map((a) => (
-              <ArresteeCard key={`${a.recordType}-${a.recordId}`} arrestee={a} />
+              <ArresteeCard key={`${a.recordType}-${a.recordId}`} arrestee={a} rows={rows} />
             ))}
           </ul>
         </>
@@ -299,6 +308,7 @@ export function PeopleSection({
 /** One person on the report: their role and number, the report's copy of them, and what may be done. */
 function PersonCard({
   person: p,
+  rows,
   incidentId,
   rules,
   hotkeys,
@@ -311,6 +321,8 @@ function PersonCard({
   onChanged,
 }: {
   person: ReportPerson;
+  /** A short row that opens (the reading layout), not a card. */
+  rows: boolean;
   incidentId: string;
   rules: PeopleRules;
   hotkeys: Hotkeys;
@@ -334,6 +346,8 @@ function PersonCard({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = `person-${p.involvementId}`;
+  // A row that is linked to opens, and one that was opened stays so for the visit.
+  const [opened, setOpened] = useState(() => isLinkedRow(headingId));
   const detailsId = `${headingId}-details`;
   const who = `${roleText(p)}: ${personName(p)}`;
   if (editing && !rules.canEdit) setEditing(false);
@@ -364,28 +378,52 @@ function PersonCard({
   const s = p.snapshot;
   const canRefresh = rules.canRefresh && p.nameRecordDiffers && !p.nameRecordDeleted;
   return (
-    <li className={styles.entry} aria-labelledby={headingId}>
-      <div className={styles.entryHead}>
-        <h3 id={headingId} ref={heading} tabIndex={-1} className={styles.entryTitle}>
-          {who}
-        </h3>
-        {s?.isUnidentified && <span className={styles.tag}>Unidentified</span>}
-        {p.pseudonym && <span className={`${styles.tag} ${styles.tagWarning}`}>Pseudonym</span>}
-        {p.nameRecordDeleted && <span className={`${styles.tag} ${styles.tagDanger}`}>Name record deleted</span>}
-        {p.nameRecordDiffers && !p.nameRecordDeleted && (
-          <span className={`${styles.tag} ${styles.tagWarning}`}>Name record changed</span>
-        )}
-      </div>
-      <PseudonymNote pseudonym={p.pseudonym} withheld={p.nameWithheld} className={styles.muted} />
-      {p.nameRecordDeleted && (
-        <p className={styles.muted}>The name record was deleted. The report keeps its own copy of the person.</p>
-      )}
-      {p.nameRecordDiffers && !p.nameRecordDeleted && (
-        <p className={styles.muted}>
-          The name record has changed since this report copied it.
-          {canRefresh ? ' Refresh the copy to take the record as it is now.' : ''}
-        </p>
-      )}
+    <OpeningRow
+      headingId={headingId}
+      headingRef={heading}
+      heading={who}
+      about={who}
+      opens={rows}
+      open={opened}
+      onOpenChange={setOpened}
+      // A row being edited, a question about it and a refusal are never behind a closed row.
+      held={(editing && rules.canEdit) || confirmRemove || busy || problem !== undefined}
+      cardClassName={styles.entry}
+      headClassName={styles.entryHead}
+      titleClassName={styles.entryTitle}
+      marks={
+        <>
+          {s?.isUnidentified && <span className={styles.tag}>Unidentified</span>}
+          {p.pseudonym && <span className={`${styles.tag} ${styles.tagWarning}`}>Pseudonym</span>}
+          {p.nameRecordDeleted && <span className={`${styles.tag} ${styles.tagDanger}`}>Name record deleted</span>}
+          {p.nameRecordDiffers && !p.nameRecordDeleted && (
+            <span className={`${styles.tag} ${styles.tagWarning}`}>Name record changed</span>
+          )}
+        </>
+      }
+      // The page's own words for age, sex and race; one that is not recorded is left out of the short row.
+      facts={
+        <>
+          {ageText(p) !== '—' && <RowFact>{ageText(p)}</RowFact>}
+          {joinParts(s?.sex, s?.race) !== '—' && <RowFact>{joinParts(s?.sex, s?.race)}</RowFact>}
+        </>
+      }
+      // A warning never folds (D3): the pseudonym's note and what became of the name record stay on a closed row.
+      always={
+        <>
+          <PseudonymNote pseudonym={p.pseudonym} withheld={p.nameWithheld} className={styles.muted} />
+          {p.nameRecordDeleted && (
+            <p className={styles.muted}>The name record was deleted. The report keeps its own copy of the person.</p>
+          )}
+          {p.nameRecordDiffers && !p.nameRecordDeleted && (
+            <p className={styles.muted}>
+              The name record has changed since this report copied it.
+              {canRefresh ? ' Refresh the copy to take the record as it is now.' : ''}
+            </p>
+          )}
+        </>
+      }
+    >
       <dl className={styles.facts}>
         <Fact label="Date of birth (age)">{ageText(p)}</Fact>
         <Fact label="Sex / race">{joinParts(s?.sex, s?.race)}</Fact>
@@ -521,7 +559,7 @@ function PersonCard({
       >
         The entry is kept in the report’s history, and the number {p.sequenceNumber} is not reused.
       </ConfirmDialog>
-    </li>
+    </OpeningRow>
   );
 }
 
@@ -1174,11 +1212,11 @@ function UnidentifiedFields({
 }
 
 /** A person a linked arrest or citation names: read from that record, changed there. */
-function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
+function ArresteeCard({ arrestee: a, rows }: { arrestee: LinkedArrestee; rows: boolean }) {
   const cited = a.recordType === 'Citation';
   const number = a.recordNum ?? `No. ${a.recordNumber}`;
   return (
-    <li className={styles.entry}>
+    <li className={rows ? styles.plainRow : styles.entry}>
       <p>
         <strong>{cited ? 'Cited' : 'Arrestee'}: </strong>
         {a.nameId && a.nameRecordNumber != null ? (
