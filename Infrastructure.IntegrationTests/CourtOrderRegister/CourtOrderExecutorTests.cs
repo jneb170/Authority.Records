@@ -98,6 +98,13 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
     {
         var r = await ArrestWithEverythingAsync();
         await Send(new Modules.Records.Application.Printing.Reports.PrintArrestReportCommand(Id: r.ArrestId, Recipient: "Harris County DA"));
+        await using (var db = CreateDb())
+        {
+            // Roadmap 4.4: what the home page told the officer of the arrest and of its report.
+            WorkNotice Told(string type, Guid id) => new(JurisdictionId, AgencyA, UserA, WorkNoticeKinds.Approved, type, id, id, UserB, DateTime.UtcNow);
+            db.WorkNotices.AddRange(Told(PinnedRecordTypes.Arrest, r.ArrestId), Told(PinnedRecordTypes.Incident, r.IncidentId));
+            await db.SaveChangesAsync();
+        }
         await DeliverOutboxAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         HashSet<Guid> already;
@@ -119,6 +126,9 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         Assert.Equal((1, 1), (counts["Arrests"].Found, counts["Arrests"].Cleared));
         Assert.Equal((2, 2), (counts["NameAliases"].Found, counts["NameAliases"].Cleared));
         Assert.Equal((1, 1), (counts["RecordOutputs"].Found, counts["RecordOutputs"].Cleared));
+        // The notice goes with the arrest.
+        Assert.Equal((1, 1), (counts["WorkNotices"].Found, counts["WorkNotices"].Cleared));
+        Assert.Equal([r.IncidentId], await after.WorkNotices.IgnoreQueryFilters().Select(n => n.RecordId).ToListAsync());
         // The trail's entries stay without what they said of the arrest.
         Assert.True(counts["AuditTrailEntries"].Found > 0);
         Assert.Equal(counts["AuditTrailEntries"].Found, counts["AuditTrailEntries"].Cleared);

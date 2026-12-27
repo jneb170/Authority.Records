@@ -226,6 +226,9 @@ public static class CourtOrderStoreCatalog
         // The records each user opened or used lately (roadmap 5.1): the same, so that no row is left saying that somebody opened
         // a removed record.
         Row("RecentRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
+        // What the home page told each user of their work (roadmap 4.4): ids and codes, no text. A notice goes with its record, and one
+        // about a supplement goes with the supplement.
+        Row("WorkNotices", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects).GoesWith("AboutId", "NarrativeLinks", "CaseTasks"),
         // What each person chose for themselves (roadmap 3.11, D25): a setting's key and a value from a closed set, no record data.
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),

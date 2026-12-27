@@ -209,10 +209,13 @@ public sealed class FieldContactWorkflowTests
 
         Refused(FieldContact.ReasonRequiredCode, () => contact.Return("  ", ByReviewer));
         contact.ClearDomainEvents();
+        var submittedBy = contact.SubmittedByUserId;
+        Assert.NotNull(submittedBy);
         contact.Return(" Wrong street ", ByReviewer);
         Assert.Equal((FieldContactStatus.Draft, "Wrong street"), (contact.ContactStatus, contact.ReturnReason));
         Assert.Equal((null, null, null, null), (contact.SubmittedAtUtc, contact.SubmittedByUserId, contact.ReviewedAtUtc, contact.ReviewedByUserId));
-        Assert.Equal("Wrong street", Assert.IsType<FieldContactReturnedDomainEvent>(Assert.Single(contact.DomainEvents)).ReturnReason);
+        var returned = Assert.IsType<FieldContactReturnedDomainEvent>(Assert.Single(contact.DomainEvents));
+        Assert.Equal(("Wrong street", submittedBy), (returned.ReturnReason, returned.SubmittedByUserId));
 
         // Submitted again, the reason it came back for is no longer the contact's.
         HandTo(contact, ByReviewer, ByOfficer);

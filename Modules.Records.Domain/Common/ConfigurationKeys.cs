@@ -1111,6 +1111,16 @@ public static class ConfigurationKeys
     public const int MinRecentRecordsDays = 1;
     public const int MaxRecentRecordsDays = 90;
 
+    /// <summary>
+    /// How many days a notification stays on a user's home page (roadmap 4.4) when they do not clear it: 1 to
+    /// <see cref="MaxWorkNoticeDays"/>. No law sets it; the record's own history keeps what happened.
+    /// </summary>
+    public const string WorkNoticeDays = "WorkNoticeDays";
+
+    public const int DefaultWorkNoticeDays = 30;
+    public const int MinWorkNoticeDays = 1;
+    public const int MaxWorkNoticeDays = 90;
+
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 

@@ -2764,6 +2764,23 @@ public static class SettingsCatalog
                 $"RecentRecordsDays must be a whole number of days between {ConfigurationKeys.MinRecentRecordsDays} and {ConfigurationKeys.MaxRecentRecordsDays}."),
         },
 
+        // ---- The home page's notifications (roadmap 4.4) ----
+        new()
+        {
+            Key = ConfigurationKeys.WorkNoticeDays,
+            Area = SettingAreas.HomePage,
+            Title = "Days a notification stays",
+            Description = "How many days a notification, such as a report that was returned or a case that was assigned, stays on a user's " +
+                          "home page when they do not clear it. Each user sees only their own. The record keeps its own history.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinWorkNoticeDays,
+            Maximum = ConfigurationKeys.MaxWorkNoticeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultWorkNoticeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinWorkNoticeDays, ConfigurationKeys.MaxWorkNoticeDays,
+                $"WorkNoticeDays must be a whole number of days between {ConfigurationKeys.MinWorkNoticeDays} and {ConfigurationKeys.MaxWorkNoticeDays}."),
+        },
+
         // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
         new()
         {
