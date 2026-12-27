@@ -14,6 +14,18 @@ import styles from './nibrs.module.css';
 
 type LastSubmission = NonNullable<NonNullable<IncidentNibrs['reportStatus']>['lastSubmission']>;
 
+/**
+ * There is more to know of the submission than that the state took it: the report still waits there (so nothing is sent
+ * or recorded again yet, whatever the status asks for), or the state sent it back or had something to say about it.
+ */
+export const saysMoreThanAccepted = (last: LastSubmission) =>
+  last.outcome === 'Pending' ||
+  last.outcome === 'Rejected' ||
+  last.outcome === 'AcceptedWithWarnings' ||
+  last.rejectedAfterAcceptance ||
+  last.results.length > 0 ||
+  last.resultsWithheld.length > 0;
+
 export function LastSubmissionBlock({ last }: { last: LastSubmission }) {
   const month = monthName(last.reportingYear, last.reportingMonth);
   return (
