@@ -71,6 +71,7 @@ import { vehicleSummary } from './vehicleSummary';
 import { normalizeVin } from './vin';
 import styles from './vehicles.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 const formId = 'vehicle';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -639,33 +640,33 @@ function VehicleEditor({
             <dl className={styles.facts}>
               <div className={styles.fact}>
                 <dt>Record number</dt>
-                <dd className={styles.mono}>{vehicle.recordNumber}</dd>
+                <Dd className={styles.mono}>{vehicle.recordNumber}</Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Index</dt>
-                <dd>
+                <Dd>
                   {vehicle.isIdentified
                     ? 'Shared with the agencies of your jurisdiction'
                     : 'Your agency only: it has no VIN, plate or owner-applied number'}
-                </dd>
+                </Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Entered</dt>
-                <dd>
+                <Dd>
                   {vehicle.enteredByYourAgency
                     ? vehicle.createdAtUtc
                       ? `${when(vehicle.createdAtUtc)}${vehicle.createdBy ? (vehicle.createdBy === user.userId ? ' by you' : ' by your agency') : ''}`
                       : 'By your agency'
                     : 'By another agency in your jurisdiction'}
-                </dd>
+                </Dd>
               </div>
               {vehicle.createdFromOwnerType && (
                 <div className={styles.fact}>
                   <dt>Created from</dt>
-                  <dd>
+                  <Dd>
                     {/^[aeiou]/i.test(vehicle.createdFromOwnerType) ? 'An' : 'A'}{' '}
                     {vehicle.createdFromOwnerType.toLowerCase()}
-                  </dd>
+                  </Dd>
                 </div>
               )}
             </dl>

@@ -36,6 +36,7 @@ import {
   type NoticeFormValues,
 } from './noticeForm';
 import styles from './installation.module.css';
+import { Dd } from '../../components/Value';
 
 const formId = 'installation-notice';
 const isConflict = (error: unknown) => error instanceof ApiProblem && error.code === ProblemCodes.concurrency;
@@ -212,15 +213,15 @@ function NoticeEditor({ notice }: { notice: InstallationNotice | null }) {
             )}
             <dl className={styles.facts}>
               <dt>Message</dt>
-              <dd>{notice.message}</dd>
+              <Dd>{notice.message}</Dd>
               <dt>Maintenance begins</dt>
-              <dd>
+              <Dd>
                 <Instant value={notice.atUtc} />
-              </dd>
+              </Dd>
               <dt>Set</dt>
-              <dd>
+              <Dd>
                 <Instant value={notice.setAtUtc} />, by {notice.setBy ?? 'an account that is gone'}
-              </dd>
+              </Dd>
             </dl>
             <div className={styles.actions}>
               <Button variant="danger" isDisabled={busy || formState.isSubmitting} onPress={() => setClearing(notice)}>

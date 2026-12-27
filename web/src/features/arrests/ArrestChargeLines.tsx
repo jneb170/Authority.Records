@@ -312,7 +312,8 @@ export function ArrestChargeLines({
             type="date"
             value={offenseDate}
             onChange={setOffenseDate}
-            description="If not the arrest date: the search then lists the charges in effect that day."
+            description="If not the arrest date."
+            help="The search then lists the charges in effect that day."
           />
         </div>
       )}

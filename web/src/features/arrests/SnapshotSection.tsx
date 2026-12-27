@@ -137,8 +137,8 @@ export function SnapshotSection({
         Arrestee at the time of arrest
       </h2>
       <p className={styles.cardIntro}>
-        As recorded on this arrest. Changes here do not change the name record.
-        {lastCopied && <> Copied from the name record {lastCopied}.</>}
+        Kept on this arrest, apart from the name record.
+        {lastCopied && <> Copied {lastCopied}.</>}
       </p>
       {canReadNames && (
         <div className={styles.linkRow}>
@@ -210,7 +210,8 @@ export function SnapshotSection({
               label="Age at arrest (computed)"
               value={age === undefined ? '—' : String(age)}
               isReadOnly
-              description="From the date of birth and the arrest date. Not a juvenile determination."
+              description="Not a juvenile determination."
+              help="Worked out from the date of birth and the arrest date."
             />
             <FormTextField {...common} name="sPlaceOfBirth" label="Place of birth" maxLength={100} />
             <CitizenField {...common} />

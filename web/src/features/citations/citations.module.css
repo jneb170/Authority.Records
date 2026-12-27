@@ -5,6 +5,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -143,12 +144,14 @@
 
 .by {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .asideNote {
   margin-top: var(--space-4);
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .breadcrumb ol {
@@ -203,10 +206,12 @@
 .rowMeta {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .inactive {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .checklist {

@@ -300,6 +300,7 @@ a.barRow:hover .barLabel {
 
 .none {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* How this is counted. */

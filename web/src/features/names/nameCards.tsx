@@ -21,6 +21,7 @@ import { fingerprintMaxLength, modusOperandiMaxLength, nameFormLabels, type Name
 import { usePicklistOptions } from './picklists';
 import { IdentifiersCard, OrganizationTypeField, PremisesCard } from './organizations/OrganizationCreateFields';
 import styles from './names.module.css';
+import { Dd } from '../../components/Value';
 
 export type LabelOf = (type: string, id: string | null | undefined) => string | undefined;
 
@@ -305,7 +306,7 @@ export function Fact({ label, mono, children }: { label: string; mono?: boolean;
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</dd>
+      <Dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</Dd>
     </div>
   );
 }
@@ -350,7 +351,12 @@ function Address({ id }: { id: string }) {
         {isProblem(error, ProblemCodes.notFound) ? 'Address not found' : 'You cannot open this address'}
       </span>
     );
-  if (!data) return <span aria-busy="true">Loading…</span>;
+  if (!data)
+    return (
+      <span aria-busy="true" className={styles.empty}>
+        Loading…
+      </span>
+    );
   return (
     <span className={styles.address}>
       <span>

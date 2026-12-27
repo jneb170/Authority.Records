@@ -22,6 +22,7 @@ import { ConnectionNameDialog } from './ConnectionNameDialog';
 import { ConnectionStatusMark, DirectionLine } from './InterfaceParts';
 import { cameras, exchanges, kindOrder, systemKinds } from './labels';
 import styles from './interfaces.module.css';
+import { Dd } from '../../components/Value';
 
 export function CatalogScreen() {
   const canConfigure = hasPermission(useCurrentUser(), Permissions.interfaceConfigure);
@@ -78,15 +79,15 @@ export function CatalogScreen() {
                       <p>{c.description}</p>
                       <dl className={styles.facts}>
                         <dt>Exchanges</dt>
-                        <dd>{exchanges(c)}</dd>
+                        <Dd>{exchanges(c)}</Dd>
                         <dt>Direction</dt>
-                        <dd>
+                        <Dd>
                           <DirectionLine direction={c.direction} otherSystem="the other system" />
-                        </dd>
+                        </Dd>
                         <dt>Your connections</dt>
-                        <dd>
+                        <Dd>
                           <Yours connections={connections.data} connectorKey={c.key} />
-                        </dd>
+                        </Dd>
                       </dl>
                       {!c.canGoLive && (
                         <p className={styles.note}>

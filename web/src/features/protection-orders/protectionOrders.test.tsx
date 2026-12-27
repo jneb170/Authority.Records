@@ -111,7 +111,8 @@ describe('the order page', () => {
 
     expect(await screen.findByText(sentence)).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Protection order #1042' })).toBeInTheDocument();
-    expect(screen.getByText(/Withheld: it is a protected person's address/)).toBeInTheDocument();
+    // The app's words, never in the look of a typed address.
+    expect(screen.getByText(/Withheld: it is a protected person's address/)).toHaveClass('standIn');
     expect(screen.getByText(/place withheld \(a protected address\)/)).toBeInTheDocument();
     expect(screen.getByText('Confirm the expiry with the court.')).toBeInTheDocument();
     expect(screen.getByText(/Confidential details are recorded/)).toBeInTheDocument();

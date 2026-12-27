@@ -34,6 +34,7 @@ import {
   type NameLink,
 } from './mergesApi';
 import styles from '../names.module.css';
+import { Dd } from '../../../components/Value';
 
 /**
  * A record whose move needs its own area's write permission besides name.merge (RelinkNameRecordHandler): the server
@@ -100,7 +101,7 @@ export function NameLinks({ nameId, isOrganization = false }: { nameId: string; 
                   <div className={styles.fact}>
                     <dt>Date</dt>
                     {/* The record's own date, shown as the Blazor panel showed it: the calendar date it holds. */}
-                    <dd>{formatDate(calendarDate(link.date)) ?? 'Not recorded'}</dd>
+                    <Dd>{formatDate(calendarDate(link.date)) ?? 'Not recorded'}</Dd>
                   </div>
                 </dl>
                 {movable && link.isFixed && (
