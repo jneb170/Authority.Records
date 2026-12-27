@@ -64,6 +64,22 @@ public sealed class UserRoleStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Several_accounts_are_read_together_each_as_one_is_read_alone()
+    {
+        var pat = await CreateUserAsync("pat@example.com", North, [RoleNames.Records, RoleNames.Admin], memberOf: [South]);
+        var ja = await CreateUserAsync("ja@example.com", Guid.Empty, [RoleNames.Admin], memberOf: [North], jurisdiction: OtherJurisdiction);
+        var left = await CreateUserAsync("left@example.com", South, [], active: false);
+        await CreateUserAsync("other@example.com", North, [RoleNames.Admin]);
+
+        var accounts = (await Store().FindManyAsync([pat, ja, left, pat, Guid.NewGuid(), Guid.Empty])).ToDictionary(a => a.UserId);
+
+        Assert.Equal(new[] { pat, ja, left }.Order(), accounts.Keys.Order());
+        foreach (var (id, together) in accounts)
+            Assert.Equivalent(await Store().FindAsync(id), together, strict: true);
+        Assert.Empty(await Store().FindManyAsync([]));
+    }
+
+    [Fact]
     public async Task An_agencys_accounts_are_its_home_users_and_members_of_its_jurisdiction_with_the_shared_demo_account_but_no_visitor()
     {
         var home = await CreateUserAsync("home@example.com", North, [RoleNames.Admin]);

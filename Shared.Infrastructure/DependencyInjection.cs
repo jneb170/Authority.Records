@@ -320,6 +320,7 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         services.AddScoped<IUserRoleStore, UserRoleStore>();
+        services.AddScoped<IAccountLockouts, AccountLockouts>();
         services.AddScoped<IRoleAssignments, RoleAssignments>();
         services.AddScoped<IUserAffiliations, UserAffiliations>();
         services.Replace(ServiceDescriptor.Scoped<IAccessChangeLock, AccessChangeLock>());
