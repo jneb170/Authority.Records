@@ -23,6 +23,27 @@ test('the Recent panel opens a record, which then leads it', async ({ page }) =>
   noErrors();
 });
 
+test('on a computer whose screen can be touched, a finger on the time opens the record, and a mouse takes it off', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAsVisitor(page);
+  await page.getByRole('button', { name: 'Recent', exact: true }).click();
+  const rows = page.getByRole('complementary', { name: 'Recent' }).locator('[data-recent-link]');
+  await expect(rows).toHaveCount(6);
+  const pickup = rows.filter({ hasText: 'F-150' });
+  const box = (await pickup.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  // The browser says "hover: hover", as it does where the main pointer is a mouse, and the finger comes all the same.
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Input.synthesizeTapGesture', { x: box.x + box.width - 24, y: box.y + box.height / 2 });
+  await expect(page).toHaveURL(/\/app\/vehicles\/[0-9a-f-]{36}/);
+  await expect(rows).toHaveCount(6);
+
+  await rows.filter({ hasText: 'Carter, Marcus' }).hover();
+  await page.getByRole('button', { name: 'Take Carter, Marcus off the list' }).click();
+  await expect(rows).toHaveCount(5);
+});
+
 test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {
   await signInAsVisitor(page);
   await page.goto('/app/incidents');

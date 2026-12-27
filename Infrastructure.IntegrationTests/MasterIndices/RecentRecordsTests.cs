@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -28,6 +29,7 @@ public sealed class RecentRecordsTests : MasterIndexHarness
 
     private readonly Clock _clock = new() { Now = Start };
     private readonly CapturingAuditWriter _audit = new();
+    private readonly OtherTab _otherTab = new();
 
     private sealed class Clock : TimeProvider
     {
@@ -39,6 +41,24 @@ public sealed class RecentRecordsTests : MasterIndexHarness
     {
         services.AddSingleton<TimeProvider>(_ => _clock);
         services.AddSingleton<IAuditWriter>(_audit);
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherTab));
+    }
+
+    /// <summary>Another request of the user's, committed while the next save is under way.</summary>
+    private sealed class OtherTab : SaveChangesInterceptor
+    {
+        public Func<Task>? Next { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Next is { } save)
+            {
+                Next = null;
+                await save();
+            }
+            return result;
+        }
     }
 
     public RecentRecordsTests() => ActAs(UserA, AgencyA);
@@ -235,6 +255,24 @@ public sealed class RecentRecordsTests : MasterIndexHarness
         Assert.Equal(3, (await RowsAsync()).Count);
         await Send(new RemoveRecentRecordCommand(PinnedRecordTypes.Name, last));
         Assert.Empty(await RowsAsync());
+    }
+
+    [Fact]
+    public async Task A_record_new_to_the_list_opened_in_two_tabs_at_once_is_one_row_and_neither_fails()
+    {
+        var place = await CreateLocationAsync("Elm St");
+        var done = false;
+        _otherTab.Next = async () =>
+        {
+            await Send(new NoteRecentRecordCommand(PinnedRecordTypes.Location, place, RecentRecordAct.Opened));
+            done = true;
+        };
+
+        await OpenAsync(PinnedRecordTypes.Location, place, RecentRecordAct.Used);
+
+        Assert.True(done);
+        var row = Assert.Single(await RowsAsync());
+        Assert.Equal((_clock.Now, _clock.Now), (row.LastOpenedAtUtc, row.LastUsedAtUtc));
     }
 
     [Fact]

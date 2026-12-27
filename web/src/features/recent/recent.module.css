@@ -218,21 +218,23 @@
   font-size: var(--font-size-100);
 }
 
-/* In the place of the time while the row is pointed at, or the button itself has the keyboard. On a touch screen, which has no
-   pointing, the list is cleared as a whole. */
+/* In the place of the time while a mouse points at the row (RecentPanel.tsx, PanelRow), or the button itself has the keyboard.
+   Until then it takes no press: a finger there is on the row. On a device that has only touch the list is cleared as a whole. */
 .remove {
   position: absolute;
   right: var(--space-1);
   opacity: 0;
+  pointer-events: none;
 }
 
-.row:hover .remove,
+.row[data-pointed-at] .remove,
 .remove[data-focus-visible] {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: hover) {
-  .row:has(.remove):hover .when,
+  .row[data-pointed-at]:has(.remove) .when,
   .row:has(.remove[data-focus-visible]) .when {
     visibility: hidden;
   }
@@ -270,8 +272,7 @@
   text-decoration: underline;
 }
 
-/* The latest few on the home page. */
-/* The home page's own heading (home.module.css), with the way to the whole list at its end. */
+/* The latest few on the home page: its own heading (home.module.css), with the way to the whole list at its end. */
 .homeHead {
   display: flex;
   align-items: flex-end;

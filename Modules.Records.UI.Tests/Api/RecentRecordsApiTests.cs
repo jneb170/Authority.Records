@@ -159,6 +159,18 @@ public sealed class RecentRecordsApiTests(ApiTestHost host) : IClassFixture<ApiT
         await Problem.ReadAsync(await officer.GetAsync($"{Route}?take=0"), HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task What_was_done_must_be_said_and_in_a_word()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, await NewAgencyAsync()));
+        var place = await CreateLocationAsync(officer, $"14 Recent {Guid.NewGuid():N}");
+
+        await Problem.ReadAsync(await officer.PutAsync(At(PinnedRecordTypes.Location, place), new { }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await officer.PutAsync(At(PinnedRecordTypes.Location, place), new { act = 0 }), HttpStatusCode.BadRequest);
+
+        Assert.Empty(await ListAsync(officer));
+    }
+
     private async Task<Guid> NewAgencyAsync()
     {
         var agency = Guid.NewGuid();

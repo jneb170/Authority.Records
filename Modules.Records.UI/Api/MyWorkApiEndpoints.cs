@@ -150,11 +150,11 @@ public static class MyWorkApiEndpoints
 
     /// <summary>What was done with a record is a word on the wire, not a number.</summary>
     public static void AddJsonConverters(JsonSerializerOptions options) =>
-        options.Converters.Add(new JsonStringEnumConverter<RecentRecordAct>());
+        options.Converters.Add(new JsonStringEnumConverter<RecentRecordAct>(namingPolicy: null, allowIntegerValues: false));
 }
 
 /// <summary>What you did with the record: opened its page, or put it into a form.</summary>
-public sealed record NoteRecentRecordRequest(RecentRecordAct Act);
+public sealed record NoteRecentRecordRequest([property: JsonRequired] RecentRecordAct Act);
 
 /// <summary>The settings to change, by key; those left out stay as they are.</summary>
 public sealed record SetMySettingsRequest(IReadOnlyList<MySettingChange> Settings)

@@ -174,26 +174,15 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
             <ul className={styles.rows}>
               {group.rows.map(({ item, when }) => (
                 <li key={`${item.recordType}:${item.recordId}`}>
-                  <RecentRow
+                  <PanelRow
                     item={item}
                     when={when}
                     {...(onOpenRecord && { onOpen: onOpenRecord })}
-                    end={
-                      !item.pinned && (
-                        <Button
-                          variant="quiet"
-                          className={styles.remove ?? ''}
-                          aria-label={`Take ${recentTitle(item)} off the list`}
-                          onPress={() => {
-                            // The row goes, and the button with it: the keyboard stays in the panel.
-                            panelElement()?.focus();
-                            remove.mutate(item);
-                          }}
-                        >
-                          <X aria-hidden="true" />
-                        </Button>
-                      )
-                    }
+                    onRemove={() => {
+                      // The row goes, and the button with it: the keyboard stays in the panel.
+                      panelElement()?.focus();
+                      remove.mutate(item);
+                    }}
                   />
                 </li>
               ))}
@@ -233,6 +222,47 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
         <p>The records themselves and your pinned records stay as they are.</p>
       </ConfirmDialog>
     </>
+  );
+}
+
+/**
+ * A row with the button that takes it off the list. The button stands in the place of the time only while a mouse or a pen
+ * points at the row, or the keyboard is on it: a finger on the time, on a computer whose screen can be touched too, opens the
+ * record like the rest of the row (`:hover` cannot tell a finger from a mouse there).
+ */
+function PanelRow({
+  item,
+  when,
+  onOpen,
+  onRemove,
+}: {
+  item: RecentRecord;
+  when: string;
+  onOpen?: () => void;
+  onRemove: () => void;
+}) {
+  const [pointedAt, setPointedAt] = useState(false);
+  return (
+    <RecentRow
+      item={item}
+      when={when}
+      {...(onOpen && { onOpen })}
+      data-pointed-at={pointedAt || undefined}
+      onPointerEnter={(event) => setPointedAt(event.pointerType !== 'touch')}
+      onPointerLeave={() => setPointedAt(false)}
+      end={
+        !item.pinned && (
+          <Button
+            variant="quiet"
+            className={styles.remove ?? ''}
+            aria-label={`Take ${recentTitle(item)} off the list`}
+            onPress={onRemove}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )
+      }
+    />
   );
 }
 

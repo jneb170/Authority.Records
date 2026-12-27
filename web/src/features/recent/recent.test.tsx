@@ -261,6 +261,24 @@ describe('at a desk', () => {
     expect(screen.getByRole('complementary', { name: 'Recent' })).toHaveFocus();
   });
 
+  it('shows the button that takes a record off to a mouse on the row, and not to a finger, which presses the row', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await recentButton());
+    const name = await screen.findByText('Carter, Marcus');
+    const button = screen.getByRole('button', { name: 'Take Carter, Marcus off the list' });
+    const row = button.parentElement;
+
+    await user.pointer({ keys: '[TouchA>]', target: name });
+    expect(row).not.toHaveAttribute('data-pointed-at');
+    await user.pointer({ keys: '[/TouchA]', target: name });
+
+    await user.hover(name);
+    expect(row).toHaveAttribute('data-pointed-at', 'true');
+    await user.unhover(name);
+    expect(row).not.toHaveAttribute('data-pointed-at');
+  });
+
   it('takes it out of what Ctrl K remembers too, and a cleared list whole', async () => {
     const user = userEvent.setup();
     const { client } = mount();
