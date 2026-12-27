@@ -278,8 +278,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Entry(entity).State = EntityState.Detached;
 
     /// <inheritdoc />
-    public void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class
-        => Entry(target).CurrentValues.SetValues(source);
+    public bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class
+    {
+        var entry = Entry(target);
+        entry.CurrentValues.SetValues(source);
+        return entry.State == EntityState.Modified;
+    }
 
     /// <inheritdoc />
     public void DetachAllTracked() => ChangeTracker.Clear();

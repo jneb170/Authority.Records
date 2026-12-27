@@ -1,4 +1,7 @@
 using System.Data.Common;
+using System.Linq.Expressions;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Infrastructure.IntegrationTests.Postgres;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
@@ -38,7 +41,7 @@ namespace Infrastructure.IntegrationTests.Projections;
 /// from that read overwrites the newer save (seen in the Names track's trace, 2026-11-27). Each record type's
 /// projection writes the record as it stands and uses the event only to find it.
 /// </summary>
-public sealed class ProjectionReplayTests : IDisposable
+public sealed partial class ProjectionReplayTests : IDisposable
 {
     private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(30);
     private static readonly DateTime ArrestedAt = new(2026, 11, 1, 14, 30, 0, DateTimeKind.Unspecified);
@@ -46,6 +49,7 @@ public sealed class ProjectionReplayTests : IDisposable
 
     private readonly BeforeReadModelWrite _beforeReadModelWrite = new();
     private readonly BeforeReadModelRead _beforeReadModelRead = new();
+    private readonly BeforeEachCommand _beforeEachCommand = new();
     private SqliteConnection? _connection;
     private PostgresTestDatabase? _postgres;
     private ServiceProvider _provider = null!;
@@ -91,12 +95,12 @@ public sealed class ProjectionReplayTests : IDisposable
         if (_postgres is { } postgres)
             services.AddDbContext<AppDbContext>(
                 (sp, o) => o.UseNpgsql(postgres.ConnectionString).AddInterceptors(
-                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead),
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead, _beforeEachCommand),
                 ServiceLifetime.Transient);
         else
             services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
                 (sp, o) => o.UseSqlite(_connection!).AddInterceptors(
-                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead),
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead, _beforeEachCommand),
                 ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_actingIn ?? _jurisdictionId, _agencyId, _userId));
@@ -347,6 +351,153 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     // ── The rebuild writes rows with the projections' mapping ────────────────────────────────────────────────────
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task Every_record_keeps_its_row_while_the_rebuild_runs(string database)
+    {
+        Start(database);
+        await NewRecordOfEveryTypeAsync();
+        var before = await AllRowsAsync();
+
+        // The rebuild used to empty every table first and fill them one by one, so a request that came meanwhile found
+        // no record at all ("not found"). Before each of its statements, another connection's request reads the rows.
+        var statements = 0;
+        var missing = new SortedSet<string>();
+        _beforeEachCommand.Run = async command =>
+        {
+            statements++;
+            // The SQLite database has one connection, which no other command may use while a save's transaction is open.
+            if (database != Postgres && command.Transaction is not null)
+                return;
+            foreach (var (type, rows) in await AllRowsAsync())
+                if (rows.Count < before[type].Count)
+                    missing.Add(type);
+        };
+        await RebuildAsync();
+        _beforeEachCommand.Run = null;
+
+        Assert.True(statements > RebuiltRows.Length, "the rebuild was watched");
+        Assert.Empty(missing);
+        Assert.Equivalent(before, await AllRowsAsync(), strict: true);
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_writes_no_row_that_is_right_already(string database)
+    {
+        Start(database);
+        await NewRecordOfEveryTypeAsync();
+
+        var writes = new List<string>();
+        _beforeEachCommand.Run = command =>
+        {
+            if (WritesReadModels().IsMatch(command.CommandText))
+                writes.Add(command.CommandText);
+            return Task.CompletedTask;
+        };
+        await RebuildAsync();
+        Assert.Empty(writes);
+
+        // And it does see a write where there is one.
+        await SaveAsync(db => db.IncidentReadModels.ExecuteDeleteAsync());
+        await RebuildAsync();
+        _beforeEachCommand.Run = null;
+        Assert.NotEmpty(writes);
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_puts_right_every_types_wrong_missing_and_left_over_rows(string database)
+    {
+        Start(database);
+        await NewRecordOfEveryTypeAsync();
+        var right = await AllRowsAsync();
+
+        await using (var db = NewContext())
+            foreach (var rows in RebuiltRows)
+                await rows.SpoilAsync(db);
+        Assert.All(await AllRowsAsync(), rows => Assert.NotEqual(Json(right[rows.Key]), Json(rows.Value)));
+        await RebuildAsync();
+        await AssertRightAsync();
+
+        // Each record's row is missing, and a row whose record is not there is left over.
+        await using (var db = NewContext())
+            foreach (var rows in RebuiltRows)
+                await rows.OrphanAsync(db);
+        Assert.All(await AllRowsAsync(), rows => Assert.NotEqual(Json(right[rows.Key]), Json(rows.Value)));
+        await RebuildAsync();
+        await AssertRightAsync();
+
+        async Task AssertRightAsync() =>
+            Assert.All(await AllRowsAsync(), rows => Assert.Equal(Json(right[rows.Key]), Json(rows.Value)));
+
+        // A set of match keys is replaced whole, so its rows' own ids are new ones.
+        static IEnumerable<string> Json(List<object> rows) => rows
+            .Select(r => JsonSerializer.Serialize(r is NameMatchKeyReadModel key
+                ? new { key.NameId, key.KeySource, key.LastNameKey, key.FirstNameKey }
+                : r))
+            .Order(StringComparer.Ordinal);
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_removes_the_row_of_every_record_that_is_no_longer_there(string database)
+    {
+        Start(database);
+        await NewRecordOfEveryTypeAsync();
+        await using (var db = NewContext())
+        {
+            // Deleted, unlinked and disposed of without any event, so only the rebuild can take the rows away.
+            await db.Names.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.Arrests.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.Citations.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.Cases.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.Mugshots.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.NameInvolvements.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.PropertyItems.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.Vehicles.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+            await db.IncidentArrestLinks.ExecuteDeleteAsync();
+            await db.IncidentCitationLinks.ExecuteDeleteAsync();
+            await db.MugshotLinks.ExecuteDeleteAsync();
+            await db.FieldContacts.ExecuteUpdateAsync(set => set.SetProperty(r => r.DisposedAtUtc, DateTime.UtcNow));
+            await db.Incidents.ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDeleted, true));
+        }
+        await RebuildAsync();
+
+        // A deleted incident keeps its row, flagged, for those who may see deleted reports.
+        var left = (await AllRowsAsync()).Where(rows => rows.Value.Count > 0).ToList();
+        Assert.Equal([nameof(IncidentReadModel)], left.Select(rows => rows.Key));
+        var incident = Assert.IsType<IncidentReadModel>(Assert.Single(left[0].Value));
+        Assert.Equal((true, 0, 0), (incident.IsDeleted, incident.ArrestCount, incident.CitationCount));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_record_saved_while_the_rebuild_puts_its_wrong_row_right_ends_with_the_newer_row(string database)
+    {
+        Start(database);
+        var (incident, involvement) = await NewRecordOfEveryTypeAsync();
+        await using (var db = NewContext())
+            await db.IncidentReadModels.ExecuteUpdateAsync(set => set.SetProperty(r => r.Description, "?"));
+
+        // The rebuild has read the incident and is about to write its row when a newer save commits and projects.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentReadModel>().Any(e => e.State == EntityState.Modified),
+            () => SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, "Newer")));
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the incident was saved while the rebuild wrote its row");
+        Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
+
+        // An involvement's row carries no revision that would refuse the older write, so the rebuild has to look again.
+        var newer = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Unspecified);
+        await SaveAsync(db => db.InvolvementReadModels.ExecuteUpdateAsync(set => set.SetProperty(r => r.OwnerType, "?")));
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<InvolvementReadModel>().Any(e => e.State == EntityState.Modified),
+            () => SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).ChangeInvolvedOn(newer, _userId)));
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the involvement was saved while the rebuild wrote its row");
+        Assert.Equal((InvolvementOwnerTypes.Incident, newer), await ReadAsync(async db =>
+        {
+            var row = await db.InvolvementReadModels.SingleAsync(r => r.Id == involvement.Id);
+            return (row.OwnerType, row.InvolvedOn!.Value);
+        }));
+    }
 
     [Theory, MemberData(nameof(Databases))]
     public async Task The_rebuild_writes_the_same_rows_as_the_projections(string database)
@@ -973,13 +1124,13 @@ public sealed class ProjectionReplayTests : IDisposable
         var oldKeys = await LastNameKeysAsync();
         Assert.NotEmpty(oldKeys);
 
-        // The rebuild has read the names and cleared the rows, and is about to add them, when a rename commits: its sync
+        // The rebuild has read the names, whose rows are missing, and is about to add them, when a rename commits: its sync
         // finds no row and adds the renamed one first, and its match-key projection writes the new name's keys.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<NameReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
             () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor")));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the rename committed during the rebuild");
         // The rebuild kept the newer row rather than put back the name it had read, and the renamed name's keys rather
@@ -1013,7 +1164,7 @@ public sealed class ProjectionReplayTests : IDisposable
             context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
             () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor")));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the rename committed while the rebuild added the keys");
         var keys = await LastNameKeysAsync();
@@ -1035,7 +1186,7 @@ public sealed class ProjectionReplayTests : IDisposable
         await SaveAsync(db => { db.Names.Add(name); db.Names.Add(kept); db.Arrests.Add(arrest); db.Citations.Add(citation); });
         Assert.NotEmpty(await KeysAsync(name.Id));
 
-        // The rebuild has read the names and cleared the rows, and is about to add them, when the name is deleted. Its
+        // The rebuild has read the names, whose rows are missing, and is about to add them, when the name is deleted. Its
         // delete finds no row and no keys to remove, and neither does the outbox's second delivery of it; the rebuild
         // then adds the row and the keys it read before the delete.
         _beforeReadModelWrite.Arm(
@@ -1046,7 +1197,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).SoftDelete(_userId));
                 await RedeliverAsync<NameSoftDeletedDomainEvent>(name.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the name was deleted during the rebuild");
         Assert.False(await ReadAsync(db => db.NameReadModels.AnyAsync(r => r.Id == name.Id)));
@@ -1064,7 +1215,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.Arrests.SingleAsync(a => a.Id == arrest.Id)).SoftDelete(_userId));
                 await RedeliverAsync<ArrestSoftDeletedDomainEvent>(arrest.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the arrest was deleted during the rebuild");
         Assert.False(await ReadAsync(db => db.ArrestReadModels.AnyAsync(r => r.Id == arrest.Id)));
 
@@ -1076,7 +1227,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.Citations.SingleAsync(c => c.Id == citation.Id)).SoftDelete(_userId));
                 await RedeliverAsync<CitationSoftDeletedDomainEvent>(citation.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the citation was deleted during the rebuild");
         Assert.False(await ReadAsync(db => db.CitationReadModels.AnyAsync(r => r.Id == citation.Id)));
         Assert.True(await ReadAsync(db => db.NameReadModels.AnyAsync(r => r.Id == kept.Id)));
@@ -1103,7 +1254,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == photo.Id),
             () => SaveAsync(async db => (await db.MugshotLinks.SingleAsync(l => l.Id == link.Id))
                 .MoveToOwner(survivor.Id, isPrimary: true, displayOrder: 0, _userId)));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the photo moved during the rebuild");
         Assert.Equal(survivor.Id,
@@ -1121,7 +1272,7 @@ public sealed class ProjectionReplayTests : IDisposable
         await SaveAsync(db => db.MugshotLinks.Add(link));
 
         // The rebuild has read the photo links (for the names' photos) and is adding the names when the photo is
-        // unlinked: its projection finds no link row to remove, the rebuild having cleared them.
+        // unlinked: its projection finds no link row to remove.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<NameReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
@@ -1131,11 +1282,55 @@ public sealed class ProjectionReplayTests : IDisposable
                 unlinked.Unlink(_userId);
                 db.MugshotLinks.Remove(unlinked);
             }));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the photo was unlinked during the rebuild");
         Assert.False(await ReadAsync(db => db.MugshotLinkReadModels.AnyAsync(r => r.Id == link.Id)));
         Assert.Null(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_deleted_while_the_rebuild_adds_its_match_keys_has_none_afterwards(string database)
+    {
+        Start(database);
+        var name = NewName("Deleted meanwhile");
+        await SaveAsync(db => db.Names.Add(name));
+
+        // The rebuild has read the name and is about to add its keys, which are missing, when the name is deleted: the
+        // delete's own projection finds no key to remove.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            () => SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).SoftDelete(_userId)));
+        await RebuildMissingRowsAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the name was deleted while the rebuild added its keys");
+        Assert.False(await ReadAsync(db => db.NameMatchKeyReadModels.AnyAsync(k => k.NameId == name.Id)));
+    }
+
+    /// <summary>A save that fails is tried again for the rows it was to write alone, so saves of other records meanwhile do not end the rebuild.</summary>
+    [Theory, MemberData(nameof(Databases))]
+    public async Task Records_created_during_every_look_of_the_rebuild_do_not_end_it(string database)
+    {
+        Start(database);
+        await SaveAsync(db => db.Names.Add(NewName("There before")));
+        await ClearRowsAsync();
+
+        // Each time the rebuild has read the rows or the match keys of the names and is about to read the names, another
+        // one is created: a name without a row or a key to the rebuild, whose own projection has written both by then.
+        var created = 0;
+        _beforeEachCommand.Run = async command =>
+        {
+            if (created < 20 && command.CommandText.Contains("FROM \"Names\"") && command.CommandText.Contains("\"LastOrBusinessName\""))
+                await SaveAsync(db => db.Names.Add(NewName($"Created meanwhile {(char)('A' + created++)}")));
+        };
+        await RebuildAsync();
+        _beforeEachCommand.Run = null;
+
+        Assert.True(created > 4, "names were created during each look at the rows and at the keys");
+        var (names, rows, keyed) = await ReadAsync(async db => (
+            await db.Names.CountAsync(), await db.NameReadModels.CountAsync(), await db.NameMatchKeyReadModels.Select(k => k.NameId).Distinct().CountAsync()));
+        Assert.Equal((created + 1, created + 1, created + 1), (names, rows, keyed));
     }
 
     [Theory, MemberData(nameof(Databases))]
@@ -1155,7 +1350,7 @@ public sealed class ProjectionReplayTests : IDisposable
             context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
             () => RedeliverAsync<NameDetailsUpdatedDomainEvent>(name.Id, nth: 0));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the details event was delivered during the rebuild");
         Assert.Equal(keys, await MatchKeyCountAsync());
@@ -1165,7 +1360,7 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
-    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_writes_a_link_row_that_names_its_incident(string database)
+    public async Task A_link_event_delivered_while_the_incident_rows_are_missing_writes_a_link_row_that_names_its_incident(string database)
     {
         Start(database);
         var incident = NewIncident("Linked");
@@ -1176,14 +1371,14 @@ public sealed class ProjectionReplayTests : IDisposable
         await SaveAsync(db => db.IncidentArrestLinks.Add(link));
         var recordNumber = await ReadAsync(db => db.Incidents.Where(i => i.Id == incident.Id).Select(i => i.RecordNumber).SingleAsync());
 
-        // While the rebuild adds the arrests, the incident rows are still cleared: the link event delivered again then
+        // While the rebuild adds the arrests, the incident rows are still missing: the link event delivered again then
         // adds the link's row (with the incident's number, read from the incident itself) and the incident's row
         // before the rebuild does. The rebuild keeps both.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<ArrestReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
             () => RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(link.Id, nth: 0));
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the link event was delivered during the rebuild");
         var row = await ReadAsync(db => db.IncidentArrestLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == link.Id));
@@ -1199,7 +1394,7 @@ public sealed class ProjectionReplayTests : IDisposable
         var name = NewName("First");
         await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); });
 
-        // The name is renamed while the rebuild adds the name rows, so the rebuild writes its keys again at the end.
+        // The name is renamed while the rebuild adds its keys, so the rebuild writes them again at the end.
         // There, a rename commits between each attempt's read of the name and of its keys: the sync writes keys older
         // than the name three times and gives up. Nothing else would correct them (the last rename's own projection
         // ran before the sync's last write), so the rebuild runs the sync again, and that one finds the name still.
@@ -1214,14 +1409,14 @@ public sealed class ProjectionReplayTests : IDisposable
                 _beforeReadModelRead.Arm(IsReadOfTheNamesKeys, renameDuringTheKeySync);
         };
         _beforeReadModelWrite.Arm(
-            context => context.ChangeTracker.Entries<NameReadModel>()
-                .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
             async () =>
             {
                 await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Renamed"));
                 _beforeReadModelRead.Arm(IsReadOfTheNamesKeys, renameDuringTheKeySync);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.Equal(RecordReadModelSync.MaxAttempts, renames);
         var keys = await ReadAsync(db => db.NameMatchKeyReadModels.Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
@@ -1269,7 +1464,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 _beforeReadModelRead.Arm(IsReadOfANamesKeys, renameDuringTheKeySync);
             });
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildMissingRowsAsync);
 
         Assert.Contains("could not be settled", failure.Message);
         // Every attempt of every round the rebuild gives a name was used on the first one.
@@ -1312,7 +1507,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 });
             });
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildMissingRowsAsync);
 
         Assert.Equal("The database is out of reach.", failure.Message);
         Assert.Equal(0, readsAfterTheFailure);
@@ -1348,7 +1543,7 @@ public sealed class ProjectionReplayTests : IDisposable
                         state.Completed(DateTime.UtcNow, DateTime.UtcNow, namesScanned: 1, pairsFound: 0, pairsClosed: 0);
                     }));
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelRead.Fired, "a scan finished between the rebuild's request and its last step");
         // The next scan looks at every name again, with the keys as the rebuild left them.
@@ -1384,7 +1579,7 @@ public sealed class ProjectionReplayTests : IDisposable
                         state.Completed(scanStartedAtUtc, DateTime.UtcNow, namesScanned: 1, pairsFound: 0, pairsClosed: 0);
                     }));
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
 
         Assert.True(_beforeReadModelRead.Fired, "the rebuild looked at the locked name's keys again, after a scan had finished");
         Assert.NotNull(await ReadAsync(db => db.NameDuplicateScanStates
@@ -1403,7 +1598,7 @@ public sealed class ProjectionReplayTests : IDisposable
         var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
         await SaveAsync(db => { db.PropertyItems.Add(item); db.Vehicles.Add(vehicle); });
 
-        // The rebuild has read the involvements and cleared their rows, and is about to add them, when this one is
+        // The rebuild has read the involvements, whose rows are missing, and is about to add them, when this one is
         // unlinked. The unlink finds no row to remove, and neither does the outbox's delivery of it; the rebuild then
         // adds the row of the involvement it read before the unlink, and no later event of it would remove the row.
         _beforeReadModelWrite.Arm(
@@ -1414,7 +1609,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).Unlink(_userId));
                 await RedeliverAsync<InvolvementUnlinkedDomainEvent>(involvement.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the involvement was unlinked while the rebuild added its row");
         Assert.False(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
         Assert.True(await ReadAsync(db => db.PropertyItemReadModels.AnyAsync(r => r.Id == item.Id)));
@@ -1428,7 +1623,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).SoftDelete(_userId));
                 await RedeliverAsync<PropertyItemSoftDeletedDomainEvent>(item.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the item was deleted while the rebuild added its row");
         Assert.False(await ReadAsync(db => db.PropertyItemReadModels.AnyAsync(r => r.Id == item.Id)));
         Assert.True(await ReadAsync(db => db.VehicleReadModels.AnyAsync(r => r.Id == vehicle.Id)));
@@ -1441,7 +1636,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id)).SoftDelete(_userId));
                 await RedeliverAsync<VehicleSoftDeletedDomainEvent>(vehicle.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the vehicle was deleted while the rebuild added its row");
         Assert.False(await ReadAsync(db => db.VehicleReadModels.AnyAsync(r => r.Id == vehicle.Id)));
     }
@@ -1461,7 +1656,7 @@ public sealed class ProjectionReplayTests : IDisposable
         var photoLink = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
         await SaveAsync(db => { db.IncidentArrestLinks.Add(arrestLink); db.IncidentCitationLinks.Add(citationLink); db.MugshotLinks.Add(photoLink); });
 
-        // The rebuild has read the links and cleared their rows, and is about to add them, when the arrest is unlinked.
+        // The rebuild has read the links, whose rows are missing, and is about to add them, when the arrest is unlinked.
         // The unlink finds no row to remove, and neither does the outbox's second delivery of it; the rebuild then
         // adds the row of the link it read before the unlink, and no later event of that link would remove it.
         _beforeReadModelWrite.Arm(
@@ -1477,7 +1672,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 });
                 await RedeliverAsync<ArrestUnlinkedFromIncidentDomainEvent>(arrestLink.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the arrest was unlinked while the rebuild added its link row");
         Assert.False(await ReadAsync(db => db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == arrestLink.Id)));
         Assert.Equal(0, await ArrestCountAsync(incident.Id));
@@ -1498,7 +1693,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 });
                 await RedeliverAsync<CitationUnlinkedFromIncidentDomainEvent>(citationLink.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the citation was unlinked while the rebuild added its link row");
         Assert.False(await ReadAsync(db => db.IncidentCitationLinkReadModels.AnyAsync(r => r.Id == citationLink.Id)));
 
@@ -1515,7 +1710,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 });
                 await RedeliverAsync<MugshotUnlinkedFromOwnerDomainEvent>(photoLink.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the photo was unlinked while the rebuild added its link row");
         Assert.False(await ReadAsync(db => db.MugshotLinkReadModels.AnyAsync(r => r.Id == photoLink.Id)));
         Assert.True(await ReadAsync(db => db.MugshotReadModels.AnyAsync(r => r.Id == photo.Id)));
@@ -1528,7 +1723,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await SaveAsync(async db => (await db.Mugshots.SingleAsync(m => m.Id == photo.Id)).SoftDelete(_userId));
                 await RedeliverAsync<MugshotSoftDeletedDomainEvent>(photo.Id, nth: 0);
             });
-        await RebuildAsync();
+        await RebuildMissingRowsAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the photo was deleted while the rebuild added its row");
         Assert.False(await ReadAsync(db => db.MugshotReadModels.AnyAsync(r => r.Id == photo.Id)));
     }
@@ -2388,6 +2583,122 @@ public sealed class ProjectionReplayTests : IDisposable
         await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
     }
 
+    /// <summary>A rebuild that finds no rows, as on a database whose read models were lost: it has every row to add.</summary>
+    private async Task RebuildMissingRowsAsync()
+    {
+        await ClearRowsAsync();
+        await RebuildAsync();
+    }
+
+    /// <summary>Removes every row the rebuild writes.</summary>
+    private async Task ClearRowsAsync()
+    {
+        await using var db = NewContext();
+        foreach (var rows in RebuiltRows)
+            await rows.DeleteAsync(db);
+    }
+
+    /// <summary>Every row the rebuild writes, by type.</summary>
+    private async Task<Dictionary<string, List<object>>> AllRowsAsync()
+    {
+        var all = new Dictionary<string, List<object>>();
+        await using var db = NewContext();
+        foreach (var rows in RebuiltRows)
+            all.Add(rows.Type, await rows.ReadAsync(db));
+        return all;
+    }
+
+    /// <summary>One record of every type the rebuild writes rows for, linked to each other, each with its row.</summary>
+    private async Task<(Incident Incident, NameInvolvement Involvement)> NewRecordOfEveryTypeAsync()
+    {
+        var (incident, name, involvement) = await NewInvolvementAsync("Of every type");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-EVERY");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Of every type", IssuedAt, "CT-EVERY");
+        var photo = NewMugshot("front");
+        var item = new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = "EVERY01",
+        });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        var place = new LocationFactory().Create(_jurisdictionId, "100 Main", "Austin");
+        await SaveAsync(db =>
+        {
+            db.Arrests.Add(arrest);
+            db.Citations.Add(citation);
+            db.Mugshots.Add(photo);
+            db.PropertyItems.Add(item);
+            db.Vehicles.Add(vehicle);
+            db.Locations.Add(place);
+        });
+        await SaveAsync(db =>
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId));
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(_jurisdictionId, incident.Id, citation.Id, _userId));
+            db.MugshotLinks.Add(new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0));
+            db.FieldContacts.Add(NewFieldContact(place.Id, FieldContactKind.Consensual));
+        });
+        await OpenCaseAsync(incident.Id);
+        // The helper opens the report behind its projection's back; a save brings the row level again.
+        await SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, "Of every type"));
+        Assert.All(await AllRowsAsync(), rows => Assert.True(rows.Value.Count > 0, $"{rows.Key} has a row"));
+        return (incident, involvement);
+    }
+
+    /// <summary>The rows the rebuild writes, one entry per type, each with a text column a test can put a wrong value in.</summary>
+    private static readonly IRowsOfOneType[] RebuiltRows =
+    [
+        new RowsOf<NameReadModel>(r => r.Id, r => r.LastOrBusinessName),
+        new RowsOf<NameMatchKeyReadModel>(r => r.NameId, r => r.FirstNameKey!),
+        new RowsOf<ArrestReadModel>(r => r.Id, r => r.ArrestNum),
+        new RowsOf<CitationReadModel>(r => r.Id, r => r.CitationNum),
+        new RowsOf<IncidentReadModel>(r => r.Id, r => r.Description),
+        new RowsOf<CaseReadModel>(r => r.Id, r => r.IncidentSummary),
+        new RowsOf<IncidentArrestLinkReadModel>(r => r.Id, r => r.IncidentNum),
+        new RowsOf<IncidentCitationLinkReadModel>(r => r.Id, r => r.IncidentNum),
+        new RowsOf<MugshotReadModel>(r => r.Id, r => r.FileName),
+        new RowsOf<MugshotLinkReadModel>(r => r.Id, r => r.OwnerType),
+        new RowsOf<InvolvementReadModel>(r => r.Id, r => r.OwnerType),
+        new RowsOf<PropertyItemReadModel>(r => r.Id, r => r.PropertyDescriptionCode),
+        new RowsOf<VehicleReadModel>(r => r.Id, r => r.VinState),
+        new RowsOf<FieldContactReadModel>(r => r.Id, r => r.Kind),
+    ];
+
+    private interface IRowsOfOneType
+    {
+        string Type { get; }
+        Task<List<object>> ReadAsync(AppDbContext db);
+        Task DeleteAsync(AppDbContext db);
+
+        /// <summary>Puts a value no record has in a column of every row.</summary>
+        Task SpoilAsync(AppDbContext db);
+
+        /// <summary>Gives every row an id no record has: each record's row is missing, and a row without a record is there.</summary>
+        Task OrphanAsync(AppDbContext db);
+    }
+
+    /// <param name="recordId">The id that ties a row to its record.</param>
+    /// <param name="text">A text column.</param>
+    private sealed class RowsOf<TRow>(Expression<Func<TRow, Guid>> recordId, Expression<Func<TRow, string>> text) : IRowsOfOneType
+        where TRow : class
+    {
+        public string Type => typeof(TRow).Name;
+
+        public async Task<List<object>> ReadAsync(AppDbContext db) =>
+            [.. await All(db).AsNoTracking().OrderBy(r => EF.Property<Guid>(r, "Id")).ToListAsync()];
+
+        public async Task DeleteAsync(AppDbContext db) => await All(db).ExecuteDeleteAsync();
+
+        public async Task SpoilAsync(AppDbContext db) => await All(db).ExecuteUpdateAsync(set => set.SetProperty(text, "?"));
+
+        public async Task OrphanAsync(AppDbContext db)
+        {
+            var orphan = Guid.NewGuid();
+            await All(db).ExecuteUpdateAsync(set => set.SetProperty(recordId, orphan));
+        }
+
+        private static IQueryable<TRow> All(AppDbContext db) => db.Set<TRow>().IgnoreQueryFilters();
+    }
+
     private AppDbContext NewContext() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
     private Mugshot NewMugshot(string view)
@@ -2542,6 +2853,46 @@ public sealed class ProjectionReplayTests : IDisposable
             return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
+
+    /// <summary>Runs something before each command while <see cref="Run"/> is set, but not before that something's own commands.</summary>
+    private sealed class BeforeEachCommand : DbCommandInterceptor
+    {
+        private bool _running;
+
+        public Func<DbCommand, Task>? Run { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            await BeforeAsync(command);
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await BeforeAsync(command);
+            return await base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private async Task BeforeAsync(DbCommand command)
+        {
+            if (Run is not { } run || _running)
+                return;
+            _running = true;
+            try
+            {
+                await run(command);
+            }
+            finally
+            {
+                _running = false;
+            }
+        }
+    }
+
+    [GeneratedRegex("(INSERT INTO|UPDATE) \"\\w+ReadModels\"")]
+    private static partial Regex WritesReadModels();
 
     private sealed class FixedTenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider
     {

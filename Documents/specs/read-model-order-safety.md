@@ -27,6 +27,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
   - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
         release, the link count, and the rebuild. Also the race, both of the sync's retry paths, a name's and an
         arrest's photo, and a record event delivered during a rebuild.
+  - [x] **The rebuild no longer empties the tables** (27 December 2026): it cleared every table first and refilled them
+        one by one, outside a transaction, so every record of the jurisdiction answered "not found" until its row was
+        back: for a second or two at the first signed-in request after each start, and longer the more records there
+        are. `RebuildReadModelsHandler.RebuildRowsAsync` now reads a type's rows, then its records, writes only the
+        rows that are missing, wrong or left without a record, and looks again at the ones it wrote. This replaces
+        `AddRebuiltRowsAsync` and the removals after each type described in the next point; their tests still hold,
+        for a database whose rows were lost.
   - [x] The rebuild settles a row a projection added after the rebuild cleared it (`AddRebuiltRowsAsync`). Every event,
         not only a create, now adds a missing row, so a record event delivered during a rebuild used to stop it with a
         key conflict and leave the later types empty (independent review of #340, round 2). A name's match keys, whose
