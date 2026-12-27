@@ -86,8 +86,11 @@ vi.mock('./api', async (original) => ({
   incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
 }));
 vi.mock('./nibrs/NibrsSection', () => ({
-  NibrsSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+  NibrsSection: ({ headingId, onDraft }: { headingId: string; onDraft: (draft: boolean) => void }) => (
     <>
+      <h2 id={headingId} tabIndex={-1}>
+        NIBRS
+      </h2>
       <button onClick={() => onDraft(true)}>Start a NIBRS entry</button>
       <button onClick={() => onDraft(false)}>Discard the NIBRS entry</button>
     </>

@@ -6,6 +6,7 @@ import {
   ageHint,
   boxOffered,
   checkSummary,
+  foundSummary,
   newOffenseForm,
   newVictimForm,
   offenseFormFrom,
@@ -449,5 +450,9 @@ describe('the check', () => {
     expect(checkSummary(emptyNibrs({ offenses: [offense('13A')], errorCount: 2 }))).toBe('2 to fix');
     expect(checkSummary(emptyNibrs({ offenses: [offense('13A')], warningCount: 1 }))).toBe('1 to check');
     expect(checkSummary(emptyNibrs({ offenses: [offense('13A')] }))).toBe('Passes the NIBRS check');
+    // With no Group A offense the check can still find something, such as on a standalone Texas line.
+    expect(foundSummary(emptyNibrs({ errorCount: 1, warningCount: 3 }))).toBe('1 to fix');
+    expect(foundSummary(emptyNibrs({ warningCount: 3 }))).toBe('3 to check');
+    expect(foundSummary(emptyNibrs())).toBeUndefined();
   });
 });

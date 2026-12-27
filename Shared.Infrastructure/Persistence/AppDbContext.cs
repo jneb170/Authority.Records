@@ -161,6 +161,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
     public DbSet<AddedField> AddedFields => Set<AddedField>();
     public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
+    public DbSet<ChargeSearchEntry> ChargeSearchEntries => Set<ChargeSearchEntry>();
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => Set<Modules.Records.Domain.Entities.Areas.AreaLayer>();
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions
         => Set<Modules.Records.Domain.Entities.Areas.AreaLayerVersion>();
@@ -1904,6 +1905,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<HiddenNarrativeTemplate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): not an AggregateRoot, so by hand.
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, e => e.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, e => !IsAgencyScoped || e.AgencyId == CurrentAgencyId);
 
         // The wordings of the fields an agency added (roadmap 4.11): not an AggregateRoot, so the field's own filters by hand.
         modelBuilder.Entity<AddedFieldVersion>()

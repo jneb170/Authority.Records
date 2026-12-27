@@ -569,6 +569,9 @@ public static class CourtOrderStoreCatalog
         // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
         new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): words, statute sections and codes
+        // of the charge catalog, never a record. How often a charge is used is counted in memory and stored nowhere.
+        new("ChargeSearchEntries", CourtOrderStoreClass.NoPersonData),
         // The fields an agency added to its reports (4.11) and their wordings: what each asks, never an answer. The page asks the
         // administrator who types a name or a line of help to keep people out of both.
         new("AddedFields", CourtOrderStoreClass.NoPersonData),

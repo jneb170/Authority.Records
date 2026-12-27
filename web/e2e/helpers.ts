@@ -99,8 +99,8 @@ export async function openPart(page: Page, name: string): Promise<Locator> {
 
 /**
  * Opens a person, an item or a vehicle of a report that is being read: each is a short row there, which opens in place to
- * the rest and to what may be done (roadmap 4.13). A row that is open already, and a card of a report being edited, are
- * left as they are.
+ * the rest and to what may be done (roadmap 4.13), and so does the state report (region "NIBRS"), which is one line. What
+ * is open already, and a card of a report being edited, is left as it is.
  */
 export async function openRow(row: Locator) {
   await expect(row).toBeVisible();

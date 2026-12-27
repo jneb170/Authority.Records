@@ -373,6 +373,11 @@ public sealed class RecordVisibilityCoverageTests
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
+        // How many of the agency's incidents, arrests and citations of the last 12 months name each charge, for the order of
+        // its charge pickers (post-MVP item 11): counted past the reader's scopes so the order is the same for everybody, and
+        // without any restricted record, for anybody, so it cannot tell a reader what is kept from them. Only a step of ten records or more leaves the class, as a
+        // charge's place in the list: no count, date or record.
+        ["Charges/Queries/SearchCharges/ChargeUse.cs"] = 3,
         // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20), and the names whose
         // numbers its rows give: those rows are shown as a sealed record's or as restricted, and nothing read here is shown.
         ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,

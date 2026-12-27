@@ -135,6 +135,8 @@ namespace Modules.Records.Application
 
             // Each agency's roles (roadmap 1.3): read once per agency and shared by every user until they change.
             services.TryAddSingleton<Roles.AgencyRoleCache>();
+            // Each agency's use of its charges, worked out once a day for the order of its pickers (post-MVP item 11).
+            services.TryAddSingleton<Charges.Queries.SearchCharges.ChargeUseCache>();
             services.TryAddScoped<IAgencyRolePermissions, Roles.AgencyRolePermissions>();
 
             // Each agency's modules (roadmap 1.3): a module switched off takes its permissions from everyone.

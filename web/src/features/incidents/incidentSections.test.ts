@@ -26,6 +26,8 @@ const headings = sources
     ...(s.match(/<h2\b[^>]*>/g) ?? []).filter((tag) => tag.includes('tabIndex={-1}')),
     ...(s.match(/<(IncidentArrestsSection|IncidentCitationsSection)\b[^>]*>/g) ?? []),
     ...(s.match(/<EmptyParts\b[^>]*>/g) ?? []),
+    // The state report's line draws its own h2 with the id it is given (nibrs/NibrsPart.tsx, NibrsSection.test.tsx).
+    ...(s.match(/<NibrsSection\b[\s\S]*?\/>/g) ?? []),
     ...(s.match(/<HoldsCard\b[^>]*>/g) ?? []).filter((tag) => tag.includes('headingLevel="section"')),
   ])
   .flatMap((tag) => {
