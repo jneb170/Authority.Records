@@ -41,7 +41,8 @@ agencies that want it. An agency that does not turn it on sees nothing of it.
 7. **Who may check.** Holders of `incident.records-check`, over the scope it is held at. Not a writer of the report, not the
    submitter of its approved version, and not the person who approved it, unless the agency allows self-approval. An amendment
    after approval does not make its writer a writer in this sense. (A clerk whose own amendment was returned to them and then
-   changed does count as a writer, the stricter side: another clerk checks that report.)
+   changed does count as a writer, the stricter side: another clerk checks that report.) Nor does a supplement make its writer or
+   its approver one: whoever in Records adds a supplement may check the report with it (a question to the owner, below).
 8. **Nothing waits for it.** State reporting, release copies, filings, closing and archiving go on as before. Where Records
    prepares those, the report carries a plain mark, "Not yet checked by Records" or "Sent back Jan 3, with the officer": on the
    incident page, the NIBRS work queue and the page that prepares a release copy. Never on a print or a copy.
@@ -54,12 +55,14 @@ agencies that want it. An agency that does not turn it on sees nothing of it.
 ### The data
 
 - `IncidentRecordsCheck` (`IncidentRecordsChecks`, one migration: `AddIncidentRecordsChecks`), with indexes on the incident
-  and time, and on the incident and basis. It joins `CourtOrderStoreCatalog` as part of the incident, its note a free text the
+  and basis, and on the incident and `StepNumber`: 1 for the report's first step, unique on a report. It is the order of the
+  steps, and of two people who take one at the same moment the second is refused (`records-review.changed`). It joins `CourtOrderStoreCatalog` as part of the incident, its note a free text the
   court order text review reads, and the save-time freeze leaves it alone by name (`ReviewFreezeCoverageTests`).
 - `IncidentAmendment.LastChangedAtUtc` (new): set at every change saved in an amendment. An amendment's `EndedAtUtc` stays
   empty when a lock lapses, so the end of an amendment is never what brings a report back.
 - `IncidentContributor.WroteAtUtc` (new): set when a person changes the report before it is approved (or while it is amended
-  by somebody else). "A writer of the report" in point 7 is a contributor with this date, or the report's creator. Existing
+  by somebody else). "A writer of the report" in point 7 is a contributor with this date, the report's creator or its
+  reporting officer. Existing
   contributor rows are treated as writers (the migration copies their last change date).
 
 ### One place says when a report is due
@@ -81,7 +84,7 @@ its page and the three commands. The flow tests assert both forms on every state
 HTTP: `GET /api/v1/incidents/records-check` (404 while the check is off), `GET .../records-check/sent-back`,
 `GET /api/v1/incidents/{id}/records-check`, and `POST .../records-check/check`, `/send-back` and `/answer`. The other reads
 answer `on: false` while it is off. Each POST takes `latestStepId`, the id of the read's last step
-(null for none), and the first two its `basisUtc`. Refusals carry a code: `records-review.off`, `.not-covered`, `.being-changed`,
+(null for none), and the first two its `basisUtc`; a dialog sends what the page showed when it was opened. Refusals carry a code: `records-review.off`, `.not-covered`, `.being-changed`,
 `.changed`, `.checked`, `.own-report`, `.with-officer`, `.not-with-officer`, `.not-yours`.
 
 - Each list goes through `WhereVisibleTo` and the scope of its permission: a restricted or sealed report is on nobody's list
@@ -129,7 +132,8 @@ agency is in that position when this ships, so no such step was built; the owner
 5. Nobody is notified: the officer's Home card is worked out from the report, so it is always right. A notification
    (roadmap 4.4) could not be withdrawn when a supplement returns the report.
 6. Both lists are ordered by the oldest approval.
-7. A report being changed is out of "To check" until the change is saved or let go, and still carries the mark.
+7. The writer or approver of a supplement may check the report it is on (point 7 keeps out the report's own writers).
+8. A report being changed is out of "To check" until the change is saved or let go, and still carries the mark.
 
 ### Limits
 

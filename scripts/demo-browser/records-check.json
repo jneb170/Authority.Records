@@ -55,14 +55,14 @@
         "officerName": "Officer Marsh",
         "approvedAtUtc": "2026-12-21T14:05:00Z",
         "dueReason": "Changed",
-        "lastOutcome": null,
+        "lastOutcome": "Checked",
         "lastAnswer": null,
         "lastAnswerLabel": null,
-        "lastByUserId": null,
-        "lastByName": null,
-        "lastAtUtc": null,
+        "lastByUserId": "00000000-0000-0000-0000-0000000000c1",
+        "lastByName": "Rita Records",
+        "lastAtUtc": "2026-12-21T18:20:00Z",
         "lastNote": null,
-        "cannotCheckReason": "You wrote part of this report, so somebody else checks it for Records."
+        "cannotCheckReason": "You wrote or submitted this report, so someone else checks it for Records."
       }
     ],
     "totalCount": 3,
@@ -129,7 +129,7 @@
     "last": {
       "id": "00000000-0000-0000-0000-0000000000d2",
       "outcome": "Answered",
-      "outcomeLabel": "Answered",
+      "outcomeLabel": "Answered by the officer",
       "answer": "Fixed",
       "answerLabel": "Fixed",
       "byUserId": "00000000-0000-0000-0000-0000000000b1",
@@ -151,7 +151,7 @@
       {
         "id": "00000000-0000-0000-0000-0000000000d2",
         "outcome": "Answered",
-        "outcomeLabel": "Answered",
+        "outcomeLabel": "Answered by the officer",
         "answer": "Fixed",
         "answerLabel": "Fixed",
         "byUserId": "00000000-0000-0000-0000-0000000000b1",
@@ -163,7 +163,7 @@
       {
         "id": "00000000-0000-0000-0000-0000000000d1",
         "outcome": "SentBack",
-        "outcomeLabel": "Sent back",
+        "outcomeLabel": "Sent back for a correction",
         "answer": null,
         "answerLabel": null,
         "byUserId": "00000000-0000-0000-0000-0000000000c1",
