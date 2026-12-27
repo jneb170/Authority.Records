@@ -13043,6 +13043,34 @@
         ],
         "type": "object"
       },
+      "DemoBuiltByResponse": {
+        "properties": {
+          "authorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedInUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "websiteUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "authorName",
+          "linkedInUrl",
+          "websiteUrl"
+        ],
+        "type": "object"
+      },
       "DigitalEvidenceReferenceDto": {
         "properties": {
           "capturedAtUtc": {
@@ -51932,6 +51960,16 @@
       },
       "SignInOptionsResponse": {
         "properties": {
+          "builtBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DemoBuiltByResponse"
+              }
+            ]
+          },
           "demoSignIn": {
             "type": "boolean"
           },
@@ -51949,7 +51987,8 @@
           "demoSignIn",
           "notice",
           "noticeVersion",
-          "noticeAcknowledgement"
+          "noticeAcknowledgement",
+          "builtBy"
         ],
         "type": "object"
       },
@@ -65019,7 +65058,7 @@
     },
     "/api/v1/auth/options": {
       "get": {
-        "description": "Anonymous. The notice a client shows before it asks for any credential (its text, its version and whether the user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the server would accept it.",
+        "description": "Anonymous. The notice a client shows before it asks for any credential (its text, its version and whether the user must tick it), and whether the public demo sign-in is offered, so a sign-in screen shows its button where the server would accept it. For the demo's own pages, who built it, where the server names them.",
         "responses": {
           "200": {
             "content": {

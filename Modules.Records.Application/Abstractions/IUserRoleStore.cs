@@ -13,6 +13,21 @@ public interface IUserRoleStore
     Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="userIds"/> that are there, in no order, each as <see cref="FindAsync"/> reads it. The accounts store reads
+    /// them together, whatever their number; the default asks one by one, for a store with few.
+    /// </summary>
+    async Task<IReadOnlyList<UserRoleAccount>> FindManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        var found = new List<UserRoleAccount>();
+        foreach (var userId in userIds.Distinct())
+        {
+            if (await FindAsync(userId, cancellationToken) is { } account)
+                found.Add(account);
+        }
+        return found;
+    }
+
+    /// <summary>
     /// Every account of <paramref name="agencyId"/> that could be one of its administrators: whose home agency it is or
     /// who is a member, of the agency's own jurisdiction (a session works only in agencies of the account's jurisdiction),
     /// active or not. Unlike <see cref="IUserDirectory"/> it keeps the shared demo sign-in account, a lasting account; it

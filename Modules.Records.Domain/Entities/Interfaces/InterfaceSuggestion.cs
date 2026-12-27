@@ -132,7 +132,7 @@ public enum InterfaceNoDraftReason
     /// <summary>For a change, the report cannot hold what dispatch says (a time to come, or before the event began).</summary>
     ValueNotValid,
 
-    /// <summary>For a change, a person rejected or undid an earlier one to the same report, or gave it another value than an accepted one said.</summary>
+    /// <summary>For a change, a person rejected or undid an earlier one to the same report, or gave it another value than the last accepted one said.</summary>
     DecidedBefore,
 
     /// <summary>For a change, it came in a file whose uploader may not change the report themselves.</summary>
@@ -149,7 +149,7 @@ public sealed record InterfaceProposedValue(string Field, string? Value, string?
 
 /// <summary>
 /// A suggestion (roadmap 1G.0 PR 5b, D13 to D17; <c>Documents/specs/1G.0-interface-engine.md</c>, "As built: PR 5b"): what a
-/// message proposes for the agency's own records, and nothing else until a person accepts it as themselves. Made by the inbound
+/// message proposes for the agency's own records, and nothing else until it is accepted, as a rule by a person as themselves. Made by the inbound
 /// worker in the message's own save; it changes no record. The engine itself answers one for a new report in an agency that has draft
 /// reports made from its calls (<see cref="AcceptAsDraft"/>), and either kind on a connection that accepts by itself
 /// (<see cref="AcceptAsChange"/>), where it can do so cleanly (D17).

@@ -8,7 +8,8 @@ namespace Modules.Records.Application.Abstractions;
 /// agency boundary of #118 within the agencies where the caller holds <c>admin.users</c> (Q1 of 13 December), the D37 grant of
 /// an agency added to a user who holds roles, Super-only users, account takeover, the Warn-mode row written before a change,
 /// the demo account's password). A user's roles are written through the role writer instead (<see cref="IUserRoleStore"/>,
-/// roadmap 1.3 PR 7b). The caller is the signed-in user of the API request. A refusal comes back as a code
+/// roadmap 1.3 PR 7b). The caller is the signed-in user of the API request, or of the
+/// circuit, for a Super page. A refusal comes back as a code
 /// and a text (<see cref="UserAccountRefusal"/>), never an Identity type, which this layer does not reference; the requests
 /// throw it (<see cref="UserAccountRefusals"/>), so the pipeline records it as refused.
 /// </summary>

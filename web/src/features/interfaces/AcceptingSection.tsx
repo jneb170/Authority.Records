@@ -56,7 +56,7 @@ export function AcceptingSection({
         <p className={styles.note}>
           What cannot be accepted cleanly still waits for a person: a corrected address, a call with no officer matched
           here, or a report that is being edited, in review, approved or closed, or where a person turned down or
-          changed back an earlier correction.{' '}
+          changed an earlier correction.{' '}
           {hasPermission(user, Permissions.interfaceReview) && (
             <Link to="/incoming" search={{}}>
               Open Incoming review
