@@ -127,8 +127,9 @@ it('draws the records over the beats and hands over the records of the mark chos
   expect((await axe(container)).violations).toEqual([]);
 });
 
-it('draws the hot-spot squares in place of the records, each with its count', () => {
-  render(
+it('draws the hot-spot squares in place of the records, each with its count, and hands over the one chosen', async () => {
+  const onSelectCell = vi.fn();
+  const { container } = render(
     <BeatMap
       areas={areas}
       markers={[]}
@@ -138,10 +139,16 @@ it('draws the hot-spot squares in place of the records, each with its count', ()
       ]}
       label="Drawing of 2 hot-spot squares over Patrol beats"
       onSelect={() => {}}
+      chosenCell={{ south: 33.02, west: -96.68, north: 33.06, east: -96.64, count: 5 }}
+      onSelectCell={onSelectCell}
     />,
   );
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.getByTitle('12 records')).toHaveTextContent('12');
-  expect(screen.getByTitle('5 records')).toHaveTextContent('5');
-  expect(screen.getByText(/A darker square holds more records/)).toBeInTheDocument();
+  const twelve = screen.getByRole('button', { name: '12 records in this square: press to list them' });
+  const five = screen.getByRole('button', { name: '5 records in this square: press to list them' });
+  expect(screen.getAllByRole('button')).toEqual([twelve, five]);
+  expect(twelve).toHaveTextContent('12');
+  expect(five).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(twelve);
+  expect(onSelectCell).toHaveBeenCalledWith(expect.objectContaining({ count: 12 }));
+  expect((await axe(container)).violations).toEqual([]);
 });
