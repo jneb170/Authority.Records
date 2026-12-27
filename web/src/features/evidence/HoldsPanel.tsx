@@ -42,6 +42,7 @@ import { StepForm } from './StepForm';
 import { useFormSend } from './useFormSend';
 import { useFormValues } from './useFormValues';
 import styles from './evidence.module.css';
+import { Dd } from '../../components/Value';
 
 /** The longest texts a hold takes (EvidenceHold). */
 const max = { court: 200, number: 100, words: 500 };
@@ -450,23 +451,23 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
     <dl className={styles.facts}>
       <div className={`${styles.fact} ${styles.factWide}`}>
         <dt>Kept until</dt>
-        <dd>
+        <Dd>
           {retention.eligibleOn
             ? `${formatDate(retention.eligibleOn)}, if nothing holds it then`
             : 'No day can be given: something that keeps it has not ended, it goes only on sign-offs, or a related report decides it whose day is not known or not shown to you.'}
-        </dd>
+        </Dd>
       </div>
       {reviewOn && (
         <div className={styles.fact}>
           <dt>Look at it again</dt>
-          <dd>{formatDate(reviewOn)}</dd>
+          <Dd>{formatDate(reviewOn)}</Dd>
         </div>
       )}
       {retention.rules.length > 0 && (
         <div className={`${styles.fact} ${styles.factWide}`}>
           <dt>The agency’s rules</dt>
           {retention.rules.map((rule) => (
-            <dd key={rule}>{retentionRuleText(rule)}</dd>
+            <Dd key={rule}>{retentionRuleText(rule)}</Dd>
           ))}
         </div>
       )}
@@ -474,7 +475,7 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
         <div className={`${styles.fact} ${styles.factWide}`}>
           <dt>The law</dt>
           {retention.law.map((law) => (
-            <dd key={law}>{law}</dd>
+            <Dd key={law}>{law}</Dd>
           ))}
         </div>
       )}

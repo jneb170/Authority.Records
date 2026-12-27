@@ -13,6 +13,7 @@ import { warrantsOnNameQuery, type WarrantOnName } from './api';
 import { bondText, cautionText, levelLabel } from './labels';
 import { WarrantStatusBadge } from './WarrantBadges';
 import styles from './warrants.module.css';
+import { Dd } from '../../components/Value';
 
 /**
  * What every surface says when no active warrant is shown (D21): the same sentence whatever is hidden, so it never
@@ -164,7 +165,7 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
       <dl className={styles.onNameFacts}>
         <div>
           <dt>Warrant</dt>
-          <dd>
+          <Dd>
             {w.id ? (
               <Link to="/warrants/$warrantId" params={{ warrantId: w.id }}>
                 Warrant #{w.recordNumber}
@@ -174,34 +175,34 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
             )}
             {w.typeLabel && `, ${w.typeLabel}`}
             {w.level && ` (${levelLabel(w.level).toLowerCase()})`}
-          </dd>
+          </Dd>
         </div>
         {w.offenses.length > 0 && (
           <div>
             <dt>{w.offenses.length === 1 ? 'Offense' : 'Offenses'}</dt>
-            <dd>{w.offenses.join('; ')}</dd>
+            <Dd>{w.offenses.join('; ')}</Dd>
           </div>
         )}
         <div>
           <dt>Bond</dt>
-          <dd>
+          <Dd>
             {bondText(w.bond) || 'Not stated on the warrant'}
             {w.bond?.note && ` (${w.bond.note})`}
-          </dd>
+          </Dd>
         </div>
         {w.extraditionDescription && (
           <div>
             <dt>Extradition</dt>
-            <dd>{w.extraditionDescription}</dd>
+            <Dd>{w.extraditionDescription}</Dd>
           </div>
         )}
         {(w.issuingCourtName || w.issuedOn) && (
           <div>
             <dt>Issued</dt>
-            <dd>
+            <Dd>
               {[w.issuedOn, w.issuingCourtName].filter(Boolean).join(', ')}
               {w.warrantNumber && <span className={styles.mono}> · warrant # {w.warrantNumber}</span>}
-            </dd>
+            </Dd>
           </div>
         )}
       </dl>

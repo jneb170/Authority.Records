@@ -22,6 +22,7 @@ import { PicklistField } from '../arrests/PicklistField';
 import { CitationPicklists, violationFlagsQuery, type Citation, type ViolationFlag } from './api';
 import { partWidths, type CitationFormValues } from './citationForm';
 import styles from './citations.module.css';
+import { Dd } from '../../components/Value';
 
 export const officerSearchId = 'citation-officer-search';
 
@@ -226,10 +227,11 @@ export function CourtAppearanceFields(props: PartsProps) {
   const stored = citation.offenseDetails?.courtAppearanceDateTime;
   const storedZone = citation.courtAppearanceZone;
   // The zone comes as its label (CST); one that is neither of the agency's zone's labels was entered in another zone.
+  // The field names its own zone beside the time, so only that case needs a word.
   const description =
     stored && storedZone && storedZone !== zone && !zoneLabels(zone).includes(storedZone)
-      ? `Recorded on the clock in ${storedZone}. A changed time is entered on the clock in ${zone}.`
-      : `On the clock in ${zone}, as the court sets it.`;
+      ? `Recorded in ${storedZone}. A changed time is entered on this agency’s clock.`
+      : undefined;
   return (
     <div className={styles.grid}>
       <FormDateTimeField
@@ -390,7 +392,7 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([term, value]) => (
         <div key={term} style={{ display: 'contents' }}>
           <dt>{term}</dt>
-          <dd>{value}</dd>
+          <Dd>{value}</Dd>
         </div>
       ))}
     </dl>

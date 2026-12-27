@@ -120,6 +120,7 @@ import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -1106,7 +1107,7 @@ function ArrestEditor({
                   isReadOnly={!changeable}
                   maxLength={50}
                   mono
-                  description={editing ? 'A cleared number is not generated again.' : undefined}
+                  help={editing ? 'A cleared number is not generated again.' : undefined}
                 />
                 {editing ? (
                   <FormDateTimeField
@@ -1118,8 +1119,8 @@ function ArrestEditor({
                     isRequired={!arrest.arrestedAtTimeUnknown}
                     description={
                       arrest.arrestedAtTimeUnknown
-                        ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time, which is then recorded as the time of arrest. In ${zone}.`
-                        : `On the clock in ${zone}. Recorded as ${arrestedAtText}.`
+                        ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time.`
+                        : undefined
                     }
                   />
                 ) : (
@@ -1161,7 +1162,7 @@ function ArrestEditor({
                 {can.names && (
                   <>
                     <dt>Arrestee</dt>
-                    <dd>
+                    <Dd>
                       <ArresteePicker
                         current={{
                           id: arrest.nameId,
@@ -1174,13 +1175,13 @@ function ArrestEditor({
                         onUndo={() => stageLinks((l) => ({ ...l, arrestee: undefined }))}
                         onActivity={lock.noteActivity}
                       />
-                    </dd>
+                    </Dd>
                   </>
                 )}
                 {can.incidents && (
                   <>
                     <dt>Primary incident</dt>
-                    <dd>
+                    <Dd>
                       {links.primaryIncidentId ? (
                         // Another primary staged in the Incidents section: said here too, until the save.
                         <span>
@@ -1194,15 +1195,15 @@ function ArrestEditor({
                       ) : (
                         'None'
                       )}
-                    </dd>
+                    </Dd>
                   </>
                 )}
                 {can.locations && !changeable && (
                   <>
                     <dt>Location</dt>
-                    <dd>
+                    <Dd>
                       <ArrestLocation id={location.value || null} />
-                    </dd>
+                    </Dd>
                   </>
                 )}
               </dl>
@@ -1442,24 +1443,24 @@ function ArrestEditor({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{arrest.recordNumber}</dd>
+            <Dd className={styles.mono}>{arrest.recordNumber}</Dd>
             <dt>Status</dt>
-            <dd>
+            <Dd>
               {arrest.status}
               {arrest.isFinalized ? ', final' : ''}
-            </dd>
+            </Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {when(arrest.createdAtUtc)}
               {who(arrest.createdBy) && <span className={styles.by}> by {who(arrest.createdBy)}</span>}
-            </dd>
+            </Dd>
             {modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {when(arrest.updatedAtUtc)}
                   <span className={styles.by}> by {modifiedBy}</span>
-                </dd>
+                </Dd>
               </>
             )}
           </dl>

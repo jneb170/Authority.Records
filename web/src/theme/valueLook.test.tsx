@@ -1,0 +1,92 @@
+// What somebody entered is told from the app's own words on every record screen (tokens.css, --value-weight;
+// components/Value.tsx). The static rules are read from the files on disk, as layoutRules.test.ts reads its own.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { render, screen } from '@testing-library/react';
+import { Dd, StandIn, isStandIn } from '../components/Value';
+import { TextField } from '../components/fields';
+
+const src = resolve(import.meta.dirname, '..');
+const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .map((f) => f.replace(/\\/g, '/'))
+  .filter((f) => !f.startsWith('prototypes/'));
+const read = (f: string) => readFileSync(join(src, f), 'utf8');
+const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+describe('a fact list', () => {
+  const screens = files.filter((f) => f.endsWith('.tsx') && !/\.test\.tsx$/.test(f) && f !== 'components/Value.tsx');
+
+  it('reads some screens', () => {
+    expect(screens.length).toBeGreaterThan(200);
+  });
+
+  it('writes every value with Dd, so the app’s stand-in words are never shown as an entry', () => {
+    expect(screens.filter((f) => /<dd[\s>]/.test(read(f)))).toEqual([]);
+  });
+
+  it('gives the value the value look and the label the quiet one, for every screen at once', () => {
+    const css = withoutComments(read('theme/global.css'));
+    expect(css).toMatch(/\ndd \{[^}]*color: var\(--color-value\);[^}]*font-weight: var\(--value-weight\);/);
+    expect(css).toMatch(/\ndt \{[^}]*color: var\(--color-text-muted\);[^}]*font-weight: 400;/);
+    expect(css).toMatch(
+      /dd\[data-stand-in\],\n\.standIn \{[^}]*color: var\(--color-text-muted\);[^}]*font-weight: 400;/,
+    );
+  });
+});
+
+describe('a field', () => {
+  const css = withoutComments(read('components/fields.module.css'));
+
+  it('shows what is typed or chosen in the value look, and its prompts quietly', () => {
+    expect(css).toMatch(/\.control \{[^}]*color: var\(--color-value\);[^}]*font-weight: var\(--value-weight\);/);
+    expect(css).toMatch(/\.control::placeholder \{[^}]*color: var\(--color-text-muted\);[^}]*font-weight: 400;/);
+    expect(css).toMatch(/\.control\[data-stand-in\] \{[^}]*color: var\(--color-text-muted\);[^}]*font-weight: 400;/);
+    expect(css).toMatch(/\.description \{[^}]*color: var\(--color-text-muted\);/);
+  });
+});
+
+describe('the app’s stand-in words', () => {
+  it('knows its own words and nothing an officer may also choose or type', () => {
+    for (const word of ['—', 'Not recorded', 'Not set', 'Not answered', 'Name withheld', '[Withheld]', ' Not given '])
+      expect(isStandIn(word), word).toBe(true);
+    for (const word of ['None', 'Unknown', 'No', 'Reyes', '', 'Not recorded by the officer', undefined, 28])
+      expect(isStandIn(word), String(word)).toBe(false);
+  });
+
+  it('marks a fact whose value is one of them, or that the screen says is the app’s, and no other', () => {
+    render(
+      <dl>
+        <dt>Seen by a magistrate</dt>
+        <Dd>Not recorded</Dd>
+        <dt>Jail</dt>
+        <Dd>Collin County Jail</Dd>
+        <dt>Assisting officers</dt>
+        <Dd standIn>None</Dd>
+        <dt>Scars</dt>
+        <Dd className="mono">None</Dd>
+        <dt>Victim</dt>
+        <Dd>
+          Jane Roe <StandIn>pseudonym</StandIn>
+        </Dd>
+      </dl>,
+    );
+    expect(screen.getByText('Not recorded')).toHaveAttribute('data-stand-in');
+    expect(screen.getByText('Collin County Jail')).not.toHaveAttribute('data-stand-in');
+    const none = screen.getAllByText('None');
+    expect(none[0]).toHaveAttribute('data-stand-in');
+    // Typed or chosen by somebody, for all the screen knows: an entry.
+    expect(none[1]).not.toHaveAttribute('data-stand-in');
+    expect(none[1]).toHaveClass('mono');
+    expect(screen.getByText(/Jane Roe/)).not.toHaveAttribute('data-stand-in');
+    expect(screen.getByText('pseudonym')).toHaveClass('standIn');
+  });
+
+  it('marks a read-only field that holds one, never a field somebody can type in', () => {
+    const { rerender } = render(<TextField label="From a motor vehicle stop?" value="Not answered" isReadOnly />);
+    expect(screen.getByRole('textbox')).toHaveAttribute('data-stand-in');
+    rerender(<TextField label="From a motor vehicle stop?" value="Yes" isReadOnly />);
+    expect(screen.getByRole('textbox')).not.toHaveAttribute('data-stand-in');
+    rerender(<TextField label="Description" value="Not answered" onChange={() => {}} />);
+    expect(screen.getByRole('textbox')).not.toHaveAttribute('data-stand-in');
+  });
+});

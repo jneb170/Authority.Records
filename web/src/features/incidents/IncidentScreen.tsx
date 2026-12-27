@@ -114,6 +114,7 @@ import {
 } from './incidentForm';
 import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import styles from './incidents.module.css';
+import { Dd } from '../../components/Value';
 
 const formId = 'incident';
 
@@ -1263,22 +1264,22 @@ function IncidentEditor({
           </h2>
           <dl className={styles.facts}>
             <dt>Status</dt>
-            <dd>{incident.status}</dd>
+            <Dd>{incident.status}</Dd>
             {/* A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26). */}
             {hasPermission(user, Permissions.arrestRead) && incident.arrestCount != null && (
               <>
                 <dt>Arrests</dt>
-                <dd>{incident.arrestCount}</dd>
+                <Dd>{incident.arrestCount}</Dd>
               </>
             )}
             {hasPermission(user, Permissions.citationRead) && incident.citationCount != null && (
               <>
                 <dt>Citations</dt>
-                <dd>{incident.citationCount}</dd>
+                <Dd>{incident.citationCount}</Dd>
               </>
             )}
             <dt>Updated</dt>
-            <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
+            <Dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</Dd>
           </dl>
           <IncidentCaseCard incident={incident} />
           <DispatchCard incidentId={incident.id} settings={settings} />

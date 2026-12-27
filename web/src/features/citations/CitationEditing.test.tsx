@@ -1345,24 +1345,22 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     record = { ...base, courtAppearanceZone: 'CST' } as Citation;
     const { unmount } = mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /^On the clock in America\/Chicago/,
-    );
+    // The agency's own zone needs no sentence: the field names it beside the time.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
+    expect(screen.queryByText(/Recorded in/)).toBeNull();
     unmount();
     record = { ...base, courtAppearanceZone: 'EST' } as Citation;
     mount();
     await modify();
     expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      'Recorded on the clock in EST. A changed time is entered on the clock in America/Chicago.',
+      'Recorded in EST. A changed time is entered on this agency’s clock.',
     );
   });
 
   it('enters a changed court appearance as typed, on the agency’s clock', async () => {
     mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /On the clock in America\/Chicago/,
-    );
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
     setDateTime('Court appearance date and time', '2027-01-05T0830');
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));

@@ -541,7 +541,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 label="Arrested at"
                 type="date"
                 isRequired
-                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
+                description="Time of day recorded as unknown."
               />
             ) : (
               <FormDateTimeField
@@ -551,7 +551,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 label="Arrested at"
                 timeZone={zone}
                 isRequired
-                description={`On the clock in ${zone}.`}
               />
             )}
             <CheckboxField

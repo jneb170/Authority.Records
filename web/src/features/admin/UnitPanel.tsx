@@ -35,6 +35,7 @@ import { describeUnit, unitPath } from './unitTree';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd } from '../../components/Value';
 
 export function UnitPanel({
   unit,
@@ -87,15 +88,15 @@ export function UnitPanel({
       </h2>
       <dl className={styles.facts}>
         <dt>Kind</dt>
-        <dd>{describeUnit(unit)}</dd>
+        <Dd>{describeUnit(unit)}</Dd>
         <dt>Code</dt>
-        <dd>{unit.code ?? 'None'}</dd>
+        <Dd>{unit.code ?? 'None'}</Dd>
         <dt>Under</dt>
-        <dd>{unit.parentId ? unitPath(units, unit.parentId) : 'The top of the structure'}</dd>
+        <Dd>{unit.parentId ? unitPath(units, unit.parentId) : 'The top of the structure'}</Dd>
         <dt>State</dt>
-        <dd>{unit.isActive ? 'Active' : 'Inactive'}</dd>
+        <Dd>{unit.isActive ? 'Active' : 'Inactive'}</Dd>
         <dt>Records it owns</dt>
-        <dd>{unit.defaultRestriction ? `${unit.defaultRestriction} from their creation` : 'No restriction from their creation'}</dd>
+        <Dd>{unit.defaultRestriction ? `${unit.defaultRestriction} from their creation` : 'No restriction from their creation'}</Dd>
       </dl>
       <div className={styles.actions}>
         <Button onPress={() => setDialog({ kind: 'details', unit })}>

@@ -24,6 +24,7 @@ import {
   type OfficerParts,
   type StagedOfficer,
 } from './officers';
+import { Dd } from '../../components/Value';
 
 export interface OfficersSectionProps {
   /** The officers as staged on screen, or as the report keeps them. */
@@ -56,21 +57,21 @@ export function OfficersSection({
       ) : (
         <dl className={styles.facts}>
           <dt>{parts.answeringLabel}</dt>
-          <dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</dd>
+          <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
           {parts.transporting && (
             <>
               <dt>Transporting officer</dt>
-              <dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</dd>
+              <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
             </>
           )}
           <dt>Assisting officers</dt>
-          <dd>
+          <Dd>
             {assisting.length === 0 ? (
               <span className={styles.muted}>None</span>
             ) : (
               assisting.map((o) => describeOfficer(o)).join('; ')
             )}
-          </dd>
+          </Dd>
         </dl>
       )}
     </section>
@@ -160,7 +161,7 @@ function OfficersEditor({
       {parts.answeringFixed ? (
         <dl className={styles.facts}>
           <dt>{parts.answeringLabel}</dt>
-          <dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</dd>
+          <Dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</Dd>
         </dl>
       ) : (
         <SelectField

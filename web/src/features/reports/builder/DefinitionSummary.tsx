@@ -12,6 +12,7 @@ import { outputLabels } from './DefinitionForm';
 import { canonicalValue, chargeFields, fieldOf, peopleFields, periodColumns, type Definition } from './definition';
 import { noPerson, type Option, type PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
+import { Dd } from '../../../components/Value';
 
 /** "arrest-charges" → "Arrest charges". */
 export const keyWords = (key: string) => {
@@ -76,47 +77,47 @@ export function DefinitionSummary({
       <dl className={styles.summary}>
         <div>
           <dt>Records</dt>
-          <dd>{source?.label ?? keyWords(d.source)}</dd>
+          <Dd>{source?.label ?? keyWords(d.source)}</Dd>
         </div>
         <div>
           <dt>Shown as</dt>
-          <dd>{outputLabels[d.output]}</dd>
+          <Dd>{outputLabels[d.output]}</Dd>
         </div>
         <div>
           <dt>Dated by</dt>
-          <dd>{date?.label ?? (d.dateField ? keyWords(d.dateField) : 'Its first date')}</dd>
+          <Dd>{date?.label ?? (d.dateField ? keyWords(d.dateField) : 'Its first date')}</Dd>
         </div>
         {!list && (
           <>
             <div>
               <dt>Rows</dt>
-              <dd>{d.rows.length > 0 ? d.rows.map(label).join(', then ') : 'One row of totals'}</dd>
+              <Dd>{d.rows.length > 0 ? d.rows.map(label).join(', then ') : 'One row of totals'}</Dd>
             </div>
             <div>
               <dt>Columns</dt>
-              <dd>
+              <Dd>
                 {d.columns === periodColumns
                   ? `The period, by ${groupingLabels[d.grouping ?? 'Month'].toLowerCase()}`
                   : d.columns
                     ? label(d.columns)
                     : 'None'}
-              </dd>
+              </Dd>
             </div>
             <div>
               <dt>Measures</dt>
-              <dd>{d.measures.map(measure).join(', ')}</dd>
+              <Dd>{d.measures.map(measure).join(', ')}</Dd>
             </div>
           </>
         )}
         {list && (
           <div>
             <dt>Columns of the list</dt>
-            <dd>{d.rowFields.map(label).join(', ')}</dd>
+            <Dd>{d.rowFields.map(label).join(', ')}</Dd>
           </div>
         )}
         <div>
           <dt>Filters</dt>
-          <dd>
+          <Dd>
             {d.filters.length === 0 ? (
               'None'
             ) : (
@@ -128,15 +129,15 @@ export function DefinitionSummary({
                 ))}
               </ul>
             )}
-          </dd>
+          </Dd>
         </div>
         {d.sortBy && (
           <div>
             <dt>Sorted by</dt>
-            <dd>
+            <Dd>
               {d.sortBy === 'date' ? 'Date' : fieldOf(source, d.sortBy) ? label(d.sortBy) : measure(d.sortBy)}
               {d.sortDescending ? ', descending' : ''}
-            </dd>
+            </Dd>
           </div>
         )}
       </dl>

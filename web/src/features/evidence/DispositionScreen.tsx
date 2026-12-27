@@ -42,6 +42,7 @@ import {
   type ReleaseGround,
 } from './labels';
 import styles from './evidence.module.css';
+import { Dd } from '../../components/Value';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -194,7 +195,7 @@ function Fact({ label, children, wide }: { label: string; children: ReactNode; w
   return (
     <div className={wide ? `${styles.fact} ${styles.factWide}` : styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

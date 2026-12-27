@@ -6,6 +6,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -204,12 +205,14 @@
 
 .by {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .asideNote {
   margin-top: var(--space-4);
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* The wide fields take two columns where there are at least two; on a phone, one column holds everything. */
@@ -395,6 +398,7 @@
 .matchMeta {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .asideAction {

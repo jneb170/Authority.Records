@@ -36,6 +36,13 @@ const text: [string, string][] = [
   ['--color-text', '--color-canvas'],
   ['--color-text', '--color-surface'],
   ['--color-text', '--color-surface-sunken'],
+  // What somebody entered (tokens.css, --color-value): in a field, a read-only field's sunken ground, a fact list on
+  // the page or a raised card, and a list's row under the pointer.
+  ['--color-value', '--color-canvas'],
+  ['--color-value', '--color-surface'],
+  ['--color-value', '--color-surface-raised'],
+  ['--color-value', '--color-surface-sunken'],
+  ['--color-value', '--color-row-hover'],
   ['--color-text-muted', '--color-canvas'],
   ['--color-text-muted', '--color-surface'],
   ['--color-text-muted', '--color-surface-sunken'],
@@ -109,6 +116,16 @@ describe.each([
     expect(tokens[fg], fg).toMatch(/^#[0-9a-f]{6}$/i);
     expect(tokens[bg], bg).toMatch(/^#[0-9a-f]{6}$/i);
     expect(contrast(tokens[fg] as string, tokens[bg] as string)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Not by colour alone: an entry is heavier than the app's words, and never has less contrast than they have.
+  it('sets what was entered apart from the app’s own words by weight, with at least their contrast', () => {
+    const shared = block(':root');
+    expect(Number(tokens['--value-weight'] ?? shared['--value-weight'])).toBeGreaterThanOrEqual(600);
+    for (const ground of ['--color-canvas', '--color-surface', '--color-surface-sunken'])
+      expect(contrast(tokens['--color-value'] as string, tokens[ground] as string)).toBeGreaterThanOrEqual(
+        contrast(tokens['--color-text'] as string, tokens[ground] as string),
+      );
   });
 
   it.each(ui)('%s on %s is at least 3:1', (fg, bg) => {

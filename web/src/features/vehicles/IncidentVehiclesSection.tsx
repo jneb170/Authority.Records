@@ -55,6 +55,7 @@ import { vehicleReportRules, type ApprovalState, type VehicleReportRules } from 
 import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
+import { Dd } from '../../components/Value';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -377,7 +378,7 @@ function Fact({
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }

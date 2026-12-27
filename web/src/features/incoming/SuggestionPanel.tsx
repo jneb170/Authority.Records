@@ -62,6 +62,7 @@ import {
   titleOf,
 } from './labels';
 import styles from './incoming.module.css';
+import { Dd } from '../../components/Value';
 
 /** What was done about a suggestion, for the queue to say and to go on from. */
 export type Answer =
@@ -612,10 +613,10 @@ function Proposed({ s, when }: { s: Suggestion; when: (utc: string) => string })
       {rows.map(([label, value, earlier]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd>
+          <Dd>
             {value}
             {earlier && <span className={styles.earlier}>Dispatch said before: {earlier}</span>}
-          </dd>
+          </Dd>
         </div>
       ))}
     </dl>

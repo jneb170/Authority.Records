@@ -4,6 +4,7 @@
   max-width: 48rem;
   margin: 0;
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -356,6 +357,7 @@
 
 .none {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 @media (max-width: 40rem) {

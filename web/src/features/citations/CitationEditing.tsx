@@ -654,10 +654,10 @@ export function useCitationEditing(
   const otherZone =
     !citation.issuedAtTimeUnknown && citation.issuedAtZone && !zoneLabels(zone).includes(citation.issuedAtZone);
   const timeDescription = citation.issuedAtTimeUnknown
-    ? `Date only; time of day unknown. To record it, enter the date and time on the clock in ${zone}.`
+    ? 'Date only; time of day unknown. Enter a time to record it.'
     : otherZone
-      ? `Recorded on the clock in ${citation.issuedAtZone}. A changed time is entered on the clock in ${zone}.`
-      : `On the clock in ${zone}.`;
+      ? `Recorded in ${citation.issuedAtZone}. A changed time is entered on this agency’s clock.`
+      : undefined;
 
   const top = (
     <>

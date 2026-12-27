@@ -25,6 +25,7 @@ import {
 } from './messages';
 import { ReadProblem } from './ReadProblem';
 import styles from './messages.module.css';
+import { Dd } from '../../components/Value';
 
 export function MessageDrawer({
   messageId,
@@ -270,10 +271,10 @@ function ItemFields({ fields, title }: { fields: MessageContent['items'][number]
         {fields.map((f, i) => (
           <div key={`${i} ${f.name}`}>
             <dt>{f.name}</dt>
-            <dd className={styles.value}>
+            <Dd className={styles.value}>
               {f.value === null || f.value === '' ? <span className={styles.note}>Empty</span> : f.value}
               {f.shortened && <span className={styles.note}> (cut short: only its start is shown)</span>}
-            </dd>
+            </Dd>
           </div>
         ))}
       </dl>

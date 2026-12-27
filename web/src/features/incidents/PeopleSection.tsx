@@ -77,6 +77,7 @@ import {
   type UnidentifiedValues,
 } from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd } from '../../components/Value';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -1215,7 +1216,7 @@ function Fact({ label, children, wide }: { label: string; children: React.ReactN
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

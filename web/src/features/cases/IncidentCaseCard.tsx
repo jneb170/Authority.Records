@@ -16,6 +16,7 @@ import { solvabilityFactors } from './caseCodes';
 import { CaseStatusBadge } from './CaseStatusBadge';
 import { formatAgencyDate, formatInstantDate } from './caseTime';
 import styles from './IncidentCaseCard.module.css';
+import { Dd } from '../../components/Value';
 
 export interface IncidentCaseCardProps {
   incident: { id: string; recordNumber: number; status: string };
@@ -98,16 +99,16 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
       <>
         <dl className={styles.facts}>
           <dt>Status</dt>
-          <dd>
+          <Dd>
             <CaseStatusBadge status={s.status} />
-          </dd>
+          </Dd>
           <dt>Investigator</dt>
-          <dd>
+          <Dd>
             {s.primaryInvestigatorName ?? 'Unassigned'}
             {s.assignedUnitName ? <span className={styles.muted}> · {s.assignedUnitName}</span> : null}
-          </dd>
+          </Dd>
           <dt>Next due</dt>
-          <dd>
+          <Dd>
             {s.openTaskCount > 0 && s.nextTaskDueOn && (
               <span className={styles.line + (s.hasOverdueTask ? ` ${styles.warn}` : '')}>
                 {s.hasOverdueTask ? 'Task overdue since' : 'Task due'} {formatAgencyDate(s.nextTaskDueOn)}
@@ -126,9 +127,9 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
             {!(s.openTaskCount > 0 && s.nextTaskDueOn) && !s.supplementDueOn && (
               <span className={styles.muted}>Nothing due</span>
             )}
-          </dd>
+          </Dd>
           <dt>Opened</dt>
-          <dd>{settings ? formatInstantDate(s.openedAtUtc, settings.timeZoneId) : null}</dd>
+          <Dd>{settings ? formatInstantDate(s.openedAtUtc, settings.timeZoneId) : null}</Dd>
         </dl>
         {screening && (
           <p className={styles.screening}>

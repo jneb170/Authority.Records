@@ -64,6 +64,7 @@ import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
 import { formatHeight } from '../names/nameDisplay';
+import { Dd } from '../../components/Value';
 
 /** The printed citation's sizes, as the classic header offers them. */
 const printSizes = [
@@ -709,21 +710,21 @@ function CitationRecord({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{citation.recordNumber}</dd>
+            <Dd className={styles.mono}>{citation.recordNumber}</Dd>
             <dt>Status</dt>
-            <dd>{citation.isIssued ? 'Issued' : 'Pending'}</dd>
+            <Dd>{citation.isIssued ? 'Issued' : 'Pending'}</Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {when(citation.createdAtUtc)}
               {who(citation.createdBy) && <span className={styles.by}> by {who(citation.createdBy)}</span>}
-            </dd>
+            </Dd>
             {citation.modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {when(citation.updatedAtUtc)}
                   {who(citation.modifiedBy) && <span className={styles.by}> by {who(citation.modifiedBy)}</span>}
-                </dd>
+                </Dd>
               </>
             )}
           </dl>

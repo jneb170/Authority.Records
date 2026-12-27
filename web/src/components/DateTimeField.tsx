@@ -2,10 +2,11 @@
 // control, the time of day typed as 1430, 14:30 or 2:30p (time/typedTime.ts), and Now on the agency's clock. Its value
 // is the one a datetime-local input gave ("2026-11-26T14:30", on the clock of `timeZone`), so the forms' checks and
 // their questions about a repeated or skipped hour are unchanged; a half-entered value is kept as typed (see
-// joinDateTime) and so is never read as a blank one.
+// joinDateTime) and so is never read as a blank one. Beside the time stands the short name of the zone it is on ("CST"),
+// read with the time by a screen reader, so no screen writes a sentence about the time zone under the field.
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { Input, TextField as AriaTextField } from 'react-aria-components';
-import { toLocalInput } from '../time/zonedTime';
+import { toLocalInput, zoneAbbreviationFor } from '../time/zonedTime';
 import { joinDateTime, parseTypedTime, splitDateTime } from '../time/typedTime';
 import { Button } from './Button';
 import { LabelRow, RequiredMarker } from './fields';
@@ -29,7 +30,10 @@ export interface DateTimeFieldProps {
   value: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
-  /** The zone whose clock the value is on: Now reads it, and is not offered until it is known. */
+  /**
+   * The zone whose clock the value is on: its short name stands beside the time ("CST", by the date entered), Now reads
+   * it, and neither is there until it is known.
+   */
   timeZone: string | undefined;
   isReadOnly?: boolean;
   isDisabled?: boolean;
@@ -62,6 +66,7 @@ export function DateTimeField({
   const hintId = `${baseId}-hint`;
   const helpId = `${baseId}-help`;
   const errorId = `${baseId}-error`;
+  const zoneId = `${baseId}-zone`;
   const dateInput = useRef<HTMLInputElement | null>(null);
   const { date } = splitDateTime(value);
 
@@ -157,11 +162,18 @@ export function DateTimeField({
           validationBehavior="aria"
           className={styles.datePart}
         >
-          <Input ref={setDateInput} id={id} className={styles.control} autoComplete="off" />
+          <Input
+            ref={setDateInput}
+            id={id}
+            className={styles.control}
+            autoComplete="off"
+            // The browser's own "mm/dd/yyyy" in an empty date is a prompt, not an entry (fields.module.css).
+            data-empty={date || dateHalfTyped ? undefined : true}
+          />
         </AriaTextField>
         <AriaTextField
           aria-label={`${label}, time`}
-          aria-describedby={[hintId, describedBy].filter(Boolean).join(' ')}
+          aria-describedby={[timeZone ? zoneId : undefined, hintId, describedBy].filter(Boolean).join(' ')}
           value={timeText}
           onChange={onTime}
           onBlur={leaveTime}
@@ -181,6 +193,11 @@ export function DateTimeField({
             spellCheck={false}
           />
         </AriaTextField>
+        {timeZone && (
+          <span id={zoneId} className={styles.zone}>
+            {zoneAbbreviationFor(value, timeZone)}
+          </span>
+        )}
         {showNow && editable && timeZone && (
           <Button variant="quiet" aria-label={`${label}: now`} onPress={() => now(timeZone)}>
             Now

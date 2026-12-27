@@ -12,10 +12,12 @@
 .when {
   white-space: nowrap;
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -235,6 +237,7 @@
 .locationSub {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* Pickers, offenses and the start-a-report screen (web-incidents PR 2). */

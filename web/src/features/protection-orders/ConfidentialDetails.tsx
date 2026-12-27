@@ -35,6 +35,7 @@ import {
 import { placeKindLabel } from './labels';
 import { Limits } from './orderForm';
 import styles from './protectionOrders.module.css';
+import { Dd } from '../../components/Value';
 
 type PostalAddress = components['schemas']['PostalAddress'];
 
@@ -276,7 +277,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

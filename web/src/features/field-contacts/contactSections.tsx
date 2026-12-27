@@ -11,6 +11,7 @@ import { vehicleLabel, vehicleWords } from './fieldContactForm';
 import { kindLabel, personText, reasonText, roleLabel, shownInPart, vehicleNotShown } from './labels';
 import { stopLabels } from './stopData';
 import styles from './field-contacts.module.css';
+import { Dd } from '../../components/Value';
 
 export interface Clock {
   timeZoneId: string;
@@ -23,7 +24,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

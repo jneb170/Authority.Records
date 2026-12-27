@@ -104,6 +104,27 @@ export function formatClockTime(instant: number, timeZone: string, timeDisplayFo
   }).format(instant);
 }
 
+/** The zone's short name at an instant, as people say it: "CST", "CDT" ("GMT-9" where the browser has no name for it). */
+export function zoneAbbreviation(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', timeZoneName: 'short' }).formatToParts(
+    instant,
+  );
+  return parts.find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
+}
+
+/**
+ * The short name of the zone a date-and-time field's value is on, to stand beside the time: at the time entered once it
+ * is whole ("CDT/CST" in the hour that comes twice when the clocks go back), at noon of the date while only the date
+ * is in, and at this moment while the field is empty or half typed.
+ */
+export function zoneAbbreviationFor(local: string, timeZone: string, now: number = Date.now()): string {
+  const read = resolveLocal(local, timeZone) ?? resolveLocal(`${local.slice(0, 10)}T12:00`, timeZone);
+  if (!read) return zoneAbbreviation(now, timeZone);
+  if (read.kind === 'exact') return zoneAbbreviation(read.instant, timeZone);
+  if (read.kind === 'nonexistent') return zoneAbbreviation(read.shifted.instant, timeZone);
+  return `${zoneAbbreviation(read.earlier.instant, timeZone)}/${zoneAbbreviation(read.later.instant, timeZone)}`;
+}
+
 /** The calendar date of an instant in a zone: "Dec 18, 2026". */
 export function formatInstantDate(instant: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(

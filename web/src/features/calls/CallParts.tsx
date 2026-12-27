@@ -4,6 +4,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { Call } from './api';
 import { needLabels, timesOf, typeOf, whenOf, whereOf, type AgencyTimes } from './display';
 import styles from './calls.module.css';
+import { Dd } from '../../components/Value';
 
 /** Label and value pairs; one with no value is left out, so nothing reads as an empty field of ours. */
 export function Facts({ facts }: { facts: readonly (readonly [string, ReactNode])[] }) {
@@ -13,7 +14,7 @@ export function Facts({ facts }: { facts: readonly (readonly [string, ReactNode]
         value ? (
           <Fragment key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <Dd>{value}</Dd>
           </Fragment>
         ) : null,
       )}

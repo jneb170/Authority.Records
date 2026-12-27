@@ -376,7 +376,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 label="Issue date and time"
                 type="date"
                 isRequired
-                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
+                description="Time of day recorded as unknown."
               />
             ) : (
               <FormDateTimeField
@@ -386,7 +386,6 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 label="Issue date and time"
                 timeZone={zone}
                 isRequired
-                description={`On the clock in ${zone}.`}
               />
             )}
             {askChoice && <ChoiceField control={control} />}

@@ -23,6 +23,7 @@ import { Check, ChevronDown, Paperclip } from 'lucide-react';
 import { FieldHelpText, InfoTip } from './InfoTip';
 import infoTipStyles from './InfoTip.module.css';
 import { filterOptions, longListSize, prepareOptions } from './optionFilter';
+import { isStandIn, StandIn } from './Value';
 import styles from './fields.module.css';
 
 interface FieldChrome {
@@ -167,6 +168,12 @@ export function TextField({
 }: TextFieldProps) {
   // On the input or text area itself, so each reaches the element the on-screen keyboard reads.
   const keyboard = { inputMode, enterKeyHint, autoCapitalize, spellCheck, autoComplete };
+  // Not an entry (fields.module.css): what a read-only field says where it holds nothing ("Not answered", "—"), and
+  // the browser's own "mm/dd/yyyy" in an empty date.
+  const quiet = {
+    'data-stand-in': props.isReadOnly && isStandIn(props.value) ? true : undefined,
+    'data-empty': type === 'date' && props.value === '' ? true : undefined,
+  };
   return (
     <AriaTextField
       {...props}
@@ -185,6 +192,7 @@ export function TextField({
           rows={rows}
           placeholder={placeholder}
           {...keyboard}
+          {...quiet}
         />
       ) : (
         <Input
@@ -193,6 +201,7 @@ export function TextField({
           className={[styles.control, mono ? styles.mono : ''].join(' ')}
           placeholder={placeholder}
           {...keyboard}
+          {...quiet}
         />
       )}
       <FieldDescription description={description} help={help} />
@@ -262,7 +271,12 @@ export function SelectField({
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
       <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
-        <SelectValue />
+        {/* "Not set" chosen is still the app's word for nothing chosen, as the prompt is. */}
+        <SelectValue>
+          {({ defaultChildren, selectedText }) =>
+            isStandIn(selectedText) ? <StandIn>{defaultChildren}</StandIn> : defaultChildren
+          }
+        </SelectValue>
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </AriaButton>
       <FieldDescription description={description} help={help} />
@@ -608,7 +622,7 @@ export function FileField({
         </FileTrigger>
         <span className={styles.description}>or drop one here</span>
       </DropZone>
-      <p id={chosenId} className={styles.fileChosen}>
+      <p id={chosenId} className={styles.fileChosen} data-chosen={file ? true : undefined}>
         {file ? describeFile(file) : 'No file chosen.'}
       </p>
       {description && (

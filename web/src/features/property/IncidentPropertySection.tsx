@@ -75,6 +75,7 @@ import type { EvidenceListItem } from '../evidence/api';
 import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd } from '../../components/Value';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -485,7 +486,7 @@ function Fact({
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
