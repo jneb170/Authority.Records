@@ -86,18 +86,26 @@ history row from the event.
 **Prints and packets.** `NarrativeKindChoice.Heading` words the heading for the incident, arrest and citation prints.
 `FilingPacketNarrative.Kind` is stored with a packet (absent in older ones) and `FilingPacketPdfDocument` heads the narrative with
 it. `CaseDisclosableItems.NarrativeFingerprint` adds the kind's item id only when there is one: giving a sent narrative a kind, or
-another kind, is told to the prosecutor with the next disclosure; renaming an item is not. `IncidentReleaseBuilder` is untouched.
+another kind, is told to the prosecutor with the next disclosure; renaming an item is not. One exception, for a narrative of an arrest
+or a citation that names somebody protected on another report since it was sent: the kind alone does not send it again, because two
+texts that differ by one name would say whose it is (`FilingRecords`, `SaysNothingNew`; the rule of 1.8 for the text).
+`IncidentReleaseBuilder` is untouched.
 
 **Templates.** The three save commands (agency and role, region, a person's own) take `Kind`; the lists and the writer's list
 (`NarrativeTemplateChoiceDto`) return it. It is a value, not checked against any list, since a region's template is written where
-no one agency's list applies. A save that leaves it out clears it.
+no one agency's list applies. A save that leaves it out clears it. The change's row in the trail says "kind changed", as it says "text
+changed", and never which.
 
 **Screens.** `web/src/components/NarrativeKind.tsx` holds the select, the options and the "Written by" line.
 `NarrativesSection.tsx` shows the kind as a tag after "Supplement" and the line under the title, and has the select on the add and
 edit forms; the owners pass the form's starting kind (`NarrativeOwner.startKind`) and send `kindId`. The select is offered to
-whoever may read picklists (`picklist.read`, which the supplied roles that write records hold); without it the form asks for no kind and a narrative
-keeps the one it has. `NarrativeTemplateDialog.tsx` has a "Kind" select for all three template screens, listing the kinds of the
-agency the user works in by value and keeping a value that is not among them, and each template list shows "Kind: …".
+whoever may read picklists (`picklist.read`, which the supplied roles that write records hold); without it, or where the list could
+not be read, the add form asks for no kind and the edit form shows the one the narrative has, to read. The kind is part of what the
+editor compares when somebody else saved meanwhile: where the writer chose no kind, theirs is taken over and the typed text stays;
+where the writer chose one, theirs is pointed out first, as other text is, and "Show the newest version" shows their kind with their
+text. `NarrativeTemplateDialog.tsx` has a "Kind" select for all three template screens, listing the kinds of the
+agency the user works in by value and keeping a value that is not among them, and each template list shows "Kind: …", as that
+agency's list calls it.
 
 **Migration.** `AddNarrativeKinds` (records database): nullable `KindId` on `Narratives` and `NarrativeReadModels`, nullable
 `KindValue` on `NarrativeTemplates` and `LayerNarrativeTemplates`. No default, no data step; the previous image ignores them.
@@ -118,7 +126,8 @@ None of these was put to the owner; each is the builder's choice where the packe
 4. A writer's name is the first and last name the account holds, with the badge as "(4127)". No name on file reads "Unknown",
    never the e-mail address. The prints are unchanged and still fall back to the address.
 5. The headings: "Supplement, Follow-up: title" on a print, "Statement: title (narrative #30012)" in a filing packet.
-6. Giving a narrative a kind after it went to a prosecutor is disclosed with the next disclosure.
+6. Giving a narrative a kind after it went to a prosecutor is disclosed with the next disclosure, but not where somebody it names was
+   protected on another report since.
 7. A template's kind is not checked against a list, and a template save that leaves the kind out clears it.
 8. The citation print heads its narratives with the kind too.
 9. A narrative no person made reads "Written automatically". None exists today: every narrative is made by a signed-in person.

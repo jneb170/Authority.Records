@@ -248,10 +248,10 @@ public sealed class SaveNarrativeTemplateHandler(
     {
         var template = await RoleTemplates.LoadAsync(db, tenant, id, cancellationToken);
         TemplateLayers.EnsureEdition(template.Edition, request.Edition);
-        var text = template.Text;
+        var (text, kind) = (template.Text, template.KindValue);
         if (template.Update(NarrativeTemplateContent.Of(request.Name, request.OffenseCodes, request.Text, request.Kind), DateTime.UtcNow))
         {
-            db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).Saved(template, created: false, text != template.Text));
+            db.AuditLogReadModels.Add(new TemplateChangeRows(tenant, roles, tokenizer).Saved(template, created: false, text != template.Text, kind != template.KindValue));
             await TemplateLayers.SaveAsync(db, cancellationToken);
         }
         return NarrativeTemplateMapping.ToDto(template, roles);

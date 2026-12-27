@@ -53,13 +53,14 @@ public sealed record DisclosableNarrative(
 
     /// <summary>
     /// The prosecutor on the filing this was read for was last sent the same text with fewer details replaced (<c>FilingRecords</c>): somebody was
-    /// protected since.
+    /// protected since. It holds though the narrative was given another kind since.
     /// </summary>
     internal bool SaysNothingNew { get; init; }
 
     /// <summary>
     /// What kind of narrative it is (post-MVP item 12): the item of the agency's list and what the list calls it now; null for one
-    /// with none. A packet heads the narrative with it, and a narrative given another kind since it was sent is sent again.
+    /// with none. A packet heads the narrative with it, and a narrative given another kind since it was sent is sent again, unless
+    /// it <see cref="SaysNothingNew"/>.
     /// </summary>
     public Guid? KindId { get; init; }
 

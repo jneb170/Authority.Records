@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { picklistQuery } from '../api/lookups';
 import type { Narrative } from '../api/narratives';
 import { Permissions } from '../auth/permissions';
-import { hasPermission, type CurrentUser } from '../auth/session';
+import { hasPermission, useSession, type CurrentUser } from '../auth/session';
 import { SelectField, TextField } from './fields';
 
 /** PicklistTypes.NarrativeKind. */
@@ -38,10 +38,21 @@ export function useNarrativeKinds(user: CurrentUser): NarrativeKindItem[] | unde
 }
 
 /** The active item with this value (as a template or a form's start names a kind), or '' where the agency has none. */
-export function kindIdByValue(items: readonly NarrativeKindItem[] | undefined, value: string | null | undefined): string {
+export function kindIdByValue(
+  items: readonly NarrativeKindItem[] | undefined,
+  value: string | null | undefined,
+): string {
   const wanted = value?.trim().toLowerCase();
   if (!wanted) return '';
   return items?.find((i) => i.value.trim().toLowerCase() === wanted)?.id ?? '';
+}
+
+/** What the agency the user works in calls the kind a template names by its value; the value itself where its list has no such item or was not read. */
+export function useNarrativeKindName(value: string | null | undefined): string | undefined {
+  const mayRead = hasPermission(useSession().data, Permissions.picklistRead);
+  const { data } = useQuery({ ...picklistQuery(narrativeKindPicklist), enabled: mayRead && Boolean(value) });
+  const id = kindIdByValue(data, value);
+  return data?.find((i) => i.id === id)?.label ?? value ?? undefined;
 }
 
 /** "No kind" first, the active items, and the narrative's own kind when it is no longer among them. */
@@ -51,7 +62,11 @@ export function narrativeKindOptions(
 ) {
   const options = [{ id: '', label: 'No kind' }, ...(items ?? []).map((i) => ({ id: i.id, label: i.label }))];
   if (stored?.id && !options.some((o) => o.id === stored.id))
-    options.push({ id: stored.id, label: stored.label ? `${stored.label} (no longer offered)` : 'A kind no longer offered' });
+    // Only a list that was read says that it no longer offers the kind.
+    options.push({
+      id: stored.id,
+      label: !stored.label ? 'A kind no longer offered' : items ? `${stored.label} (no longer offered)` : stored.label,
+    });
   return options;
 }
 
@@ -67,11 +82,19 @@ export interface NarrativeKindFieldProps {
   error?: string | undefined;
 }
 
-/** The kind's select. Shown read-only as text, like the fields beside it, while the narrative's lock is not held. */
+/** The kind's select. Shown read-only as text, like the fields beside it, while the narrative's lock is not held or the list was not read. */
 export function NarrativeKindField({ id, items, value, onChange, stored, isReadOnly, error }: NarrativeKindFieldProps) {
   const options = narrativeKindOptions(items, stored);
   if (isReadOnly)
-    return <TextField id={id} label="Kind" value={options.find((o) => o.id === value)?.label ?? ''} isReadOnly />;
+    return (
+      <TextField
+        id={id}
+        label="Kind"
+        value={options.find((o) => o.id === value)?.label ?? ''}
+        isReadOnly
+        error={error}
+      />
+    );
   return (
     <SelectField
       id={id}
@@ -105,7 +128,11 @@ export function writtenLine(
   updated: string | undefined,
 ): string {
   const by = narrative.writtenBy;
-  const first = !by ? `Written ${written}` : by.automatic ? `Written automatically, ${written}` : `Written by ${writerName(by)}, ${written}`;
+  const first = !by
+    ? `Written ${written}`
+    : by.automatic
+      ? `Written automatically, ${written}`
+      : `Written by ${writerName(by)}, ${written}`;
   if (!updated) return first;
   const changer = narrative.changedBy;
   return `${first} · changed ${changer ? `by ${changer.automatic ? 'the system' : writerName(changer)}, ` : ''}${updated}`;

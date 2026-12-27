@@ -132,6 +132,56 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
     }
 
+    /// <summary>
+    /// Post-MVP item 12: the same of a narrative that went with somebody's details replaced, whose text alone cannot tell that its kind is
+    /// another. Where somebody was protected since it was sent it is not offered for its kind either: a second text that differs by one
+    /// name would say whose it is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_kind_given_since_is_disclosed_of_a_narrative_sent_with_details_replaced_but_not_beside_a_name_replaced_since(bool sentReplaced)
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: sentReplaced);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson followed Hiddenvale home.");
+        var filingId = await FileAsync(s);
+        var sent = (await PacketAsync(filingId)).Narratives.Single(n => n.Title == "Probable cause");
+        Assert.Equal((sentReplaced ? "Suspectson followed [Withheld] home." : "Suspectson followed Hiddenvale home.", null), (sent.Content, sent.Kind));
+        if (!sentReplaced)
+            await PseudonymOnAsync(involvement);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        await GiveKindAsync(NarrativeKinds.Statement);
+        if (!sentReplaced)
+        {
+            Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+            return;
+        }
+
+        Assert.Single((await FilingAsync(s, filingId)).Undisclosed);
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Suspectson followed [Withheld] home.", "Statement", "Changed since disclosure 1"),
+            Assert.Single((await PacketAsync(filingId, 2)).Narratives.Select(n => (n.Content, n.Kind, n.ChangeNote))));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        // Another kind, and none, are told as the first one was.
+        await GiveKindAsync(NarrativeKinds.Other);
+        await DiscloseAsync(filingId);
+        await GiveKindAsync(null);
+        await DiscloseAsync(filingId);
+        Assert.Null(Assert.Single((await PacketAsync(filingId, 4)).Narratives).Kind);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task GiveKindAsync(string? kind)
+        {
+            await using var db = CreateDb();
+            await db.Narratives.Where(n => n.Id == narrative).ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, kind == null ? (Guid?)null : kinds[kind]));
+        }
+    }
+
     private async Task EditAsync(Guid narrative, string title, string content)
     {
         await using var db = CreateDb();

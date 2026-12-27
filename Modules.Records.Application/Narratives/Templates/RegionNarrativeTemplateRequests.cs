@@ -107,9 +107,9 @@ public sealed class SaveRegionNarrativeTemplateHandler(
         {
             template = await RegionTemplates.LoadAsync(db, id, cancellationToken);
             TemplateLayers.EnsureEdition(template.Edition, request.Edition);
-            var text = template.Text;
+            var (text, kind) = (template.Text, template.KindValue);
             if (template.Update(content, DateTime.UtcNow))
-                db.AuditLogReadModels.Add(changes.Saved(template, created: false, text != template.Text));
+                db.AuditLogReadModels.Add(changes.Saved(template, created: false, text != template.Text, kind != template.KindValue));
         }
         else
         {

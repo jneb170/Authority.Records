@@ -87,10 +87,10 @@ public sealed record NarrativeDto(
 }
 
 /// <summary>
-/// A person named beside a narrative (post-MVP item 12): the account's name and the badge of their assignment in the agency now.
+/// A person named beside a narrative (post-MVP item 12): the account's name and the badge their personnel record holds.
 /// Nothing else about them is sent, and never an e-mail address in place of a name.
 /// </summary>
 /// <param name="Name">First and last name; null where the account has none on file or is no longer in the jurisdiction (a screen says "Unknown").</param>
-/// <param name="BadgeNumber">Their badge in the agency of the record; null for somebody without one, or no longer in the agency.</param>
+/// <param name="BadgeNumber">Their badge in the agency of the record, kept for somebody who has left while that agency's personnel record holds it; null for somebody without one.</param>
 /// <param name="Automatic">No person: the system made or changed it (an interface or an import). <paramref name="Name"/> is null.</param>
 public sealed record NarrativeWriterDto(string? Name, string? BadgeNumber, bool Automatic = false);

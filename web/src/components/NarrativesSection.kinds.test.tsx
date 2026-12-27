@@ -181,6 +181,11 @@ describe('what a narrative is and who wrote it, as read', () => {
       'Affidavit (no longer offered)',
     ]);
     expect(narrativeKindOptions(kinds, { id: 'k-report', label: 'Report' })).toHaveLength(4);
+    // A list that was not read says nothing of what it offers.
+    expect(narrativeKindOptions(undefined, { id: 'k-report', label: 'Report' }).map((o) => o.label)).toEqual([
+      'No kind',
+      'Report',
+    ]);
   });
 });
 
@@ -227,7 +232,15 @@ describe('the kind of a new narrative', () => {
   it('takes the kind a template names, by its value, but never over the writer’s choice', async () => {
     mock.offered.mockResolvedValue([
       { id: 't1', name: 'Witness', offenseCodes: [], text: 'Said:', from: 'Agency', roleName: null, kind: 'statement' },
-      { id: 't2', name: 'Elsewhere', offenseCodes: [], text: 'More:', from: 'Region', roleName: null, kind: 'Affidavit' },
+      {
+        id: 't2',
+        name: 'Elsewhere',
+        offenseCodes: [],
+        text: 'More:',
+        from: 'Region',
+        roleName: null,
+        kind: 'Affidavit',
+      },
     ]);
     show({ startKind: 'Report', offenseCodes: [] });
     const form = await screen.findByRole('form', { name: 'Add a narrative' });
@@ -272,7 +285,9 @@ describe('the kind of a narrative being edited', () => {
   const openEditor = async () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Edit/ }));
     const editor = await screen.findByRole('form', { name: /Edit the narrative/ });
-    await waitFor(() => expect(within(editor).getByRole('textbox', { name: /^Narrative/ })).not.toHaveAttribute('readonly'));
+    await waitFor(() =>
+      expect(within(editor).getByRole('textbox', { name: /^Narrative/ })).not.toHaveAttribute('readonly'),
+    );
     return editor;
   };
 
@@ -300,7 +315,10 @@ describe('the kind of a narrative being edited', () => {
     await choose(editor, 'Witness statement');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save and keep editing' }));
     await waitFor(() =>
-      expect(mock.save).toHaveBeenLastCalledWith('n1', expect.objectContaining({ kindId: 'k-statement', changeKind: true })),
+      expect(mock.save).toHaveBeenLastCalledWith(
+        'n1',
+        expect.objectContaining({ kindId: 'k-statement', changeKind: true }),
+      ),
     );
     await choose(editor, 'No kind');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save and keep editing' }));
@@ -324,12 +342,147 @@ describe('the kind of a narrative being edited', () => {
     ]);
   });
 
+  it.each([
+    ['the writer may not read picklists', reader()],
+    ['the list could not be read', reader('picklist.read')],
+  ])('shows the kind as it is, to read, where %s', async (_why, user) => {
+    mock.kinds.mockRejectedValue(new Error('no list'));
+    mock.list.mockResolvedValue([narrative({ kindId: 'k-report', kind: 'Report' })]);
+    show({}, user);
+    const editor = await openEditor();
+    expect(within(editor).getByRole('textbox', { name: 'Kind' })).toHaveValue('Report');
+    expect(within(editor).getByRole('textbox', { name: 'Kind' })).toHaveAttribute('readonly');
+    expect(within(editor).queryByRole('button', { name: /Kind/ })).toBeNull();
+    await userEvent.type(within(editor).getByRole('textbox', { name: /^Narrative/ }), ' More.');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.save).toHaveBeenCalledWith('n1', expect.objectContaining({ changeKind: false })));
+  });
+
+  it('no longer offers a switched-off kind once another one was saved over it', async () => {
+    mock.list.mockResolvedValue([narrative({ kindId: 'k-old', kind: 'Affidavit' })]);
+    show();
+    const editor = await openEditor();
+    await choose(editor, 'Report');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save and keep editing' }));
+    await within(editor).findByText('Saved. You are still editing.');
+    await userEvent.click(kindButton(editor));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'No kind',
+      'Report',
+      'Arrest narrative',
+      'Witness statement',
+    ]);
+  });
+
   it('asks before Cancel discards a change of kind', async () => {
     mock.list.mockResolvedValue([narrative({ kindId: 'k-report', kind: 'Report' })]);
     show();
     const editor = await openEditor();
     await choose(editor, 'Arrest narrative');
     await userEvent.click(within(editor).getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Discard your changes to this narrative?' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Discard your changes to this narrative?' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a kind somebody else gave the narrative while it was edited', () => {
+  const stale = () => new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'Changed.' });
+  const mine = narrative({ kindId: 'k-report', kind: 'Report' });
+
+  /** An editor that has typed, whose next save is refused because `theirs` was saved meanwhile. */
+  const refusedOver = async (theirs: Partial<Narrative>, before: (editor: HTMLElement) => Promise<void>) => {
+    mock.list.mockResolvedValue([mine]);
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit/ }));
+    const editor = await screen.findByRole('form', { name: /Edit the narrative/ });
+    const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
+    await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
+    await before(editor);
+    mock.save.mockRejectedValueOnce(stale());
+    mock.list.mockResolvedValue([narrative({ version: 'v2', ...theirs })]);
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    return { editor, text };
+  };
+  const type = async (editor: HTMLElement) =>
+    userEvent.type(within(editor).getByRole('textbox', { name: /^Narrative/ }), ' Mine.');
+
+  it('shows their kind with their text on "Show the newest version", and does not save the old one over it', async () => {
+    const { editor, text } = await refusedOver(
+      { content: 'Theirs.', kindId: 'k-statement', kind: 'Witness statement' },
+      async (e) => {
+        await type(e);
+        await choose(e, 'Arrest narrative');
+      },
+    );
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Show the newest version' }));
+    expect(text).toHaveValue('Theirs.');
+    expect(kindButton(editor)).toHaveTextContent('Witness statement');
+    await type(editor);
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith('n1', {
+        title: 'Initial report',
+        content: 'Theirs. Mine.',
+        expectedVersion: 'v2',
+        kindId: 'k-statement',
+        changeKind: false,
+      }),
+    );
+  });
+
+  it('takes their kind over, and keeps the text, where the writer had chosen none', async () => {
+    const { editor, text } = await refusedOver({ kindId: 'k-statement', kind: 'Witness statement' }, type);
+    expect(await within(editor).findByText(/Someone gave this narrative another kind/)).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.');
+    expect(kindButton(editor)).toHaveTextContent('Witness statement');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith(
+        'n1',
+        expect.objectContaining({ content: 'Officer arrived. Mine.', expectedVersion: 'v2', changeKind: false }),
+      ),
+    );
+  });
+
+  it('points theirs out before a kind chosen here replaces it', async () => {
+    const { editor } = await refusedOver({ kindId: 'k-statement', kind: 'Witness statement' }, (e) =>
+      choose(e, 'Arrest narrative'),
+    );
+    expect(await within(editor).findByText('Someone saved this narrative meanwhile')).toBeInTheDocument();
+    expect(kindButton(editor)).toHaveTextContent('Arrest narrative');
+    // Saved again without looking: still over the version the form began from, so the server refuses it again.
+    mock.save.mockRejectedValueOnce(stale());
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith('n1', expect.objectContaining({ expectedVersion: 'v1' })),
+    );
+    await userEvent.click(within(editor).getByRole('button', { name: 'Show the newest version' }));
+    expect(kindButton(editor)).toHaveTextContent('Witness statement');
+  });
+
+  it('does not take its own last kind, read back from a copy not yet caught up, for someone else’s', async () => {
+    const { editor, text } = await refusedOver(
+      { version: 'copy-behind', kindId: 'k-report', kind: 'Report' },
+      async (e) => {
+        mock.save.mockResolvedValueOnce(narrative({ version: 'answer-v' }));
+        await choose(e, 'Witness statement');
+        await userEvent.click(within(e).getByRole('button', { name: 'Save and keep editing' }));
+        await within(e).findByText('Saved. You are still editing.');
+        await choose(e, 'Arrest narrative');
+      },
+    );
+    expect(await within(editor).findByText('Your text is not saved yet')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(kindButton(editor)).toHaveTextContent('Arrest narrative');
+    expect(text).toHaveValue('Officer arrived.');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith(
+        'n1',
+        expect.objectContaining({ expectedVersion: 'answer-v', kindId: 'k-arrest', changeKind: true }),
+      ),
+    );
   });
 });

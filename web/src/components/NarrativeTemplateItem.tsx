@@ -2,6 +2,7 @@
 // the agency's screen, the region's and a person's own (roadmap 3.11, D32). The text is plain text somebody typed: React puts it
 // in the page as text, never as markup.
 import type { ReactNode } from 'react';
+import { useNarrativeKindName } from './NarrativeKind';
 import { offeredFor, preview } from './narrativeTemplateForm';
 import styles from './NarrativeTemplates.module.css';
 
@@ -21,13 +22,14 @@ export interface NarrativeTemplateItemProps {
 export function NarrativeTemplateItem({ template, state, whose, headingLevel, notes, children }: NarrativeTemplateItemProps) {
   const Heading = `h${headingLevel}` as const;
   const { start, isCut } = preview(template.text);
+  const kind = useNarrativeKindName(template.kind);
   return (
     <li className={styles.item}>
       <Heading className={styles.name}>{template.name}</Heading>
       <p className={styles.codes}>
         {whose && <>{whose} · </>}
         <strong>{state}</strong> · {offeredFor(template.offenseCodes)}
-        {template.kind && <> · Kind: {template.kind}</>}
+        {kind && <> · Kind: {kind}</>}
       </p>
       {notes}
       <p className={styles.preview}>{start}</p>

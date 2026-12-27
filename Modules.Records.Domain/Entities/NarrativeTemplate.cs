@@ -62,7 +62,7 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
         if (before == (Name, Codes, Text, KindValue))
             return;
         AddDomainEvent(new NarrativeTemplateSavedDomainEvent(
-            Id, AgencyId, Name, CodeList.Count, Created: false, TextChanged: before.Text != Text));
+            Id, AgencyId, Name, CodeList.Count, Created: false, TextChanged: before.Text != Text, KindChanged: before.KindValue != KindValue));
     }
 
     public void SetActive(bool isActive)

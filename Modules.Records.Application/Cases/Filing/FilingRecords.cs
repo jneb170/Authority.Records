@@ -318,9 +318,11 @@ internal sealed class FilingRecords
             WholeFingerprint = narrative.Fingerprint,
         };
         // The text as it was sent, with fewer details replaced: nothing in it has changed since, and it says all that the text would say now. To offer it
-        // again would send two texts that differ only by the name of somebody protected since.
+        // again would send two texts that differ only by the name of somebody protected since, and that holds where its kind is another since too. Where the
+        // text is word for word the one they have, only its kind is another, and that is told.
         return filing.LastDisclosureOf(CaseFilings.NarrativeItem, narrative.Id, shown.Fingerprint) is { Unchanged: false } last
             && _sent.TryGetValue((filing.Id, last.Disclosure.Number, narrative.Id), out var sent)
+            && sent != (shown.PacketTitle, shown.Content)
             && Fills(sent.Title, narrative.PacketTitle) && Fills(sent.Content, narrative.Content)
             && Fills(shown.PacketTitle, sent.Title) && Fills(shown.Content, sent.Content)
             ? shown with { SaysNothingNew = true }

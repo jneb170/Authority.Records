@@ -38,7 +38,8 @@ export interface NarrativeTemplateBody {
 export function templateKindOptions(items: readonly { label: string; value: string }[] | undefined, stored: string) {
   const options = [{ id: '', label: 'No kind' }, ...(items ?? []).map((i) => ({ id: i.value, label: i.label }))];
   if (stored && !options.some((o) => o.id.toLowerCase() === stored.toLowerCase()))
-    options.push({ id: stored, label: `${stored} (not in your agency's list)` });
+    // Only a list that was read says that the kind is not in it.
+    options.push({ id: stored, label: items ? `${stored} (not in your agency's list)` : stored });
   return options;
 }
 
@@ -186,15 +187,19 @@ export function NarrativeTemplateDialog({
             onChange={set('codes')}
             error={errors.codes ?? server?.fields.codes}
           />
-          {(kindOptions.length > 1 || server?.fields.kind) && (
-            <SelectField
-              label="Kind"
-              help="A narrative started from this template is given this kind, unless its writer has chosen one. Where an agency does not offer the kind, the template changes nothing."
-              options={kindOptions}
-              selectedKey={kindKey}
-              onSelectionChange={set('kind')}
-              error={server?.fields.kind}
-            />
+          {kinds === undefined && original.kind && !server?.fields.kind ? (
+            <TextField label="Kind" value={original.kind} isReadOnly />
+          ) : (
+            (kindOptions.length > 1 || server?.fields.kind) && (
+              <SelectField
+                label="Kind"
+                help="A narrative started from this template is given this kind, unless its writer has chosen one. Where an agency does not offer the kind, the template changes nothing."
+                options={kindOptions}
+                selectedKey={kindKey}
+                onSelectionChange={set('kind')}
+                error={server?.fields.kind}
+              />
+            )
           )}
           <TextField
             label="Text"
