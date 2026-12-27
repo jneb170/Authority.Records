@@ -1,5 +1,5 @@
 // A visitor's role in the public demo, changed without leaving it (PUT /api/v1/auth/demo-role; Documents/specs/frontend-shell.md,
-// "The demo's role"). Each role is an account of the visitor's own, so a change is a new session as another user: everything
+// "As built: the demo's role"). Each role is an account of the visitor's own, so a change is a new session as another user: everything
 // cached belongs to the user left, the page loads afresh, and the other tabs start again. The server decides which roles there are
 // and which accounts are the visitor's.
 import type { QueryClient } from '@tanstack/react-query';

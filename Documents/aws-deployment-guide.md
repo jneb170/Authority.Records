@@ -401,7 +401,9 @@ environment (`docker inspect`), readable by the same people.
 
 On first start the app seeds the **Demo Police Department**: a demo admin
 (`admin@demo.authorityrecords.dev`), the public demo account that the sign-in page's
-**Explore the live demo** button uses (Supervisor role), and a curated sample dataset.
+**Explore the live demo** button uses (Supervisor role), and a curated sample dataset. A visitor may choose to enter as a patrol
+officer or a records clerk instead, and switch inside the demo; each role they take counts as one of the hour's visitor accounts
+(`Demo__Visitors__MaxNewAccountsPerHour`, 120).
 The dataset is seeded once and skipped once any Name exists in the demo jurisdiction.
 
 - **Demo admin password:** set `Demo__AdminPassword` in `app.env`. It is re-applied on

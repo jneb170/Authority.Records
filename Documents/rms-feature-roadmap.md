@@ -326,8 +326,8 @@ by visitors accumulate.
 - **Feature switches** that keep unfinished modules hidden for the demo agency.
 - **A landing page:** what the demo shows, a notice that all data is fictional, the demo
   accounts, and an "About this demo" page saying what it shows, how to explore it and who built it.
-- Later stages: a "sign in as officer, supervisor or records clerk" switcher once 1.3 has
-  default roles, and the "what's new" panel from 2.9.
+- A choice of role on the way in, supervisor, patrol officer or records clerk, and a way to change it inside the demo: built
+  (`Documents/specs/frontend-shell.md`, "As built: the demo's role"). Later: the "what's new" panel from 2.9.
 
 **Done when.** A deliberately broken deploy rolls back by itself within minutes and sends
 an alert, and each morning the demo is back to its seeded state.

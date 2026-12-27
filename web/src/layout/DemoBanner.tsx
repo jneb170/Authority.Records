@@ -24,7 +24,12 @@ interface Place {
  * Where a visitor goes on after changing role: this page, so the same record can be compared as two roles see it, when the other
  * role's menu has the entry it is under. Otherwise that role's starting screen, as from Home, which is each role's own.
  */
-export function pageAfterRoleChange(from: CurrentUser, to: CurrentUser, { pathname, search }: Place, href: string): string {
+export function pageAfterRoleChange(
+  from: CurrentUser,
+  to: CurrentUser,
+  { pathname, search }: Place,
+  href: string,
+): string {
   const entryOf = (user: CurrentUser) =>
     currentEntryOf(
       visibleNavigation(user.permissions, true).flatMap((section) => section.entries),
@@ -77,7 +82,9 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
             Switch role
           </Button>
           {reason && <span id={reasonId}>{reason}</span>}
-          {open && <SwitchRole user={user} place={place} roles={roles} current={current} onClose={() => setOpen(false)} />}
+          {open && (
+            <SwitchRole user={user} place={place} roles={roles} current={current} onClose={() => setOpen(false)} />
+          )}
         </>
       )}
     </div>

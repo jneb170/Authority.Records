@@ -190,7 +190,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   failure renders the Razor sign-in page with its message. Since Brief F of
   `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
   the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
-  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`).
+  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`). Both forms also send the role chosen
+  (`DemoRole`): [As built: the demo's role](#as-built-the-demos-role).
 - **The first page** (`/account/login`, with the project panel): the notice, one line on the app and the demo button, all
   in view on a phone; then a picture of one report at a desk and on a phone, what to look for, and the sign-in card, which
   the bar's "Sign in" link opens on; after a refused sign-in the card comes first, with the reason. The bar's links are the
@@ -538,6 +539,62 @@ session:
 Moving name search (the next item), offline entry (3.10), saved views,
 autosaved drafts, enrolment and password change in React, a SignalR hub, per-agency client
 credentials, and removing any Blazor page.
+
+## As built: the demo's role
+
+A visitor chooses who they are when they enter the public demo, and can change it from the banner (roadmap 0.1), so they see
+how the menus, actions and records differ by role. The server decides everything; the two sign-in screens and the shell only ask.
+
+**The roles.** `Modules.Records.UI/Demo/DemoVisitorRoles.cs` is a closed list of three, and a request names a key of it, never a
+role of the product:
+
+| Key | Shown as | The account holds |
+|---|---|---|
+| `supervisor` (chosen unless another is) | Supervisor | what the demo account holds: Supervisor and InvestigationsSupervisor |
+| `patrol` | Patrol officer | Officer |
+| `records` | Records clerk | Records |
+
+Each has exactly what its role has in the product, as the demo agency configures it. No key leads to an administrator's role. A
+missing or empty key is the supervisor, as before there was a choice, so scripts and the deploy's visitor check are unchanged;
+anything else is refused.
+
+**One stay, one account for each role.** `DemoVisitorAccounts` makes the account on first use. A stay's accounts share the number and
+the random token in their user names (`visitor-{number}-{token}[-patrol|-records]@…`, `DemoVisit`), which the server makes and reads
+from the stored account, never from a request. The user name is unique, so a stay cannot get two accounts for a role. What the
+visitor did in a role stays under that account's name, so changing back finds it. No migration.
+
+**Entering** is the demo button's form post, with `DemoRole`. **Changing** is `PUT /api/v1/auth/demo-role` (`{"role": key}`,
+`Api/DemoRoleApi.cs`); both go through `Demo/DemoEntry.cs`, the one place that signs a visitor in without a password. A change of role
+is a new session: the one held ends, the new one has its own 12 hours, and the audit has a row for each that says the visitor changed
+role. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
+
+- Anybody but a demo visitor gets 404, and so does everyone where the choice is not offered.
+- A role not on the list: 400. The page is shown again with a message, on the way in.
+- The hour's visitor accounts used up (`Demo:Visitors:MaxNewAccountsPerHour`): 429 `demo-limit`, and the visitor keeps the role they
+  have. On the way in, a supervisor still gets the shared demo account, as before; the other two are refused with a message, never
+  handed another role.
+- The stay's account for that role is being made by another request, or was deactivated or locked: 409 `demo-role-unavailable`.
+
+**Where it is offered** (`DemoRoleChoice`): the demo is on, visitors get accounts of their own (`Demo:Visitors:Enabled`), and the demo
+button signs in to the seeded demo account. Where an administrator pointed it at another account (`Demo:LoginEmail`), visitors are what
+that account is, with no choice. `GET /api/v1/auth/options` lists the roles (`demoRoles`, empty where there is no choice) and
+`/auth/me` names the visitor's (`demoRole`).
+
+**The limits are the same for all three.** Each account has the visitor's create quota, write size and session length, counts toward
+the hour's cap and the quota all visitors share, is deleted with the others after its retention, and cannot change its password or
+address. The Records role holds the court order register's permissions, which a visitor could not reach before, so every change of a
+court order is refused to a visitor in any role (`court-order.demo`, `CourtOrderRules.ChangesCourtOrder`): visitors share the demo's
+records, and an order can close or remove them for everybody.
+
+**In the app** (`web/src/layout/DemoBanner.tsx`, `web/src/auth/demoRole.ts`): the banner names the role and opens "Switch role". The
+button is disabled, with the reason beside it, while the page holds an edit, typed input or something shown only once. After the
+server agrees, the page tells the other tabs (another user is signed in, so they start afresh), clears the cache and loads the same
+address when the other role's menu has its entry, otherwise that role's starting screen. The page still open ignores what the last
+user's requests are answered meanwhile (`sessionEvents.announceChangedUser`). The administration pages the host serves show the
+banner without the button.
+
+Tests: `Modules.Records.UI.Tests/Demo/DemoRoleTests.cs`, `DemoVisitorAccountsTests`, `DemoRateLimitBehaviorTests` (court orders),
+`web/src/layout/DemoBanner.test.tsx`, `web/e2e/demo-role.spec.ts`.
 
 ## As built: the Help page
 

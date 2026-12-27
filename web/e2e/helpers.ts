@@ -7,11 +7,16 @@ import { expect, test } from './test';
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
  * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
+ * A supervisor unless `role` says otherwise.
  */
-export async function signInAsVisitor(page: Page) {
+export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
   await page.goto('/app/sign-in');
+  // The name beside the radio button, as a user would press it.
+  if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  // The clerk's starting screen is a setting of the role, so only that the visitor is in.
+  if (role === 'Records clerk') await expect(page.getByRole('button', { name: 'Switch role' })).toBeVisible();
+  else await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }

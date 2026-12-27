@@ -148,7 +148,7 @@ describe('switching role', () => {
     expect(order).toEqual([]);
   });
 
-  it("says why the server refused, and changes nothing: no broadcast, no cache cleared, no load", async () => {
+  it('says why the server refused, and changes nothing: no broadcast, no cache cleared, no load', async () => {
     answer = () =>
       json(429, { code: 'demo-limit', status: 429, title: 'Demo limit', detail: 'The demo is full this hour.' });
     show();
