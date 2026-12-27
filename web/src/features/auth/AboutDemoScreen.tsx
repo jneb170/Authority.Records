@@ -34,8 +34,8 @@ export function AboutDemoScreen() {
 
         <h2>What it is</h2>
         <p>
-          Authority Records is a records management system for a police agency: the reports, people, vehicles,
-          property, arrests and citations an agency keeps, with the review, audit and reporting rules around them.
+          Authority Records is a records management system for a police agency: the reports, people, vehicles, property,
+          arrests and citations an agency keeps, with the review, audit and reporting rules around them.
         </p>
 
         <h2>What the demo shows</h2>
@@ -43,12 +43,20 @@ export function AboutDemoScreen() {
           <li>Incident reports from draft to supervisor approval, with narratives, people, vehicles and property.</li>
           <li>Arrests and citations linked to incidents, with charges from a code catalog.</li>
           <li>Case management: assignment, screening, tasks and filing with the prosecutor.</li>
-          <li>The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and merge for names.</li>
+          <li>
+            The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and
+            merge for names.
+          </li>
           <li>Search across records, standard reports and an analytics page.</li>
           <li>One app on a computer, a tablet and a phone, with a menu and actions that follow the role.</li>
           <li>NIBRS segments checked in the report, and warrants and protection orders.</li>
           <li>Roles and permissions checked on the server, record locks, and an audit trail of who viewed what.</li>
         </ul>
+        <p>
+          <Link className="standaloneLink" to="/features">
+            See the features, with pictures
+          </Link>
+        </p>
         <p className={styles.muted}>
           Not everything planned is built. For example, the app needs a connection to the server, and it does not check
           names or plates with the state and the FBI yet.

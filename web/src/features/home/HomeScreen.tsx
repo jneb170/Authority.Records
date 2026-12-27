@@ -37,6 +37,7 @@ import {
 } from './api';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
+import { FeaturesLink } from '../features-page/FeaturesLink';
 import { PinnedRecords } from '../pins/PinnedRecords';
 import styles from './home.module.css';
 
@@ -118,6 +119,7 @@ export function HomeScreen() {
       {can(Permissions.caseRead) && can(Permissions.incidentRead) && (
         <WorkWaiting supervisor={can(Permissions.caseSupervise)} />
       )}
+      <FeaturesLink />
     </>
   );
 }

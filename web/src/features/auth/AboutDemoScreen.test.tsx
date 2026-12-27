@@ -44,7 +44,7 @@ describe('the About this demo page', () => {
 
     expect(container).not.toHaveTextContent(/night/i);
     expect(screen.queryByText(/Built by/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/sign-in']);
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/features', '/sign-in']);
   });
 
   it('names who built it, with their links, where the server does', async () => {
