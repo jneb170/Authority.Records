@@ -6,10 +6,11 @@
 // imports the DPS offense code list and the UCR Offense Code Table. Anyone else the route admits (charge.seed, a
 // Supervisor) browses it, with charge.read as the list needs. The state and its levels need only config.read, so a role
 // holding admin.charges without charge.read still adds charges and imports. The route answers "Page not found" to a
-// caller with neither permission, and the server refuses each request itself.
+// caller with neither permission, and the server refuses each request itself. "Shorthand and order" opens what the
+// agency set for finding a charge in the pickers (ChargeSearchPanel, post-MVP item 11), for whoever holds charge.read.
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
+import { ListOrdered, Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -57,6 +58,7 @@ import {
   type ChargeFieldErrors,
   type ChargeFields,
 } from './chargeForm';
+import { ChargeSearchPanel } from './ChargeSearchPanel';
 import styles from './charges.module.css';
 
 /** How many of an import's rows not applied, or its notes, are listed; the rest are counted. */
@@ -86,6 +88,8 @@ function Catalog({ states }: { states: ChargeStates }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const canManage = hasPermission(user, Permissions.adminCharges);
+  // The shorthand and the charges moved up are read with charge.read, as the pickers that use them.
+  const canSeeSearch = hasPermission(user, Permissions.chargeRead);
   const dps = states.hasDpsOffenseCodeList;
   const [q, setQ] = useState('');
   const [includeInactive, setIncludeInactive] = useState(true);
@@ -95,6 +99,7 @@ function Catalog({ states }: { states: ChargeStates }) {
   const [editing, setEditing] = useState<Editing>();
   const [deleting, setDeleting] = useState<Charge>();
   const [showImport, setShowImport] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
   // The row whose switch or delete is being sent, so only one change goes at a time.
@@ -107,7 +112,10 @@ function Catalog({ states }: { states: ChargeStates }) {
   // Every charge read, the pickers' included, so a switched-off row leaves them and a new one joins.
   const refresh = () =>
     Promise.all(
-      [chargeKeys.catalogs, ...chargeKeys.pickers].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      // The shorthand list too: it says how many charges each shorthand finds.
+      [chargeKeys.catalogs, chargeKeys.searchList, ...chargeKeys.pickers].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
     );
 
   const run = async (key: string, action: string, change: () => Promise<unknown>, done: string) => {
@@ -161,19 +169,27 @@ function Catalog({ states }: { states: ChargeStates }) {
             : 'The master charge catalog used by incidents, arrests and citations. Only administrators can change it.'
         }
         actions={
-          canManage && (
+          (canManage || canSeeSearch) && (
             <>
-              {dps && (
+              {canSeeSearch && (
+                <Button onPress={() => setShowSearch((on) => !on)} aria-expanded={showSearch}>
+                  <ListOrdered aria-hidden="true" />
+                  Shorthand and order
+                </Button>
+              )}
+              {canManage && dps && (
                 <Button onPress={() => setShowImport((on) => !on)} aria-expanded={showImport}>
                   <Upload aria-hidden="true" />
                   Import DPS files
                 </Button>
               )}
-              <Button variant="primary" onPress={() => setEditing({ kind: 'new' })}>
-                <Plus aria-hidden="true" />
-                Add charge
-                {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-              </Button>
+              {canManage && (
+                <Button variant="primary" onPress={() => setEditing({ kind: 'new' })}>
+                  <Plus aria-hidden="true" />
+                  Add charge
+                  {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+                </Button>
+              )}
             </>
           )
         }
@@ -183,6 +199,7 @@ function Catalog({ states }: { states: ChargeStates }) {
         <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
       )}
 
+      {showSearch && canSeeSearch && <ChargeSearchPanel canManage={canManage} />}
       {showImport && canManage && dps && <ImportPanel onImported={refresh} />}
 
       <div className={styles.filters}>

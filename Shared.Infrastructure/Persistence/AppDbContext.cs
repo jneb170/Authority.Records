@@ -161,6 +161,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
     public DbSet<AddedField> AddedFields => Set<AddedField>();
     public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
+    public DbSet<ChargeSearchEntry> ChargeSearchEntries => Set<ChargeSearchEntry>();
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => Set<Modules.Records.Domain.Entities.Areas.AreaLayer>();
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions
         => Set<Modules.Records.Domain.Entities.Areas.AreaLayerVersion>();
@@ -238,6 +239,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
+    public DbSet<RecordNumberInUse> RecordNumbersInUse => Set<RecordNumberInUse>();
+    // Read only to the application: the save hook below (RecordNumberList) is what writes it.
+    IQueryable<RecordNumberInUse> IApplicationDbContext.RecordNumbersInUse => RecordNumbersInUse;
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
     public DbSet<OfficerOfRecord> OfficersOfRecord => Set<OfficerOfRecord>();
@@ -863,6 +867,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's.
+        await RecordNumberList.ApplyAsync(this, cancellationToken);
         // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
         // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
         await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
@@ -990,6 +996,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (RecordNumberList.RefusalOf(this, ex) is { } taken)
+        {
+            // Not a race to retry: another record has the number, and somebody has to choose another.
+            throw taken;
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsCustodySequenceRace(ex))
         {
@@ -1717,6 +1728,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<AgencySequenceCounter>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
 
+        // The list of numbers in use (roadmap 3.10): not an AggregateRoot, so its two filters by hand, named as theirs are.
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Agency, n => !IsAgencyScoped || n.AgencyId == CurrentAgencyId);
+
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
@@ -1890,6 +1907,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<HiddenNarrativeTemplate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): not an AggregateRoot, so by hand.
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, e => e.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, e => !IsAgencyScoped || e.AgencyId == CurrentAgencyId);
 
         // The wordings of the fields an agency added (roadmap 4.11): not an AggregateRoot, so the field's own filters by hand.
         modelBuilder.Entity<AddedFieldVersion>()

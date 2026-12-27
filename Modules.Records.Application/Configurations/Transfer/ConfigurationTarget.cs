@@ -34,8 +34,17 @@ internal sealed record ConfigurationTarget(
     IReadOnlySet<string>? RegionLockedPicklists = null,
     IReadOnlyList<AgencyRole>? StoredRoles = null,
     IReadOnlySet<string>? UsedRoleKeys = null,
+    IReadOnlyList<ChargeSearchEntry>? ChargeSearchEntries = null,
     IReadOnlyList<StoredLetterWording>? StoredLetterWordings = null)
 {
+    /// <summary>The agency's shorthand lines, by their words.</summary>
+    public IReadOnlyList<ChargeSearchEntry> Shorthands { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.Shorthand).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>The charges the agency moved up, first place first.</summary>
+    public IReadOnlyList<ChargeSearchEntry> MovedUp { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).OrderBy(e => e.Place).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
+
     /// <summary>The kinds of letter the agency wrote its own opening or closing for (roadmap 3.4), in the order of the kinds.</summary>
     public IReadOnlyList<StoredLetterWording> LetterWordings { get; } =
         (StoredLetterWordings ?? []).Where(w => w.Opening is not null || w.Closing is not null)
@@ -114,6 +123,7 @@ internal sealed record ConfigurationTarget(
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
             usedKeys,
+            await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
             await db.ReleaseLetterWordings.AsNoTracking().Where(w => w.AgencyId == agencyId)
                 .Select(w => new StoredLetterWording(w.Kind, w.Opening, w.Closing)).ToListAsync(cancellationToken));
     }
@@ -179,6 +189,11 @@ internal sealed record ConfigurationTarget(
         foreach (var wording in LetterWordings)
             Part("letter", wording.Kind, wording.Opening, wording.Closing);
 
+        foreach (var line in Shorthands)
+            Part("shorthand", line.Key, line.Words, line.Finds, line.IsEnabled);
+        foreach (var charge in MovedUp)
+            Part("moved-up", charge.Key, charge.Place);
+
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
             Part("section", section);
@@ -198,6 +213,14 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
                 role.Name, role.Description, role.BasedOn, role.Retired);
+        if (document?.ChargeSearch is { } chargeSearch)
+        {
+            Part("charge-search");
+            foreach (var line in chargeSearch.Shorthands ?? [])
+                Part("shorthand", line?.Words, string.Join('\n', line?.Finds ?? []), line?.Enabled);
+            foreach (var charge in chargeSearch.MovedUp ?? [])
+                Part("moved-up", charge?.StateCode, charge?.StatuteCode, charge?.StatuteCitation, charge?.OffenseName);
+        }
         foreach (var letter in (document?.Letters ?? []).OrderBy(l => l.Kind, StringComparer.Ordinal))
             Part("letter", letter.Kind, letter.Opening, letter.Closing);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");

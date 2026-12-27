@@ -105,10 +105,23 @@ test('the analytics page shows its figures with their reports, and the records o
   const map = page.getByRole('grid', { name: /Records on the activity map/ });
   await expect(map.locator('[role="row"][data-href]').first()).toBeVisible();
   // The records are drawn over the beats at once, with no map key and no call to anybody.
-  await expect(page.getByRole('img', { name: /^Drawing of [\d,]+ records?, last 7 days, over Patrol beats$/ })).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: /^Drawing of [\d,]+ records?, last 7 days, over Patrol beats$/ }),
+  ).toBeVisible();
   await page.getByRole('button', { name: /Window/ }).click();
   await page.getByRole('option', { name: 'Last 90 days' }).click();
   await expect(page).toHaveURL(/window=Last90Days/);
+
+  // A hot spot says how many incidents it held, and choosing it lists them with their links. Without the demo's year of
+  // history one square just reaches the minimum, and another test's visitor may take a report out of it: then the page says so.
+  await page.getByRole('checkbox', { name: 'Heat map (hot spots)' }).check({ force: true });
+  const squares = page.getByRole('button', { name: /in this square: press to list them$/ });
+  await expect(squares.or(page.getByText('No hot spots to show')).first()).toBeVisible();
+  if ((await squares.count()) > 0) {
+    await squares.first().click();
+    const square = page.getByRole('region', { name: /^[\d,]+ incidents in the square chosen/ });
+    await expect(square.getByRole('link', { name: /^Incident / }).first()).toBeVisible();
+  }
 
   await arrests.getByRole('link', { name: 'See the report for arrests' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests by charge' })).toBeVisible();

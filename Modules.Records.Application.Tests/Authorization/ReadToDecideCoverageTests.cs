@@ -242,11 +242,6 @@ public sealed class ReadToDecideCoverageTests
                 "Whether the report an item written off was taken in from is still there: the item is refused as found, in words that name no report "
                 + "(roadmap 1.11, D16)."),
 
-            // Incidents.
-            ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,
-                "Whether another incident of the agency, deleted or restricted ones included, has the corrected number: the "
-                + "correction is refused, naming no report."),
-
             // Cases.
             ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
             ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,

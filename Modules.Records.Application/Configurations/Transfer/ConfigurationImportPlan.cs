@@ -218,6 +218,20 @@ internal static partial class ConfigurationImportPlan
         if (chosen.Contains(ConfigurationSections.Letters))
             rows.AddRange(PlanLetters(document.Letters ?? [], configuration, state, letterChanges));
 
+        // The shorthand and the charges moved up, by the rules of the state the agency will be in.
+        ChargeSearchChanges? chargeSearch = null;
+        if (chosen.Contains(ConfigurationSections.ChargeSearch) && document.ChargeSearch is { } fileChargeSearch)
+        {
+            if (MaySection(ConfigurationSections.ChargeSearch, currentUser) is { } skipped)
+                rows.AddRange(skipped);
+            else
+            {
+                var planned = PlanChargeSearch(fileChargeSearch, configuration, state);
+                rows.AddRange(planned.Rows);
+                chargeSearch = planned.Changes;
+            }
+        }
+
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
         var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
         if (!chosen.Contains(ConfigurationSections.Settings))
@@ -247,7 +261,8 @@ internal static partial class ConfigurationImportPlan
             plannedRoles.Values.ToList(),
             picklistChanges.Items,
             picklistChanges.Required,
-            letterChanges);
+            letterChanges,
+            chargeSearch);
     }
 
     /// <summary>
@@ -304,7 +319,7 @@ internal static partial class ConfigurationImportPlan
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
         ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true
             ? [new ImportRow(section, section, null, ImportRowKind.Skipped, null, null,
-                $"Importing the {section} needs the {permission} permission, so they are left as they are.")]
+                $"Importing the {ConfigurationSections.Words(section)} needs the {permission} permission, so they are left as they are.")]
             : null;
 
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>

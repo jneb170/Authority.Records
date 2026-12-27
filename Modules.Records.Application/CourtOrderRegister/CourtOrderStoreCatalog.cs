@@ -226,6 +226,8 @@ public static class CourtOrderStoreCatalog
         // The records each user opened or used lately (roadmap 5.1): the same, so that no row is left saying that somebody opened
         // a removed record.
         Row("RecentRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
+        // The numbers in use (3.10): the row says that a record has a number, and goes with it, which frees the number.
+        Row("RecordNumbersInUse", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // What the home page told each user of their work (roadmap 4.4): ids and codes, no text. A notice goes with its record, and one
         // about a supplement goes with the supplement.
         Row("WorkNotices", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects).GoesWith("AboutId", "NarrativeLinks", "CaseTasks"),
@@ -572,6 +574,9 @@ public static class CourtOrderStoreCatalog
         // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
         new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): words, statute sections and codes
+        // of the charge catalog, never a record. How often a charge is used is counted in memory and stored nowhere.
+        new("ChargeSearchEntries", CourtOrderStoreClass.NoPersonData),
         // The fields an agency added to its reports (4.11) and their wordings: what each asks, never an answer. The page asks the
         // administrator who types a name or a line of help to keep people out of both.
         new("AddedFields", CourtOrderStoreClass.NoPersonData),
