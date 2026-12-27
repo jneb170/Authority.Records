@@ -162,6 +162,13 @@ describe('a session that must set a new password (roadmap 1.5, D14)', () => {
       expect(assign).toHaveBeenCalledWith(
         `/account/set-password?returnUrl=${encodeURIComponent('/app/incidents?q=1')}`,
       );
+
+      // Whoever stays, to copy what they were typing, is not asked again at every request; the page shown again does ask.
+      sessionEvents.reportProblem(refusal, '/api/v1/incidents/search');
+      expect(assign).toHaveBeenCalledTimes(1);
+      sessionEvents.pageRestored();
+      sessionEvents.reportProblem(refusal, '/api/v1/incidents/search');
+      expect(assign).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
       vi.stubGlobal('BroadcastChannel', TestChannel);
