@@ -9,7 +9,9 @@ import styles from './AboutDemoScreen.module.css';
 
 export function AboutDemoScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
-  const builtBy = useQuery(signInOptionsQuery).data?.builtBy;
+  const options = useQuery(signInOptionsQuery).data;
+  const builtBy = options?.builtBy;
+  const offersRoles = (options?.demoRoles ?? []).length > 0;
   useEffect(() => {
     document.title = 'About this demo — Authority Records';
     heading.current?.focus();
@@ -65,8 +67,18 @@ export function AboutDemoScreen() {
         <h2>How to explore it</h2>
         <ul>
           <li>
-            Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a visitor who is a
-            supervisor at a fictional agency, so you can approve reports and open the supervisor's screens.
+            {offersRoles ? (
+              <>
+                Choose your role on the sign-in page and press <strong>Explore the live demo</strong>. Each press starts a
+                new visitor at a fictional agency. <strong>Switch role</strong>, at the top of every page, shows the same
+                agency with another role's menu and actions.
+              </>
+            ) : (
+              <>
+                Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a new visitor at a
+                fictional agency.
+              </>
+            )}
           </li>
           <li>Create or change anything you like. Visitors have an hourly limit on new records.</li>
           <li>
