@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261227192535_AddNarrativeKinds")]
+    [Migration("20261227234325_AddNarrativeKinds")]
     partial class AddNarrativeKinds
     {
         /// <inheritdoc />
@@ -5702,6 +5702,72 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Charges");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ChargeSearchEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Finds")
+                        .IsRequired()
+                        .HasMaxLength(620)
+                        .HasColumnType("character varying(620)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("OffenseName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("Place")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StateCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("StatuteCitation")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("StatuteCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Words")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "Kind", "Key")
+                        .IsUnique();
+
+                    b.ToTable("ChargeSearchEntries", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Citation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9035,6 +9101,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("WroteAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IncidentId", "UserId")
@@ -9118,6 +9187,57 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("IncidentFamilyViolences", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentRecordsCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("BasisUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("StepNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId", "BasisUtc");
+
+                    b.HasIndex("IncidentId", "StepNumber")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("IncidentRecordsChecks", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
@@ -14901,6 +15021,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         });
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordNumberInUse", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Occurrence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId")
+                        .HasDatabaseName("IX_RecordNumbersInUse_Shared")
+                        .HasFilter("\"Occurrence\" > 1");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RecordNumbersInUse_Number");
+
+                    b.ToTable("RecordNumbersInUse", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18482,6 +18638,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<Guid>("IncidentId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<DateTime?>("LastChangedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
                             b1.Property<string>("Reason")
                                 .IsRequired()
                                 .HasMaxLength(500)
@@ -19031,6 +19190,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         });
 
                     b.Navigation("Victims");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentRecordsCheck", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
