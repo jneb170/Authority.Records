@@ -121,6 +121,7 @@ const DEFAULT_PAGES = [
   ...[
     { route: '/app/sign-in', who: 'anon' },
     { route: '/app/about', who: 'anon' },
+    { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },

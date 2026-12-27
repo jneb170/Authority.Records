@@ -32,6 +32,30 @@ test('the public About page is reached from sign-in without a session', async ({
   noErrors();
 });
 
+test('the public features page is reached from the first page, and a record it names comes after the demo sign-in', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await page.goto('/account/login');
+  await page.getByRole('link', { name: 'Features' }).click();
+  await expect(page).toHaveURL(/\/app\/features$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'One app, desk to street' })).toBeVisible();
+  // Every picture is there: the ones further down load as the page is scrolled to them.
+  for (const image of await page.getByRole('img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    const size = [await image.getAttribute('width'), await image.getAttribute('height')].join('x');
+    await expect.poll(() => image.evaluate((i: HTMLImageElement) => `${i.naturalWidth}x${i.naturalHeight}`)).toBe(size);
+  }
+  await page.getByRole('link', { name: 'Arrest 10001', exact: true }).last().click();
+  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
+  await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page).toHaveURL(/\/app\/arrests\//);
+  await page.goto('/app/');
+  await page.getByRole('link', { name: 'See what the app does, with pictures' }).click();
+  await expect(page).toHaveURL(/\/app\/features$/);
+  noErrors();
+});
+
 test('a wrong password stays on the form with one message for every failure', async ({ page }) => {
   await page.goto('/app/sign-in');
   await page.getByRole('textbox', { name: /Email/ }).fill(`nobody-${Date.now()}@example.invalid`);

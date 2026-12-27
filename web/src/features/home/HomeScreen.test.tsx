@@ -72,6 +72,8 @@ vi.mock('../../auth/session', () => ({
   useCurrentUser: () => ({ userId: 'me', displayName: 'Demo Visitor 4041', permissions }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
+// Its own test: FeaturesScreen.test.tsx.
+vi.mock('../features-page/FeaturesLink', () => ({ FeaturesLink: () => null }));
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null }),
 }));
