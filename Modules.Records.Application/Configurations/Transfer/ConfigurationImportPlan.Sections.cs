@@ -34,7 +34,8 @@ internal sealed record ConfigurationPlan(
     IAgencyRolePermissions RolesAfter,
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
-    IReadOnlyList<PicklistRequiredChange> PicklistRequired);
+    IReadOnlyList<PicklistRequiredChange> PicklistRequired,
+    IReadOnlyList<EntryTypeChange> EntryTypes);
 
 internal static partial class ConfigurationImportPlan
 {

@@ -30,8 +30,12 @@ internal sealed record ConfigurationTarget(
     bool HoldsEvidence = false,
     IReadOnlySet<string>? RegionLockedPicklists = null,
     IReadOnlyList<AgencyRole>? StoredRoles = null,
-    IReadOnlySet<string>? UsedRoleKeys = null)
+    IReadOnlySet<string>? UsedRoleKeys = null,
+    ConfigurationEntryTypes? StoredEntryTypes = null)
 {
+    /// <summary>The agency's "What happened?" list, and the catalog charges it and the file name (roadmap 4.13, entry by type, E6).</summary>
+    public ConfigurationEntryTypes EntryTypes { get; } = StoredEntryTypes ?? ConfigurationEntryTypes.None;
+
     /// <summary>The agency's stored roles, default and its own, retired ones included: what a role's name is checked against (roadmap 1.3R, R4).</summary>
     public IReadOnlyList<AgencyRole> RoleRows { get; } = StoredRoles ?? [];
 
@@ -61,8 +65,10 @@ internal sealed record ConfigurationTarget(
 
     /// <param name="assignments">The agency's dated role assignments, whose keys count as used (<see cref="HasUsedKey"/>): given by an
     /// import and its preview, which may make roles; null for an export, which makes none.</param>
+    /// <param name="file">The file an import or its preview compares, whose entry types name charges to find in the agency's catalog.</param>
     public static async Task<ConfigurationTarget> ReadAsync(
-        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null)
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null,
+        AgencyConfigurationDocument? file = null)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var items = await db.PicklistItems.AsNoTracking()
@@ -104,7 +110,8 @@ internal sealed record ConfigurationTarget(
             await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
-            usedKeys);
+            usedKeys,
+            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, cancellationToken));
     }
 
     /// <summary>
@@ -166,6 +173,9 @@ internal sealed record ConfigurationTarget(
             Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
                 string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
 
+        foreach (var part in EntryTypes.FingerprintParts())
+            Part(part);
+
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
             Part("section", section);
@@ -185,6 +195,8 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
                 role.Name, role.Description, role.BasedOn, role.Retired);
+        foreach (var part in ConfigurationEntryTypes.FingerprintParts(document?.EntryTypes))
+            Part(part);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
         Part("importer", importer);
 

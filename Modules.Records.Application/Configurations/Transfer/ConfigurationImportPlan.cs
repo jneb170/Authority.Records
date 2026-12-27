@@ -214,6 +214,12 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), its charges found in the state the agency will be in.
+        var entryTypeChanges = new List<EntryTypeChange>();
+        if (chosen.Contains(ConfigurationSections.EntryTypes))
+            rows.AddRange(MaySection(ConfigurationSections.EntryTypes, currentUser)
+                ?? configuration.EntryTypes.Plan(document.EntryTypes ?? [], state, entryTypeChanges));
+
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
         var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
         if (!chosen.Contains(ConfigurationSections.Settings))
@@ -242,7 +248,8 @@ internal static partial class ConfigurationImportPlan
             rolesAfter,
             plannedRoles.Values.ToList(),
             picklistChanges.Items,
-            picklistChanges.Required);
+            picklistChanges.Required,
+            entryTypeChanges);
     }
 
     /// <summary>

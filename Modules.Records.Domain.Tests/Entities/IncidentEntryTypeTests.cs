@@ -1,0 +1,218 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.Tests.Nibrs;
+using Modules.Records.Domain.ValueObjects;
+
+namespace Modules.Records.Domain.Tests.Entities;
+
+/// <summary>
+/// The type a report began from and its list of filled-in answers (roadmap 4.13, entry by type, E5, E10 and E13): an answer the
+/// officer chose or changed is theirs, and a change of type never removes it.
+/// </summary>
+public sealed class IncidentEntryTypeTests
+{
+    private static readonly Guid Jurisdiction = Guid.NewGuid();
+    private static readonly Guid Agency = Guid.NewGuid();
+    private static readonly IModificationContext Context = NibrsTestIncident.Context;
+
+    private static ReportEntryType Type(string pattern, string? kind = null, bool active = true, Guid? agency = null) =>
+        ReportEntryType.Create(Jurisdiction, agency ?? Agency, $"own-{Guid.NewGuid():N}"[..12],
+            EntryTypeContent.Of($"A {pattern} type", null, null, pattern, kind, null, true), 0, [], active);
+
+    private static Incident Draft(ReportEntryType? from = null) =>
+        new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Jurisdiction,
+            AgencyId = Agency,
+            Details = new IncidentDetails { IncidentNum = "26-000900", LocalNum = "", Description = "Test", CFSNum = "" },
+            EntryType = from,
+        });
+
+    [Fact]
+    public void A_report_keeps_the_type_it_began_from_and_its_pattern()
+    {
+        var type = Type(EntryPatterns.Vandalism);
+
+        var incident = Draft(type);
+
+        Assert.Equal((type.Id, EntryPatterns.Vandalism), (incident.EntryTypeId, incident.EntryPattern));
+        Assert.Empty(incident.FilledAnswers);
+        // The four columns the save of a whole report and the check write are empty until they do.
+        Assert.Null(incident.StartKey);
+        Assert.Null(incident.StartDigest);
+        Assert.Null(incident.StateAnswersCheckedOnUtc);
+        Assert.Null(incident.StateAnswersCheckedByUserId);
+        Assert.Null(Draft().EntryTypeId);
+    }
+
+    [Fact]
+    public void A_report_begins_from_no_type_that_is_off_or_another_agencys()
+    {
+        Assert.Equal(Incident.EntryTypeOffCode, Assert.Throws<DomainException>(() => Draft(Type(EntryPatterns.Theft, active: false))).Code);
+        Assert.Equal("incident.entry-type.other-agency",
+            Assert.Throws<DomainException>(() => Draft(Type(EntryPatterns.Theft, agency: Guid.NewGuid()))).Code);
+    }
+
+    [Fact]
+    public void Changing_the_type_removes_only_what_the_old_type_put_on_and_nobody_changed()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        // Put on by the type and untouched; put on by the type and changed since; the officer's own.
+        var untouched = incident.AddOffense("23C", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, untouched.Id, "23C", FilledAnswerKind.FromType, Context);
+        var changed = incident.AddOffense("23D", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, changed.Id, "23D", FilledAnswerKind.FromType, Context);
+        incident.UpdateOffense(changed.Id, "23H", new IncidentOffenseDetails(), Context);
+        var own = incident.AddOffense("290", new IncidentOffenseDetails(), Context);
+        var version = incident.ContentVersion;
+        var vandalism = Type(EntryPatterns.Vandalism);
+
+        var change = incident.ChangeEntryType(vandalism, [untouched.Id, changed.Id, own.Id, Guid.NewGuid()], ["290"], version, Context);
+
+        Assert.Equal([untouched.Id], change.RemovedOffenseIds);
+        Assert.Equal([changed.Id, own.Id], change.KeptOffenseIds);
+        // The report already has a 290, the officer's own: it is not added a second time, and it is not listed as filled in.
+        Assert.Empty(change.AddedOffenses);
+        Assert.Equal(["290"], change.AlreadyReportedCodes);
+        Assert.Equal(["23H", "290"], incident.Offenses.Select(o => o.OffenseCode).Order());
+        Assert.Empty(incident.FilledAnswers);
+        Assert.Equal((vandalism.Id, EntryPatterns.Vandalism), (incident.EntryTypeId, incident.EntryPattern));
+        Assert.NotEqual(version, incident.ContentVersion);
+    }
+
+    [Fact]
+    public void What_the_new_type_puts_on_is_listed_as_filled_in_from_the_type()
+    {
+        var incident = Draft();
+
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Burglary), [], [" 220 "], incident.ContentVersion, Context);
+
+        var added = Assert.Single(change.AddedOffenses);
+        var listed = Assert.Single(incident.FilledAnswers);
+        Assert.Equal((IncidentFilledAnswer.Offense, added.Id, "220", FilledAnswerKind.FromType), (listed.Answer, listed.EntryId, listed.Value, listed.Kind));
+        Assert.True(incident.IsUntouchedOffenseOfType(added.Id));
+    }
+
+    [Fact]
+    public void A_type_puts_on_only_its_patterns_codes_and_its_kinds_code_where_one_is_chosen_ahead()
+    {
+        var incident = Draft();
+        var version = incident.ContentVersion;
+
+        Assert.Equal(Incident.EntryTypeOffenseCode,
+            Assert.Throws<DomainException>(() => incident.ChangeEntryType(Type(EntryPatterns.Vandalism), [], ["220"], version, Context)).Code);
+        Assert.Equal(Incident.EntryTypeOffenseCode,
+            Assert.Throws<DomainException>(() => incident.ChangeEntryType(Type(EntryPatterns.Theft, "Shoplifting"), [], ["23D"], version, Context)).Code);
+        Assert.Equal(Incident.EntryTypeOffenseCode,
+            Assert.Throws<DomainException>(() => incident.ChangeEntryType(Type(EntryPatterns.WelfareCheck), [], ["90Z"], version, Context)).Code);
+        // Nothing of a refused change is kept.
+        Assert.Empty(incident.Offenses);
+        Assert.Null(incident.EntryTypeId);
+
+        Assert.Equal("23C", Assert.Single(incident.ChangeEntryType(Type(EntryPatterns.Theft, "Shoplifting"), [], ["23c"], version, Context).AddedOffenses).OffenseCode);
+    }
+
+    [Fact]
+    public void A_change_made_from_an_older_version_or_to_a_type_that_is_off_is_refused()
+    {
+        var incident = Draft();
+
+        Assert.IsType<RecordVersionConflictException>(
+            Assert.Throws<RecordVersionConflictException>(() => incident.ChangeEntryType(Type(EntryPatterns.Burglary), [], ["220"], Guid.NewGuid(), Context)));
+        Assert.Equal(Incident.EntryTypeOffCode, Assert.Throws<DomainException>(
+            () => incident.ChangeEntryType(Type(EntryPatterns.Burglary, active: false), [], ["220"], incident.ContentVersion, Context)).Code);
+        Assert.Empty(incident.Offenses);
+    }
+
+    [Fact]
+    public void Past_draft_the_type_is_not_changed_and_no_answer_is_listed()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        var offense = incident.AddOffense("23C", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, "23C", FilledAnswerKind.FromType, Context);
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+
+        Assert.Equal(Incident.EntryTypeNotDraftCode, Assert.Throws<DomainException>(
+            () => incident.ChangeEntryType(Type(EntryPatterns.Burglary), [offense.Id], ["220"], incident.ContentVersion, Context)).Code);
+        Assert.Equal(Incident.EntryTypeNotDraftCode, Assert.Throws<DomainException>(
+            () => incident.NoteFilledAnswer("8", offense.Id, "N", FilledAnswerKind.Usual, Context)).Code);
+        // The list is kept as it was for whoever reviews the report.
+        Assert.Single(incident.FilledAnswers);
+        Assert.Equal("23C", Assert.Single(incident.Offenses).OffenseCode);
+    }
+
+    [Fact]
+    public void An_answer_is_listed_once_per_entry_and_goes_with_its_entry_or_when_the_officer_changes_it()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        var offense = incident.AddOffense("23C", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, "23C", FilledAnswerKind.FromType, Context);
+        incident.NoteFilledAnswer("8", offense.Id, "N", FilledAnswerKind.Usual, Context);
+        incident.NoteFilledAnswer("8", offense.Id, "N", FilledAnswerKind.Usual, Context);
+        Assert.Equal(2, incident.FilledAnswers.Count);
+
+        // The officer changes the offense's code: that answer is theirs now, the other is still listed.
+        incident.UpdateOffense(offense.Id, "23D", new IncidentOffenseDetails(), Context);
+        Assert.Equal("8", Assert.Single(incident.FilledAnswers).Answer);
+        Assert.False(incident.IsUntouchedOffenseOfType(offense.Id));
+
+        incident.RemoveOffense(offense.Id, Context);
+        Assert.Empty(incident.FilledAnswers);
+    }
+
+    [Theory]
+    [InlineData("offense", "23C", true)]
+    [InlineData("charge", "0f8fad5bd9cb469fa16570867728950e", true)]
+    [InlineData("8", "N", true)]
+    [InlineData("25A", "88", true)]
+    [InlineData("2A", "N", true)]
+    [InlineData("narrative", "N", false)]
+    [InlineData("123", "N", false)]
+    [InlineData("8", "taken from the porch", false)]
+    [InlineData("8", "Smith, John", false)]
+    [InlineData("8", "", false)]
+    public void The_list_holds_codes_and_ids_and_no_text_anyone_typed(string answer, string value, bool taken)
+    {
+        var incident = Draft();
+        var entry = Guid.NewGuid();
+
+        if (taken)
+            Assert.Equal(value, incident.NoteFilledAnswer(answer, entry, value, FilledAnswerKind.FromEntries, Context).Value);
+        else
+            Assert.Throws<DomainException>(() => incident.NoteFilledAnswer(answer, entry, value, FilledAnswerKind.FromEntries, Context));
+    }
+
+    [Fact]
+    public void Listing_an_answer_means_the_filled_in_answers_are_not_checked_yet_and_changes_no_answer()
+    {
+        var incident = Draft();
+        var offense = incident.AddOffense("290", new IncidentOffenseDetails { AttemptedCompleted = "C" }, Context);
+
+        incident.NoteFilledAnswer("7", offense.Id, "C", FilledAnswerKind.FromType, Context);
+
+        Assert.Null(incident.StateAnswersCheckedOnUtc);
+        Assert.Null(incident.StateAnswersCheckedByUserId);
+        Assert.Equal("C", Assert.Single(incident.Offenses).AttemptedCompleted);
+    }
+
+    [Fact]
+    public void A_charge_is_untouched_only_while_it_is_the_link_the_type_made()
+    {
+        var incident = Draft();
+        var (link, charge) = (Guid.NewGuid(), Guid.NewGuid());
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Charge, link, charge.ToString("N"), FilledAnswerKind.FromType, Context);
+
+        Assert.True(incident.IsUntouchedChargeOfType(link, charge));
+        // Taken off and put back by the officer, it is a new link, and theirs.
+        Assert.False(incident.IsUntouchedChargeOfType(Guid.NewGuid(), charge));
+        Assert.False(incident.IsUntouchedChargeOfType(link, Guid.NewGuid()));
+        incident.ForgetFilledAnswers(link);
+        Assert.False(incident.IsUntouchedChargeOfType(link, charge));
+    }
+}

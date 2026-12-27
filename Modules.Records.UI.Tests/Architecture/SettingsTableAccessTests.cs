@@ -301,7 +301,7 @@ public sealed partial class SettingsTableAccessTests
     }
 
     /// <summary>Every source file of the product's projects: not the tests', a migration's or a built one.</summary>
-    private static IEnumerable<(string Path, string Code)> Sources()
+    internal static IEnumerable<(string Path, string Code)> Sources()
     {
         var root = RepositoryRoot();
         foreach (var project in Directory.EnumerateDirectories(root)

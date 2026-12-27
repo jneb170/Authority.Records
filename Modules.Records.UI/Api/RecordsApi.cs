@@ -271,6 +271,7 @@ public static class RecordsApi
         api.MapIncidentApi();
         api.MapNarrativeApi();
         api.MapNarrativeTemplateApi();
+        api.MapEntryTypeApi();
         api.MapAddedFieldApi();
         api.MapArrestApi();
         api.MapCitationApi();

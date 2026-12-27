@@ -25,6 +25,11 @@ public sealed class UnlinkChargeFromIncidentHandler : IRequestHandler<UnlinkChar
         if (link is null)
             return;
 
+        // An answer the entry page listed for the charge goes with it (4.13 entry by type, E13): read only where there is one.
+        var listed = await _dbContext.Incidents.FirstOrDefaultAsync(
+            i => i.Id == request.IncidentId && i.FilledAnswers.Any(a => a.EntryId == link.Id), cancellationToken);
+        listed?.ForgetFilledAnswers(link.Id);
+
         link.Unlink(_tenantProvider.GetUserId());
         _dbContext.IncidentChargeLinks.Remove(link);
         await _dbContext.SaveChangesAsync(cancellationToken);

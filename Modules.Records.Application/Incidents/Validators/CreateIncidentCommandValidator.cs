@@ -19,5 +19,7 @@ public sealed class CreateIncidentCommandValidator : AbstractValidator<CreateInc
                 .Must(reported => !IncidentTimeRules.InFuture(reported, clock))
                 .WithMessage(IncidentTimeRules.ReportedInFutureMessage)
                 .OverridePropertyName(nameof(CreateIncidentCommand.ReportedOn)));
+
+        RuleFor(x => x.EntryTypeId).NotEqual(Guid.Empty).When(x => x.EntryTypeId is not null);
     }
 }

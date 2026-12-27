@@ -45,8 +45,10 @@ public sealed record AgencySetupChoices(
 /// <param name="SettingsWritten">The setting keys stored.</param>
 /// <param name="PicklistsSeeded">The picklists given their default items.</param>
 /// <param name="EvidenceLocationsSeeded">The starter evidence storage locations created: a new agency's only (roadmap 1.11, D10).</param>
+/// <param name="EntryTypesSeeded">The default "What happened?" types given to an agency that had none (roadmap 4.13, entry by type, E4).</param>
 public sealed record AgencyDefaultsResult(
-    Guid AgencyId, IReadOnlyList<string> SettingsWritten, IReadOnlyList<string> PicklistsSeeded, int EvidenceLocationsSeeded = 0);
+    Guid AgencyId, IReadOnlyList<string> SettingsWritten, IReadOnlyList<string> PicklistsSeeded, int EvidenceLocationsSeeded = 0,
+    int EntryTypesSeeded = 0);
 
 /// <summary>
 /// Writes an agency's defaults (roadmap 1.26), shared by <see cref="SetUpAgencyCommand"/>,
@@ -150,7 +152,13 @@ public static class AgencyDefaults
                 locations++;
             }
         }
-        if (written.Count == 0 && seeded.Count == 0 && locations == 0)
+        // The twelve "What happened?" types (roadmap 4.13, entry by type, E4), for a new agency: they name no charge of their
+        // own, so nothing of a state's is written here. An agency that began before types existed gets them when its list is
+        // first read (EntryTypeDefaults.EnsureAsync), as a picklist's defaults reach it.
+        var entryTypes = newAgency
+            ? (await Incidents.EntryTypes.EntryTypeDefaults.AddMissingAsync(db, jurisdictionId, agencyId, cancellationToken)).Count
+            : 0;
+        if (written.Count == 0 && seeded.Count == 0 && locations == 0 && entryTypes == 0)
             return new AgencyDefaultsResult(agencyId, [], []);
 
         // The agency's own trail starts with what setup applied, on its first setting.
@@ -171,7 +179,7 @@ public static class AgencyDefaults
             throw new DomainException(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
                 "The agency's configuration changed while its defaults were being applied. Apply them again: only what is still missing is written.", ex);
         }
-        return new AgencyDefaultsResult(agencyId, written, seeded, locations);
+        return new AgencyDefaultsResult(agencyId, written, seeded, locations, entryTypes);
     }
 
     /// <summary>

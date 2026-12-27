@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -63,7 +64,10 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
+        // Compared with the list the agency would be shown: one that has no type yet is given its defaults first (E4).
+        if (request.Document.EntryTypes is not null)
+            await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
 
         // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).

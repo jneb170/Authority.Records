@@ -724,6 +724,24 @@ internal static partial class AuditLogEntryFactory
                 $"Narrative template \"{Scrubbed(templateActive.TemplateName, tokenizer)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
                 AuditMessageMaxLength));
 
+        // An agency's "What happened?" types (roadmap 4.13, entry by type, E6): the name, scrubbed as typed text, the pattern and
+        // what kind of change. A change that names no record.
+        switch (domainEvent)
+        {
+            case ReportEntryTypeSavedDomainEvent entryType:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, entryType.Created ? "Created" : "Updated", Truncate(
+                    $"Entry type \"{Scrubbed(entryType.TypeName, tokenizer)}\" {(entryType.Created ? "added" : "changed")} ({entryType.Pattern} pattern, "
+                    + $"{(entryType.ChargeCount is { } chosen ? $"{chosen} charges chosen" : "its state's usual charges")}).",
+                    AuditMessageMaxLength));
+            case ReportEntryTypeActiveChangedDomainEvent entryTypeActive:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, entryTypeActive.IsActive ? "Activated" : "Deactivated", Truncate(
+                    $"Entry type \"{Scrubbed(entryTypeActive.TypeName, tokenizer)}\" switched {(entryTypeActive.IsActive ? "on" : "off")}.",
+                    AuditMessageMaxLength));
+            case ReportEntryTypesReorderedDomainEvent reordered:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, "Updated",
+                    $"The order of the agency's entry types changed ({reordered.Moved} moved).");
+        }
+
         // The fields an agency added to its reports (roadmap 4.11, D12): the name, scrubbed as typed text, and what changed of them.
         switch (domainEvent)
         {
@@ -1877,6 +1895,9 @@ internal static partial class AuditLogEntryFactory
 
     /// <summary>The audit record type of a field an agency added to its reports (roadmap 4.11).</summary>
     private const string AddedFieldRecordType = "AddedField";
+
+    /// <summary>The audit record type of one of an agency's "What happened?" types (roadmap 4.13, entry by type): no record of a person or an event.</summary>
+    private const string ReportEntryTypeRecordType = "ReportEntryType";
 
     /// <summary>The audit record type of a layer of an agency's areas and of its boundary versions (roadmap 1.12).</summary>
     private const string AreaLayerRecordType = "AreaLayer";

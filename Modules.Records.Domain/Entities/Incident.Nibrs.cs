@@ -68,6 +68,8 @@ public sealed partial class Incident
         var previousCode = offense.OffenseCode;
         if (code != previousCode)
         {
+            // Reclassified by hand: the offense is no longer the one the type put on (roadmap 4.13, entry by type, E13).
+            ForgetFilledAnswers(offense.Id, IncidentFilledAnswer.Offense);
             offense.Reclassify(code);
             foreach (var victim in _victims)
                 victim.ReplaceOffenseCode(previousCode, code);
@@ -194,6 +196,7 @@ public sealed partial class Incident
         var offense = FindOffense(offenseId);
 
         _offenses.Remove(offense);
+        ForgetFilledAnswers(offense.Id);
         foreach (var victim in _victims)
             victim.RemoveOffenseCode(offense.OffenseCode);
 
@@ -245,6 +248,7 @@ public sealed partial class Incident
         var victim = FindVictim(victimId);
 
         _victims.Remove(victim);
+        ForgetFilledAnswers(victim.Id);
         RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Removed, $"Victim {victim.SequenceLabel}", context);
     }
 
@@ -321,6 +325,7 @@ public sealed partial class Incident
         var offender = FindOffender(offenderId);
 
         _offenders.Remove(offender);
+        ForgetFilledAnswers(offender.Id);
         foreach (var victim in _victims)
             victim.RemoveRelationshipsTo(offender.SequenceNumber);
 

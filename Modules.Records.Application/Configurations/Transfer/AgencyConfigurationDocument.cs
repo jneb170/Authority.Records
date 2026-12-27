@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
@@ -25,6 +26,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
 /// file from before it was written.
 /// </param>
+/// <param name="EntryTypes">
+/// The agency's "What happened?" list (roadmap 4.13, entry by type, E6): every type, on or off, matched by its key. A type of
+/// the agency's that the file leaves out is left as it is.
+/// </param>
 public sealed record AgencyConfigurationDocument(
     string Format,
     int Version,
@@ -34,7 +39,8 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<ExportedSetting>? Settings,
     IReadOnlyList<ExportedPicklist>? Picklists = null,
     IReadOnlyList<ExportedRole>? Roles = null,
-    IReadOnlyList<InheritedSetting>? Inherited = null) : IAuditSubjects
+    IReadOnlyList<InheritedSetting>? Inherited = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedEntryType>? EntryTypes = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
 
@@ -59,6 +65,9 @@ public sealed record AgencyConfigurationDocument(
 
     /// <summary>Room for every default role and the most an agency may make for itself (roadmap 1.3R, R17 and R18).</summary>
     public const int MaxRoles = 100;
+
+    /// <summary>Room for every type an agency may keep, on or off.</summary>
+    public const int MaxEntryTypes = ReportEntryTypes.MaxPerAgency;
 
     /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
     public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
@@ -104,6 +113,29 @@ public sealed record ExportedRole(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasedOn = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Retired = null);
 
+/// <summary>
+/// One type of the agency's "What happened?" list in the file (roadmap 4.13, entry by type, E6), matched by <paramref name="Key"/>.
+/// The name and the hint are an administrator's words on a list of choices; the file holds no record.
+/// </summary>
+/// <param name="Pattern">The product's pattern the type is on. It never changes: a file that names another for a key the agency has is refused for that type.</param>
+/// <param name="Charges">
+/// The charges the agency chose for the type, in order; left out while the type follows its state's usual charges (one of the
+/// twelve defaults the agency has not set charges on).
+/// </param>
+public sealed record ExportedEntryType(
+    string Key, string Name, string? Hint, string? Group, string Pattern, string? Kind, IReadOnlyList<string>? OpenParts,
+    bool SentencesStartNarrative, bool IsActive, int SortOrder,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedEntryTypeCharge>? Charges = null);
+
+/// <summary>
+/// A charge of a type in the file. No id means anything to another agency, so a charge is written by its state offense code
+/// where it has one, else by its statute code and name, and found again in the importing agency's own catalog.
+/// </summary>
+public sealed record ExportedEntryTypeCharge(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DpsOffenseCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCode,
+    string? Name);
+
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
 {
@@ -111,7 +143,10 @@ public static class ConfigurationSections
     public const string Picklists = "picklists";
     public const string Roles = "roles";
 
-    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles];
+    /// <summary>The agency's "What happened?" list (roadmap 4.13, entry by type).</summary>
+    public const string EntryTypes = "entryTypes";
+
+    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles, EntryTypes];
 
     /// <summary>
     /// The permission a section needs beyond <see cref="Permissions.AdminConfig"/>, to export it or import it: the one
@@ -121,6 +156,8 @@ public static class ConfigurationSections
     {
         Picklists => Abstractions.Permissions.AdminPicklists,
         Roles => Abstractions.Permissions.AdminRoles,
+        // The permission that manages the list on its own page (E6).
+        EntryTypes => Abstractions.Permissions.AdminPicklists,
         _ => null,
     };
 }
@@ -214,7 +251,34 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
                 .GroupBy(x => x.Name!.Trim(), StringComparer.OrdinalIgnoreCase).All(g => g.Count() == 1))
             .WithMessage("Two roles in the file have the same name.")
             .When(d => d.Roles is not null);
+
+        // What a type may say is the import's to judge, row by row; this only bounds the file.
+        RuleFor(d => d.EntryTypes)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.EntryTypes) == true)
+            .WithMessage("The file lists an entryTypes section but holds no entry types.");
+        RuleFor(d => d.EntryTypes)
+            .Must(t => t!.Count <= AgencyConfigurationDocument.MaxEntryTypes)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxEntryTypes} entry types.")
+            .Must(t => t!.All(ValidEntryType))
+            .WithMessage($"Each entry type needs a key of 1 to {ReportEntryTypes.KeyMaxLength} lower-case letters, digits and hyphens, a name and a pattern of at most 100 "
+                + $"characters, a hint of at most 500, an order of 0 or more, at most 20 open parts and at most {ReportEntryTypes.MaxCharges} charges, each named by a code or a name of at most 200 characters.")
+            .Must(t => t!.Where(x => x?.Key is not null).Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == t!.Count(x => x?.Key is not null))
+            .WithMessage("An entry type's key appears more than once in the file.")
+            .When(d => d.EntryTypes is not null);
     }
+
+    private static bool ValidEntryType(ExportedEntryType t) =>
+        t is not null && ReportEntryType.IsAKey(t.Key)
+        && !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length <= 100
+        && t.Hint is not { Length: > 500 } && t.Group is not { Length: > 100 }
+        && !string.IsNullOrWhiteSpace(t.Pattern) && t.Pattern.Length <= 100
+        && t.Kind is not { Length: > 100 }
+        && (t.OpenParts is null || (t.OpenParts.Count <= 20 && t.OpenParts.All(p => p is { Length: > 0 and <= 100 })))
+        && t.SortOrder >= 0
+        && (t.Charges is null || (t.Charges.Count <= ReportEntryTypes.MaxCharges && t.Charges.All(c => c is not null
+            && c.DpsOffenseCode is not { Length: > 200 } && c.StatuteCode is not { Length: > 200 } && c.Name is not { Length: > 200 }
+            && !(string.IsNullOrWhiteSpace(c.DpsOffenseCode) && string.IsNullOrWhiteSpace(c.StatuteCode) && string.IsNullOrWhiteSpace(c.Name)))));
 
     private static bool ValidPicklist(ExportedPicklist p) =>
         !string.IsNullOrWhiteSpace(p.Type) && p.Type.Length <= 100

@@ -69,6 +69,7 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         builder.Ignore(x => x.IsClearedExceptionally);
 
         ConfigureNibrsSegments(builder);
+        ConfigureEntryType(builder);
         ConfigureReview(builder);
     }
 
@@ -139,6 +140,34 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             r.Ignore(x => x.IsPending);
         });
         builder.Navigation(x => x.ReopenRequests).HasField("_reopenRequests").UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    /// <summary>
+    /// The type a report began from and the answers the entry page filled in (roadmap 4.13, entry by type): six nullable
+    /// columns, and the list as a table of the report's own, loaded with it. The list holds codes and ids only.
+    /// </summary>
+    private static void ConfigureEntryType(EntityTypeBuilder<Incident> builder)
+    {
+        builder.Property(x => x.EntryPattern).HasMaxLength(EntryPatterns.NameMaxLength);
+        builder.Property(x => x.StartDigest).HasMaxLength(64);
+        // E22: a key belongs to one report of the agency, so two sends that race are settled here.
+        builder.HasIndex(x => new { x.AgencyId, x.StartKey })
+               .IsUnique()
+               .HasFilter("\"StartKey\" IS NOT NULL");
+
+        builder.OwnsMany(x => x.FilledAnswers, a =>
+        {
+            a.ToTable("IncidentFilledAnswers");
+            a.WithOwner().HasForeignKey(x => x.IncidentId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.HasIndex(x => new { x.IncidentId, x.Answer, x.EntryId }).IsUnique();
+
+            a.Property(x => x.Answer).HasMaxLength(IncidentFilledAnswer.AnswerMaxLength).IsRequired();
+            a.Property(x => x.Value).HasMaxLength(IncidentFilledAnswer.ValueMaxLength).IsRequired();
+            a.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+        });
+        builder.Navigation(x => x.FilledAnswers).HasField("_filledAnswers").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     /// <summary>

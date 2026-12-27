@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.EntryTypes;
 using System.Security.Cryptography;
 using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
@@ -115,7 +116,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         await using var serialized = await _administrators.EnterAsync(agencyId, cancellationToken);
 
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
+        // As the preview did: an agency that has no type yet is given its defaults first (E4), so the file's are matched by key.
+        if (request.Document.EntryTypes is not null)
+            await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
         // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
         var opened = OpenedBy(plan, target, _modules, agencyId);
@@ -134,6 +138,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        await target.EntryTypes.ApplyAsync(_dbContext, plan.EntryTypes, jurisdictionId, agencyId, Changed, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);

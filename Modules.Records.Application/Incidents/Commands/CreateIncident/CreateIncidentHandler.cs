@@ -76,6 +76,15 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         if (suggestion is not null && suggestion.CallId != call?.Id)
             throw new InvalidOperationException("A suggestion's report is started from its call.");
 
+        // Roadmap 4.13, entry by type (E5): the type the report begins from, one of this agency that is on. Found before the
+        // number is taken, so another agency's (not found) or one switched off (refused) takes none from the sequence.
+        var entryType = request.EntryTypeId is { } entryTypeId
+            ? await _dbContext.ReportEntryTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Id == entryTypeId && t.AgencyId == agencyId, cancellationToken)
+              ?? throw EntryTypes.EntryTypeRules.NotFound()
+            : null;
+        if (entryType is { IsActive: false })
+            throw Modules.Records.Domain.Entities.Incident.EntryTypeOff(entryType);
+
         // Auto-generate IncidentNum if the user left it blank (uses agency config or system default)
         if (string.IsNullOrWhiteSpace(details.IncidentNum))
         {
@@ -96,6 +105,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
             ReportedOnUtc  = request.ReportedOn ?? (call is not null ? ReportedWithCall(call, now) : SuggestedValues.ToTheMinute(now)),
             LocationId     = request.LocationId,
+            EntryType      = entryType,
         });
 
         _dbContext.Incidents.Add(incident);
