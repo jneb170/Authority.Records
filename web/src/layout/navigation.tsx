@@ -174,6 +174,14 @@ export const navigation: NavSection[] = [
         ],
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations', recordList: true },
+      // The agency's beats and districts (roadmap 1.12 PR 9): anyone who reads locations looks up a boundary, so it
+      // is here and not under Administration; admin.geofile changes them.
+      {
+        label: 'Beats and districts',
+        icon: icon(MapIcon),
+        anyOf: [Permissions.locationRead],
+        to: '/admin/areas',
+      },
       // A new module: React screens only, no Blazor page (roadmap 1.9).
       { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles', recordList: true },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
@@ -313,13 +321,6 @@ export const navigation: NavSection[] = [
         to: '/narrative-templates',
       },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
-      // The agency's beats and districts (roadmap 1.12 PR 9): anyone who reads locations looks up a boundary; admin.geofile changes them.
-      {
-        label: 'Beats and districts',
-        icon: icon(MapIcon),
-        anyOf: [Permissions.locationRead],
-        to: '/admin/areas',
-      },
     ],
   },
   {

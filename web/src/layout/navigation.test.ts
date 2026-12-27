@@ -55,6 +55,8 @@ describe('visibleNavigation', () => {
   it('shows Beats and districts to whoever reads locations, not to one who may only change them', () => {
     expect(labels(['location.read'])).toContain('Beats and districts');
     expect(labels(['admin.geofile'])).not.toContain('Beats and districts');
+    // An officer looks a boundary up: beside Locations, not under Administration, which starts folded.
+    expect(sections(['location.read']).map((s) => s.title)).toEqual(['Indexes']);
   });
 
   it('shows Property only to a user who may read the property index, never for writing it alone', () => {
@@ -148,7 +150,11 @@ describe('menuGroups', () => {
           ],
         ],
       ],
-      ['Indexes', true, [['Indexes', ['Names', 'Organizations', 'Locations', 'Vehicles', 'Property']]]],
+      [
+        'Indexes',
+        true,
+        [['Indexes', ['Names', 'Organizations', 'Locations', 'Beats and districts', 'Vehicles', 'Property']]],
+      ],
       ['Investigations', true, [['Investigations', ['Cases', 'Evidence', 'Warrants', 'Protection orders']]]],
       [
         'Records',
@@ -172,10 +178,7 @@ describe('menuGroups', () => {
         false,
         [
           ['People and access', ['Users', 'Roles', 'Settings by role', 'Units', 'Shifts', 'Personnel']],
-          [
-            'Lists and templates',
-            ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames', 'Beats and districts'],
-          ],
+          ['Lists and templates', ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames']],
           [
             'System',
             [
