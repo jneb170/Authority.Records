@@ -99,7 +99,10 @@ test('shorthand finds a charge, and an administrator adds the agency’s own and
   await page.getByRole('option').first().click();
   const movedUp = panel.getByRole('list', { name: 'Charges moved up' });
   await expect(movedUp.getByRole('listitem')).toContainText(['DRIVING WHILE INTOXICATED']);
-  await movedUp.getByRole('button', { name: /^Take off/ }).first().click();
+  await movedUp
+    .getByRole('button', { name: /^Take off/ })
+    .first()
+    .click();
   await expect(movedUp).toHaveCount(0);
 
   await panel.getByRole('button', { name: `Remove ${words}` }).click();
