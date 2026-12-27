@@ -523,6 +523,8 @@ describe('the Texas segments', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
       await waitFor(() => expect(calls.removeTexasSexOffense).toHaveBeenCalledWith('inc-1', 'line-1'));
       expect(await screen.findByText('Removed Victim 001 and offender 01.')).toBeInTheDocument();
+      // The focus move after the dialog (focusAfterDialog, three frames) is seen through, so it cannot run in a later test.
+      await act(() => frames(3));
     });
 
     it('does not save over a line someone changed meanwhile, and keeps one editor of the section at a time', async () => {
