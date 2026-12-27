@@ -105,6 +105,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
                     new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead, _beforeEachCommand),
                 ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_actingIn ?? _jurisdictionId, _actingFor ?? _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
@@ -530,13 +531,19 @@ public sealed partial class ProjectionReplayTests : IDisposable
         var (incident, _) = await NewRecordOfEveryTypeAsync();
         var vehicles = await ReadAsync(db => db.VehicleReadModels.CountAsync());
         await SaveAsync(db => db.VehicleReadModels.ExecuteDeleteAsync());
+        // A restriction its record does not call for: the citation has no juvenile on it.
+        await SaveAsync(async db => db.Add(new RestrictedRecord(
+            await db.Citations.Select(c => c.Id).SingleAsync(), _jurisdictionId, _agencyId, RestrictableRecordTypes.Citation,
+            RecordRestrictions.Juvenile, DateTime.UtcNow)));
 
         // Each time the rebuild has read the incidents' rows and is about to read the incidents, this one is saved, and its own
-        // projection writes its row: the row as the rebuild read it is always behind.
+        // projection writes its row: the row as the rebuild read it is always behind. (Not while the restrictions are
+        // recomputed: that runs in a transaction, which SQLite's one connection could not save beside.)
         var saved = 0;
         _beforeEachCommand.Run = async command =>
         {
-            if (command.CommandText.Contains("FROM \"Incidents\"") && command.CommandText.Contains("\"Description\""))
+            if (command.Transaction is null
+                && command.CommandText.Contains("FROM \"Incidents\"") && command.CommandText.Contains("\"Description\""))
                 await SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, $"Edit {++saved}"));
         };
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
@@ -546,6 +553,9 @@ public sealed partial class ProjectionReplayTests : IDisposable
         Assert.True(saved > 3, "the incident was saved at every look");
         Assert.Equal($"Edit {saved}", await IncidentReadModelDescriptionAsync(incident.Id));
         Assert.Equal(vehicles, await ReadAsync(db => db.VehicleReadModels.CountAsync()));
+        Assert.False(
+            await ReadAsync(db => db.Set<RestrictedRecord>().IgnoreQueryFilters().AnyAsync(r => r.RecordType == RestrictableRecordTypes.Citation)),
+            "the restrictions were recomputed before the rebuild failed");
     }
 
     [Theory, MemberData(nameof(Databases))]
