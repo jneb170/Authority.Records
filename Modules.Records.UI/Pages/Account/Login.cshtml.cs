@@ -120,15 +120,15 @@ public class LoginModel : PageModel
     /// <summary>Whether the page answers a demo button that was refused, so its message belongs to that button.</summary>
     public bool DemoRefused { get; private set; }
 
-    /// <summary>Project panel shown beside the sign-in card (demo deployments).</summary>
+    /// <summary>Project panel shown above the sign-in card (demo deployments).</summary>
     public AboutPanel About { get; private set; } = AboutPanel.Disabled;
 
     /// <summary>Whether the server offers the demo, and so has the public page about it (<c>/app/about</c>).</summary>
     public bool DemoOffered { get; private set; }
 
     /// <summary>
-    /// Whether the page answers a refused sign-in with a password: the card is below the project panel, so the page then opens
-    /// on its email field, beside the reason.
+    /// Whether the page answers a refused sign-in with a password: the card then comes before the project panel, with the reason and
+    /// the focus on its email field.
     /// </summary>
     public bool SignInRefused { get; private set; }
 
