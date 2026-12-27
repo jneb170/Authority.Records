@@ -12,6 +12,22 @@
   gap: var(--space-2);
 }
 
+/* Each option with what it is under its name. */
+.described {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.described .option {
+  padding-block: var(--space-2);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+}
+
 .option {
   display: inline-flex;
   align-items: center;
@@ -24,6 +40,11 @@
   font-size: var(--control-font-size);
   cursor: pointer;
   outline: none;
+}
+
+/* What an option is stays the app's words when it is the one chosen. */
+.text .description {
+  font-weight: 400;
 }
 
 /* The answer chosen is the record's data (tokens.css, --value-weight); the others stay the app's words. */
@@ -69,6 +90,14 @@
   height: 0.5625rem;
   border-radius: 50%;
   background: var(--color-accent);
+}
+
+/* Forced colours drop the dot's background, which would leave the chosen answer looking like the others. */
+@media (forced-colors: active) {
+  [data-selected] > .dot::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
 }
 
 .description {

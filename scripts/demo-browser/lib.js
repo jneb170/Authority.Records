@@ -27,8 +27,9 @@ const SHOTS = process.env.DEMO_SHOTS_DIR || path.join(WORK, 'shots');
  * @param {number} [o.height=2200]
  * @param {boolean} [o.hasTouch=false]  a touch screen: Chromium then reports `pointer: coarse` and `any-pointer: coarse`
  * @param {'demo'|{email:string,password:string}|null} [o.login='demo']  null = stay signed out
+ * @param {'supervisor'|'patrol'|'records'} [o.role]  who the visitor enters the demo as; a supervisor when left out
  */
-async function start({ width = 1440, height = 2200, hasTouch = false, login = 'demo' } = {}) {
+async function start({ width = 1440, height = 2200, hasTouch = false, login = 'demo', role } = {}) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
@@ -55,6 +56,7 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
     // Where the server asks for a tick on its notice (Authentication:LogonNotice:Acknowledgement = Checkbox), as a user would.
     for (const tick of await page.locator('input[name="NoticeAcknowledged"]').all()) await tick.check();
     if (login === 'demo') {
+      if (role) await page.locator(`input[name="DemoRole"][value="${role}"]`).check();
       await Promise.all([
         page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 10000 }).catch(() => {}),
         page.click('text=Explore the live demo'),

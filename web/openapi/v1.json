@@ -12499,6 +12499,12 @@
               "string"
             ]
           },
+          "demoRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "displayName": {
             "type": [
               "null",
@@ -12574,7 +12580,8 @@
           "agencyName",
           "homeAgencyId",
           "agencies",
-          "signInSettingsBelowPolicy"
+          "signInSettingsBelowPolicy",
+          "demoRole"
         ],
         "type": "object"
       },
@@ -13068,6 +13075,39 @@
           "authorName",
           "linkedInUrl",
           "websiteUrl"
+        ],
+        "type": "object"
+      },
+      "DemoRoleRequest": {
+        "properties": {
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "DemoRoleResponse": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description"
         ],
         "type": "object"
       },
@@ -51874,6 +51914,12 @@
               }
             ]
           },
+          "demoRoles": {
+            "items": {
+              "$ref": "#/components/schemas/DemoRoleResponse"
+            },
+            "type": "array"
+          },
           "demoSignIn": {
             "type": "boolean"
           },
@@ -51892,7 +51938,8 @@
           "notice",
           "noticeVersion",
           "noticeAcknowledgement",
-          "builtBy"
+          "builtBy",
+          "demoRoles"
         ],
         "type": "object"
       },
@@ -64935,6 +64982,87 @@
           }
         },
         "summary": "Get the antiforgery token for unsafe requests",
+        "tags": [
+          "Sign-in"
+        ]
+      }
+    },
+    "/api/v1/auth/demo-role": {
+      "put": {
+        "description": "For a visitor of the public demo only: signs them in to their own account for one of demoRoles from GET /auth/options, made the first time they take it, and ends the session they had; the new one ends when that one would have. A role's account keeps its drafts, so changing back finds them. Answers /me for the new session. Fetch the antiforgery token again afterwards. 400 validation for any other role. 404 not-found for anybody but a demo visitor, and where the server offers no choice. 409 demo-role-unavailable while another request makes that account, or when it may not sign in. 429 demo-limit once the hour's visitor accounts are used up: the visitor keeps the role they have. 429 rate-limited after too many refusals from the client's address. Changing to the role already held does nothing.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change role in the public demo",
         "tags": [
           "Sign-in"
         ]
