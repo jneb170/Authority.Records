@@ -259,7 +259,7 @@ in `/opt/authority-records`.
 | Restart | `docker compose restart app` |
 | Apply `app.env` changes | `docker compose up -d --no-deps app` (a changed `postgres.env` needs a deploy or a reset instead, which also set the database role's password) |
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
-| Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
+| Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot; after a reset, `HEALTH_TRIES=120 bash deploy.sh rollback`, because the records are then seeded again) |
 | Reset the demo data now | **Actions → Demo reset → Run workflow**, or `HEALTH_TRIES=120 bash deploy.sh reset` on the host (without it the wait is a deploy's, too short for an empty database) |
 | Undo the last reset | `bash deploy.sh undo-reset` on the host (puts back the data the reset set aside; only for the image now running) |
 | Deploy an older commit | Re-run that commit's successful workflow run (**Actions → run → Re-run all jobs**) |
@@ -340,7 +340,8 @@ UptimeRobot or Better Stack:
 
 1. Create an HTTP(S) monitor for `https://authorityrecords.dev/health`, interval 5
    minutes, alerting when the status is not 200. Add a keyword check for `Healthy` if
-   the service offers one.
+   the service offers one. A nightly reset takes the site down for some minutes after 09:07 UTC:
+   set a maintenance window there, or alert only after two failed checks.
 2. Turn on push alerts in the service's phone app, and email as a fallback.
 3. Test it: on the host run `docker compose stop app`, wait for the alert, then
    `docker compose start app`.

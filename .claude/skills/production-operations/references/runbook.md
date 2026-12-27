@@ -165,7 +165,7 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   the snapshot's records would come back without the files the reset set aside, so the reset
   records `authority_app` as absent in `predeploy-postgres`: a rollback after a reset restores
   the accounts and drops the records database, which the older image seeds again as on a first
-  start. It does nothing when
+  start: run that one as `HEALTH_TRIES=120 bash deploy.sh rollback`, since filling the database takes as long as in a reset. It does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -261,7 +261,8 @@ session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it hal
 is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
 `off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
 (`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
-way round. The deploy job uploads into `incoming/` and moves the files into place only
+way round. Each gives up after 10 minutes, and a reset that fails can hold the lock longer: start a deploy only once the reset has ended, and
+a reset only once the deploy's visitor check has. The deploy job uploads into `incoming/` and moves the files into place only
 once it holds that lock, so a running reset never has its script or `.env` changed under
 it. The reset workflow has its own concurrency group: sharing the deploy job's would let a
 queued reset cancel a queued deploy, because GitHub keeps one pending run per group.
