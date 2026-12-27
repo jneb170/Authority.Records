@@ -344,6 +344,31 @@ describe('a tab that learns late (D17)', () => {
     expect(activeAgency.page.load).not.toHaveBeenCalled();
   });
 
+  it('refuses a switch while the page shows something once', async () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    render(<Once />);
+    await expect(activeAgency.switchAgency(client, second.id)).rejects.toThrow('shows something only once');
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
+  it('says what Discard loses when it also shows something once', async () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    mount();
+    render(<Once />);
+    act(() => {
+      stopEditing = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+    anotherTabSwitched();
+    const notice = await screen.findByRole('alertdialog', { name: 'Your session is now working in Second PD' });
+    expect(notice).toHaveTextContent('which discarding loses');
+  });
+
   it('waits, asking nothing, while the page shows something once, and starts afresh where the user goes next', () => {
     function Once() {
       activeAgency.useShownOnce();
