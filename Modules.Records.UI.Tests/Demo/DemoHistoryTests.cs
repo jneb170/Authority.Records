@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -44,6 +45,28 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
         Assert.True(DemoHistory.NewestDaysAgo > 28);
         Assert.All(plan, p => Assert.True(DemoDataset.HasPlace(p.Place), $"{p.Key} is at {p.Place}, which is not a seeded place."));
         Assert.All(plan, p => Assert.True(p.From <= p.Reported && (p.To is null || (p.From <= p.To && p.To <= p.Reported))));
+    }
+
+    [Fact]
+    public void The_plan_fills_hot_spots_at_the_demo_agency_s_settings_but_not_at_the_recommended_ones()
+    {
+        // The heat map opened on an empty map: no square of the demo reached the recommended minimum (roadmap 2.8).
+        var settings = DemoDataset.AgencyConfiguration.ToDictionary(c => c.Key, c => c.Value);
+        var meters = HotSpotSettings.CellMeters(settings[ConfigurationKeys.HotSpotCellMeters]);
+        var days = HotSpotSettings.WindowDays(settings[ConfigurationKeys.HotSpotWindowDays]);
+        var minimum = HotSpotSettings.MinimumCount(settings[ConfigurationKeys.HotSpotMinimumCount]);
+
+        // Each stored value is one the setting takes: an unusable one would read as the default.
+        Assert.Equal(("400", "90", "3"), (meters.ToString(), days.ToString(), minimum.ToString()));
+        // The history alone; the seeded weeks add more.
+        Assert.True(Squares(meters, days, minimum) >= 3);
+        Assert.Equal(0, Squares(ConfigurationKeys.DefaultHotSpotCellMeters, ConfigurationKeys.DefaultHotSpotWindowDays, ConfigurationKeys.DefaultHotSpotMinimumCount));
+
+        static int Squares(int meters, int days, int minimum) => DemoHistory.Plan
+            .Where(p => p.DaysAgo < days)
+            .Select(p => DemoDataset.PointOf(p.Place))
+            .GroupBy(p => HotSpotGrid.CellOf(p.Lat, p.Lng, meters, 33))
+            .Count(g => g.Count() >= minimum);
     }
 
     [Fact]
