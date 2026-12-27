@@ -375,13 +375,13 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         // An organization's type and "type not recorded" (roadmap 1.13 PR 2), on the demo's organizations.
         Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationType=school")),
-            n => n.GetProperty("lastOrBusinessName").GetString() == "Plano Senior High School");
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Prairie Creek High School");
         Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationTypeNotRecorded=true&pageSize=200")),
-            n => n.GetProperty("lastOrBusinessName").GetString() == "Lone Star Credit Union");
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Cedar Elm Credit Union");
         Assert.All(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationType: OrganizationTypes.Business)),
             n => Assert.Equal((NameTypes.Business, OrganizationTypes.Business), (n.NameType, n.OrganizationType)));
         Assert.Contains(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationTypeNotRecorded: true)),
-            n => n.LastOrBusinessName == "Lone Star Credit Union");
+            n => n.LastOrBusinessName == "Cedar Elm Credit Union");
         runs += 4;
 
         // An organization's identifier (roadmap 1.13 PR 3a): the LIKE prefilter on the upper-cased value (PostgreSQL's LIKE
@@ -407,8 +407,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         // An organization's people and its store's organizations (roadmap 1.13 PR 4): the demo pharmacy's key holder and
         // emergency contact, the premises filter on calendar dates and the closed date, and the person's own profile.
-        var pharmacy = (await SendAsync(DemoEmail, new SearchNamesQuery(NameType: NameTypes.Business, NameContains: "Walgreens")))
-            .Single(n => n.LastOrBusinessName == "Walgreens");
+        var pharmacy = (await SendAsync(DemoEmail, new SearchNamesQuery(NameType: NameTypes.Business, NameContains: "Cottonbell Pharmacy")))
+            .Single(n => n.LastOrBusinessName == "Cottonbell Pharmacy");
         var people = PageItems(await GetOkAsync(client, $"/api/v1/names/{pharmacy.Id}/people"));
         Assert.Equal(["EmergencyContact", "KeyHolder"], people.Select(p => p.GetProperty("role").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, people.Single(p => p.GetProperty("role").GetString() == "EmergencyContact")

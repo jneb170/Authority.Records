@@ -74,6 +74,7 @@ public sealed class NorthlineCadSimulator(
             return 0;
         else
             calls = await TopUpAsync(db, connection, messages, next, cancellationToken);
+        calls = await DemoPlaces.AsInAsync(db, connection.JurisdictionId, calls, cancellationToken);
 
         var now = Time.GetUtcNow();
         var zone = sp.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(connection.AgencyId);

@@ -12,6 +12,7 @@ export const officerGuide: Guide = {
       title: 'Get around',
       steps: [
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
+        'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold it or open it. This device remembers how you leave it.',
         'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
         'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
         'On an incident report, choose **Sections** at the bottom of the screen to jump to a part of it. **Ctrl K** lists the parts too, under **On this screen**.',

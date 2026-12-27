@@ -44,7 +44,8 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   await expect(page.getByText("Gov't Code 552.301(b)")).toBeVisible();
   const requestUrl = page.url();
 
-  // Prepare the basic information: everything starts included but the description, which needs the review.
+  // Prepare the basic information: everything starts included but the description, which needs the review, and the
+  // complainant's name, which needs a decision.
   await page.getByRole('button', { name: 'Prepare basic information' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^Copy 1 of R-/ })).toBeVisible();
   await expect(page.getByText(/This is the workbench, not the copy/)).toBeVisible();
@@ -55,6 +56,10 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   await page.keyboard.press('Space');
   await expect(reviewed).toBeChecked();
   await page.getByRole('button', { name: 'Include, with the marked parts withheld' }).click();
+  await expect(page.getByText('1 item still waits for a decision.')).toBeVisible();
+  // The complainant's name is nobody's to print by default.
+  const complainant = page.getByRole('listitem').filter({ hasText: 'Simmons, Tyler' });
+  await complainant.getByRole('button', { name: 'Include', exact: true }).click();
   await expect(page.getByText('Every item is decided.')).toBeVisible();
 
   // The preparer may not issue it: the server refuses, and the screen says why in its words.

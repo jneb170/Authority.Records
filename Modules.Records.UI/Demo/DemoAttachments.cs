@@ -9,8 +9,8 @@ namespace Modules.Records.UI.Demo;
 
 /// <summary>
 /// Files on a few seeded reports (roadmap 1.8 PR 8b, <c>Documents/specs/1.8-attachments.md</c>, "How the demo keeps working"),
-/// so the attachments section shows what a report with files looks like: a scene drawing on the Walgreens burglary
-/// (<c>26-004512</c>, record 10000) and one on the Haggard Park graffiti waiting for review (<c>26-004590</c>), and a signed
+/// so the attachments section shows what a report with files looks like: a scene drawing on the Cottonbell Pharmacy burglary
+/// (<c>26-004512</c>, record 10000) and one on the Lantern Hill Park graffiti waiting for review (<c>26-004590</c>), and a signed
 /// consent to search the complainant's phone on the harassment case (<c>26-004466</c>). Each is a generated placeholder, a
 /// flat drawing or a made-up form stamped "DEMO - NOT A REAL DOCUMENT" (<c>scripts/demo-assets/generate-demo-attachments.py</c>
 /// makes them), never a photograph or a real document, and is embedded in the app.
@@ -50,11 +50,11 @@ internal static class DemoAttachments
     [
         new(AttachmentOwnerTypes.Incident, "26-004512", "scene-rear-door.png", "ScenePhotograph",
             "Rear service door, pry marks",
-            "The forced rear service door at Walgreens: pry marks on the frame beside the latch, with a scale and marker 1.",
+            "The forced rear service door at Cottonbell Pharmacy: pry marks on the frame beside the latch, with a scale and marker 1.",
             TimeSpan.FromMinutes(25), TimeSpan.FromMinutes(50)),
         new(AttachmentOwnerTypes.Incident, "26-004590", "scene-restroom-wall.png", "ScenePhotograph",
             "Restroom building, north wall",
-            "Black and silver spray paint on the north wall of the restroom building at Haggard Park, with a scale and marker 1.",
+            "Black and silver spray paint on the north wall of the restroom building at Lantern Hill Park, with a scale and marker 1.",
             TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(45)),
         new(AttachmentOwnerTypes.Case, "26-004466", "consent-to-search-phone.pdf", "ConsentForm",
             "Consent to search the complainant's phone",

@@ -15,6 +15,7 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
+import { incomingCountsQuery } from '../api/incoming';
 import { mySettingsQuery, type MySettings } from '../api/mySettings';
 import { mySettingsOf } from '../test/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
@@ -183,11 +184,70 @@ describe('AppShell Organizations entry', () => {
   });
 });
 
+describe('AppShell menu groups', () => {
+  const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
+  const group = (name: string | RegExp) => nav().getByRole('button', { name });
+  const mine = ['records.read', 'incident.read', 'name.read', 'admin.org'];
+
+  afterEach(() => localStorage.clear());
+
+  it('folds a group and remembers it for that person alone', async () => {
+    const first = mountAt('/app/', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+    expect(nav().queryByRole('link', { name: 'Units' })).not.toBeInTheDocument();
+    await userEvent.click(group('Administration'));
+    await userEvent.click(group('Indexes'));
+    expect(nav().getByRole('heading', { level: 3, name: 'People and access' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Units' })).toBeInTheDocument();
+    expect(nav().queryByRole('link', { name: 'Names' })).not.toBeInTheDocument();
+    first.unmount();
+
+    const again = mountAt('/app/', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
+    again.unmount();
+
+    mountAt('/app/', mine, undefined, null, { session: { userId: 'somebody-else' } });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the entry of the page in view when its group is folded', async () => {
+    mountAt('/app/names', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Names' });
+    await userEvent.click(group('Indexes'));
+    expect(nav().getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
+    expect(nav().queryByRole('link', { name: 'Organizations' })).not.toBeInTheDocument();
+  });
+
+  it('shows beside a folded group how much waits in it', async () => {
+    const { client } = mountAt('/app/', [...mine, 'interface.review']);
+    act(() => client.setQueryData(incomingCountsQuery.queryKey, { open: 5, overdue: 2, processing: 0 } as never));
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(await nav().findByRole('link', { name: /^Incoming review.*5 waiting, 2 too long$/ })).toBeInTheDocument();
+    await userEvent.click(group('Daily work'));
+    expect(group(/^Daily work.*5 waiting, 2 too long$/)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('starts as it should where what was kept can’t be read', async () => {
+    localStorage.setItem('ar.menu.somebody', '["x"');
+    mountAt('/app/', mine, undefined, null, { session: { userId: 'somebody' } });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
 describe("AppShell links to the host's pages", () => {
   it('names an entry the same whether this app or the host serves its page, which shows this menu too', async () => {
     mountAt('/app/', ['records.read', 'name.read', 'name.merge', 'admin.name-index']);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
+    await userEvent.click(within(nav).getByRole('button', { name: 'Administration' }));
     const hosted = within(nav).getByRole('link', { name: 'Nicknames' });
     expect(hosted).toHaveAttribute('href', '/admin/nicknames');
     expect(hosted.querySelectorAll('svg')).toHaveLength(1);

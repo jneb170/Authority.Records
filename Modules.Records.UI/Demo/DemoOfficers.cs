@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,19 +12,24 @@ namespace Modules.Records.UI.Demo;
 /// The patrol officers the demo's reports speak of (post-MVP item 1, PR 2; the Records Administrator review's L5): Ofc. J.
 /// Ramirez #214, Ofc. M. Chen #231 and Sgt. L. Thompson #108, whose words the seeded narratives already are. Each is an
 /// account in the Officer role that cannot sign in (it has no password, as the demo investigators have none), with their
-/// badge in the demo agency, and is named the reporting, arresting, transporting or assisting officer of the seeded
+/// badge in the demo agency, writes the reports and arrests that are theirs, and is named the reporting, arresting, transporting or assisting officer of the seeded
 /// reports and arrests, so the demo's officers of record are people of the agency rather than the demo admin who seeded
 /// them.
+/// <para>
+/// The sergeant is a supervisor too, and approves the officers' reports; a lieutenant, who writes none, approves the sergeant's own and
+/// the ones the sergeant helped with, so no seeded report is approved by its author (<see cref="ApproverOf"/>).
+/// </para>
 /// </summary>
 internal static class DemoOfficers
 {
-    internal sealed record Officer(string Key, string Email, string FirstName, string LastName, string Badge);
+    internal sealed record Officer(string Key, string Email, string FirstName, string LastName, string Badge, bool Supervises = false);
 
     internal static readonly Officer Ramirez = new("ramirez", "officer.ramirez@demo.authorityrecords.dev", "Jordan", "Ramirez", "214");
     internal static readonly Officer Chen = new("chen", "officer.chen@demo.authorityrecords.dev", "Morgan", "Chen", "231");
-    internal static readonly Officer Thompson = new("thompson", "sergeant.thompson@demo.authorityrecords.dev", "Leslie", "Thompson", "108");
+    internal static readonly Officer Thompson = new("thompson", "sergeant.thompson@demo.authorityrecords.dev", "Leslie", "Thompson", "108", Supervises: true);
+    internal static readonly Officer Castellano = new("castellano", "lieutenant.castellano@demo.authorityrecords.dev", "Robin", "Castellano", "52", Supervises: true);
 
-    internal static readonly IReadOnlyList<Officer> All = [Ramirez, Chen, Thompson];
+    internal static readonly IReadOnlyList<Officer> All = [Ramirez, Chen, Thompson, Castellano];
 
     /// <summary>Each seeded report's reporting officer and assisting officers, by the report's seed key (as its narrative tells it).</summary>
     internal static readonly IReadOnlyDictionary<string, (string Reporting, string[] Assisting)> ForIncidents = WithHistory(
@@ -61,6 +67,12 @@ internal static class DemoOfficers
                 d[DemoHistory.ArrestKeyOf(h.Key)] = (h.Reporting, arrest.Transporting);
         });
 
+    /// <summary>Who approves a seeded report: the sergeant, or the lieutenant when the sergeant wrote it or helped with it.</summary>
+    internal static Officer ApproverOf(string incidentKey) =>
+        ForIncidents.TryGetValue(incidentKey, out var named) && (named.Reporting == Thompson.Key || named.Assisting.Contains(Thompson.Key))
+            ? Castellano
+            : Thompson;
+
     /// <summary>The seeded weeks' officers of record, and the year of history's (<see cref="DemoHistory"/>), by seed key.</summary>
     private static IReadOnlyDictionary<string, TValue> WithHistory<TValue>(
         Dictionary<string, TValue> weeks, Action<Dictionary<string, TValue>, DemoHistory.HistoryIncident> add)
@@ -74,8 +86,9 @@ internal static class DemoOfficers
     internal const string WarrantServedBy = "Ofc. J. Ramirez #214";
 
     /// <summary>
-    /// Creates the officers' accounts once, in the Officer role and the demo agency. The accounts database outlives the nightly
-    /// reset, so an existing account is kept as it is.
+    /// Creates the officers' accounts once, in the Officer role and the demo agency; the two who approve reports are in the Supervisor
+    /// role too. The accounts database outlives the nightly reset, so an existing account is kept as it is, but for that role, which an
+    /// account made before the sergeant approved reports does not have.
     /// </summary>
     public static async Task EnsureAccountsAsync(
         UserManager<ApplicationUser> userMgr,
@@ -84,8 +97,9 @@ internal static class DemoOfficers
         Guid jurisdictionId,
         Guid agencyId)
     {
-        if (!await roleMgr.RoleExistsAsync(RoleNames.Officer))
-            await roleMgr.CreateAsync(new IdentityRole(RoleNames.Officer));
+        foreach (var role in new[] { RoleNames.Officer, RoleNames.Supervisor })
+            if (!await roleMgr.RoleExistsAsync(role))
+                await roleMgr.CreateAsync(new IdentityRole(role));
 
         foreach (var officer in All)
         {
@@ -112,6 +126,9 @@ internal static class DemoOfficers
                 await userMgr.AddToRoleAsync(user, RoleNames.Officer);
             }
 
+            if (officer.Supervises && !await userMgr.IsInRoleAsync(user, RoleNames.Supervisor))
+                await userMgr.AddToRoleAsync(user, RoleNames.Supervisor);
+
             if (!await authDb.UserAgencies.AnyAsync(ua => ua.UserId == user.Id && ua.AgencyId == agencyId))
             {
                 authDb.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, agencyId));
@@ -128,6 +145,31 @@ internal static class DemoOfficers
             if (await userMgr.FindByEmailAsync(officer.Email) is { } user)
                 found[officer.Key] = Guid.Parse(user.Id);
         return found;
+    }
+
+    /// <summary>Who the seeded records may have been created by: the demo admin who seeds, and the officers, whom nobody signs in as.</summary>
+    public static async Task<Guid[]> AuthorsAsync(IServiceProvider sp, Guid adminId) =>
+        [adminId, .. (await FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>())).Values];
+
+    /// <summary>A scope signed in as the seeded account <paramref name="email"/>, as the demo admin's scope is signed in.</summary>
+    public static async Task<AsyncServiceScope> SignedInAsync(IServiceProvider sp, string email)
+    {
+        var user = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email)
+            ?? throw new InvalidOperationException($"The demo account {email} is missing.");
+        var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        try
+        {
+            var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
+                throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
+            hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>The choices a save names the officers with: the answering officer first, then the others in their parts.</summary>

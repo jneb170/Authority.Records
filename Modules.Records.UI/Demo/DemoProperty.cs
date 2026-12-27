@@ -20,9 +20,10 @@ namespace Modules.Records.UI.Demo;
 /// <list type="bullet">
 /// <item>the laptop taken in the car break-in, with its serial number and its owner;</item>
 /// <item>the pickup truck taken from the storage lot, its VIN on the vehicle record it names, and its owner;</item>
-/// <item>the cash taken in the 7-Eleven robbery, stolen and then recovered from the suspect;</item>
-/// <item>the marijuana seized in Haggard Park, with its NIBRS drug line;</item>
+/// <item>the cash taken in the Redbud Corner Store robbery, stolen and then recovered from the suspect;</item>
+/// <item>the marijuana seized in Lantern Hill Park, with its NIBRS drug line;</item>
 /// <item>the duffel bag from the burglary footage, kept as evidence;</item>
+/// <item>the walls painted with graffiti, on the report that waits for a visitor's review;</item>
 /// <item>the ring of keys found in the hallway and the expired pepper spray, both handed over at the welfare check, for the property room's
 /// return and destruction (<see cref="DemoEvidence"/>).</item>
 /// </list>
@@ -31,7 +32,7 @@ namespace Modules.Records.UI.Demo;
 /// are kept and a restart adds nothing twice.
 /// <para>
 /// With them, the property the NIBRS property rules need (roadmap 1.10N PR 4d), so every seeded Group A incident with a
-/// property offense passes them: the cash and medication taken in the Walgreens burglary, the shoplifted goods stolen and
+/// property offense passes them: the cash and medication taken in the Cottonbell Pharmacy burglary, the shoplifted goods stolen and
 /// recovered, and the glass pipe seized beside the marijuana. Like the rest, only while the index has no item yet, which
 /// in practice is a fresh database, where the reports are still drafts: on one seeded with property before, the reports
 /// are approved and would change only in an amendment, which the demo shows none of, so that database gains the
@@ -227,6 +228,24 @@ internal static class DemoProperty
                 await LinkAsync(incident, spray, kept, null, new()
                 {
                     OwnerNameId = whitaker, Remarks = "The owner gave it up to be destroyed."
+                });
+            });
+
+            // Not handed over, but last too, so the items before it keep their numbers: what the graffiti was painted on.
+            await TryAsync(logger, "26-004590", "the painted walls", async incident =>
+            {
+                var damaged = await RoleAsync("4", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var walls = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "33",
+                    IsIdentifiable = false,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = "Restroom building, north and east walls."
+                });
+                await LinkAsync(incident, walls, damaged, null, new()
+                {
+                    Value = 350, ValueSourceId = owner, Remarks = "The parks department's estimate of the cleanup."
                 });
             });
         }

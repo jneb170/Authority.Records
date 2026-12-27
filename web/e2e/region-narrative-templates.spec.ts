@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openAdministration, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 interface Template {
   id: string;
@@ -36,7 +36,14 @@ async function asRegionAdmin(page: Page) {
     if (route.request().method() !== 'POST') return route.fulfill({ json: templates });
     const body = route.request().postDataJSON() as Body;
     sent.push(['POST', body]);
-    const made = { ...body, id: 'new', isActive: true, lastChangedUtc: '2026-12-12T10:00:00', edition: 1, hiddenBy: [] };
+    const made = {
+      ...body,
+      id: 'new',
+      isActive: true,
+      lastChangedUtc: '2026-12-12T10:00:00',
+      edition: 1,
+      hiddenBy: [],
+    };
     templates = [...templates, made];
     return route.fulfill({ status: 201, json: made });
   });
@@ -62,6 +69,7 @@ test("an agency's administrator has no region narrative templates", async ({ pag
   await signInAsAdmin(page);
   await page.goto('/app/region/narrative-templates');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await openAdministration(page);
   await expect(page.getByRole('link', { name: 'Region narrative templates' })).toHaveCount(0);
   noErrors();
 });
@@ -71,6 +79,7 @@ test('a region administrator adds, changes and switches off a template, asked ea
   await signInAsVisitor(page);
   const sent = await asRegionAdmin(page);
   await page.reload();
+  await openAdministration(page);
   await page.getByRole('link', { name: 'Region narrative templates' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Region narrative templates' })).toBeVisible();
   await expect(page).toHaveTitle('Region narrative templates — Authority Records');
