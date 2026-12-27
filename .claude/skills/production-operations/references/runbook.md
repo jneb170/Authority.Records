@@ -1012,8 +1012,9 @@ list shows only while an administrator there is locked out.
    Super user's name.
 
 A phone whose clock is wrong locks the account again: have its clock set automatically first, or use a recovery code. Where the
-list says that their temporary password has run out, unlocking does not let them in: only another administrator can reset it, and
-no screen or step on the server does that for an only administrator yet. So give each agency a second administrator, who can do
+list says that their temporary password has run out, unlocking does not let them in: only another administrator of their agency can reset
+it, and no screen or step on the server does that yet for an only administrator, or for a jurisdiction administrator ("Whole
+jurisdiction" in the list), whom no agency's administrator manages. So give each agency a second administrator, who can do
 both.
 
 **When there is no button, use the server.** That is so for a Super user's own account; for an administrator whose list line

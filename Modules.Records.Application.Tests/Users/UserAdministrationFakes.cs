@@ -142,6 +142,7 @@ internal sealed class UserAdministrationFakes
         public IReadOnlyList<UserAccountRefusal> DeleteRefusals { get; set; } = [];
         public IReadOnlyList<UserAccountRefusal> NewAccountRefusals { get; set; } = [];
         public IReadOnlyList<UserAccountRefusal> CreateRefusals { get; set; } = [];
+        public Func<IReadOnlyList<UserAccountRefusal>>? OnUnlock { get; set; }
 
         public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
         public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
@@ -168,7 +169,7 @@ internal sealed class UserAdministrationFakes
         }
 
         public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
-        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
+        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done(OnUnlock?.Invoke() ?? [], "Unlock");
         public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
         public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done(DeleteRefusals, "Delete");
 
@@ -187,6 +188,15 @@ internal sealed class UserAdministrationFakes
 
         public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Accounts.GetValueOrDefault(userId));
+
+        /// <summary>How often accounts were read together.</summary>
+        public int ReadsTogether { get; private set; }
+
+        public Task<IReadOnlyList<UserRoleAccount>> FindManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            ReadsTogether++;
+            return Task.FromResult<IReadOnlyList<UserRoleAccount>>([.. Accounts.Where(a => userIds.Contains(a.Key)).Select(a => a.Value)]);
+        }
 
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>(Accounts.Values.Where(a => a.Agencies.Contains(agencyId)).ToList());

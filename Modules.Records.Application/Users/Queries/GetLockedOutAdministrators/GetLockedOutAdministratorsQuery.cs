@@ -40,10 +40,13 @@ public sealed class GetLockedOutAdministratorsHandler(
 {
     public async Task<IReadOnlyList<LockedOutAdministratorDto>> Handle(GetLockedOutAdministratorsQuery request, CancellationToken cancellationToken)
     {
+        var everybody = await lockouts.GetLockedOutAsync(request.JurisdictionId, cancellationToken);
+        // Read together: somebody can lock out a whole agency on purpose, and this list is wanted most then.
+        var accounts = (await store.FindManyAsync(everybody.Select(l => l.UserId).ToList(), cancellationToken)).ToDictionary(a => a.UserId);
         var listed = new List<LockedOutAdministratorDto>();
-        foreach (var locked in await lockouts.GetLockedOutAsync(request.JurisdictionId, cancellationToken))
+        foreach (var locked in everybody)
         {
-            if (await store.FindAsync(locked.UserId, cancellationToken) is not { } account)
+            if (!accounts.TryGetValue(locked.UserId, out var account))
                 continue;
             var answer = await rule.CheckAsync(account, cancellationToken);
             if (answer == SuperUnlock.NotAnAdministrator)

@@ -36,16 +36,19 @@ public sealed class UnlockLockedOutAdministratorHandler(
     public async Task Handle(UnlockLockedOutAdministratorCommand request, CancellationToken cancellationToken)
     {
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
-        switch (await rule.CheckAsync(account, cancellationToken))
-        {
-            case SuperUnlock.NotAnAdministrator:
-                throw UserAccountRefusals.NotFound();
-            case SuperUnlock.AnotherAdministratorCan:
-                throw new DomainException(AnotherAdministratorCanCode, AnotherAdministratorCan);
-        }
+        var answer = await rule.CheckAsync(account, cancellationToken);
+        if (answer == SuperUnlock.NotAnAdministrator)
+            throw UserAccountRefusals.NotFound();
+        // Before who else could: nobody is sent to a colleague for an account that is not locked any more.
         if (!await lockouts.IsLockedOutAsync(request.UserId, cancellationToken))
             throw new DomainException(NotLockedCode, NotLocked);
+        if (answer == SuperUnlock.AnotherAdministratorCan)
+            throw new DomainException(AnotherAdministratorCanCode, AnotherAdministratorCan);
 
-        UserAccountRefusals.ThrowIfAny(await users.UnlockAsync(request.UserId), UserAccountRefusals.OutsideAgency.IsTheUsers);
+        var refused = await users.UnlockAsync(request.UserId);
+        // Refused because somebody else's unlock was saved at that moment.
+        if (refused.Count > 0 && !await lockouts.IsLockedOutAsync(request.UserId, cancellationToken))
+            throw new DomainException(NotLockedCode, NotLocked);
+        UserAccountRefusals.ThrowIfAny(refused, UserAccountRefusals.OutsideAgency.IsTheUsers);
     }
 }

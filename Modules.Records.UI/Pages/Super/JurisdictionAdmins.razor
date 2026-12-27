@@ -235,7 +235,7 @@ else
         {
             await Sender.Send(new UnlockLockedOutAdministratorCommand(target.UserId));
             _successMessage = target.TemporaryPasswordExpired
-                ? $"{target.Name} is unlocked, but can't sign in until their temporary password, which has run out, is reset."
+                ? $"{target.Name} is unlocked, but still can't sign in: their temporary password has run out."
                 : $"{target.Name} is unlocked and can sign in again, with the same password and two-step sign-in as before.";
         }
         catch (Exception ex) when (ex is not ReauthenticationRequiredException)

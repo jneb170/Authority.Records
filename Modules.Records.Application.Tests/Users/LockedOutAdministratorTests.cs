@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Users;
 using Modules.Records.Application.Users.Commands.UnlockLockedOutAdministrator;
@@ -191,7 +192,44 @@ public sealed class LockedOutAdministratorTests
 
         Assert.Empty(await List());
         Assert.Equal("super-unlock.not-locked", (await Assert.ThrowsAsync<DomainException>(() => Unlock())).Code);
+
+        // Nor is anybody sent to a colleague who could have done it: they may have.
+        _f.Account(Blake, [RoleNames.Admin], [North]);
+        Assert.Equal("super-unlock.not-locked", (await Assert.ThrowsAsync<DomainException>(() => Unlock())).Code);
         Assert.Empty(_f.Users.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)] // by another Super user, at that moment
+    [InlineData(false)]
+    public async Task An_unlock_whose_save_was_refused_says_whether_somebody_else_did_it(bool unlockedMeanwhile)
+    {
+        _f.Users.OnUnlock = () =>
+        {
+            if (unlockedMeanwhile)
+                _f.SignIns.Locked.Clear();
+            return [new UserAccountRefusal("ConcurrencyFailure", "Optimistic concurrency failure, object has been modified.")];
+        };
+
+        if (unlockedMeanwhile)
+            Assert.Equal("super-unlock.not-locked", (await Assert.ThrowsAsync<DomainException>(() => Unlock())).Code);
+        else
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Unlock());
+    }
+
+    [Fact]
+    public async Task Everybody_who_is_locked_out_is_read_together()
+    {
+        // A whole agency can be locked out on purpose.
+        for (var officer = 1; officer <= 30; officer++)
+        {
+            var id = Guid.Parse($"40000000-0000-0000-0001-{officer:D12}");
+            _f.Account(id, [RoleNames.Officer], [North]);
+            _f.SignIns.Locked.Add(id);
+        }
+
+        Assert.Equal([Avery], (await List()).Select(p => p.UserId));
+        Assert.Equal(1, _f.Roles.ReadsTogether);
     }
 
     [Fact]

@@ -82,7 +82,7 @@ public sealed class JurisdictionAdminsPageTests : IDisposable
 
         page.Find("button[aria-label='Unlock Dana Rivera']").Click();
         Press(page, "Confirm");
-        Assert.Equal("Dana Rivera is unlocked, but can't sign in until their temporary password, which has run out, is reset.",
+        Assert.Equal("Dana Rivera is unlocked, but still can't sign in: their temporary password has run out.",
             page.Find(".alert-success").TextContent);
     }
 
