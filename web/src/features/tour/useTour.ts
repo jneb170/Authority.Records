@@ -73,7 +73,8 @@ export function useTour(): Tour {
     // Drawn at once: the bar's heading must say the new stop by the time it takes the focus.
     flushSync(then);
     await drawn;
-    return mine === asked;
+    // Gone on by a link before the page was drawn: the focus is the new page's.
+    return mine === asked && onScreen(at);
   };
 
   const goTo = async (id: StopId) => {
@@ -108,7 +109,10 @@ export function useTour(): Tour {
       setTourProgress({ status: 'left', stop: progress.stop });
       // The bar is gone, and the focus with it: the page's heading takes it, and the page stays where the visitor was
       // reading.
-      claimFocus(document.querySelector<HTMLElement>('[data-page-heading]'), true);
+      const heading = document.querySelector<HTMLElement>('[data-page-heading]');
+      if (heading && router.state.status !== 'pending') claimFocus(heading, true);
+      // The stop's page is still on its way: its heading takes the focus when it is drawn.
+      else requestHeadingFocus();
     },
     dismiss: () => setTourProgress({ status: 'dismissed', stop: firstStop }),
   };

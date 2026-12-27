@@ -27,6 +27,8 @@ const visitor = (userId = 'visitor', permissions = everyStop) =>
 let user = visitor();
 let incidentFound = true;
 let caseAnswers: Promise<void> = Promise.resolve();
+/** What a screen waits for before it is drawn, as a real one waits for its code. */
+let caseDrawn: Promise<void> = Promise.resolve();
 let evidence: { id: string; status: string }[] = [{ id: 'bag', status: 'InStorage' }];
 
 vi.mock('../../auth/session', async (original) => ({
@@ -132,7 +134,12 @@ function setUp(at = '/') {
       page('/incoming', 'Incoming review'),
       page('/incidents/$incidentId', 'Incident', ['incident-review-heading']),
       page('/incidents/by-number/$recordNumber', 'Incident by number'),
-      page('/cases/$caseId', 'Case', ['activity-title', 'filing-title']),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/cases/$caseId',
+        loader: () => caseDrawn,
+        component: () => <Page title="Case" parts={['activity-title', 'filing-title']} />,
+      }),
       page('/arrests/$arrestId', 'Arrest'),
       page('/evidence/$evidenceId', 'Evidence', ['evidence-chain-title']),
       page('/names', 'Names'),
@@ -169,6 +176,7 @@ beforeEach(() => {
   user = visitor();
   incidentFound = true;
   caseAnswers = Promise.resolve();
+  caseDrawn = Promise.resolve();
   evidence = [{ id: 'bag', status: 'InStorage' }];
 });
 
@@ -324,6 +332,41 @@ describe('walking the tour', () => {
     expect(await screen.findByRole('heading', { name: 'You finished the guided tour.' })).toBeInTheDocument();
   });
 
+  it('gives the focus to the bar only once the page is drawn', async () => {
+    setUp();
+    await walkTo('The approval');
+    let draw = () => {};
+    caseDrawn = new Promise<void>((resolve) => (draw = resolve));
+    await press('Next');
+    const heading = await screen.findByRole('heading', { name: 'Tour 4 of 8 The investigation' });
+    // The press left the focus on Next; were the bar to take it now, the page's own heading would take it back.
+    expect(heading).not.toHaveFocus();
+    await act(async () => draw());
+    await screen.findByRole('heading', { name: 'Case' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('forgets a refused press once the visitor goes elsewhere, whatever page they come by later', async () => {
+    const { router } = setUp();
+    await walkTo('The investigation');
+    await screen.findByRole('heading', { name: 'Case' });
+    await press('Back');
+    await screen.findByRole('heading', { name: 'Tour 3 of 8 The approval' });
+    await act(() => router.navigate({ to: '/names/new' }));
+    const name = await screen.findByLabelText('Last name');
+    await userEvent.type(name, 'Whit');
+    await press('Next');
+    await press('Stay');
+    await userEvent.clear(name);
+
+    // Back past the report, to the case the tour opened before.
+    act(() => router.history.go(-1));
+    await screen.findByRole('heading', { name: 'Incident' });
+    act(() => router.history.go(-1));
+    await screen.findByRole('heading', { name: 'Case' });
+    expect(within(bar()).getByRole('heading', { name: 'Tour 3 of 8 The approval' })).toBeInTheDocument();
+  });
+
   it('counts a call chosen from the queue as the first stop still', async () => {
     const { router } = setUp();
     await walkTo('The call');
@@ -447,6 +490,19 @@ describe('leaving and coming back', () => {
     await press('Continue the tour');
     await screen.findByRole('heading', { name: 'Incident' });
     expect(within(bar()).getByRole('heading', { name: 'Tour 3 of 8 The approval' })).toBeInTheDocument();
+  });
+
+  it('gives the focus to a page still loading when the tour is left', async () => {
+    setUp();
+    await walkTo('The approval');
+    let draw = () => {};
+    caseDrawn = new Promise<void>((resolve) => (draw = resolve));
+    await press('Next');
+    await screen.findByRole('heading', { name: 'Tour 4 of 8 The investigation' });
+    await press('Leave the tour');
+    await act(async () => draw());
+    const heading = await screen.findByRole('heading', { name: 'Case' });
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it('is where the visitor left it in a browser opened again, as another visitor account', async () => {

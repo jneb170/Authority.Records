@@ -65,9 +65,11 @@ export function openMarked(
   return new Promise((resolve) => {
     let drawn: Promise<void> = Promise.resolve();
     stopWaiting = router.history.subscribe(() => {
-      if (router.history.location.state.tourScreen !== screen) return;
+      // Whatever moved the address, the wait is over: a visitor who stayed, then went elsewhere, is not taken to have
+      // arrived when they later come by a page the tour opened before.
       forgetOpening();
-      resolve({ drawn });
+      // A moment later: the address moves inside `open`, before `drawn` is its promise.
+      if (router.history.location.state.tourScreen === screen) queueMicrotask(() => resolve({ drawn }));
     });
     drawn = open(router, { tourScreen: screen });
   });
