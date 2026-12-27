@@ -65,6 +65,10 @@
   margin-top: var(--space-5);
 }
 
+.navGroup + .navGroup {
+  margin-top: var(--space-2);
+}
+
 .navTitle {
   padding: 0 var(--space-2) var(--space-2);
   font-family: var(--font-label);
@@ -74,6 +78,58 @@
   text-transform: var(--label-transform);
   color: var(--color-nav-text);
   opacity: 0.85;
+}
+
+/* A group's heading folds it (NavGroupList): the whole row is the button. */
+.navGroup > .navTitle {
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+}
+
+.navFold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--nav-item-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.navFold:hover {
+  background: var(--color-nav-active-bg);
+  color: var(--color-nav-active-text);
+}
+
+.navFold > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.navFold > span:first-child {
+  flex: 1;
+}
+
+.navFold[aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+
+.navPart {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  color: var(--color-nav-text);
 }
 
 .navList {

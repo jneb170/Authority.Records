@@ -103,6 +103,7 @@ public sealed class PasswordNeededTests : IDisposable
     {
         _context.Services.AddSingleton(Service<IJurisdictionManagementService>());
         _context.Services.AddSingleton(Service<IUserManagementService>());
+        _context.Services.AddSingleton<ISender>(new JurisdictionAdminsPageTests.LockedOut());
         _context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/super/jurisdictions/{Region}/admins");
         var page = _context.Render<JurisdictionAdmins>(p => p.Add(x => x.JurisdictionId, Region));
 
@@ -119,6 +120,33 @@ public sealed class PasswordNeededTests : IDisposable
         _server.Confirmed = true;
         Remove();
         Assert.Equal(["UpdateAsync"], _server.Made);
+        AssertNotAsked(page);
+    }
+
+    [Fact]
+    public void Unlocking_an_administrator_waits_for_the_password()
+    {
+        var sender = new JurisdictionAdminsPageTests.LockedOut { OnUnlock = () => _server.Change("Unlock") };
+        sender.People.Add(JurisdictionAdminsPageTests.Locked("Dana Rivera", canUnlock: true));
+        _context.Services.AddSingleton(Service<IJurisdictionManagementService>());
+        _context.Services.AddSingleton(Service<IUserManagementService>());
+        _context.Services.AddSingleton<ISender>(sender);
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/super/jurisdictions/{Region}/admins");
+        var page = _context.Render<JurisdictionAdmins>(p => p.Add(x => x.JurisdictionId, Region));
+
+        void Unlock()
+        {
+            Button(page, "Unlock").Click();
+            Button(page, "Confirm").Click();
+        }
+
+        Unlock();
+        AssertAsked(page, $"/super/jurisdictions/{Region}/admins");
+        Assert.Empty(page.FindAll(".alert-success"));
+
+        _server.Confirmed = true;
+        Unlock();
+        Assert.Equal(["Unlock"], _server.Made);
         AssertNotAsked(page);
     }
 

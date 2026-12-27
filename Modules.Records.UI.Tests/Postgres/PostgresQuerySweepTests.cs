@@ -89,6 +89,7 @@ using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Application.Users.Queries.GetLockedOutAdministrators;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
@@ -134,6 +135,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
     /// <summary>An administrator in the demo agency who is not a demo account: makes a role of the agency's own (roadmap 1.3R PR 3a).</summary>
     private const string RoleAdminEmail = "sweep.admin@query-sweep.example";
+
+    /// <summary>An administrator of the demo agency who is locked out, for the Super page's list (roadmap 1.5).</summary>
+    private const string LockedAdminEmail = "sweep.locked@query-sweep.example";
 
     /// <summary>A Command member: reads the audit log without managing it (roadmap 1.4 PR 5c, D20).</summary>
     private const string CommandEmail = "sweep.command@query-sweep.example";
@@ -756,7 +760,19 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
         runs++;
 
-        output.WriteLine($"Audit logs and Super's list of former administrators: {runs} queries.");
+        // Which administrators are locked out (roadmap 1.5): one, whom the agency's other administrator could unlock, so who can sign in
+        // is read as well.
+        await EnsureAccountAsync(LockedAdminEmail, RoleNames.Admin, enrolMfa: false);
+        var (lockedId, region, _) = await UserAsync(LockedAdminEmail);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Check(await users.SetLockoutEndDateAsync((await users.FindByEmailAsync(LockedAdminEmail))!, DateTimeOffset.UtcNow.AddYears(100)));
+        }
+        Assert.False((await SendAsync(SuperEmail, new GetLockedOutAdministratorsQuery(region))).Single(p => p.UserId == lockedId).CanUnlock);
+        runs++;
+
+        output.WriteLine($"Audit logs and Super's lists of accounts: {runs} queries.");
     }
 
     /// <summary>

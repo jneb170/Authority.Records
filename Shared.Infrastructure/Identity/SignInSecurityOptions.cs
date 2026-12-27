@@ -28,7 +28,7 @@ public sealed class SignInSecurityOptions
 
     /// <summary>
     /// How long a lockout lasts. 0 (the default) keeps the account locked until an administrator
-    /// unlocks it in Admin, Users, as CJIS AC-7 requires. A positive value unlocks automatically, in Development only
+    /// unlocks it in Admin, Users (a Super user, one whom no other administrator can), as CJIS AC-7 requires. A positive value unlocks automatically, in Development only
     /// (<see cref="SignInHostSettings"/>, D18).
     /// </summary>
     public int LockoutMinutes { get; set; }

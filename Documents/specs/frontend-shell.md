@@ -274,10 +274,17 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `web/src/layout/navigation.tsx`. Entries without a React screen are plain links to the page the host
   still serves (full page load, same cookie); they move into the app as screens land. Collapses to a
   drawer on phone width.
+- The menu's entries stand in groups of like kind: Daily work, Indexes, Investigations, Records, Reports,
+  Administration (in three parts: People and access, Lists and templates, System) and Personal; a Super user's own
+  pages are a group too. Each person sees only what their role can open, and a group with nothing in it is left out.
+  A group's heading folds it. Administration starts folded, except for somebody with no other work in the menu; what a
+  person folds or opens is kept for them on the device (`layout/menuFolds.ts`), in `localStorage` as the theme is. A
+  folded group still shows the entry of the page that is open, and beside its heading how much waits in the entries it
+  hides (Incoming review, Interfaces).
 - The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
   opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
   colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
-  either is behind. Both menus start with the page's own entry in view.
+  either is behind. Both menus start with the page's own entry in view, and fold the same groups (`js/menu.js`).
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components

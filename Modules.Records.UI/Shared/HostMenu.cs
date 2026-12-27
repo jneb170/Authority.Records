@@ -11,6 +11,20 @@ public static class HostMenu
 {
     public static IReadOnlyList<HostMenuSection> Sections { get; } = Read();
 
+    /// <summary>
+    /// The groups the menu folds, from the sections a user sees, as the React app's <c>menuGroups</c> makes them: Administration
+    /// starts folded, except where it is all the work the menu has for them.
+    /// </summary>
+    public static IReadOnlyList<HostMenuGroup> Groups(IReadOnlyList<HostMenuSection> sections)
+    {
+        // A group's parts stand together in the menu, and a section without a group is one by itself.
+        var groups = sections.GroupBy(s => (Title: s.Group ?? s.Title, IsPart: s.Group is not null)).ToList();
+        var isAllTheirWork = groups.All(g => g.Key.Title is Administration or "Personal");
+        return [.. groups.Select(g => new HostMenuGroup(g.Key.Title, [.. g], g.Key.Title != Administration || isAllTheirWork))];
+    }
+
+    private const string Administration = "Administration";
+
     private static IReadOnlyList<HostMenuSection> Read()
     {
         using var stream = typeof(HostMenu).Assembly.GetManifestResourceStream("Modules.Records.UI.Shared.menu.json")
@@ -20,7 +34,11 @@ public static class HostMenu
     }
 }
 
-public sealed record HostMenuSection(string Title, IReadOnlyList<HostMenuEntry> Entries);
+/// <param name="Group">The group the section is a part of; without one it is a group by itself.</param>
+public sealed record HostMenuSection(string Title, IReadOnlyList<HostMenuEntry> Entries, string? Group = null);
+
+/// <param name="OpenAtFirst">Open for somebody who has neither folded nor opened it (<c>js/menu.js</c> keeps what they chose).</param>
+public sealed record HostMenuGroup(string Title, IReadOnlyList<HostMenuSection> Parts, bool OpenAtFirst);
 
 /// <param name="AnyOf">Shown to a holder of any of these permissions.</param>
 /// <param name="AndAnyOf">When given, any one of these must be held too.</param>
