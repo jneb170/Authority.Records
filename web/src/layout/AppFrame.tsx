@@ -143,7 +143,7 @@ export function AppFrame({ nav, header, banner, side, children, currentPath }: A
           {header}
         </header>
         <div className={styles.body}>
-          <div className={styles.page}>
+          <div className={styles.page} data-page="">
             {banner}
             <main id="main-content" tabIndex={-1} className={styles.main}>
               <SectionSlot.Provider value={sectionSlot}>

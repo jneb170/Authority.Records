@@ -182,7 +182,11 @@
   flex: 1;
 }
 
+/* The page's own room, which the menu and the Recent panel beside it (roadmap 5.1) take from: a screen's layout for less
+   room asks `@container page (max-width: 52rem)`, which is what a window of 64 rem leaves beside the menu, and a little
+   more, so that a page beside the open panel is laid out as in a window that narrow. */
 .page {
+  container: page / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;

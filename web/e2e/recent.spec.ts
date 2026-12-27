@@ -23,6 +23,29 @@ test('the Recent panel opens a record, which then leads it', async ({ page }) =>
   noErrors();
 });
 
+test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents');
+  const filters = page.getByRole('main').getByRole('button', { name: 'Search', exact: true });
+  await expect(filters).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole('button', { name: 'Recent', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Recent' });
+  await expect(panel).toBeVisible();
+  // The narrowest window with room for the panel, two laptops, and a desk.
+  for (const width of [1217, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    const past = () =>
+      page.evaluate(() => {
+        const edge = document.getElementById('recent-panel')?.getBoundingClientRect().left ?? 0;
+        return [...document.querySelectorAll('main :is(a, button, input, select, [role="button"])')]
+          .filter((el) => !el.closest('[aria-hidden="true"], .sr-only') && el.getBoundingClientRect().right > edge + 1)
+          .map((el) => el.outerHTML.slice(0, 80));
+      });
+    await expect.poll(past, { message: `at ${width} px` }).toEqual([]);
+  }
+});
+
 test('beside a page the panel takes a column, Escape gives the focus back, and Ctrl K goes back a record', async ({
   page,
 }) => {

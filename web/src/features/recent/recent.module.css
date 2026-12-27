@@ -196,8 +196,9 @@
 }
 
 .name {
+  color: var(--color-value);
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--value-weight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

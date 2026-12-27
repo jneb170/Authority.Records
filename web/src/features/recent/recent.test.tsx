@@ -9,14 +9,14 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { agencySettingsQuery } from '../../api/agency';
 import { sessionQuery, type CurrentUser } from '../../auth/session';
 import { AppFrame } from '../../layout/AppFrame';
-import type { RecentRecord } from './api';
+import { latestRecentQuery, type RecentRecord } from './api';
 import { NoteOpened } from './NoteOpened';
 import { RecentButton } from './RecentButton';
 import { RecentlyOpened } from './RecentlyOpened';
@@ -61,6 +61,9 @@ let items: RecentRecord[] = [];
 let pinned: RecentRecord[] = [];
 let refusePins = false;
 let failing: string | undefined;
+/** What a read of the list waits for before it answers, with what the list held when it was asked. */
+let slowGet: Promise<unknown> | undefined;
+let refuseSettings = false;
 let requests: string[] = [];
 
 /** A window this many rem wide. */
@@ -87,6 +90,8 @@ beforeEach(() => {
   pinned = [place];
   refusePins = false;
   failing = undefined;
+  slowGet = undefined;
+  refuseSettings = false;
   requests = [];
   windowOf(85);
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -96,12 +101,18 @@ beforeEach(() => {
     if (path === '/auth/antiforgery') return json(200, { headerName: 'X-T', requestToken: 't' });
     requests.push(`${request.method} ${path}${search}`);
     if (failing === request.method) return json(500, { title: 'The server could not do it.', status: 500 });
+    if (path === '/agency/settings') {
+      await slowGet;
+      return json(refuseSettings ? 500 : 200, {});
+    }
     if (path.startsWith('/me/pins/'))
       return refusePins ? json(404, { title: 'Not found', status: 404 }) : json(200, { pinned: false });
     if (request.method === 'GET') {
       const take = Number(new URLSearchParams(search).get('take') ?? 99);
+      const held = items.slice(0, take);
+      await slowGet;
       return json(200, {
-        items: items.slice(0, take),
+        items: held,
         pinnedItems: search.includes('pinned=true') ? pinned : [],
         keptDays: 30,
       });
@@ -117,7 +128,12 @@ function mount(at = '/', home = <h1>Home</h1>) {
   const root = createRootRoute({
     component: () => (
       <RecentProvider>
-        <AppFrame nav={null} header={<RecentButton />} side={<RecentPanel />}>
+        <AppFrame
+          nav={null}
+          header={<RecentButton />}
+          banner={<button type="button">Dismiss the notice</button>}
+          side={<RecentPanel />}
+        >
           <Outlet />
         </AppFrame>
       </RecentProvider>
@@ -238,6 +254,39 @@ describe('at a desk', () => {
     expect(screen.getByRole('complementary', { name: 'Recent' })).toHaveFocus();
   });
 
+  it('takes it out of what Ctrl K remembers too, and a cleared list whole', async () => {
+    const user = userEvent.setup();
+    const { client } = mount();
+    const remembered = latestRecentQuery(9).queryKey;
+    const list = { items: [report, person], pinnedItems: [], keptDays: 30 };
+    client.setQueryData(remembered, list);
+    await user.click(await recentButton());
+    await user.click(await screen.findByRole('button', { name: 'Take Carter, Marcus off the list' }));
+    await waitFor(() => expect(client.getQueryData(remembered)).toBeUndefined());
+
+    client.setQueryData(remembered, list);
+    await user.click(screen.getByRole('button', { name: 'Clear list' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear list' }));
+    await waitFor(() => expect(client.getQueryData(remembered)).toBeUndefined());
+  });
+
+  it('lets no answer that set out earlier bring a cleared list back', async () => {
+    const user = userEvent.setup();
+    const { client } = mount();
+    await user.click(await recentButton());
+    await user.click(await screen.findByRole('button', { name: 'Clear list' }));
+    const dialog = await screen.findByRole('alertdialog');
+    slowGet = new Promise((resolve) => setTimeout(resolve, 200));
+    void client.invalidateQueries({ queryKey: ['me', 'recent', 'panel'] });
+    await waitFor(() => expect(requests.filter((r) => r.startsWith('GET /me/recent'))).toHaveLength(2));
+    slowGet = undefined;
+    await user.click(within(dialog).getByRole('button', { name: 'Clear list' }));
+    // Asked again after the clearing, and the answer from before it is nobody's.
+    await waitFor(() => expect(requests.filter((r) => r.startsWith('GET /me/recent'))).toHaveLength(3));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(rows()).toHaveLength(1);
+  });
+
   it('puts a record back when the server could not take it off', async () => {
     const user = userEvent.setup();
     mount();
@@ -261,6 +310,8 @@ describe('at a desk', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(requests).toContain('DELETE /me/recent');
     expect(screen.queryByRole('button', { name: 'Clear list' })).toBeNull();
+    // Nor does a pinned record say when it was last opened.
+    expect(rows()[0]).toHaveTextContent(/^2300 E 14th St.*Place$/);
   });
 
   it('says what will fill an empty list, and what went wrong when it cannot be read', async () => {
@@ -271,6 +322,18 @@ describe('at a desk', () => {
     await user.click(await recentButton());
     expect(await screen.findByText('Nothing here yet. A record shows up as soon as you open it.')).toBeInTheDocument();
     await user.click(await recentButton());
+  });
+
+  it('says that it is loading, and what went wrong when only the agency settings cannot be read', async () => {
+    slowGet = new Promise((resolve) => setTimeout(resolve, 50));
+    const user = userEvent.setup();
+    const { client } = mount();
+    client.removeQueries({ queryKey: agencySettingsQuery.queryKey });
+    refuseSettings = true;
+    await user.click(await recentButton());
+    expect(screen.getByText('Loading your recent records…')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load your recent records')).toBeInTheDocument();
+    expect(screen.queryByText('Loading your recent records…')).toBeNull();
   });
 
   it('says what went wrong when the list cannot be read', async () => {
@@ -294,6 +357,16 @@ describe('where the page has no room beside it', () => {
     await user.click(screen.getByRole('textbox', { name: 'Alias' }));
     expect(screen.queryByRole('complementary', { name: 'Recent' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Alias' })).toHaveFocus();
+  });
+
+  it('shuts when the user goes to a banner above the page, which it covers too', async () => {
+    windowOf(64);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await recentButton());
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    act(() => screen.getByRole('button', { name: 'Dismiss the notice' }).focus());
+    expect(screen.queryByRole('complementary', { name: 'Recent' })).toBeNull();
   });
 });
 

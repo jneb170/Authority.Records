@@ -385,6 +385,27 @@ describe('command palette', () => {
       await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i2'));
     });
 
+    it('waits, for an Enter pressed at once, until the server has said which record is the latest', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      // What the last Ctrl+K showed is old: another record was opened since.
+      client.setQueryData(latestRecentQuery(9).queryKey, { ...list, items: list.items.slice(1) }, { updatedAt: 1 });
+      let answer: (value: Response) => void = () => {};
+      const usual = fetch;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        (input instanceof Request ? input.url : String(input)).includes('/me/recent')
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : usual(input, init),
+      );
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+      answer(new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
+    });
+
     it('keeps the choice the user moved to when the records arrive above it', async () => {
       const user = userEvent.setup();
       const { client } = mountAt('/app/', ['records.read', 'incident.read']);

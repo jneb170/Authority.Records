@@ -14,7 +14,7 @@ import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { ModalOverlay } from '../../layout/actionSlot';
 import { DRAWER_QUERY, useMediaQuery } from '../../layout/AppFrame';
-import { clearRecent, recentPanelQuery, removeRecent, sameRecord, type RecentRecord, type RecentRecords } from './api';
+import { clearRecent, forgetRecent, recentPanelQuery, removeRecent, withoutRecent, type RecentRecord } from './api';
 import { recentFilters, recentGroups, recentTitle, zoneName, type RecentFilter } from './recentList';
 import { recentButtonId, recentPanelId, useRecentPanel } from './RecentProvider';
 import { RecentRow } from './RecentRow';
@@ -25,7 +25,8 @@ const panelElement = () => document.getElementById(recentPanelId);
 
 /**
  * Where the panel has a column of its own: the menu (15 rem) and the panel (24 rem) leave the page at least the 37 rem it has
- * beside the menu at the narrowest desk layout (52 rem), so every screen keeps a width it is already built for.
+ * beside the menu at the narrowest desk layout (52 rem). The screens lay themselves out by the page's room, not the window's
+ * (`container: page`, AppFrame.module.css), so beside the panel they are as in that narrower window.
  */
 export const RECENT_COLUMN_QUERY = '(min-width: 76rem)';
 
@@ -55,7 +56,8 @@ export function RecentPanel() {
 
 /**
  * Beside the page, or over its right edge. Over the page it covers what is there, so it shuts as soon as the user goes on in
- * the page (a press or a Tab into it, or the page a record opened), and nothing with the focus is ever under it.
+ * the page or the banners above it (a press or a Tab into them, or the page a record opened), and nothing with the focus is
+ * ever under it.
  */
 function SidePanel({ column, close }: { column: boolean; close: () => void }) {
   // The keyboard goes on in the panel, which comes after the whole page in the document.
@@ -63,7 +65,7 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
   useEffect(() => {
     if (column) return;
     const onFocus = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target.closest('main')) close();
+      if (event.target instanceof Element && event.target.closest('[data-page]')) close();
     };
     document.addEventListener('focusin', onFocus);
     return () => document.removeEventListener('focusin', onFocus);
@@ -95,19 +97,19 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
 function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecord?: () => void }) {
   const queryClient = useQueryClient();
   const list = useQuery(recentPanelQuery);
-  const { data: settings } = useAgencySettings();
+  const agency = useAgencySettings();
+  const settings = agency.data;
   const [filter, setFilter] = useState<RecentFilter>('all');
   const [clearing, setClearing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const change = (next: (data: RecentRecords) => RecentRecords) =>
-    queryClient.setQueryData(recentPanelQuery.queryKey, (data) => data && next(data));
-  const refresh = () => queryClient.invalidateQueries({ queryKey: recentPanelQuery.queryKey });
   const remove = useMutation({
     mutationFn: (item: RecentRecord) => removeRecent(item.recordType, item.recordId),
-    onMutate: (item) => change((data) => ({ ...data, items: data.items.filter((i) => !sameRecord(item)(i)) })),
-    onError: refresh,
+    onMutate: (item) =>
+      void queryClient.setQueryData(recentPanelQuery.queryKey, (data) => data && withoutRecent(data, item)),
+    onSuccess: (_, item) => forgetRecent(queryClient, item),
+    onError: () => queryClient.invalidateQueries({ queryKey: recentPanelQuery.queryKey }),
   });
-  const clear = useMutation({ mutationFn: clearRecent, onSuccess: () => change((data) => ({ ...data, items: [] })) });
+  const clear = useMutation({ mutationFn: clearRecent, onSuccess: () => forgetRecent(queryClient) });
 
   const timeZone = settings?.timeZoneId;
   const clock = settings?.timeDisplayFormat ?? '24h';
@@ -154,7 +156,14 @@ function PanelBody({ onClose, onOpenRecord }: { onClose: () => void; onOpenRecor
       {/* The arrow keys are a way through its links, which are controls of their own. */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div ref={scroller} className={styles.scroller} onKeyDown={onArrow}>
-        {list.error && <ProblemMessage error={list.error} action="Could not load your recent records" />}
+        {(list.error ?? agency.error) && (
+          <ProblemMessage error={list.error ?? agency.error} action="Could not load your recent records" />
+        )}
+        {!groups && !list.error && !agency.error && (
+          <p role="status" className={styles.empty}>
+            Loading your recent records…
+          </p>
+        )}
         {remove.error && <ProblemMessage error={remove.error} action="Could not take the record off your list" />}
         {clear.error && <ProblemMessage error={clear.error} action="Could not clear your list" />}
         {groups?.map((group, i) => (

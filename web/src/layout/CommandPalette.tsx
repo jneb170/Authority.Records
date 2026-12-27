@@ -5,7 +5,7 @@
 // open, under "On this screen" (roadmap 1.23 D18). Before anything is typed, the records the user opened lately come first
 // (roadmap 5.1), but the one on the screen now: Ctrl+K and Enter go back to the record before it. Arrow keys move through
 // the list, Enter opens, Escape closes.
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
@@ -86,11 +86,11 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
   );
 }
 
-/** The latest records but the one that is open; asked for when the palette opens. */
-function useLatestRecords(enabled: boolean): PaletteRecent[] {
+/** The latest records but the one that is open; asked for when the palette opens, and whether they still are. */
+function useLatestRecords(enabled: boolean): { records: PaletteRecent[]; asking: boolean } {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { data } = useQuery({ ...latestRecentQuery(recentShown + 1), enabled });
-  return (data?.items ?? [])
+  const { data, isFetching } = useQuery({ ...latestRecentQuery(recentShown + 1), enabled });
+  const records = (data?.items ?? [])
     .flatMap((item): PaletteRecent[] => {
       const to = recordRoute(item);
       return to && to !== pathname
@@ -98,6 +98,7 @@ function useLatestRecords(enabled: boolean): PaletteRecent[] {
         : [];
     })
     .slice(0, recentShown);
+  return { records, asking: isFetching };
 }
 
 /** The heading a choice stands under; none for the screens, a record by its number and the search. */
@@ -125,11 +126,15 @@ function PaletteBody({
   const listId = useId();
   // The open screen's sections as they are now: the palette covers it, so they stay.
   const [onThisScreen] = useState(sectionsOnScreen);
-  const items = paletteItems(sections, text, onThisScreen, useLatestRecords(recent));
+  const { records, asking } = useLatestRecords(recent);
+  const items = paletteItems(sections, text, onThisScreen, records);
   const current = Math.max(
     items.findIndex((i) => i.key === active),
     0,
   );
+  // Ctrl+K and Enter in one go, before the server has said which record is the latest: Enter waits for it. A second Enter
+  // does not.
+  const [entered, setEntered] = useState(false);
   const optionId = (i: number) => `${listId}-${i}`;
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -152,12 +157,21 @@ function PaletteBody({
     else void navigate({ to: item.to });
   };
 
+  const goToLatest = useEffectEvent(() => go(0));
+  useEffect(() => {
+    if (entered && !asking) goToLatest();
+  }, [entered, asking]);
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     // A key that belongs to an input method's composition (the Enter that commits it, an arrow in its candidates).
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'ArrowDown' && items.length) setActive(items[(current + 1) % items.length]?.key);
-    else if (event.key === 'ArrowUp' && items.length)
-      setActive(items[(current - 1 + items.length) % items.length]?.key);
+    const move = (to: number) => {
+      setEntered(false);
+      setActive(items[(to + items.length) % items.length]?.key);
+    };
+    if (event.key === 'ArrowDown' && items.length) move(current + 1);
+    else if (event.key === 'ArrowUp' && items.length) move(current - 1);
+    else if (event.key === 'Enter' && asking && !entered && !active && !text.trim()) setEntered(true);
     else if (event.key === 'Enter') go(current);
     else return;
     event.preventDefault();
@@ -202,6 +216,7 @@ function PaletteBody({
         onChange={(v) => {
           setText(v);
           setActive(undefined);
+          setEntered(false);
         }}
         aria-label="Go to a screen, or type a record number"
       >

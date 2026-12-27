@@ -452,7 +452,7 @@ dd.mono:not([data-stand-in]) {
   color: var(--color-danger);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .refineGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

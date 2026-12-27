@@ -37,6 +37,28 @@ export const removeRecent = (recordType: string, recordId: string) =>
 
 export const clearRecent = () => unwrap(() => api.DELETE('/api/v1/me/recent'));
 
+/** What the panel shows without a record that was taken off, or with the list cleared; the pinned records stay on it. */
+export const withoutRecent = (data: RecentRecords, taken?: RecentRecord): RecentRecords =>
+  taken
+    ? { ...data, items: data.items.filter((item) => !sameRecord(taken)(item)) }
+    : { ...data, items: [], pinnedItems: data.pinnedItems.map((item) => ({ ...item, lastAtUtc: null })) };
+
+/**
+ * After the server took a record off the list, or cleared it: every list this page still holds forgets it too, Ctrl K's
+ * among them, so that nothing shows it again from memory while the server is asked, or without asking.
+ */
+export async function forgetRecent(queryClient: QueryClient, taken?: RecentRecord) {
+  const panel = { queryKey: recentPanelQuery.queryKey };
+  // An answer that set out before the server had done it would bring the record back: it is asked for again.
+  const asking = queryClient.isFetching(panel) > 0;
+  await queryClient.cancelQueries({ queryKey: recentKey });
+  queryClient.setQueryData(panel.queryKey, (data) => data && withoutRecent(data, taken));
+  await Promise.all([
+    asking && queryClient.invalidateQueries(panel),
+    queryClient.resetQueries({ queryKey: [...recentKey, 'latest'] }),
+  ]);
+}
+
 export const sameRecord = (a: Pick<RecentRecord, 'recordType' | 'recordId'>) => (b: typeof a) =>
   a.recordType === b.recordType && a.recordId === b.recordId;
 
