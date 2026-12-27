@@ -47,7 +47,7 @@ public sealed class DemoBuiltByTests(DemoBuiltByTests.NamedHost host) : IClassFi
     }
 }
 
-/// <summary>An agency's own server says nothing of who built the demo, whatever its settings hold.</summary>
+/// <summary>An agency's own server names nobody in its sign-in options, whatever its settings hold.</summary>
 public sealed class BuiltByWithoutTheDemoTests(BuiltByWithoutTheDemoTests.AgencyHost host) : IClassFixture<BuiltByWithoutTheDemoTests.AgencyHost>
 {
     public sealed class AgencyHost : ApiTestHost

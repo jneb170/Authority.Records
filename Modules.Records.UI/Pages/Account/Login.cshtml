@@ -6,8 +6,12 @@
     // Messages that belong at the top of the page: the project panel's own button was refused, or the notice is to be read first.
     var messagesFirst = Model.About.Enabled && (Model.DemoRefused || Model.NoticeRefused);
 
-    // Read out where the page opens on it; a refused sign-in opens on the email field instead, which names it as its description.
-    var messageRole = ViewData.ModelState.IsValid ? null : "alert";
+    var cardFirst = Model.About.Enabled && Model.SignInRefused;
+
+    // Why the page came back, apart from what is said beside a field. Read out where the page opens at its top; after a refused
+    // sign-in the email field has the focus and names it as its description.
+    var hasMessage = ViewData.ModelState[string.Empty] is { Errors.Count: > 0 };
+    var messageRole = hasMessage ? "alert" : null;
 
     // The notice before every field and button (roadmap 1.5 PR 4, CJIS AC-8): across the top where the project panel is shown,
     // since that panel has a sign-in button of its own, otherwise in the card.
@@ -42,6 +46,80 @@
             <p class="ar-auth-notice-acknowledged" id="@id">Selecting @button acknowledges the notice above.</p>
         }
     }
+
+    // The sign-in card: below the project panel, but above it after a refused sign-in, so that the reason is in view as the page opens.
+    async Task SignInCard()
+    {
+        <section class="ar-auth-card-panel @(cardFirst ? "ar-auth-card-panel-first" : "")">
+            <div class="ar-auth-card">
+                @if (!Model.About.Enabled)
+                {
+                    <div class="ar-auth-brand ar-auth-brand-card">
+                        <span class="ar-auth-mark" aria-hidden="true">AR</span>
+                        <div>
+                            <div class="ar-auth-brand-title">Authority Records</div>
+                            <div class="ar-auth-brand-sub">Records Management Workspace</div>
+                        </div>
+                    </div>
+                }
+
+                <div class="ar-auth-card-header">
+                    <span class="ar-auth-eyebrow">Secure access</span>
+                    <h1 class="ar-auth-card-title">Sign in</h1>
+                    <p class="ar-auth-card-text">Use your assigned credentials to enter the records workspace.</p>
+                </div>
+
+                @if (!Model.About.Enabled)
+                {
+                    LogonNotice();
+                }
+
+                @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
+                <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                    @if (!messagesFirst)
+                    {
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
+                    }
+
+                    <div class="mb-3">
+                        <label asp-for="Input.Email" class="form-label">Email</label>
+                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" autofocus="@Model.SignInRefused"
+                               aria-describedby="@(Model.SignInRefused ? (hasMessage ? "sign-in-message" : "Input_Email_error") : null)" />
+                        <span asp-validation-for="Input.Email" id="Input_Email_error" class="text-danger small"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="Input.Password" class="form-label">Password</label>
+                        <input asp-for="Input.Password" type="password" class="form-control form-control-lg" autocomplete="current-password" />
+                        <span asp-validation-for="Input.Password" class="text-danger small"></span>
+                    </div>
+
+                    @{ NoticeFields("notice-tick-sign-in"); }
+                    <button type="submit" class="btn btn-primary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-sign-in")">Sign in</button>
+                    @{ SelectingAcknowledges("notice-by-sign-in", "Sign in"); }
+                </form>
+
+                @* The project panel has its own, more prominent demo button. *@
+                @if (!Model.About.Enabled)
+                {
+                    <div class="ar-auth-divider">
+                        <span>or</span>
+                    </div>
+
+                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                        @{ NoticeFields("notice-tick-demo"); }
+                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
+                            <i class="bi bi-eye me-1"></i> Try the demo
+                        </button>
+                        @{ SelectingAcknowledges("notice-by-demo", "Try the demo"); }
+                        <p class="text-muted small mt-2 mb-0 text-center">
+                            Browse a sample agency. No account required.
+                        </p>
+                    </form>
+                }
+            </div>
+        </section>
+    }
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -75,12 +153,16 @@
                 </nav>
             </header>
 
-            @* At the top: on a phone the card's messages are far below the fold. *@
+            @* At the top: the card is far below the fold on a phone. *@
             @if (messagesFirst)
             {
                 <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide" id="sign-in-message" role="@messageRole"></div>
             }
             LogonNotice("ar-auth-logon-notice-wide");
+            @if (cardFirst)
+            {
+                await SignInCard();
+            }
             <section class="ar-auth-about" aria-labelledby="about-title">
                 <div class="ar-auth-about-text">
                     <h1 id="about-title" class="ar-auth-about-title">Police records in one app, at the desk and on the phone</h1>
@@ -104,7 +186,7 @@
                 <figure class="ar-auth-picture">
                     <div class="ar-auth-picture-stage">
                         <img class="ar-auth-picture-desk" src="/images/first-page/report-desk.webp" width="1440" height="900" fetchpriority="high"
-                             alt="A burglary report on a computer, signed in as a records clerk: the side menu lists the records queues, and the report opens with its number, status, place, people and review." />
+                             alt="A burglary report on a computer, signed in as a records clerk: the side menu has Incoming review among the daily work, and the report opens with its number, status, place, people and review." />
                         <img class="ar-auth-picture-phone" src="/images/first-page/report-phone.webp" width="780" height="1560"
                              alt="The same burglary report on a phone, signed in as a patrol officer: the same facts in one column." />
                     </div>
@@ -151,75 +233,10 @@
             </section>
         }
 
-        <section class="ar-auth-card-panel">
-            <div class="ar-auth-card">
-                @if (!Model.About.Enabled)
-                {
-                    <div class="ar-auth-brand ar-auth-brand-card">
-                        <span class="ar-auth-mark" aria-hidden="true">AR</span>
-                        <div>
-                            <div class="ar-auth-brand-title">Authority Records</div>
-                            <div class="ar-auth-brand-sub">Records Management Workspace</div>
-                        </div>
-                    </div>
-                }
-
-                <div class="ar-auth-card-header">
-                    <span class="ar-auth-eyebrow">Secure access</span>
-                    <h1 class="ar-auth-card-title">Sign in</h1>
-                    <p class="ar-auth-card-text">Use your assigned credentials to enter the records workspace.</p>
-                </div>
-
-                @if (!Model.About.Enabled)
-                {
-                    LogonNotice();
-                }
-
-                @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
-                <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                    @if (!messagesFirst)
-                    {
-                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
-                    }
-
-                    <div class="mb-3">
-                        <label asp-for="Input.Email" class="form-label">Email</label>
-                        <input asp-for="Input.Email" class="form-control form-control-lg" autocomplete="username" autofocus="@Model.SignInRefused"
-                               aria-describedby="@(Model.SignInRefused ? "sign-in-message Input_Email_error" : null)" />
-                        <span asp-validation-for="Input.Email" id="Input_Email_error" class="text-danger small"></span>
-                    </div>
-
-                    <div class="mb-3">
-                        <label asp-for="Input.Password" class="form-label">Password</label>
-                        <input asp-for="Input.Password" type="password" class="form-control form-control-lg" autocomplete="current-password" />
-                        <span asp-validation-for="Input.Password" class="text-danger small"></span>
-                    </div>
-
-                    @{ NoticeFields("notice-tick-sign-in"); }
-                    <button type="submit" class="btn btn-primary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-sign-in")">Sign in</button>
-                    @{ SelectingAcknowledges("notice-by-sign-in", "Sign in"); }
-                </form>
-
-                @* The project panel has its own, more prominent demo button. *@
-                @if (!Model.About.Enabled)
-                {
-                    <div class="ar-auth-divider">
-                        <span>or</span>
-                    </div>
-
-                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                        @{ NoticeFields("notice-tick-demo"); }
-                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
-                            <i class="bi bi-eye me-1"></i> Try the demo
-                        </button>
-                        @{ SelectingAcknowledges("notice-by-demo", "Try the demo"); }
-                        <p class="text-muted small mt-2 mb-0 text-center">
-                            Browse a sample agency. No account required.
-                        </p>
-                    </form>
-                }
-            </div>
-        </section>
+        @if (!cardFirst)
+        {
+            await SignInCard();
+        }
       </div>
     </div>
 </body>

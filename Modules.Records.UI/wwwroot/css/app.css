@@ -192,12 +192,12 @@ html, body {
     --bs-btn-disabled-color: #1b1300;
 }
 
-.ar-auth-body :is(a, button, .btn):focus-visible {
+.ar-auth-body :is(a, button, .btn, .form-check-input):focus-visible {
     outline: 3px solid var(--auth-focus);
     outline-offset: 2px;
 }
 
-.ar-auth-card :is(a, button, .btn):focus-visible {
+.ar-auth-card :is(a, button, .btn, .form-check-input):focus-visible {
     outline-color: var(--auth-card-focus);
 }
 
@@ -272,6 +272,15 @@ html, body {
 
 .ar-auth-layout-split .ar-auth-card {
     margin-right: 0;
+}
+
+/* After a refused sign-in: the card before the project panel, across the page. */
+.ar-auth-card-panel-first {
+    grid-column: 1 / -1;
+}
+
+.ar-auth-layout-split .ar-auth-card-panel-first .ar-auth-card {
+    margin-right: auto;
 }
 
 .ar-auth-brand-card {
@@ -377,9 +386,9 @@ html, body {
     outline: 2px solid var(--auth-card-focus);
 }
 
-/* The page's "Sign in" link, and a refused sign-in, open on the email field: with the card's heading and any message above it. */
+/* The page's "Sign in" link opens on the email field: with the card's heading above it, where the window is tall enough. */
 .ar-auth-layout-split .ar-auth-form #Input_Email {
-    scroll-margin-top: 16rem;
+    scroll-margin-top: min(16rem, 40vh);
 }
 
 .ar-auth-form .form-control::placeholder {
@@ -737,11 +746,6 @@ html, body {
     border-left: 0;
     border-right: 0;
     font-size: 0.88rem;
-}
-
-.demo-banner a {
-    font-weight: 600;
-    color: var(--ar-link-hover); /* the default link blue is 3.9:1 on the info alert */
 }
 
 .demo-banner {
