@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261227154308_AddChargeSearchEntries")]
-    partial class AddChargeSearchEntries
+    [Migration("20261227104548_AddHomeNoticesAndToDos")]
+    partial class AddHomeNoticesAndToDos
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -5697,71 +5697,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasFilter("\"DpsListVersion\" IS NULL");
 
                     b.ToTable("Charges");
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.ChargeSearchEntry", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Finds")
-                        .IsRequired()
-                        .HasMaxLength(620)
-                        .HasColumnType("character varying(620)");
-
-                    b.Property<bool>("IsEnabled")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Key")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<string>("OffenseName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<int>("Place")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("StateCode")
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)");
-
-                    b.Property<string>("StatuteCitation")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<string>("StatuteCode")
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)");
-
-                    b.Property<DateTime>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Words")
-                        .IsRequired()
-                        .HasMaxLength(60)
-                        .HasColumnType("character varying(60)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("JurisdictionId", "AgencyId", "Kind", "Key")
-                        .IsUnique();
-
-                    b.ToTable("ChargeSearchEntries", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Citation", b =>
@@ -13904,6 +13839,40 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Shifts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.OwnToDo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DoneAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "CreatedAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "CreatedAtUtc");
+
+                    b.ToTable("OwnToDos", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.PermissionConflict", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16526,6 +16495,64 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "WarrantStatus");
 
                     b.ToTable("Warrants", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.WorkNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AboutId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClearedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HappenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "HappenedAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "HappenedAtUtc");
+
+                    b.HasIndex("AboutId", "Topic", "UserId", "AgencyId")
+                        .IsUnique();
+
+                    b.ToTable("WorkNotices", (string)null);
                 });
 
             modelBuilder.Entity("Shared.Infrastructure.Outbox.DeadLetterMessage", b =>

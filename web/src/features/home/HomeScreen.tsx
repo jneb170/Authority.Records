@@ -1,12 +1,12 @@
 // The home page (Documents/specs/web-home.md): the work at once, in the order of this person's work. Under the welcome
-// line: what is waiting for them, a card per queue that holds something (WorkWaiting.tsx); the agency's numbers, the
-// counts against last year with a trend and the offense mix (AgencyNumbers.tsx, for reports.run); quick ways to start a
-// record (StartActions.tsx); then the detail of the report review queues, the pinned records, "My recent work" and the
-// user's open locks. Someone who writes their own reports gets the "New" actions first and their own work before the
-// queues; someone whose permissions make other people's records their work (approving, records, cases) gets the queues
-// first. The order follows what the person may do, never a role's name (leadOf, workCards.ts): agencies make their
-// own roles. No section is asked for, or shown, without the permission its read needs, and one with nothing in it
-// takes no room.
+// line: their notifications (Notifications.tsx); what is waiting for them, a card per queue that holds something
+// (WorkWaiting.tsx); the agency's numbers, the counts against last year with a trend and the offense mix
+// (AgencyNumbers.tsx, for reports.run); quick ways to start a record (StartActions.tsx); then the detail of the report
+// review queues, the pinned records, "My recent work" and the user's open locks. Someone who writes their own reports
+// gets the "New" actions first and their own work before the queues; someone whose permissions make other people's
+// records their work (approving, records, cases) gets the queues first. The order follows what the person may do, never
+// a role's name (leadOf, workCards.ts): agencies make their own roles. No section is asked for, or shown, without the
+// permission its read needs, and one with nothing in it takes no room.
 //
 // Every figure is read through a request the person may already send. The numbers are the reports' own, counted over
 // the records this reader may open and audited as a report run; a queue's card reads one row of its list and shows
@@ -37,6 +37,7 @@ import {
 import { AgencyNumbers } from './AgencyNumbers';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
+import { Notifications } from './Notifications';
 import { FeaturesLink } from '../features-page/FeaturesLink';
 import { PinnedRecords } from '../pins/PinnedRecords';
 import { RecentlyOpened } from '../recent/RecentlyOpened';
@@ -101,6 +102,8 @@ export function HomeScreen() {
       {/* For a demo visitor: the guided tour. */}
       <TourStartPanel />
       {lead === 'field' && <StartActions can={can} />}
+      {/* What happened to the user's work (roadmap 4.4). */}
+      {can(Permissions.recordsRead) && <Notifications />}
       <WorkWaiting can={can} lead={lead} />
       {can(Permissions.reportsRun) && (
         <AgencyNumbers can={can} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />

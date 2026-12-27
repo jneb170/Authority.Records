@@ -345,6 +345,12 @@ public interface IApplicationDbContext
     DbSet<RecentRecord> RecentRecords { get; }
 
     /// <summary>
+    /// What happened to each user's work (roadmap 4.4): ids and codes, one row per user, agency, thing and topic. Added only by
+    /// <c>WorkNoticeHandler</c> (and the demo's seed); their user clears them. The records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
+    /// </summary>
+    DbSet<WorkNotice> WorkNotices { get; }
+
+    /// <summary>
     /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through
     /// <c>MySettings</c>, never the row.
     /// </summary>

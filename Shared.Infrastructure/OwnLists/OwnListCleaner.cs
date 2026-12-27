@@ -8,12 +8,12 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Persistence;
 
-namespace Shared.Infrastructure.RecentRecords;
+namespace Shared.Infrastructure.OwnLists;
 
-/// <summary>Settings for <see cref="RecentRecordCleaner"/>, section <c>RecentRecords:Cleaner</c>.</summary>
-public sealed class RecentRecordCleanerOptions
+/// <summary>Settings for <see cref="OwnListCleaner"/>, section <c>OwnLists:Cleaner</c>.</summary>
+public sealed class OwnListCleanerOptions
 {
-    public const string SectionName = "RecentRecords:Cleaner";
+    public const string SectionName = "OwnLists:Cleaner";
 
     public bool Enabled { get; init; } = true;
 
@@ -24,29 +24,29 @@ public sealed class RecentRecordCleanerOptions
 }
 
 /// <summary>
-/// Deletes what is past its days on the users' lists of recently opened records (roadmap 5.1), once a day, by each agency's own
-/// setting. The list itself never shows a row past its days, so this decides only how long the row lies in the database, an
-/// account's that no longer signs in among them. Register it in one host only (the UI host).
+/// Deletes what is past its days on the lists a user has for themselves, once a day, by each agency's own settings: the records they
+/// opened lately (roadmap 5.1) and their notifications (4.4). The lists never show a row past its days, so this decides only how
+/// long the row lies in the database, an account's that no longer signs in among them. Register it in one host only (the UI host).
 /// </summary>
-public sealed class RecentRecordCleaner : BackgroundService
+public sealed class OwnListCleaner : BackgroundService
 {
     private readonly IServiceProvider _services;
-    private readonly RecentRecordCleanerOptions _options;
+    private readonly OwnListCleanerOptions _options;
     private readonly TimeProvider _time;
-    private readonly ILogger<RecentRecordCleaner> _logger;
+    private readonly ILogger<OwnListCleaner> _logger;
 
-    public RecentRecordCleaner(
-        IServiceProvider services, IOptions<RecentRecordCleanerOptions> options, TimeProvider time, ILogger<RecentRecordCleaner> logger)
+    public OwnListCleaner(
+        IServiceProvider services, IOptions<OwnListCleanerOptions> options, TimeProvider time, ILogger<OwnListCleaner> logger)
     {
         _services = services;
         _options = options.Value;
         _time = time;
         _logger = logger;
 
-        var defaults = new RecentRecordCleanerOptions();
+        var defaults = new OwnListCleanerOptions();
         Times = (
-            HostedJobTime.InitialDelay(_options.InitialDelay, defaults.InitialDelay, $"{RecentRecordCleanerOptions.SectionName}:InitialDelay", logger),
-            HostedJobTime.Interval(_options.Interval, defaults.Interval, $"{RecentRecordCleanerOptions.SectionName}:Interval", logger));
+            HostedJobTime.InitialDelay(_options.InitialDelay, defaults.InitialDelay, $"{OwnListCleanerOptions.SectionName}:InitialDelay", logger),
+            HostedJobTime.Interval(_options.Interval, defaults.Interval, $"{OwnListCleanerOptions.SectionName}:Interval", logger));
     }
 
     /// <summary>The times in use: the settings', or the default for one out of its range (<see cref="HostedJobTime"/>).</summary>
@@ -84,27 +84,33 @@ public sealed class RecentRecordCleaner : BackgroundService
             var now = _time.GetUtcNow().UtcDateTime;
 
             // The filters are the signed-in user's, and nobody is signed in: each statement names its agency itself.
-            var agencies = await db.RecentRecords.IgnoreQueryFilters().AsNoTracking()
-                .Select(r => new { r.JurisdictionId, r.AgencyId })
-                .Distinct()
+            var agencies = await db.RecentRecords.IgnoreQueryFilters().Select(r => new { r.JurisdictionId, r.AgencyId })
+                .Union(db.WorkNotices.IgnoreQueryFilters().Select(n => new { n.JurisdictionId, n.AgencyId }))
                 .ToListAsync(cancellationToken);
             var settings = await AgencySettings.ReadEveryAgencyAsync(
-                db, [ConfigurationKeys.RecentRecordsDays], anyJurisdiction: true, cancellationToken);
+                db, [ConfigurationKeys.RecentRecordsDays, ConfigurationKeys.WorkNoticeDays], anyJurisdiction: true, cancellationToken);
             foreach (var agency in agencies)
             {
-                var before = now.AddDays(-settings.For(agency.JurisdictionId, agency.AgencyId).EffectiveInt(ConfigurationKeys.RecentRecordsDays));
+                var own = settings.For(agency.JurisdictionId, agency.AgencyId);
+                DateTime Before(string key) => now.AddDays(-own.EffectiveInt(key));
+
+                var opened = Before(ConfigurationKeys.RecentRecordsDays);
                 deleted += await db.RecentRecords.IgnoreQueryFilters()
-                    .Where(r => r.JurisdictionId == agency.JurisdictionId && r.AgencyId == agency.AgencyId && r.LastAtUtc < before)
+                    .Where(r => r.JurisdictionId == agency.JurisdictionId && r.AgencyId == agency.AgencyId && r.LastAtUtc < opened)
+                    .ExecuteDeleteAsync(cancellationToken);
+                var happened = Before(ConfigurationKeys.WorkNoticeDays);
+                deleted += await db.WorkNotices.IgnoreQueryFilters()
+                    .Where(n => n.JurisdictionId == agency.JurisdictionId && n.AgencyId == agency.AgencyId && n.HappenedAtUtc < happened)
                     .ExecuteDeleteAsync(cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "The recent records cleanup could not finish. It will try again at the next pass.");
+            _logger.LogError(ex, "The cleanup of the users' own lists could not finish. It will try again at the next pass.");
         }
 
         if (deleted > 0)
-            _logger.LogInformation("Recent records: {Rows} rows past their days were deleted.", deleted);
+            _logger.LogInformation("The users' own lists: {Rows} rows past their days were deleted.", deleted);
         return deleted;
     }
 }

@@ -136,7 +136,7 @@ export. Every other item declares its settings and defaults when it is specified
 | 1.20 Sealing | Who processes orders; whether a second person must confirm | Records supervisor, confirmed by a second person |
 | 2.4 Narrative templates | Templates by offense | A starter set for common offenses |
 | 2.6 Completeness checklist | Checklist items by report type | The NIBRS mandatory elements |
-| 4.4 Notifications | Which events notify, and how | In-app only |
+| 4.4 Notifications | How many days a notification is kept (built); which events notify, and how (not yet a setting) | 30 days; in-app only |
 
 The proposed defaults are a starting point to check with a pilot agency, not settled
 policy.
@@ -258,7 +258,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
 | 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |
-| 4.4 | Notifications (in-app and email) | 4 | M | 3 | Not built |
+| 4.4 | Notifications (in-app and email) | 4 | M | 3 | Partly built: on the React home, a small box says what happened to the user's own work (a report returned or approved, one they returned that is back, a case or a task given to them, an answer to a request), each a link to its record and read through the same visibility rules as everything else. Email and deadline notifications are not built (`Documents/specs/4.4-notifications.md`) |
 | 4.5 | Single sign-on and phishing-resistant MFA | 4 | M | 3 | TOTP MFA exists |
 | 4.6 | Calls-for-service import from file | 4 | M | 3 | Built (specified with 1G.0; two PRs of its own): PR 5a built (a dispatch file in CSV, JSON or XML uploaded to a connection, the calls and who sees them, a report started from a call; how long a call is kept; server and API), and its fields and codes are matched on screen (1G.0 PR 7); and the upload, the calls and the review queue have their screens (1G.0 PR 8); PR 10 built (the demo: a simulated dispatch system whose calls arrive and wait for review) |
 | 4.7 | Links to body camera and digital evidence | 4 | M | 3 | Not built |
@@ -1234,7 +1234,7 @@ asks for it or when the tiers above are done.
 | 4.1 | Crime analysis: period comparisons, hot spots, time-of-day patterns, repeat locations and victims | L | 4 | Build on analysis-shaped projections; follow the counting rules in the `police-analytics` skill |
 | 4.2 | Use-of-force and pursuit reports | L | 4 | Restricted access; feeds the second stage of 3.7 and the FBI use-of-force collection |
 | 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records. Its module is limited to the internal affairs unit by default (1.3), and the agency can change which units |
-| 4.4 | Notifications in-app and by email | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
+| 4.4 | Notifications in-app and by email (in-app built on Home: `Documents/specs/4.4-notifications.md`; email and deadlines are not) | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
 | 4.5 | Single sign-on (OpenID Connect or SAML) and phishing-resistant MFA (WebAuthn) | M | 3 | Larger agencies expect city SSO |
 | 4.6 | Calls-for-service import from a CAD export file | M | 3 | Prefills incidents before a full CAD interface (1G.2) exists. Specified with the interface engine (1G.0, its PRs 5a and 10) |
 | 4.7 | Links to body camera and digital evidence | M | 3 | Store external evidence IDs and links; no media storage (see 6.2) |

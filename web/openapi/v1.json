@@ -30427,6 +30427,30 @@
         ],
         "type": "object"
       },
+      "MyNoticesDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkNoticeDto"
+            },
+            "type": "array"
+          },
+          "keptDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "keptDays"
+        ],
+        "type": "object"
+      },
       "MyPinsDto": {
         "properties": {
           "items": {
@@ -60185,6 +60209,60 @@
         ],
         "type": "object"
       },
+      "WorkNoticeDto": {
+        "properties": {
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "happenedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "byName",
+          "dueOn",
+          "happenedAtUtc"
+        ],
+        "type": "object"
+      },
       "WouldBeSentDto": {
         "properties": {
           "courtOrdersLeftOut": {
@@ -82787,6 +82865,94 @@
         "summary": "Take a narrative template of the region's, the agency's or a role's off one's own list, or put it back",
         "tags": [
           "Narrative templates"
+        ]
+      }
+    },
+    "/api/v1/me/notices": {
+      "delete": {
+        "description": "Needs records.read. In this agency only. upTo is the happenedAtUtc of the newest one you have seen: later ones stay.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "upTo",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Clear your notifications",
+        "tags": [
+          "My work"
+        ]
+      },
+      "get": {
+        "description": "Needs records.read. What others did to your work in this agency, the latest first: a report returned or approved, one you returned that is back for review, an answer to a request of yours, a case or a task given to you, a task you gave that is done. take asks for the first so many of totalCount. At most 100, for the agency's number of days (keptDays). Only about records you may see now, and nothing says what was left out. Nobody else can read them. kind is one of Returned, Approved, BackForReview, SupplementReturned, SupplementApproved, SupplementBackForReview, ReopenApproved, ReopenDeclined, CaseAssigned, CaseRequestApproved, CaseRequestReturned, TaskAssigned, TaskDone; recordType one of Incident, Arrest, Case, FieldContact.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "take",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNoticesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your notifications",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/notices/{id}": {
+      "delete": {
+        "description": "Needs records.read. upTo is its happenedAtUtc: one that says something newer by now stays. 204 whether or not it was there.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "upTo",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Clear a notification",
+        "tags": [
+          "My work"
         ]
       }
     },

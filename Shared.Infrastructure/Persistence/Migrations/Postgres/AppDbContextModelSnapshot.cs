@@ -16525,6 +16525,64 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Warrants", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.WorkNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AboutId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClearedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HappenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "HappenedAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "HappenedAtUtc");
+
+                    b.HasIndex("AboutId", "Topic", "UserId", "AgencyId")
+                        .IsUnique();
+
+                    b.ToTable("WorkNotices", (string)null);
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Outbox.DeadLetterMessage", b =>
                 {
                     b.Property<Guid>("Id")
