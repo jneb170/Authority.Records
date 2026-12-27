@@ -92,6 +92,11 @@ test('shorthand finds a charge, and an administrator adds the agency’s own and
   await add.getByRole('textbox', { name: /^It finds/ }).fill('PC 49.04');
   await add.getByRole('button', { name: 'Add' }).click();
   await expect(panel.getByText(`“${words}” is added.`)).toBeVisible();
+  // Changed twice, each saved over the one before.
+  await panel.getByRole('button', { name: `Switch off ${words}` }).click();
+  await expect(panel.getByText(`“${words}” is switched off: the pickers find nothing by it.`)).toBeVisible();
+  await panel.getByRole('button', { name: `Switch on ${words}` }).click();
+  await expect(panel.getByText(`“${words}” is switched on.`)).toBeVisible();
   await picker.fill(words);
   await expect(page.getByRole('option').first()).toContainText('Driving while intoxicated');
 

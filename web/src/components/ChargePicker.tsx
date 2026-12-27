@@ -100,10 +100,12 @@ export function ChargePicker({
   });
   // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
   const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data ?? []) : [];
-  // Several charges graded by value are listed and no value was typed: say what typing one does. With one there is no
-  // grade to choose.
+  // Several grades by value are listed and no value was typed: say what typing one does. A citation's picker offers one
+  // grade (its charges are all Class C in Texas), so there is none to choose.
   const askValue =
-    results.filter((c) => c.gradedByValue).length > 1 && results.every((c) => valueNote(c) === undefined) && !/\d/.test(text);
+    new Set(results.filter((c) => c.gradedByValue).map((c) => c.levelLabel)).size > 1 &&
+    results.every((c) => valueNote(c) === undefined) &&
+    !/\d/.test(text);
 
   return (
     <SearchComboBox<Charge>

@@ -177,7 +177,7 @@ describe('ChargePicker, finding faster', () => {
   it('says what a value does when charges graded by value are listed without one', async () => {
     const { box } = await type('theft', [
       theft('a', 'THEFT PROP >=$100<$750', 'Theft, $100 to under $750'),
-      theft('b', 'THEFT PROP <$100', 'Theft, under $100'),
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { levelLabel: 'Class C misdemeanor' }),
     ]);
     expect(box).toHaveAccessibleDescription(/Add the value to see its grade, for example: theft 450\./);
   });
@@ -192,7 +192,11 @@ describe('ChargePicker, finding faster', () => {
   });
 
   it('asks for no value where one grade alone is offered, as on a citation', async () => {
-    const { box } = await type('theft', [theft('b', 'THEFT PROP <$100', 'Theft, under $100')]);
+    // Two charges of it: the agency's own row and the state list's general one.
+    const { box } = await type('theft', [
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { levelLabel: 'Class C misdemeanor' }),
+      theft('c', 'THEFT CLASS C', '', { levelLabel: 'Class C misdemeanor' }),
+    ]);
     expect(box).not.toHaveAccessibleDescription(/Add the value/);
   });
 
