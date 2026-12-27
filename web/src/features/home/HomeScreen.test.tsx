@@ -212,7 +212,7 @@ vi.mock('../../api/incoming', async (original) => {
 });
 let summary: unknown = { tiles: [], metadata: { asOfUtc: '2026-12-27T05:00:00Z', captions: [] } };
 let offenses: unknown = { columns: [], rows: [], total: { cells: [] } };
-let failNumbers = false;
+let failNumbers: Error | null = null;
 const askedNumbers: string[] = [];
 vi.mock('./numbers', async (original) => {
   const actual = await original<typeof import('./numbers')>();
@@ -222,7 +222,7 @@ vi.mock('./numbers', async (original) => {
       ...actual.homeTilesQuery,
       queryFn: () => {
         askedNumbers.push('tiles');
-        return failNumbers ? Promise.reject(new Error('down')) : Promise.resolve(summary);
+        return failNumbers ? Promise.reject(failNumbers) : Promise.resolve(summary);
       },
     },
     homeOffensesQuery: (from: string, to: string) => ({
@@ -236,6 +236,7 @@ vi.mock('./numbers', async (original) => {
 });
 
 const { counts } = await import('../cases/fixtures');
+const { ApiProblem } = await import('../../api/problems');
 const { HomeScreen } = await import('./HomeScreen');
 
 function mount() {
@@ -300,7 +301,7 @@ beforeEach(() => {
   incoming = { open: 0, overdue: 0 };
   summary = { tiles: [], metadata: { asOfUtc: '2026-12-27T05:00:00Z', captions: [] } };
   offenses = { columns: [], rows: [], total: { cells: [] } };
-  failNumbers = false;
+  failNumbers = null;
   askedNumbers.length = 0;
 });
 
@@ -715,13 +716,23 @@ describe('the home page', () => {
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'The agency’s numbers' })).toBeNull());
     });
 
-    it('says so when the numbers could not be read, as while the report figures are still being built', async () => {
+    it('says so when the numbers could not be read, and shows what the other read gave', async () => {
       withNumbers();
-      failNumbers = true;
+      failNumbers = new Error('down');
       mount();
       expect(await screen.findByText(/Could not load the agency's numbers/)).toBeInTheDocument();
       // The charts came, so they are shown.
       expect(await screen.findByText('Offenses by month')).toBeInTheDocument();
+    });
+
+    it('says the figures are being prepared, not that something failed, until they are first built', async () => {
+      withNumbers();
+      offenses = { columns: [], rows: [], total: { cells: [] } };
+      failNumbers = new ApiProblem(503, { code: 'report-facts-building', title: 'Not ready' });
+      mount();
+      expect(await screen.findByText(/figures are being prepared for the first time/)).toBeInTheDocument();
+      expect(screen.queryByText(/Could not load the agency's numbers/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh the numbers' })).toBeInTheDocument();
     });
 
     it('reads both again on Refresh', async () => {

@@ -6,6 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, ArrowUpRight, Minus, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
+import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -55,9 +56,12 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
   const compared = hasEarlier(trend);
   const counted = shown.some((t) => t.figure !== '0' && t.figure !== 'n/a') || mix.length > 0;
   const loading = tiles.isLoading || offenses.isLoading;
-  const error = tiles.error ?? offenses.error;
+  // Until an agency's figures are first built (a new database), every report is refused rather than answered with
+  // zeros (1.21 D34). That is not a fault: the section says the figures are on their way.
+  const building = [tiles.error, offenses.error].some(isBuilding);
+  const error = [tiles.error, offenses.error].find((e) => e && !isBuilding(e));
   // Nothing counted, nothing loading and nothing failed: an agency with no records yet has no numbers to show.
-  if (!counted && !loading && !error) return null;
+  if (!counted && !loading && !error && !building) return null;
 
   const meta = tiles.data?.metadata;
   const asOf = meta && timeZone ? formatInstant(utcInstant(meta.asOfUtc), timeZone, clock ?? '24h') : null;
@@ -92,6 +96,11 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
       {loading && !counted && (
         <p className={styles.muted} role="status">
           Counting…
+        </p>
+      )}
+      {building && (
+        <p className={styles.muted} role="status">
+          The agency&rsquo;s figures are being prepared for the first time. Press Refresh in a few minutes.
         </p>
       )}
       {shown.length > 0 && (
@@ -138,6 +147,9 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
     </section>
   );
 }
+
+/** The server's answer until an agency's report figures are first built (ReportFactsReadiness.BuildingCode). */
+const isBuilding = (error: unknown) => error instanceof ApiProblem && error.code === 'report-facts-building';
 
 const directionIcons = {
   up: <TrendingUp aria-hidden="true" />,

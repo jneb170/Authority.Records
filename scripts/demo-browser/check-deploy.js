@@ -73,7 +73,12 @@ async function reactProblem(page) {
 
 async function checkVisitorFlow() {
   const t = await start();
-  const fatal = () => t.events.filter((e) => /^pageerror|^http5\d\d/.test(e));
+  // The home page's two number reads answer 503 report-facts-building until the agency's report figures are first built,
+  // which a reset's new database has not done yet when this check runs. The page says the figures are being prepared and
+  // nothing is broken, so that answer, on those two addresses only, does not fail the check.
+  const figuresBeingBuilt = (e) =>
+    /^http503: \S+\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/.test(e);
+  const fatal = () => t.events.filter((e) => /^pageerror|^http5\d\d/.test(e) && !figuresBeingBuilt(e));
   const step = async (name, fn) => {
     try {
       await fn();

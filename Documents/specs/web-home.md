@@ -4,11 +4,15 @@ The React app's home page, over the routes `/api/v1` already has, and one added 
 (PR 3), the user's own recent work.
 
 **Decision (29 November 2026):** the classic home page's three agency-wide sections (the counts, recent activity and
-the activity map) are **not** brought to React home, and home no longer links to them. A specialist review found that
-home should show the work waiting for the person signed in, not agency counts, an agency activity feed or a pin map.
-Agency counts need defined measures and the map needs care with locations, so both belong on a future analytics page.
-Home instead has a "Work waiting" block (below), and in the agency feed's place "My recent work": the signed-in user's own
-drafts and recently changed records, never a colleague's (PR 3, below).
+the activity map) were **not** brought to React home. A specialist review found that home should show the work waiting
+for the person signed in, and that agency counts need defined measures and the map needs care with locations. In the
+agency feed's place is "My recent work": the signed-in user's own drafts and recently changed records, never a
+colleague's (PR 3, below).
+
+**Changed (27 December 2026):** the reports framework (roadmap 1.21) since gave the counts defined measures, counted
+over the records the reader may open, so the agency's numbers are back on home, read from it and nothing else; and the
+page is put in the order of the reader's own work ("The page by what the person may do", below). The activity feed and
+the map stay off home: the map is on the Analytics page.
 
 ## Who sees it
 
@@ -28,26 +32,117 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 | Classic home | React home | Route |
 | --- | --- | --- |
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
-| The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
-| A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
+| The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped on 29 November; since 27 December **The agency's numbers** (below), the reports' own measures | `GET /analytics/summary`, `POST /reports/standard/offenses-by-period-and-area/run` |
+| A tile per area (incidents, arrests, citations, names) with View all and New | Until 27 December the same. Now **Start** (below): a button for each record the person may write, and Search; the lists are in the menu | the React routes |
 | Report review queues: awaiting my review, supplements awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report. Supplements were added in classic retirement A1b, when the classic home went: each opened its case, where it is decided; since post-MVP item 3 each opens its report, whose narratives carry the supplement's review (a supplement written on the incident may be on a report with no case) | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/supplements/awaiting`, `GET /incidents/reviews/returned` |
 | (none) | **Arrest reports awaiting my review** (roadmap 1.1 PR 7), for `arrest.approve` only, in the same section (10 rows, with the total), each linked to its arrest. Empty unless the agency reviews arrest reports. **Arrest reports returned to me** (#499), for `arrest.write`, in the same section: what to fix, who returned it and when, each linked to its arrest (the server gives each row's comments only to the author it was returned to) | `GET /arrests/reviews/awaiting`, `GET /arrests/reviews/returned` |
 | (none) | **My supplements to finish** (post-MVP item 3 PR 2, `Documents/specs/supplements-from-the-incident.md`), for `records.write` with `incident.read`, in the same section (10 rows, with the total): the supplements the user wrote that are not submitted, and those returned to them (as writer, or as the submitter of the returned round while they may still submit it) with what to fix, oldest first, each linked to its report, whose narratives carry the supplement's review. Only a supplement written while the agency reviewed supplements is ever owed (it stays owed if the agency stops: it may still be submitted) | `GET /incidents/reviews/supplements/to-finish` |
 | (none) | **Requests to reopen** (roadmap 1.1 PR 8), for `incident.reopen` with `incident.read`, in the same section (10 rows, with the total): closed reports someone who wrote them asked to have reopened, oldest first, with the reason, each linked to its report, where the decider approves or declines | `GET /incidents/reopen-requests/awaiting` |
 | Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or changed, never the agency's (below) | `GET /me/recent-work` |
 | Activity map with its window and layer filters, and "mapped events" | Dropped by decision (the map goes to a future analytics page) | none |
-| (none) | **Work waiting**, for `case.read`: the user's own counts (my cases, my open and overdue tasks, my returned requests) and, only for `case.supervise`, the agency queues a supervisor works (awaiting approval, to screen, unassigned, overdue cases, to file, no recent activity), each a link to its Cases tab, a zero left out, the section absent when all are zero (the task count links to the Cases My tasks tab). No task rows: `GET /cases/my-tasks` is audited as a list naming up to 500 cases, which home would log as viewed though it shows a few | `GET /cases/counts` (the Cases screens' own query; a reference read that names no records) |
+| (none) | The case counts, for `case.read` with `incident.read`: since 27 December cards of **Waiting for you** (below), where until then they were a "Work waiting" block of their own. The user's own counts (your cases, your open tasks with how many are overdue, your requests returned) and, only for `case.supervise`, the agency queues a supervisor works (awaiting approval, to screen, unassigned, overdue, to file, no recent activity) on one card, each a link to its Cases tab, a zero left out. No task rows: `GET /cases/my-tasks` is audited as a list naming up to 500 cases, which home would log as viewed though it shows a few | `GET /cases/counts` (the Cases screens' own query; a reference read that names no records) |
 
 No count is taken from the record lists, though `GET /incidents?Status=Open` and
 `GET /citations?IsIssued=true&NeedsCorrection=true` total the same as the classic open and needing-correction counts.
 A list read is audited as a list (`AuditKind.List`) and names every record on its page, so a count read that way would
 log, on every home page load, that the user listed records they never saw; the classic page's
-`GetDashboardCountsQuery` was a reference read that named none (removed with the classic home in classic retirement A1b). The 7-day counts could not be taken from the lists
-anyway: the server counts records created since an instant, and the arrest and citation lists filter by the arrest or
-issue date.
+`GetDashboardCountsQuery` was a reference read that named none (removed with the classic home in classic retirement A1b).
+What home counts, it counts in one of three ways, each of which keeps the audit trail true: a reference read that
+names no record (the case counts, the incoming count), a report run (the agency's numbers, audited as a Report naming
+none), or a queue's own list read at one row, with that row shown on the card ("Waiting for you").
 
 The review queues are read again each time the page is shown, so Back from a report just approved, returned or
 resubmitted does not list it still.
+
+## The page by what the person may do (27 December 2026)
+
+Home opens on the work, without a click: what is waiting for this person, the agency's numbers, and the ways to start
+a record. A part with nothing in it takes no room.
+
+**The order follows permissions, never a role's name** (`leadOf`, `workCards.ts`): agencies name and build their own
+roles, and a person may hold several. Somebody who holds any permission that makes other people's records their work
+(`incident.approve`, `arrest.approve`, `incident.reopen`, `fieldcontact.review`, `case.supervise`, `nibrs.report`,
+`name.merge`, `release.read`, `interface.review`) works from a desk: their queues come first, then the numbers, then
+Start as a row of ordinary buttons. Anybody else writes their own reports: Start comes first, as buttons large enough
+for a thumb (two to a row on a phone), then their own work, then the numbers. Document order is screen order at every
+width. There is no setting for it: the order is derived, so a new role gets a sensible page with nothing to set up.
+
+Directly under the page header is the place of the demo's guided tour panel (`features/tour`, a later PR).
+
+### Waiting for you (`WorkWaiting.tsx`, `workCards.ts`, `workQueries.ts`)
+
+A card for each queue that holds something: its count, its name as a link to the queue's own screen, and the one to
+take first, on one line. A queue is read only by somebody its route admits, so nobody is sent a refusal. With no card,
+the section says "Nothing is waiting for you."
+
+| Card | For | Read | The one named |
+| --- | --- | --- | --- |
+| Reports to review, Supplements to review, Arrest reports to review, Requests to reopen a report | as the review tables further down, whose reads these are | the same queries, fetched once | the oldest |
+| Field contacts to review | `fieldcontact.review` | `GET /field-contacts/review-queue`, one row | the oldest |
+| Incoming from other systems | `interface.review` | `GET /suggestions/counts` (the menu's own count) | none; how many are overdue |
+| NIBRS reports to send again, NIBRS reports the state rejected | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted?Kind=Rejected`, one row each | the latest change; the first rejected |
+| Possible duplicate names | `name.merge` | `GET /names/duplicates?Status=Open`, one row | the strongest match, by the two record numbers and the reason, never by a person's name |
+| Records requests open | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words |
+| Reports returned to you, Arrest reports returned to you, Supplements to finish | as the review tables | the same queries | the first of its list, with what to fix |
+| Drafts to finish | a reader of incidents, arrests or citations | `GET /me/recent-work` (the block's own read) | the first of the drafts listed |
+| Your calls that need a report | `call.read` with `incident.write` | `POST /calls/search` (mine, report needed, none written), one row | the longest waiting |
+| Calls that need a report | the same, **only when the person has none of their own** | the same search without "mine" | the longest waiting |
+| Your cases, Your open tasks, Your requests returned; Cases waiting | `case.read` with `incident.read`; the last for `case.supervise` | `GET /cases/counts` | none |
+
+- **Somebody new owns nothing**, so their own cards are empty. The calls card then shows what the agency owes: the calls
+  dispatch marked as needing a report that nobody has written.
+- **The audit trail.** Each list is read at page size one and the card shows that row, so the list row the audit log
+  writes names exactly the record the page showed. Nothing is read to be counted and thrown away. The evidence the
+  person holds is left off for that reason: `GET /evidence/mine` returns the whole list.
+- **What the reader may see** is the server's business: every read is the queue's own request, with its own
+  permission, agency scope, sealing and protected names. The card adds no filtering and shows no field the queue's own
+  screen does not.
+- The case queues of a supervisor are one card across the grid, a count and a link per queue. A case can wait in two
+  of them, so the card has no single figure.
+- Read again whenever home is shown, and not on window focus (a queue's read is audited).
+
+### The agency's numbers (`AgencyNumbers.tsx`, `numbers.ts`)
+
+For `reports.run`, as the Analytics page; the two charts also need `incident.read`, as the offenses report does.
+
+- **Counts.** Incidents entered, violent offenses, property offenses, arrests, citations issued and open cases, from
+  `GET /analytics/summary?period=Last28Days`: 28 days, so every weekday counts four times. Each says how it stands
+  against the same days last year, in words with an arrow in the ordinary ink ("Up 20.0% from 10 last year"); more
+  crime is not coloured good or bad. A percent is shown only where the server gives one (an earlier count of ten or
+  more, 1.21 D4), otherwise the earlier figure alone. A tile the reader's answer lacks (a record type they cannot
+  read, D11) is left out. A title is a link to the report behind the figure where the summary names one.
+- **Trend.** The offenses of the last twelve months by month, a run of the standard report "Offenses by period and
+  area" with the same months a year earlier, as a line with the earlier year behind it in the muted ink, a legend
+  naming both, and each point's two figures in its tooltip and its accessible name. The earlier year starts at its
+  first month that counted anything and is drawn, and the total compared with it, only when at least six of its
+  months have figures: an agency in its first months on the system has no year to compare with, and a year of zeros
+  would read as a year without crime.
+- **Mix.** The five most reported offenses of the same twelve months and "All other offenses (n)", so the bars add
+  up to the total.
+- Under them: the report's own captions ("Counts include only the records you may open."), that the newest figures
+  may still change, the time the figures are as of, and links to the Analytics page and the offenses report.
+- **Home counts nothing itself.** Both reads are the reports' own, so permissions, the agency's scope, sealing and
+  restricted records are applied where the reports apply them, and the figures agree with the Analytics page.
+- **Audit and load.** Each read is audited as a report run. The answers are kept ten minutes, not read again on
+  window focus or on each return to home, and "Refresh" reads both again.
+- With nothing counted the section is not shown; when a read fails (the server answers 503 while the report figures
+  are being built after a restart) it says so and shows what the other read gave.
+
+### Start (`StartActions.tsx`)
+
+New incident report, New arrest, New citation and New field contact, each only for somebody who may read and write
+that record (a field contact also needs `location.read`, as its form does), and Search records. Not shown to somebody
+who may write none of them.
+
+### What folds
+
+The three lower sections (pinned records, my recent work, my open locks) keep their one line of help when empty, on
+one line each with the title beside it, in place of a heading block over an empty space.
+
+### Not on the page
+
+Open arrests' legal clocks, warrants and hazard notes are not cards: none has a request that reads "mine" at one row
+today. Each would be a small server change of its own.
 
 ## My recent work (PR 3)
 
@@ -108,3 +203,4 @@ user, agency and jurisdiction come from the session.
 - [x] PR 4. "Recently changed" keeps what the user changed after a colleague's later change: the per-user store of recent
   changes (Brief Z of the demo preparation, 30 November 2026).
 - [x] Pinned records (roadmap 5.5): `GET /api/v1/me/pins` and the "Pinned records" block beside "My recent work", for `records.read`; each row links to the record's React page (a vehicle, which has none yet, is named, not linked). The block says only "Nothing pinned" when the list is empty, never why a pin is missing.
+- [x] The page by what the person may do (27 December 2026): "Waiting for you", the agency's numbers, Start, the order by permission, and the folded empty sections. No new server request and no migration. The demo's records clerks start on Home (the dispatchers have Search in their place).

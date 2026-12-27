@@ -18,7 +18,8 @@ export async function signInAsVisitor(page: Page) {
 
 /**
  * Fails the test on any console error, uncaught exception or CSP violation, except the 401 the browser logs for the
- * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), and the refusals a test provokes on purpose (`expectedStatuses`, such as
+ * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), the 503 of the
+ * home page's numbers while a new database's report figures are first built, and the refusals a test provokes on purpose (`expectedStatuses`, such as
  * 409 for a lock someone else holds), which the browser also logs as console errors. `cutsConnection`: the test takes the
  * browser offline, and the requests that fails are logged too.
  */
@@ -36,6 +37,13 @@ export function watchForErrors(
     if (expected.some((status) => m.text().includes(`status of ${status}`))) return;
     // An incident without a case: the API's documented answer to the case card's read (404), which the browser logs.
     if (m.text().includes('status of 404') && /\/incidents\/by-number\/\d+\/case$/.test(m.location().url)) return;
+    // The home page's numbers until the agency's report figures are first built, on a new database: the API's documented
+    // answer (503 report-facts-building), which the page words as "being prepared" and the browser logs.
+    if (
+      m.text().includes('status of 503') &&
+      /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/.test(m.location().url)
+    )
+      return;
     errors.push(`console: ${m.text()}`);
   });
   void page.addInitScript(() => {

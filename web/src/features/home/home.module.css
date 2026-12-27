@@ -295,18 +295,25 @@
   margin-top: 0.125em;
 }
 
+/* The two charts sit side by side while the page has room for both and stack when it does not.
+   They wrap by their own width, not the window's: a panel open beside the page narrows it. */
 .charts {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: stretch;
   margin: 0 0 var(--space-2);
 }
 
-/* The charts bring their own frame (reports); in this grid the gap spaces them. */
+/* The charts bring their own frame (reports); here the gap spaces them. */
 .charts > figure {
+  flex: 2 1 18rem;
   min-width: 0;
   margin: 0;
+}
+
+.charts > figure:first-child {
+  flex: 3 1 26rem;
 }
 
 .numbersNotes {
@@ -431,12 +438,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-
-@media (max-width: 64rem) {
-  .charts {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 40rem) {
