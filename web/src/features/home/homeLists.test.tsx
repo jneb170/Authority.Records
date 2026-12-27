@@ -119,7 +119,7 @@ function mount() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), router, ...view };
+  return { user: userEvent.setup(), router, client, ...view };
 }
 
 const box = (name: string) => screen.findByRole('region', { name });
@@ -228,7 +228,7 @@ describe('to-dos', () => {
 
   it('ticks a line off with one press and takes it back with another, and counts the open ones', async () => {
     toDos = [toDo(1), toDo(2)];
-    const { user } = mount();
+    const { user, client } = mount();
     const list = await box('To-dos');
     const first = within(list).getByRole('checkbox', { name: 'To-do 1' });
     await user.click(first);
@@ -241,11 +241,36 @@ describe('to-dos', () => {
       'To-do 2',
     ]);
 
-    await user.click(first);
+    // The very same box, with the keyboard on it: a line that goes and comes back loses the reader's place.
+    await user.keyboard(' ');
     expect(first).not.toBeChecked();
+    expect(first).toHaveFocus();
     await waitFor(() => expect(toDos).toHaveLength(2));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(first).toBeInTheDocument();
+    expect(first).toHaveFocus();
     expect(boxes(list)).toHaveLength(2);
     expect(list).toHaveTextContent(/^To-dos2/);
+
+    // Once more, for the list the page holds now is the one with the line put back.
+    await user.keyboard(' ');
+    await waitFor(() => expect(toDos.map((t) => t.id)).toEqual(['t2']));
+    expect(first).toBeChecked();
+    expect(list).toHaveTextContent(/^To-dos1/);
+  });
+
+  it('keeps a line ticked off whose tick the server did not take back, and says why', async () => {
+    toDos = [toDo(1)];
+    const { user } = mount();
+    const list = await box('To-dos');
+    const only = within(list).getByRole('checkbox', { name: 'To-do 1' });
+    await user.click(only);
+    await waitFor(() => expect(toDos).toEqual([]));
+    failing = 'PUT';
+    await user.click(only);
+    expect(await within(list).findByText('The server said no.')).toBeInTheDocument();
+    expect(only).toBeInTheDocument();
+    expect(only).toBeChecked();
   });
 
   it('keeps the box small: five, and the rest on asking', async () => {

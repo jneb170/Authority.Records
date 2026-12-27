@@ -14,6 +14,12 @@ import styles from './homeLists.module.css';
 /** How many show before "Show all": the box stays small. */
 const shown = 5;
 
+/** One press on a line's box: ticked off, or the tick taken back. */
+interface Press {
+  item: ToDo;
+  isDone: boolean;
+}
+
 const latestFirst = (a: ToDo, b: ToDo) => b.createdAtUtc.localeCompare(a.createdAtUtc);
 
 export function ToDos() {
@@ -21,10 +27,12 @@ export function ToDos() {
   const list = useQuery(toDosQuery);
   const [text, setText] = useState('');
   const [all, setAll] = useState(false);
-  /** Ticked off since the page was opened: no longer on the server's list, still on this one. */
-  const [done, setDone] = useState<readonly ToDo[]>([]);
-  /** The same, for an answer that comes after the next tap. */
-  const doneNow = useRef(new Set<string>());
+  /**
+   * The last press on each line since the page was opened, which counts over the server's list: a ticked line has left that list,
+   * and one whose tick is taken back is not on it again until the server has answered.
+   */
+  const lastPress = useRef(new Map<string, Press>());
+  const [pressed, setPressed] = useState<readonly Press[]>([]);
   const [announcement, say] = useAnnouncement();
 
   /** Changes the list this page holds; an answer that set out before the change is not waited for. */
@@ -33,6 +41,10 @@ export function ToDos() {
     queryClient.setQueryData(toDosQuery.queryKey, (data) => data && { ...data, items: to(data.items) });
   };
   const without = (item: ToDo) => (items: readonly ToDo[]) => items.filter((i) => i.id !== item.id);
+  const hold = (press: Press) => {
+    lastPress.current.set(press.item.id, press);
+    setPressed([...lastPress.current.values()]);
+  };
 
   const add = useMutation({
     mutationFn: addToDo,
@@ -46,19 +58,25 @@ export function ToDos() {
   const tick = useMutation({
     // One after another, so that a tick and its undo reach the server in the order of the taps.
     scope: { id: 'to-dos' },
-    mutationFn: ({ item, isDone }: { item: ToDo; isDone: boolean }) => tickToDo(item.id, isDone),
-    onSuccess: (_, { item }) => change((items) => (doneNow.current.has(item.id) ? without(item)(items) : items)),
-    onError: (_, { item, isDone }) => {
-      if (isDone) doneNow.current.delete(item.id);
-      setDone((now) => (isDone ? without(item)(now) : now));
+    mutationFn: ({ item, isDone }: Press) => tickToDo(item.id, isDone),
+    // An answer to an earlier press than the last changes nothing here: the last one's is on its way.
+    onSuccess: (_, press) => {
+      if (lastPress.current.get(press.item.id) !== press) return;
+      return change((items) => (press.isDone ? without(press.item)(items) : [press.item, ...without(press.item)(items)]));
+    },
+    onError: (_, press) => {
+      if (lastPress.current.get(press.item.id) === press) hold({ ...press, isDone: !press.isDone });
       return queryClient.invalidateQueries({ queryKey: toDosQuery.queryKey });
     },
   });
 
   if ((!list.data && !list.error) || list.data?.offered === false) return null;
-  const isDone = (item: ToDo) => done.some((d) => d.id === item.id);
-  const open = (list.data?.items ?? []).filter((item) => !isDone(item));
-  const items = [...open, ...done].sort(latestFirst);
+  const isDone = (item: ToDo) => pressed.some((p) => p.isDone && p.item.id === item.id);
+  const items = [
+    ...(list.data?.items ?? []).filter((item) => !pressed.some((p) => p.item.id === item.id)),
+    ...pressed.map((p) => p.item),
+  ].sort(latestFirst);
+  const open = items.filter((item) => !isDone(item)).length;
 
   const onAdd = (event: FormEvent) => {
     event.preventDefault();
@@ -66,12 +84,9 @@ export function ToDos() {
     if (typed && !add.isPending) add.mutate(typed);
   };
   const onTick = (item: ToDo, selected: boolean) => {
-    if (selected) doneNow.current.add(item.id);
-    else doneNow.current.delete(item.id);
-    setDone((now) => (selected ? [...without(item)(now), item] : without(item)(now)));
-    // Until the server has it back, the line is held here.
-    if (!selected) void change((held) => [item, ...without(item)(held)]);
-    tick.mutate({ item, isDone: selected });
+    const press = { item, isDone: selected };
+    hold(press);
+    tick.mutate(press);
   };
 
   return (
@@ -80,7 +95,7 @@ export function ToDos() {
         <h2 id="home-to-dos-title" className={styles.title}>
           To-dos
         </h2>
-        {open.length > 0 && <span className={home.badge}>{open.length}</span>}
+        {open > 0 && <span className={home.badge}>{open}</span>}
         <InfoTip label="To-dos">
           <p className={styles.help}>
             Reminders for yourself. Put names and the facts of a case in the report, not here.

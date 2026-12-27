@@ -66,6 +66,29 @@ internal static class MyToDos
         var days = (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EffectiveInt(ConfigurationKeys.OwnToDoDays);
         return (days > 0 && userId != Guid.Empty && !user.IsSharedDemoAccount, days);
     }
+
+    /// <summary>
+    /// The open ones the list shows. The age is asked here too, not left to the daily cleanup: a setting made shorter holds at once.
+    /// </summary>
+    public static IQueryable<OwnToDo> Open(IApplicationDbContext db, Guid userId, Guid agencyId, int keptDays, DateTime nowUtc)
+    {
+        var since = nowUtc.AddDays(-keptDays);
+        return Of(db, userId, agencyId).Where(t => t.DoneAtUtc == null && t.CreatedAtUtc >= since);
+    }
+
+    /// <summary>
+    /// Refuses one more open line where there is no list, or a full one: a new line, or <paramref name="takenBack"/>, whose tick the
+    /// user takes back.
+    /// </summary>
+    public static async Task EnsureRoomAsync(
+        IApplicationDbContext db, Guid userId, Guid agencyId, ICurrentUserContext user, DateTime nowUtc, Guid? takenBack, CancellationToken cancellationToken)
+    {
+        var (offered, days) = await OfferedAsync(db, userId, agencyId, user, cancellationToken);
+        if (!offered)
+            throw new DomainException(NotOfferedCode, "There is no to-do list here.");
+        if (await Open(db, userId, agencyId, days, nowUtc).CountAsync(t => t.Id != takenBack, cancellationToken) >= OwnToDo.MaxOpen)
+            throw new DomainException(FullCode, $"Your list has {OwnToDo.MaxOpen} to-dos. Tick one off first.");
+    }
 }
 
 public sealed class GetMyToDosHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, TimeProvider? clock = null)
@@ -77,11 +100,9 @@ public sealed class GetMyToDosHandler(IApplicationDbContext db, ITenantProvider 
         if (!offered)
             return new MyToDosDto([], false, days);
 
-        // The age is asked here too, not left to the daily cleanup: a setting made shorter holds at once.
-        var since = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime.AddDays(-days);
         return new MyToDosDto(
-            await MyToDos.Of(db, tenant.GetUserId(), tenant.GetAgencyId()).AsNoTracking()
-                .Where(t => t.DoneAtUtc == null && t.CreatedAtUtc >= since)
+            await MyToDos.Open(db, tenant.GetUserId(), tenant.GetAgencyId(), days, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime)
+                .AsNoTracking()
                 .OrderByDescending(t => t.CreatedAtUtc).ThenBy(t => t.Id)
                 .Select(t => new ToDoDto(t.Id, t.Text, t.CreatedAtUtc))
                 .ToListAsync(cancellationToken),
@@ -96,24 +117,29 @@ public sealed class AddToDoHandler(IApplicationDbContext db, ITenantProvider ten
     {
         var me = tenant.GetUserId();
         var agencyId = tenant.GetAgencyId();
-        if (!(await MyToDos.OfferedAsync(db, me, agencyId, user, cancellationToken)).Offered)
-            throw new DomainException(MyToDos.NotOfferedCode, "There is no to-do list here.");
-        if (await MyToDos.Of(db, me, agencyId).CountAsync(t => t.DoneAtUtc == null, cancellationToken) >= OwnToDo.MaxOpen)
-            throw new DomainException(MyToDos.FullCode, $"Your list has {OwnToDo.MaxOpen} to-dos. Tick one off first.");
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        await MyToDos.EnsureRoomAsync(db, me, agencyId, user, now, takenBack: null, cancellationToken);
 
-        var toDo = new OwnToDo(tenant.GetJurisdictionId(), agencyId, me, request.Text, (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        var toDo = new OwnToDo(tenant.GetJurisdictionId(), agencyId, me, request.Text, now);
         db.OwnToDos.Add(toDo);
         await db.SaveChangesAsync(cancellationToken);
         return new ToDoDto(toDo.Id, toDo.Text, toDo.CreatedAtUtc);
     }
 }
 
-public sealed class TickToDoHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null) : IRequestHandler<TickToDoCommand>
+public sealed class TickToDoHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, TimeProvider? clock = null)
+    : IRequestHandler<TickToDoCommand>
 {
     public async Task Handle(TickToDoCommand request, CancellationToken cancellationToken)
     {
-        DateTime? doneAt = request.Done ? (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime : null;
-        var changed = await MyToDos.Of(db, tenant.GetUserId(), tenant.GetAgencyId()).Where(t => t.Id == request.ToDoId)
+        var me = tenant.GetUserId();
+        var agencyId = tenant.GetAgencyId();
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        if (!request.Done)
+            await MyToDos.EnsureRoomAsync(db, me, agencyId, user, now, request.ToDoId, cancellationToken);
+
+        DateTime? doneAt = request.Done ? now : null;
+        var changed = await MyToDos.Of(db, me, agencyId).Where(t => t.Id == request.ToDoId)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.DoneAtUtc, doneAt), cancellationToken);
         // Ticking off one that is gone is done already; one that is gone cannot come back.
         if (changed == 0 && !request.Done)

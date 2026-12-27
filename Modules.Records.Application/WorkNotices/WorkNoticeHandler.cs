@@ -151,15 +151,16 @@ public sealed class WorkNoticeHandler(IApplicationDbContext db) :
             .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.CreatedBy })
             .FirstOrDefaultAsync(cancellationToken);
         if (contact is not null)
-            await TellAsync([contact.CreatedBy, .. await OfficersAsync(RestrictableRecordTypes.FieldContact, contact.Id, OfficerOfRecordRoles.Reporting, cancellationToken)],
+            await TellAsync([contact.CreatedBy, e.SubmittedByUserId ?? Guid.Empty, .. await OfficersAsync(RestrictableRecordTypes.FieldContact, contact.Id, OfficerOfRecordRoles.Reporting, cancellationToken)],
                 WorkNoticeKinds.Returned, new Record(RestrictableRecordTypes.FieldContact, contact.Id, contact.JurisdictionId, contact.AgencyId),
                 contact.Id, e.ReturnedByUserId, e.OccurredOnUtc, cancellationToken);
     }
 
     // ---- Requests to reopen a closed report ----
 
+    // Asking again settles the asker's own answer, not a colleague's, who may not have read theirs; so it is with a case's request.
     public Task Handle(IncidentReopenRequestedDomainEvent e, CancellationToken cancellationToken) =>
-        SettleAsync(e.IncidentId, WorkNoticeTopics.Reopen, e.OccurredOnUtc, cancellationToken);
+        SettleAsync(e.IncidentId, WorkNoticeTopics.Reopen, e.OccurredOnUtc, cancellationToken, only: e.UserId);
 
     public Task Handle(IncidentReopenRequestApprovedDomainEvent e, CancellationToken cancellationToken) =>
         AnswerAsync(WorkNoticeKinds.ReopenApproved, e.IncidentId, e.RequestedByUserId, e.UserId, e.OccurredOnUtc, cancellationToken);
@@ -188,7 +189,7 @@ public sealed class WorkNoticeHandler(IApplicationDbContext db) :
         SettleAsync(e.CaseId, WorkNoticeTopics.Assignment, e.OccurredOnUtc, cancellationToken);
 
     public Task Handle(CaseClosureRequestedDomainEvent e, CancellationToken cancellationToken) =>
-        SettleAsync(e.CaseId, WorkNoticeTopics.CaseRequest, e.OccurredOnUtc, cancellationToken);
+        SettleAsync(e.CaseId, WorkNoticeTopics.CaseRequest, e.OccurredOnUtc, cancellationToken, only: e.ChangedByUserId);
 
     public async Task Handle(CaseClosureRequestDecidedDomainEvent e, CancellationToken cancellationToken)
     {
@@ -319,8 +320,13 @@ public sealed class WorkNoticeHandler(IApplicationDbContext db) :
         }
     }
 
-    /// <summary>Clears what users were told of a topic before now, because of what happened since; <paramref name="but"/> keeps theirs.</summary>
-    private Task SettleAsync(Guid aboutId, string topic, DateTime atUtc, CancellationToken cancellationToken, Guid? but = null) =>
-        Notices.Where(n => n.AboutId == aboutId && n.Topic == topic && n.ClearedAtUtc == null && n.HappenedAtUtc <= atUtc && n.UserId != (but ?? Guid.Empty))
+    /// <summary>
+    /// Clears what users were told of a topic before now, because of what happened since: everybody's, everybody's <paramref name="but"/>
+    /// one user's, or <paramref name="only"/> one user's.
+    /// </summary>
+    private Task SettleAsync(
+        Guid aboutId, string topic, DateTime atUtc, CancellationToken cancellationToken, Guid? but = null, Guid? only = null) =>
+        Notices.Where(n => n.AboutId == aboutId && n.Topic == topic && n.ClearedAtUtc == null && n.HappenedAtUtc <= atUtc
+                           && n.UserId != (but ?? Guid.Empty) && (only == null || n.UserId == only))
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ClearedAtUtc, atUtc), cancellationToken);
 }

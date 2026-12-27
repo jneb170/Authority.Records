@@ -122,8 +122,25 @@ public sealed class OwnToDosTests : MasterIndexHarness
         for (var i = 0; i < OwnToDo.MaxOpen; i++)
             await AddAsync($"To-do {i}");
         Assert.Equal("to-do.full", (await Assert.ThrowsAsync<DomainException>(() => AddAsync("One more"))).Code);
-        await Send(new TickToDoCommand((await Send(new GetMyToDosQuery())).Items[0].Id, Done: true));
+        var ticked = (await Send(new GetMyToDosQuery())).Items[0].Id;
+        await Send(new TickToDoCommand(ticked, Done: false)); // open already: not one more
+        await Send(new TickToDoCommand(ticked, Done: true));
         await AddAsync("One more");
+        // Its place is taken: the tick cannot be taken back until another line goes.
+        Assert.Equal("to-do.full", (await Assert.ThrowsAsync<DomainException>(() => Send(new TickToDoCommand(ticked, Done: false)))).Code);
+        Assert.Equal(OwnToDo.MaxOpen, (await TextsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Lines_past_a_shorter_setting_do_not_fill_the_list()
+    {
+        for (var i = 0; i < OwnToDo.MaxOpen; i++)
+            await AddAsync($"To-do {i}");
+        _clock.Now = _clock.Now.AddDays(3);
+        await SetDaysAsync("2"); // the daily pass has not come yet
+        Assert.Empty(await TextsAsync());
+        await AddAsync("One more");
+        Assert.Equal(["One more"], await TextsAsync());
     }
 
     [Fact]

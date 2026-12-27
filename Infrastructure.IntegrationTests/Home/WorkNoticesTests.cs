@@ -228,6 +228,21 @@ public sealed class WorkNoticesTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task A_reviewer_who_submitted_an_officers_contact_is_told_too_when_another_returns_it()
+    {
+        As(Officer);
+        var contact = await CreateAsync(await EntryAsync());
+        As(Supervisor);
+        await WithLockAsync(contact.Id, () => Send(new SubmitFieldContactCommand(contact.Id)));
+        As(SecondSupervisor);
+        await WithLockAsync(contact.Id, () => Send(new ReturnFieldContactCommand(contact.Id, "Say why you stopped them.")));
+
+        Assert.Equal([Returned], await KindsAsync(Officer));
+        Assert.Equal([Returned], await KindsAsync(Supervisor));
+        Assert.Empty(await KindsAsync(SecondSupervisor));
+    }
+
+    [Fact]
     public async Task A_supplement_is_told_on_its_report_and_drops_out_when_it_is_deleted()
     {
         await ReviewEverythingAsync();
@@ -271,6 +286,9 @@ public sealed class WorkNoticesTests : FieldContactHarness
         var incident = await DraftAsync();
         var by = Supervisor;
         await Publish(new IncidentReopenRequestDeclinedDomainEvent(incident, Guid.NewGuid(), by, Officer));
+        Assert.Equal([ReopenDeclined], await KindsAsync(Officer));
+        // A colleague who asks too takes nothing from the one who has not read their answer yet.
+        await Publish(new IncidentReopenRequestedDomainEvent(incident, Guid.NewGuid(), Colleague, "The owner called."));
         Assert.Equal([ReopenDeclined], await KindsAsync(Officer));
         await Publish(new IncidentReopenRequestedDomainEvent(incident, Guid.NewGuid(), Officer, "A witness came forward."));
         Assert.Empty(await KindsAsync(Officer));
