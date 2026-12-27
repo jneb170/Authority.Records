@@ -96,13 +96,22 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
   const [kept, setKept] = useState<{ sendBack?: string; answer?: string }>({});
   const outcomeRef = useRef<HTMLDivElement>(null);
 
-  if (!on || incident.isDeleted) return null;
+  // An open dialog stays, with the words typed in it, whatever is read behind it: the server refuses a step that no longer
+  // applies, and the box then says why and keeps the note.
+  if ((!on && asking === undefined) || incident.isDeleted) return null;
   if (!check)
     return error ? <ProblemMessage error={error} action="Could not load Records’ check of this report" /> : null;
   const correcting = check.on && check.beingCorrected;
   // A report the check does not cover (not approved, or approved before the agency began) says nothing, unless Records
   // sent it back and it was taken back for the correction, or a step just taken here has something to say.
-  if ((!check.on || check.state === 'NotCovered') && !correcting && !message && problem === undefined) return null;
+  if (
+    (!check.on || check.state === 'NotCovered') &&
+    !correcting &&
+    !message &&
+    problem === undefined &&
+    asking === undefined
+  )
+    return null;
 
   const when = (utc: string) => (zone && clock ? formatInstant(utcInstant(utc), zone, clock) : utc);
   const dateOf = (utc: string) => (zone ? formatInstantDate(utcInstant(utc), zone) : utc);

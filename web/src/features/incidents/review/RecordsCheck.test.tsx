@@ -3,7 +3,7 @@
 // sent to its own route with what the page read (the basis and the latest step) unchanged. The reads and the API are
 // replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../../api/problems';
@@ -187,6 +187,31 @@ describe('Records', () => {
     });
   });
 
+  it('keeps the dialog and the note typed when the report stops being covered behind it', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back for a correction…' }));
+    await userEvent.type(await screen.findByLabelText(/What to correct/), 'Add the plate.');
+
+    // Reopened by a supervisor, or the check switched off: nothing on the page speaks of the check any more.
+    check = checkWith({ state: 'NotCovered', basisUtc: null });
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(screen.queryByText('Not yet checked by Records')).not.toBeInTheDocument());
+    expect(screen.getByLabelText(/What to correct/)).toHaveValue('Add the plate.');
+
+    // The server refuses what no longer applies, in its own words, and the box closes with the dialog.
+    post.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        title: 'Refused',
+        detail: 'Records checks only approved reports that are open or closed.',
+        code: 'records-review.not-covered',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText(/Records checks only approved reports/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   it('is told why somebody else checks a report they wrote, and is offered no step', async () => {
     check = checkWith({}, { cannotCheckReason: 'You wrote this report, so somebody else checks it for Records.' });
     show();
@@ -260,7 +285,7 @@ describe('Records', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
     expect(await screen.findByText(/Something newer is on this report/)).toBeInTheDocument();
     expect(screen.getByText(/Your note is kept/)).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Send back for a correction…' }));
     expect(await screen.findByLabelText(/What to correct/)).toHaveValue('Add the plate.');
