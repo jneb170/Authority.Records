@@ -8,7 +8,7 @@
 //  - a tab that learns the session moved (a broadcast, a 409, /auth/me): if it is idle it restarts the same way; if it
 //    is editing (a record lock held by this tab, or a form with typed input) it keeps the work on screen and shows
 //    the notice (AgencyChangedNotice.tsx), which switches back or discards (D17). While it shows something the server
-//    says only once (`useShownOnce`), it restarts when the user has left that.
+//    says only once (`useShownOnce`), it restarts when the user has left that, and the agency selector waits too.
 // Nothing agency-specific is kept in browser storage (D18).
 import { useEffect, useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
@@ -182,7 +182,24 @@ export function followAgencyChange(queryClient: QueryClient, agencyId?: string) 
 
 // What is on screen that the server says only once, and the restart that waits for it to be left.
 const shownOnce = new Set<object>();
+const shownOnceListeners = new Set<() => void>();
 let restartOnceLeft: QueryClient | undefined;
+
+function notifyShownOnce() {
+  for (const listener of [...shownOnceListeners]) listener();
+}
+
+function subscribeShownOnce(listener: () => void): () => void {
+  shownOnceListeners.add(listener);
+  return () => {
+    shownOnceListeners.delete(listener);
+  };
+}
+
+/** Whether something shown only once is on screen: a switch chosen in this tab would take it away (AgencySwitcher.tsx). */
+export function useHoldsShownOnce(): boolean {
+  return useSyncExternalStore(subscribeShownOnce, () => shownOnce.size > 0);
+}
 
 /**
  * For a page that shows what cannot be read again, a temporary password say, while it is mounted. It edits nothing, so a
@@ -194,8 +211,10 @@ export function useShownOnce() {
   useEffect(() => {
     const shown = {};
     shownOnce.add(shown);
+    notifyShownOnce();
     return () => {
       shownOnce.delete(shown);
+      notifyShownOnce();
       if (!restartOnceLeft || shownOnce.size > 0) return;
       const queryClient = restartOnceLeft;
       restartOnceLeft = undefined;
@@ -255,6 +274,7 @@ export function useAgencyNotice(): AgencyNotice | undefined {
 export function resetActiveAgencyForTests() {
   restarting = false;
   shownOnce.clear();
+  notifyShownOnce();
   restartOnceLeft = undefined;
   setNotice(undefined);
 }

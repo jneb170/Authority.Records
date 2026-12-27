@@ -1,11 +1,12 @@
 // The header's agency (classic B0, D16): its name for a user of one agency; for a user of several, a select labelled
 // "Agency" that moves the session to another of them after a confirmation (auth/activeAgency.ts). Disabled, with the
-// reason beside it, while this tab is editing under a record lock or holds typed input. The server decides which
+// reason beside it, while this tab is editing under a record lock or holds typed input, or shows something only once (a
+// temporary password). The server decides which
 // agencies are offered (/auth/me's `agencies`) and refuses any other with one 404 for every reason (D7).
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiProblem, ProblemCodes } from '../api/problems';
-import { agenciesOf, switchAgency, useTabEditing, type EditingReason } from '../auth/activeAgency';
+import { agenciesOf, switchAgency, useHoldsShownOnce, useTabEditing, type EditingReason } from '../auth/activeAgency';
 import type { CurrentUser } from '../auth/session';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProblemMessage } from '../components/ProblemMessage';
@@ -36,6 +37,7 @@ export function AgencySwitcher({ user }: { user: CurrentUser }) {
 function AgencySelect({ user }: { user: CurrentUser }) {
   const queryClient = useQueryClient();
   const editing = useTabEditing();
+  const holds = useHoldsShownOnce();
   const [target, setTarget] = useState<AgencyChoice>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -59,7 +61,11 @@ function AgencySelect({ user }: { user: CurrentUser }) {
     }
   };
 
-  const reason = editing ? reasons[editing] : undefined;
+  const reason = editing
+    ? reasons[editing]
+    : holds
+      ? 'This page shows something only once. Leave it, or choose Done, to switch.'
+      : undefined;
   return (
     <div className={`${frameStyles.agency} ${styles.switcher}`}>
       <SelectField
@@ -70,7 +76,7 @@ function AgencySelect({ user }: { user: CurrentUser }) {
         className={styles.select}
         options={user.agencies.map((a) => ({ id: a.id, label: a.name }))}
         selectedKey={user.agencyId ?? undefined}
-        isDisabled={editing !== undefined || busy}
+        isDisabled={reason !== undefined || busy}
         description={reason}
         onSelectionChange={choose}
       />
@@ -84,8 +90,8 @@ function AgencySelect({ user }: { user: CurrentUser }) {
         onConfirm={() => void confirm()}
       >
         <p>
-          The app starts again in {target?.name}, on your starting screen. The pages open in your other tabs follow it, and a
-          tab with unsaved work asks you what to do with it. Records you have locked stay locked to you.
+          The app starts again in {target?.name}, on your starting screen. The pages open in your other tabs follow it,
+          and a tab with unsaved work asks you what to do with it. Records you have locked stay locked to you.
         </p>
         {problem !== undefined && <SwitchProblem error={problem} name={target?.name} />}
       </ConfirmDialog>

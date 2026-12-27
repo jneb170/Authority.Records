@@ -17,6 +17,7 @@ import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { forgetAntiforgeryToken } from '../api/client';
 import { followAgencyChange, page, resetActiveAgencyForTests } from '../auth/activeAgency';
+import { TemporaryPassword } from '../components/TemporaryPassword';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
 import { resetUnsavedChangesForTests, useReportUnsaved } from '../components/useUnsavedGuard';
@@ -260,6 +261,18 @@ describe('the agency selector (D16)', () => {
     expect(screen.getByText('Save or discard what you have typed to switch.')).toBeInTheDocument();
 
     typing.rerender({ unsaved: false });
+    expect(agencySelect()).toBeEnabled();
+  });
+
+  it('is disabled, with the reason beside it, while a temporary password is on screen', async () => {
+    mountAt('/app/', userIn([first, second]));
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const shown = render(<TemporaryPassword password="Harbor-Lantern-Quiet-42" forName="Dana Reyes" />);
+    expect(agencySelect()).toBeDisabled();
+    const reason = screen.getByText('This page shows something only once. Leave it, or choose Done, to switch.');
+    expect(agencySelect().getAttribute('aria-describedby')).toContain(reason.id);
+
+    shown.unmount();
     expect(agencySelect()).toBeEnabled();
   });
 });

@@ -3,11 +3,12 @@
 // a new user's temporary password shown once, copied, kept in no cache and gone after Done; the agencies limited to those
 // the administrator may grant; and the server's refusals shown as they come, with what was typed kept.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { followAgencyChange, page as appPage, resetActiveAgencyForTests } from '../../auth/activeAgency';
 import type { CurrentUser } from '../../auth/session';
 import { expectSecretKeptNowhere, watchConsole } from '../../test/secretKeptNowhere';
 import type { ManagedUser, UserOptions } from './api';
@@ -174,7 +175,8 @@ describe('the users screen', () => {
   });
 
   it('says what stops while nobody is the custodian of records (roadmap 1.20 PR 7b)', async () => {
-    const custodianNotice = 'This agency holds records a court sealed, and nobody in it holds the Custodian of records role.';
+    const custodianNotice =
+      'This agency holds records a court sealed, and nobody in it holds the Custodian of records role.';
     mock.options.mockResolvedValue({ ...options, custodianNotice });
     show();
     expect(await screen.findByText(custodianNotice)).toBeInTheDocument();
@@ -405,7 +407,12 @@ describe('the users screen', () => {
     try {
       const u = userEvent.setup();
       show();
-      render(<ReauthenticatePrompt user={{ userId: ME, email: 'avery@agency.example' } as CurrentUser} page="/admin/users" />);
+      render(
+        <ReauthenticatePrompt
+          user={{ userId: ME, email: 'avery@agency.example' } as CurrentUser}
+          page="/admin/users"
+        />,
+      );
       await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Edit Dana Rivera' }));
       const dialog = await screen.findByRole('dialog', { name: 'Edit Dana Rivera' });
       await u.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
@@ -510,7 +517,9 @@ describe('the users screen', () => {
     const { container } = show();
     await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/Sam Ortiz no longer writes reports and left 3 narrative templates/)).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(/Sam Ortiz no longer writes reports and left 3 narrative templates/),
+    ).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
     await u.click(within(dialog).getByRole('button', { name: 'Delete their templates' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Delete their narrative templates?' });
@@ -630,6 +639,39 @@ describe('the users screen', () => {
     expectPasswordKeptNowhere(client, consoleCalls);
     await u.click(within(shown).getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(PASSWORD)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a new user', 'Jo Park'],
+    ['a reset', 'Dana Rivera'],
+  ])("keeps %s's temporary password on screen when another tab switches agency, until Done", async (kind, name) => {
+    const load = vi.spyOn(appPage, 'load').mockImplementation(() => {});
+    const u = userEvent.setup();
+    const { client } = show();
+    if (kind === 'a reset') {
+      await u.click(within(await row(name)).getByRole('button', { name: `Reset password of ${name}` }));
+      await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset password' }));
+    } else {
+      await row('Dana Rivera');
+      await u.click(screen.getByRole('button', { name: /New user/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'New user' });
+      await u.type(within(dialog).getByRole('textbox', { name: /^First name/ }), 'Jo');
+      await u.type(within(dialog).getByRole('textbox', { name: /^Last name/ }), 'Park');
+      await u.type(within(dialog).getByRole('textbox', { name: /^Email/ }), 'jo.park@example.test');
+      await u.click(within(dialog).getByRole('button', { name: /Primary agency/ }));
+      await u.click(await screen.findByRole('option', { name: 'North Police' }));
+      await u.click(within(dialog).getByRole('checkbox', { name: 'Officer' }));
+      await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    }
+    const shown = await screen.findByRole('region', { name: `Temporary password for ${name}` });
+
+    act(() => followAgencyChange(client, '11111111-1111-4111-8111-111111111111'));
+    expect(load).not.toHaveBeenCalled();
+    expect(shown).toHaveTextContent(PASSWORD);
+
+    await u.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(load).toHaveBeenCalledExactlyOnceWith(window.location.href);
+    resetActiveAgencyForTests();
   });
 
   it('shows a refused reset as the server words it, and no password', async () => {
