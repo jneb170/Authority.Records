@@ -182,7 +182,7 @@ Shown for `charge.read` (the search's permission). A combobox labelled "Add an o
 a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
 record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
 (the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
-the charge carries. The server lists the charges that cite a statute first; one that cites none (`citesStatute`
+the charge carries. The server finds and orders them ([charge-search](charge-search.md)); one that cites no statute (`citesStatute`
 false: no section recorded, or a DPS generic Class C code's `X CLASS C`) says "no statute". Enter adds the charge to the list and clears the box for the next one; a charge already on the
 report is marked and not added twice.
 

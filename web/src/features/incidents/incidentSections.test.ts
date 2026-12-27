@@ -14,6 +14,7 @@ const sources = [
   'FamilyViolenceSection.tsx',
   'review/ReviewSlot.tsx',
   'review/ReopenRequestSlot.tsx',
+  'review/RecordsCheck.tsx',
   '../evidence/DigitalEvidenceCard.tsx',
   '../evidence/HoldsPanel.tsx',
 ].map((f) => readFileSync(resolve(import.meta.dirname, f), 'utf8'));

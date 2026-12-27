@@ -17,10 +17,11 @@ namespace Infrastructure.IntegrationTests.Charges;
 /// The charge search lists the rows that cite a statute before the generic ones (write-flow audit item 6: "burglary"
 /// offered the generic "Burglary, Felony, degree per statute" first, which puts a charge with no statute on the report).
 /// A row cites none when it records none (a generic seed row, or an agency row typed without one) or is a DPS generic
-/// Class C code (statute "X CLASS C"). Such rows are still found and say so (<see cref="ChargeDto.CitesStatute"/>). The
-/// names are chosen so the old order, by name alone, answers differently on SQLite's binary collation too (upper case
-/// before lower: "BURGLARY OF HABITATION", "Burglary", "Burglary of a Building"); the generic row first, as the audit
-/// saw it, is PostgreSQL's collation (PostgresBehaviorTests.TheChargeSearch_ListsTheRowsThatCiteAStatute_First).
+/// Class C code (statute "X CLASS C"). Such rows are still found and say so (<see cref="ChargeDto.CitesStatute"/>).
+/// Since post-MVP item 11 a picker's answer is ordered in memory (<c>ChargeRanking</c>): within a step the rows that cite
+/// a statute still come first, then the name whatever its case, the same on SQLite and PostgreSQL (so "Burglary of a
+/// Building" before "BURGLARY OF HABITATION", where SQLite's binary collation put the upper-case name first). None of
+/// these rows is in the Texas list, so the agency's order plays no part here; ChargeSearchAgencyOrderTests has that.
 /// </summary>
 public sealed class ChargeSearchOrderTests : IDisposable
 {
@@ -57,7 +58,7 @@ public sealed class ChargeSearchOrderTests : IDisposable
 
         var found = await SearchAsync("burglary");
 
-        Assert.Equal(["BURGLARY OF HABITATION", "Burglary of a Building", "Burglary"], found.Select(c => c.OffenseName));
+        Assert.Equal(["Burglary of a Building", "BURGLARY OF HABITATION", "Burglary"], found.Select(c => c.OffenseName));
         Assert.Equal([true, true, false], found.Select(c => c.CitesStatute));
         AssertCitingRowsFirst(found);
     }
@@ -117,7 +118,7 @@ public sealed class ChargeSearchOrderTests : IDisposable
 
         var found = await SearchAsync("PC 30.02");
 
-        Assert.Equal(["BURGLARY OF HABITATION", "Burglary of a Building"], found.Select(c => c.OffenseName));
+        Assert.Equal(["Burglary of a Building", "BURGLARY OF HABITATION"], found.Select(c => c.OffenseName));
     }
 
     /// <summary>
