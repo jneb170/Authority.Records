@@ -1,10 +1,12 @@
 // Records' check after approval (post-MVP item 14) as the incident page shows it: nothing while the agency has it off or
 // the report is not covered; the plain mark; what is new since Records last looked; and the steps the read allows, each
-// sent to its own route with the read's basis unchanged. The reads and the API are replaced.
+// sent to its own route with what the page read (the basis and the latest step) unchanged. The reads and the API are
+// replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { ApiProblem } from '../../../api/problems';
 import type { Incident } from '../api';
 import { incidentSections } from '../incidentSections';
 import { RecordsCheck, standingText } from './RecordsCheck';
@@ -59,6 +61,7 @@ const checkWith = (over: Record<string, unknown>, actions: Record<string, unknow
     state: 'Due',
     basisUtc: basis,
     beingChanged: false,
+    beingCorrected: false,
     last: null,
     newSinceLast: [],
     history: [],
@@ -100,7 +103,10 @@ describe('the plain mark', () => {
   });
 
   it('names who checked a report and when', () => {
-    const checked = checkWith({ state: 'Checked', last: entry({ outcome: 'Checked', outcomeLabel: 'Checked', note: null }) });
+    const checked = checkWith({
+      state: 'Checked',
+      last: entry({ outcome: 'Checked', outcomeLabel: 'Checked', note: null }),
+    });
     expect(standingText(checked, () => 'Jan 3, 2027')).toBe('Checked Jan 3, 2027 by Rita Records');
   });
 
@@ -132,11 +138,13 @@ describe('Records', () => {
   it('checks the report with the basis the page read, unchanged', async () => {
     check = checkWith({}, { canCheck: true, canSendBack: true });
     show();
-    expect(await screen.findByRole('heading', { name: 'Records check: Not yet checked by Records' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Records check: Not yet checked by Records' }),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Records checked' }));
     expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/check', {
       params: { path: { id: 'inc-1' } },
-      body: { basisUtc: basis },
+      body: { basisUtc: basis, latestStepId: null },
     });
     expect(await screen.findByText(/Marked as checked by Records/)).toBeInTheDocument();
   });
@@ -152,7 +160,7 @@ describe('Records', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
     expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/send-back', {
       params: { path: { id: 'inc-1' } },
-      body: { basisUtc: basis, note: 'Add the victim’s date of birth.' },
+      body: { basisUtc: basis, latestStepId: null, note: 'Add the victim’s date of birth.' },
     });
     expect(await screen.findByText(/^Sent back\. The report stays approved/)).toBeInTheDocument();
   });
@@ -160,14 +168,31 @@ describe('Records', () => {
   it('is told why somebody else checks a report they wrote, and is offered no step', async () => {
     check = checkWith({}, { cannotCheckReason: 'You wrote this report, so somebody else checks it for Records.' });
     show();
-    expect(await screen.findByText('You wrote this report, so somebody else checks it for Records.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You wrote this report, so somebody else checks it for Records.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Records checked' })).not.toBeInTheDocument();
   });
 
   it('sees what is new since it last looked, and the officer’s answer', async () => {
     check = checkWith({
-      last: entry({ outcome: 'Answered', outcomeLabel: 'Answered', answer: 'Fixed', answerLabel: 'Fixed', byName: 'Officer Diaz', note: 'Added it.' }),
-      newSinceLast: [{ kind: 'Amended', atUtc: '2027-01-04T15:00:00Z', byUserId: 'o', byName: 'Officer Diaz', reason: 'Date of birth added' }],
+      last: entry({
+        outcome: 'Answered',
+        outcomeLabel: 'Answered',
+        answer: 'Fixed',
+        answerLabel: 'Fixed',
+        byName: 'Officer Diaz',
+        note: 'Added it.',
+      }),
+      newSinceLast: [
+        {
+          kind: 'Amended',
+          atUtc: '2027-01-04T15:00:00Z',
+          byUserId: 'o',
+          byName: 'Officer Diaz',
+          reason: 'Date of birth added',
+        },
+      ],
     });
     show();
     expect(await screen.findByText(/Officer Diaz answered on/)).toBeInTheDocument();
@@ -176,11 +201,56 @@ describe('Records', () => {
     expect(screen.getByText('Date of birth added')).toBeInTheDocument();
   });
 
-  it('is offered no step while the report is being edited on this page', async () => {
-    check = checkWith({}, { canCheck: true, canSendBack: true });
+  it('is offered no step while the report is being edited on this page, nor told that somebody is changing it', async () => {
+    check = checkWith({ beingChanged: true }, { canCheck: true, canSendBack: true });
     show(true);
     expect(await screen.findByRole('heading', { name: /Records check/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Records checked' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Somebody is changing this report now/)).not.toBeInTheDocument();
+  });
+
+  it('is told when somebody else is changing the report', async () => {
+    check = checkWith({ beingChanged: true });
+    show();
+    expect(await screen.findByText(/Somebody is changing this report now/)).toBeInTheDocument();
+  });
+
+  it('keeps the note typed when something newer stands, and offers it again for the next try', async () => {
+    check = checkWith(
+      { last: entry({ outcome: 'Checked', outcomeLabel: 'Checked' }) },
+      { canCheck: true, canSendBack: true },
+    );
+    post.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        title: 'Refused',
+        detail: 'Something newer is on this report since you opened it. Look at it again.',
+        code: 'records-review.changed',
+      }),
+    );
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back for a correction…' }));
+    await userEvent.type(await screen.findByLabelText(/What to correct/), 'Add the plate.');
+    // Somebody took a step meanwhile: the refusal reads the check again, and the next try carries what then stands.
+    check = checkWith(
+      { last: entry({ id: 'step-2', outcome: 'Answered', answerLabel: 'Fixed' }) },
+      { canCheck: true, canSendBack: true },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText(/Something newer is on this report/)).toBeInTheDocument();
+    expect(screen.getByText(/Your note is kept/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send back for a correction…' }));
+    expect(await screen.findByLabelText(/What to correct/)).toHaveValue('Add the plate.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText(/^Sent back\. The report stays approved/)).toBeInTheDocument();
+    expect(post).toHaveBeenLastCalledWith('/api/v1/incidents/{id}/records-check/send-back', {
+      params: { path: { id: 'inc-1' } },
+      body: { basisUtc: basis, latestStepId: 'step-2', note: 'Add the plate.' },
+    });
+    // Sent: the next send-back starts empty.
+    await userEvent.click(screen.getByRole('button', { name: 'Send back for a correction…' }));
+    expect(await screen.findByLabelText(/What to correct/)).toHaveValue('');
   });
 });
 
@@ -188,7 +258,10 @@ describe('the officer of a report sent back', () => {
   const sentBack = () =>
     checkWith(
       { state: 'WithOfficer', last: entry({}), history: [entry({})] },
-      { canAnswer: true, howToCorrect: 'Modify the report and say why, or write a supplement; either returns it to Records.' },
+      {
+        canAnswer: true,
+        howToCorrect: 'Modify the report and say why, or write a supplement. It then returns to Records by itself.',
+      },
     );
 
   it('reads Records’ note and how such a report is corrected', async () => {
@@ -201,6 +274,21 @@ describe('the officer of a report sent back', () => {
     expect(screen.getByText(/Modify the report and say why, or write a supplement/)).toBeInTheDocument();
   });
 
+  it('keeps Records’ note in view while the report is taken back and corrected, until it is approved again', async () => {
+    check = checkWith({
+      state: 'NotCovered',
+      basisUtc: null,
+      beingCorrected: true,
+      last: entry({}),
+      history: [entry({})],
+    });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Records check: Being corrected' })).toBeInTheDocument();
+    expect(screen.getByText(/The report returns to Records once it is approved again/)).toBeInTheDocument();
+    expect(screen.getAllByText('The victim’s date of birth is missing.').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Fixed…' })).not.toBeInTheDocument();
+  });
+
   it('answers “Fixed” with a few words', async () => {
     check = sentBack();
     show();
@@ -209,7 +297,7 @@ describe('the officer of a report sent back', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/answer', {
       params: { path: { id: 'inc-1' } },
-      body: { answer: 'Fixed', note: 'Corrected in a supplement.' },
+      body: { latestStepId: 'step-1', answer: 'Fixed', note: 'Corrected in a supplement.' },
     });
   });
 

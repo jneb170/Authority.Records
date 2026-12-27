@@ -75,8 +75,8 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
   const release = useQuery({ ...openReleaseRequestsQuery, enabled: can(Permissions.releaseRead) });
   const fieldContacts = useQuery({ ...fieldContactsToReviewQuery, enabled: can(Permissions.fieldContactReview) });
   // Records' check after approval (post-MVP item 14): asked only while the agency has it on. Off means off.
-  const { data: settings } = useAgencySettings();
-  const recordsReview = incidents && settings?.recordsReviewOn === true;
+  const settings = useAgencySettings();
+  const recordsReview = incidents && settings.data?.recordsReviewOn === true;
   const recordsToCheck = useQuery({
     ...reportsForRecordsQuery,
     enabled: recordsReview && can(Permissions.incidentRecordsCheck),
@@ -114,6 +114,9 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     fieldContacts,
     recordsToCheck,
     recordsSentBack,
+    // Whether the two above are asked at all: until it is known, nothing says that nothing waits. The page's head says why
+    // when it could not be read.
+    ...(incidents && (can(Permissions.incidentRecordsCheck) || can(Permissions.incidentWrite)) ? [settings] : []),
     myCalls,
     agencyCalls,
   ];
@@ -133,7 +136,6 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     release.error ??
     fieldContacts.error ??
     recordsToCheck.error ??
-    recordsSentBack.error ??
     myCalls.error ??
     agencyCalls.error;
 

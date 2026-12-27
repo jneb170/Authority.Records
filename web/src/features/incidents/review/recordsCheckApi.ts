@@ -31,7 +31,6 @@ export const recordsCheckKeys = {
   /** Both lists and the officer's own: a step on any report can move it between them. */
   all: ['incidents', 'records-check'] as const,
   list: (params: RecordsCheckListParams) => ['incidents', 'records-check', 'list', params] as const,
-  sentBack: ['incidents', 'records-check', 'sent-back'] as const,
   /** Under the report's own key: whatever reads the report again (a save, a supplement) reads its check again too. */
   one: (id: string) => [...incidentKeys.detail(id), 'records-check'] as const,
 };
@@ -67,33 +66,29 @@ export const recordsCheckListQuery = (params: RecordsCheckListParams) =>
     placeholderData: keepPreviousData,
   });
 
-/** The reports Records sent back to the signed-in person, each with Records' note. */
-export const sentBackToMeQuery = (page = 1, size = 1) =>
-  queryOptions({
-    queryKey: [...recordsCheckKeys.sentBack, page, size] as const,
-    queryFn: ({ signal }) =>
-      unwrap(() =>
-        api.GET('/api/v1/incidents/records-check/sent-back', {
-          signal,
-          params: { query: { Page: page, PageSize: size } },
-        }),
-      ),
-  });
-
 const at = (id: string) => ({ params: { path: { id } } });
 
+/** What a page read, sent back with a step so the server can tell whether it is still what stands. */
+export interface RecordsCheckReading {
+  basisUtc: string | null;
+  latestStepId: string | null;
+}
+
 /**
- * The three steps. `basisUtc` is the read's own value, sent back unchanged: the server refuses a check or a send-back made
- * on an older reading of the report (`records-review.changed`). Each answers the check as it now stands, or nothing for
- * somebody who may take the step and not read the report.
+ * The three steps. `basisUtc` is the read's own value and `latestStepId` the id of its last step, both sent back unchanged:
+ * the server refuses a step taken on an older reading of the report or of its check (`records-review.changed`), so nobody
+ * undoes a colleague's send-back from a page that did not show it. Each answers the check as it now stands, or nothing
+ * for somebody who may take the step and not read the report.
  */
 export const recordsCheckSteps = {
-  check: (id: string, basisUtc: string | null) =>
-    unwrap(() => api.POST('/api/v1/incidents/{id}/records-check/check', { ...at(id), body: { basisUtc } })),
-  sendBack: (id: string, basisUtc: string | null, note: string) =>
-    unwrap(() => api.POST('/api/v1/incidents/{id}/records-check/send-back', { ...at(id), body: { basisUtc, note } })),
-  answer: (id: string, answer: RecordsCheckAnswer, note: string) =>
-    unwrap(() => api.POST('/api/v1/incidents/{id}/records-check/answer', { ...at(id), body: { answer, note } })),
+  check: (id: string, reading: RecordsCheckReading) =>
+    unwrap(() => api.POST('/api/v1/incidents/{id}/records-check/check', { ...at(id), body: reading })),
+  sendBack: (id: string, reading: RecordsCheckReading, note: string) =>
+    unwrap(() => api.POST('/api/v1/incidents/{id}/records-check/send-back', { ...at(id), body: { ...reading, note } })),
+  answer: (id: string, { latestStepId }: RecordsCheckReading, answer: RecordsCheckAnswer, note: string) =>
+    unwrap(() =>
+      api.POST('/api/v1/incidents/{id}/records-check/answer', { ...at(id), body: { latestStepId, answer, note } }),
+    ),
 };
 
 /**
@@ -101,10 +96,7 @@ export const recordsCheckSteps = {
  * prepares a release copy): "Not yet checked by Records", or "Sent back Jan 3, with the officer". Nothing for a report
  * Records has checked, one the check does not cover, and while the check is off. Never printed or copied.
  */
-export function recordsCheckMark(
-  state: string | null | undefined,
-  sentBackOn: string | undefined,
-): string | undefined {
+export function recordsCheckMark(state: string | null | undefined, sentBackOn: string | undefined): string | undefined {
   if (state === 'Due') return 'Not yet checked by Records';
   if (state === 'WithOfficer') return sentBackOn ? `Sent back ${sentBackOn}, with the officer` : 'With the officer';
   return undefined;

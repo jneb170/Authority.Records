@@ -5,9 +5,9 @@
 // check. Shown only while the agency has the check on, and never on a print or a copy.
 //
 // The read (GET /incidents/{id}/records-check) says what this user may do and, where not, why; every step is its own
-// route, so the server decides and its refusal is shown as it words it. A check or a send-back carries the read's
-// `basisUtc` back unchanged: when something newer is on the report the server refuses it (`records-review.changed`) and
-// the report is read again.
+// route, so the server decides and its refusal is shown as it words it. A step carries what the page read back unchanged
+// (`basisUtc` and the latest step's id): when something newer is on the report, or somebody took a step since, the server
+// refuses it (`records-review.changed`) and the report is read again, with the note typed kept for the next try.
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAgencySettings } from '../../../api/agency';
@@ -41,7 +41,7 @@ type Step = 'check' | 'sendBack' | RecordsCheckAnswer;
 const done: Record<Step, string> = {
   check: 'Marked as checked by Records. It returns to the list if a supplement or a change is added later.',
   sendBack:
-    'Sent back. The report stays approved; its officer sees your note, and it returns to Records when it is changed or the officer answers.',
+    'Sent back. The report stays approved; its officer sees your note, and it returns to Records once it is corrected or the officer answers.',
   NothingToChange: 'Answer sent. The report is back with Records.',
   Fixed: 'Answer sent. The report is back with Records.',
 };
@@ -88,13 +88,17 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
+  // Words typed for a step the server refused because something newer stands: read that first, then send them again.
+  const [kept, setKept] = useState<{ sendBack?: string; answer?: string }>({});
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   if (!on || incident.isDeleted) return null;
-  if (!check) return error ? <ProblemMessage error={error} action="Could not load Records’ check of this report" /> : null;
-  // A report the check does not cover (not approved, or approved before the agency began) says nothing, unless a step
-  // just taken here has something to say.
-  if ((!check.on || check.state === 'NotCovered') && !message && problem === undefined) return null;
+  if (!check)
+    return error ? <ProblemMessage error={error} action="Could not load Records’ check of this report" /> : null;
+  const correcting = check.on && check.beingCorrected;
+  // A report the check does not cover (not approved, or approved before the agency began) says nothing, unless Records
+  // sent it back and it was taken back for the correction, or a step just taken here has something to say.
+  if ((!check.on || check.state === 'NotCovered') && !correcting && !message && problem === undefined) return null;
 
   const when = (utc: string) => (zone && clock ? formatInstant(utcInstant(utc), zone, clock) : utc);
   const dateOf = (utc: string) => (zone ? formatInstantDate(utcInstant(utc), zone) : utc);
@@ -121,13 +125,13 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
     setProblem(undefined);
     setMessage(undefined);
     try {
-      const basis = check.basisUtc ?? null;
+      const reading = { basisUtc: check.basisUtc ?? null, latestStepId: check.last?.id ?? null };
       const updated =
         step === 'check'
-          ? await recordsCheckSteps.check(incident.id, basis)
+          ? await recordsCheckSteps.check(incident.id, reading)
           : step === 'sendBack'
-            ? await recordsCheckSteps.sendBack(incident.id, basis, note ?? '')
-            : await recordsCheckSteps.answer(incident.id, step, note ?? '');
+            ? await recordsCheckSteps.sendBack(incident.id, reading, note ?? '')
+            : await recordsCheckSteps.answer(incident.id, reading, step, note ?? '');
       if (updated) queryClient.setQueryData(recordsCheckKeys.one(incident.id), updated);
       await refresh();
       setMessage(done[step]);
@@ -150,7 +154,15 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
     }
   };
 
+  /** Sends a step with its words, then closes the dialog: done, or refused in a way that ends the step (the box says why). */
+  const send = async (step: Exclude<Step, 'check'>, note: string) => {
+    const sent = await run(step, note, true);
+    setKept((k) => ({ ...k, [step === 'sendBack' ? 'sendBack' : 'answer']: sent ? undefined : note }));
+    setAsking(undefined);
+  };
+
   const covered = check.on && check.state !== 'NotCovered';
+  const noteKept = problem !== undefined && ((a.canSendBack && kept.sendBack) || (a.canAnswer && kept.answer));
   const reason =
     !covered || editing
       ? undefined
@@ -168,12 +180,19 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
         className={`${styles.reviewHeading} ${styles.anchorTarget}`}
       >
         Records check
-        {covered && standing ? (
+        {(covered && standing) || correcting ? (
           <>
-            : <span className={styles.reviewStatus}>{standing}</span>
+            : <span className={styles.reviewStatus}>{correcting ? 'Being corrected' : standing}</span>
           </>
         ) : null}
       </h2>
+
+      {correcting && last && (
+        <p className={styles.reviewNote}>
+          Sent back{last.byName ? ` by ${last.byName}` : ''} on {when(last.atUtc)}. The report returns to Records once
+          it is approved again. <NoteOf entry={last} lead="What to correct:" />
+        </p>
+      )}
 
       {covered && check.state === 'WithOfficer' && last && (
         <p className={styles.reviewNote}>
@@ -198,7 +217,7 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
           <ChangeList changes={check.newSinceLast} when={when} />
         </div>
       )}
-      {covered && check.beingChanged && (
+      {covered && check.beingChanged && !editing && (
         <p className={styles.reviewNote}>Somebody is changing this report now. It can be checked when they finish.</p>
       )}
       {reason && !check.beingChanged && <p className={styles.reviewNote}>{reason}</p>}
@@ -216,6 +235,7 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
             onDismiss={() => setProblem(undefined)}
           />
         )}
+        {noteKept && <p className={styles.reviewNote}>Your note is kept: open the step again to send it.</p>}
       </div>
 
       {covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
@@ -278,7 +298,7 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
         <ReturnReviewDialog
           busy={busy}
           title="Send this report back for a correction?"
-          lead="The report stays approved. Its officer sees your note on their home page, and the report returns to Records when it is changed or the officer answers."
+          lead="The report stays approved. Its officer sees your note on their home page, and the report returns to Records once it is corrected or the officer answers."
           fieldId="records-send-back-note"
           fieldLabel="What to correct"
           fieldName="note"
@@ -288,11 +308,8 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
           busyLabel="Sending…"
           failureAction="Could not send the report back"
           onCancel={() => setAsking(undefined)}
-          onConfirm={async (note) => {
-            // Done, or refused in a way that ends the step (the box then says why): either way the dialog closes.
-            await run('sendBack', note, true);
-            setAsking(undefined);
-          }}
+          initialText={kept.sendBack ?? ''}
+          onConfirm={(note) => send('sendBack', note)}
         />
       )}
       {(asking === 'Fixed' || asking === 'NothingToChange') && (
@@ -309,10 +326,8 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
           busyLabel="Sending…"
           failureAction="Could not send the answer"
           onCancel={() => setAsking(undefined)}
-          onConfirm={async (note) => {
-            await run(asking, note, true);
-            setAsking(undefined);
-          }}
+          initialText={kept.answer ?? ''}
+          onConfirm={(note) => send(asking, note)}
         />
       )}
     </section>

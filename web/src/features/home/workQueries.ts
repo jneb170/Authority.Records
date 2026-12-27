@@ -8,6 +8,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { queueRows } from './api';
 
 export type CallItem = components['schemas']['CallListItemDto'];
 export type NibrsQueueItem = components['schemas']['NibrsWorkQueueItemDto'];
@@ -120,10 +121,18 @@ export const reportsForRecordsQuery = queryOptions({
   ...whenShown,
 });
 
-/** The reports Records sent back to this person for a correction, each with Records' note (incident.read). */
+/**
+ * The reports Records sent back to this person for a correction, each with Records' note (incident.read, and only those
+ * their incident.write reaches). The card and the list further down ("Reports needing you") read it once between them.
+ */
 export const sentBackByRecordsQuery = queryOptions({
   queryKey: homeWorkKeys.recordsSentBack,
   queryFn: ({ signal }) =>
-    unwrap(() => api.GET('/api/v1/incidents/records-check/sent-back', { signal, params: { query: first } })),
+    unwrap(() =>
+      api.GET('/api/v1/incidents/records-check/sent-back', {
+        signal,
+        params: { query: { Page: 1, PageSize: queueRows } },
+      }),
+    ),
   ...whenShown,
 });
