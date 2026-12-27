@@ -671,6 +671,7 @@ public sealed partial class IncidentReviewFlowTests
     public async Task Whoever_adds_a_supplement_to_an_approved_report_may_check_it()
     {
         await RecordsCheckOnAsync();
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Incident); // a supplement needs no approval
         var incident = await ApprovedAsync();
         await CheckAsync(incident.Id);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "The lab's report came in.", AsSupplement: true));
