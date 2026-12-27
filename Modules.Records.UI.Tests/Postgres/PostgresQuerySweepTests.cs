@@ -791,7 +791,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var session = await accounts.UserSessions.OrderByDescending(s => s.LastActivityUtc).Select(s => new { s.Id, s.LastActivityUtc }).FirstAsync();
         var log = host.Services.GetRequiredService<DemoVisitLog>();
         await log.EnteredAsync("before-" + session.Id[..8], "Supervisor", "10.1.2.3", automatic: false);
-        await log.RoleChangedAsync("before-" + session.Id[..8], session.Id, "Patrol officer", DateTime.UtcNow, "10.1.2.3", automatic: false);
+        await log.RoleChangedAsync("before-" + session.Id[..8], "between", "Patrol officer");
+        await log.RoleChangedAsync("between", session.Id, "Supervisor");
         await accounts.DemoVisits.ExecuteUpdateAsync(set => set.SetProperty(v => v.LastActiveUtc, session.LastActivityUtc.AddMinutes(-5)));
         accounts.DemoVisits.Add(new RecordedDemoVisit
         {

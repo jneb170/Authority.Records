@@ -153,8 +153,7 @@ public sealed class DemoEntry(
         DemoEntryResult entered;
         using (AuditingSignInManager.ChangingDemoRole(since))
             entered = await SignInAsync(target, since);
-        var http = signInManager.Context;
-        await visits.RoleChangedAsync(session.Id, SessionIdOf(http), role.Name, since, UiAuditOrigin.AddressOf(http), IsOwnCheck(http));
+        await visits.RoleChangedAsync(session.Id, SessionIdOf(signInManager.Context), role.Name);
         return entered;
     }
 

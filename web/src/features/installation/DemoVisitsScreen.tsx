@@ -101,7 +101,7 @@ export function DemoVisitsScreen({ params }: { params: DemoVisitsParams }) {
           {data.visits.totalCount > 0 && (
             <Pager
               label="Demo visit pages"
-              page={params.page}
+              page={data.visits.pageNumber}
               pageSize={params.size}
               totalCount={data.visits.totalCount}
               onPageChange={(page) => update({ page })}

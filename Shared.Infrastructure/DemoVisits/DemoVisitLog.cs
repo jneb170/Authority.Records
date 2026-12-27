@@ -1,9 +1,12 @@
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DemoVisits;
 using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Interfaces.Keys;
+using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.DemoVisits;
 
@@ -22,40 +25,43 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
     internal const int MostInAnHour = 300;
 
     /// <summary>
-    /// The most of them from one address, so that such a machine leaves room for the people of that hour. An office behind one address
-    /// may have more; that many still say that it came.
+    /// The most of them from one address, so that such a machine leaves room for the people of that hour. An IPv6 address counts as its /64,
+    /// which one machine can hold whole, as in <see cref="SignInThrottle"/>. An office behind one address may have more; that many still
+    /// say that it came.
     /// </summary>
     internal const int MostFromOneAddressInAnHour = 30;
 
     /// <summary>Records that somebody came in. The place is found later (<see cref="DemoVisitUpkeep"/>): nobody waits for it.</summary>
     public Task EnteredAsync(string? sessionId, string role, string? address, bool automatic) =>
-        WriteAsync(sessionId, async (visits, now) =>
+        WriteAsync(sessionId, async (db, now) =>
         {
-            if (!await IsFullAsync(visits, address, now))
-                visits.Add(New(sessionId!, role, address, automatic, now, now));
+            if (await IsFullAsync(db.DemoVisits, address, now))
+                return;
+            db.DemoVisits.Add(new RecordedDemoVisit
+            {
+                SessionId = sessionId!,
+                Roles = role,
+                Address = Shortened(address, RecordedDemoVisit.AddressMaxLength),
+                Automatic = automatic,
+                StartedUtc = now,
+                LastActiveUtc = now,
+            });
+            await db.SaveChangesAsync();
         });
 
     /// <summary>
-    /// Records that a visitor took another role: the same visit, in the session that took the earlier one's place. A visit nobody
-    /// recorded (one begun before visits were) begins here, at the time its first session did.
+    /// Records that a visitor took another role: the same visit, in the session that took the earlier one's place. Only coming in begins
+    /// a visit, so one that nobody recorded stays unrecorded, and changing roles, however often and however many at once, adds none.
     /// </summary>
-    public Task RoleChangedAsync(string earlierSessionId, string? sessionId, string role, DateTime sinceUtc, string? address, bool automatic) =>
-        WriteAsync(sessionId, async (visits, now) =>
-        {
-            if (await visits.FirstOrDefaultAsync(v => v.SessionId == earlierSessionId) is not { } visit)
-            {
-                if (await IsFullAsync(visits, address, now))
-                    return;
-                visits.Add(New(sessionId!, role, address, automatic, sinceUtc, now));
-                return;
-            }
-            visit.SessionId = sessionId!;
-            visit.LastActiveUtc = now;
-            if (!visit.Roles.Split(Separator).Contains(role))
-                visit.Roles += Separator + role;
-        });
+    public Task RoleChangedAsync(string earlierSessionId, string? sessionId, string role) =>
+        WriteAsync(sessionId, (db, now) => db.DemoVisits.Where(v => v.SessionId == earlierSessionId).ExecuteUpdateAsync(set => set
+            .SetProperty(v => v.SessionId, sessionId!)
+            .SetProperty(v => v.LastActiveUtc, now)
+            // No role's name is part of another's (DemoVisitorRoles).
+            .SetProperty(v => v.Roles, v => v.Roles.Contains(role) ? v.Roles : v.Roles + Separator + role)));
 
-    public async Task<DemoVisitsDto> ReadAsync(bool automatic, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    /// <summary>For the request alone, which asks for the permission and is audited: whoever writes the visits is not offered the list.</summary>
+    async Task<DemoVisitsDto> IDemoVisitLog.ReadAsync(bool automatic, int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
         await using var lease = AccountsContextLease.Create(scopes);
         var visits = lease.Context.DemoVisits.AsNoTracking();
@@ -72,36 +78,25 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
 
     private static async Task<bool> IsFullAsync(DbSet<RecordedDemoVisit> visits, string? address, DateTime now)
     {
-        var (hour, from) = (now.AddHours(-1), AsKept(address));
-        var lately = visits.Where(v => v.StartedUtc > hour);
-        return await lately.CountAsync(v => v.Address == from) >= MostFromOneAddressInAnHour || await lately.CountAsync() >= MostInAnHour;
+        var (hour, holder) = (now.AddHours(-1), HolderOf(address));
+        var addresses = await visits.Where(v => v.StartedUtc > hour).Select(v => v.Address).ToListAsync();
+        return addresses.Count >= MostInAnHour || addresses.Count(a => HolderOf(a) == holder) >= MostFromOneAddressInAnHour;
+
+        static string HolderOf(string? address) => InterfaceRefusedCalls.AddressOf(IPAddress.TryParse(address, out var parsed) ? parsed : null);
     }
-
-    private static string? AsKept(string? address) => Shortened(address, RecordedDemoVisit.AddressMaxLength);
-
-    private static RecordedDemoVisit New(string sessionId, string role, string? address, bool automatic, DateTime startedUtc, DateTime now) => new()
-    {
-        SessionId = sessionId,
-        Roles = role,
-        Address = AsKept(address),
-        Automatic = automatic,
-        StartedUtc = startedUtc,
-        LastActiveUtc = now,
-    };
 
     /// <summary>
     /// The visitor is signed in already, so a visit that cannot be written is only named in the log, and by the kind of error alone: a
     /// database's own words can hold the address.
     /// </summary>
-    private async Task WriteAsync(string? sessionId, Func<DbSet<RecordedDemoVisit>, DateTime, Task> write)
+    private async Task WriteAsync(string? sessionId, Func<AuthDbContext, DateTime, Task> write)
     {
         if (sessionId is null)
             return;
         try
         {
             await using var lease = AccountsContextLease.Create(scopes);
-            await write(lease.Context.DemoVisits, clock.GetUtcNow().UtcDateTime);
-            await lease.Context.SaveChangesAsync();
+            await write(lease.Context, clock.GetUtcNow().UtcDateTime);
         }
         catch (Exception exception)
         {

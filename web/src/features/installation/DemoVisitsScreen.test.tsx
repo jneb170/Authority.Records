@@ -44,8 +44,8 @@ const nowhere: DemoVisit = {
   region: null,
   country: null,
 };
-const answer = (items: DemoVisit[], totalCount = items.length) => ({
-  visits: { items, totalCount, pageNumber: 1, pageSize: 50 },
+const answer = (items: DemoVisit[], totalCount = items.length, pageNumber = 1) => ({
+  visits: { items, totalCount, pageNumber, pageSize: 50 },
   visitorsLastSevenDays: totalCount,
   automaticChecks: 12,
 });
@@ -107,7 +107,7 @@ describe('the Demo visits screen', () => {
 
   it('asks for the page and the checks its address names', async () => {
     const u = userEvent.setup();
-    mock.get.mockResolvedValue(answer([plano], 60));
+    mock.get.mockResolvedValue(answer([plano], 60, 2));
     show({ page: 2, size: 25, checks: true });
 
     expect(await screen.findByText('26–50 of 60')).toBeInTheDocument();
@@ -121,6 +121,12 @@ describe('the Demo visits screen', () => {
     expect(goesTo({ page: 2, size: 25, checks: true })).toEqual({ page: 3, size: 25, checks: true });
     await u.click(screen.getByRole('checkbox', { name: /automatic checks/ }));
     expect(goesTo({ page: 2, checks: true })).toEqual({ page: undefined, checks: undefined });
+  });
+
+  it('names the page the server gave when its address asks for one past the last', async () => {
+    mock.get.mockResolvedValue(answer([plano, nowhere], 2, 1));
+    show({ page: 9 });
+    expect(await screen.findByText('1–2 of 2')).toBeInTheDocument();
   });
 
   it('says why when the server refuses the list', async () => {

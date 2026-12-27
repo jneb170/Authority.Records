@@ -206,41 +206,62 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         }
     }
 
-    [Fact]
-    public async Task One_address_s_visits_past_its_most_are_not_recorded_and_another_s_still_are()
+    /// <summary>One machine can hold a whole /64 of IPv6 addresses.</summary>
+    [Theory]
+    [InlineData("8.8.4.17", "8.8.4.17", "8.8.4.18")]
+    [InlineData("2600:1700:1:2::17", "2600:1700:1:2:aaaa::1", "2600:1700:1:3::17")]
+    public async Task One_machine_s_visits_past_its_most_are_not_recorded_and_another_s_still_are(string held, string machineAt, string personAt)
     {
         await InAuthAsync(async db =>
         {
             db.DemoVisits.AddRange(Enumerable.Range(0, DemoVisitLog.MostFromOneAddressInAnHour).Select(i => new RecordedDemoVisit
             {
-                SessionId = $"machine-{i}", Roles = "Supervisor", Address = "8.8.4.17", StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
+                SessionId = $"flood-{i}", Roles = "Supervisor", Address = held, StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
             }));
             return await db.SaveChangesAsync();
         });
-        using var machine = host.ClientAt("8.8.4.17");
+        using var machine = host.ClientAt(machineAt);
         await DemoRoleTests.EnterAsync(machine, null);
-        using var visitor = host.ClientAt("8.8.4.18");
-        await DemoRoleTests.EnterAsync(visitor, null);
+        using var person = host.ClientAt(personAt);
+        await DemoRoleTests.EnterAsync(person, null);
 
-        Assert.Equal(DemoVisitLog.MostFromOneAddressInAnHour, await InAuthAsync(db => db.DemoVisits.CountAsync(v => v.Address == "8.8.4.17")));
-        Assert.True(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.18")));
-        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.17" || v.Address == "8.8.4.18").ExecuteDeleteAsync());
+        var others = await InAuthAsync(db => db.DemoVisits.Where(v => !v.SessionId.StartsWith("flood-")).Select(v => v.Address).ToListAsync());
+        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == held || v.Address == personAt).ExecuteDeleteAsync());
+
+        Assert.DoesNotContain(machineAt, others);
+        Assert.Contains(personAt, others);
     }
 
-    /// <summary>One begun before visits were recorded counts from when its visitor came in.</summary>
+    /// <summary>Changes of role have no hourly limit: only coming in may add an entry.</summary>
     [Fact]
-    public async Task A_change_of_role_in_a_visit_nobody_recorded_begins_its_entry()
+    public async Task Changes_of_role_add_no_entry_however_many_at_once_or_when_the_visit_has_none()
     {
         using var visitor = host.ClientAt("8.8.4.11");
         await DemoRoleTests.EnterAsync(visitor, "patrol");
-        var arrived = (await StoredAsync("8.8.4.11"))!.StartedUtc;
-        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.11").ExecuteDeleteAsync());
+        await visitor.RefreshAntiforgeryTokenAsync();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            visitor.PutAsync("/api/v1/auth/demo-role", new { role = i % 2 == 0 ? "records" : "supervisor" })));
+        Assert.Contains(answers, a => a.StatusCode == HttpStatusCode.OK);
+        Assert.StartsWith("Patrol officer, ", (await StoredAsync("8.8.4.11")).Roles); // the only one
 
-        await ChangeAsync(visitor, "records");
+        using var unrecorded = host.ClientAt("8.8.4.21");
+        await DemoRoleTests.EnterAsync(unrecorded, "patrol");
+        await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.21").ExecuteDeleteAsync());
+        await ChangeAsync(unrecorded, "records");
+        Assert.False(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.21")));
+    }
 
-        var stored = await StoredAsync("8.8.4.11");
-        Assert.Equal("Records clerk", stored.Roles);
-        Assert.Equal(arrived, stored.StartedUtc, TimeSpan.FromSeconds(5));
+    /// <summary>Pressed twice before the demo opens, the button would make two visits of one (<c>wwwroot/js/submitOnce.js</c>).</summary>
+    [Fact]
+    public async Task The_demo_button_of_the_sign_in_page_is_sent_once()
+    {
+        using var client = host.NewClient();
+        var page = await (await client.Http.GetAsync("/Account/Login")).Content.ReadAsStringAsync();
+
+        var forms = System.Text.RegularExpressions.Regex.Matches(page, "<form[^>]*handler=Demo[^>]*>");
+        Assert.NotEmpty(forms);
+        Assert.All(forms, f => Assert.Contains("data-submit-once", f.Value));
+        Assert.Contains("<script src=\"/js/submitOnce.js\"></script>", page);
     }
 
     // ----- What is done to them every minute ------------------------------------------------------------------------------
