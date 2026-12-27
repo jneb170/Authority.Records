@@ -1,7 +1,6 @@
 // The home page (features/home): what is waiting for the user, the agency's numbers, the ways to start a record, the
-// report review queues, the user's notifications and to-dos (roadmap 4.4) and their own recent work, in the order of the user's
-// work. The classic home's activity feed
-// and map stay dropped by decision (Documents/specs/web-home.md).
+// report review queues, the user's notifications (roadmap 4.4) and their own recent work, in the order of the user's work.
+// The classic home's activity feed and map stay dropped by decision (Documents/specs/web-home.md).
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
@@ -22,7 +21,7 @@ test('the home page welcomes the user, shows the work waiting, the numbers and t
   await expect(homeNavLink).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/Welcome back,/)).toBeVisible();
 
-  // A visitor supervises: their own two lists and the queues lead the page, then the numbers, then the ways to start.
+  // A visitor supervises: their notifications and the queues lead the page, then the numbers, then the ways to start.
   const waiting = page.getByRole('region', { name: 'Waiting for you' });
   // The demo's case queues always hold a case; the card gathers them, each a link to its tab of the Cases screen.
   await expect(waiting.getByRole('link', { name: 'Cases waiting' })).toBeVisible();
@@ -43,8 +42,7 @@ test('the home page welcomes the user, shows the work waiting, the numbers and t
   const sections = await page.getByRole('main').getByRole('heading', { level: 2 }).allInnerTexts();
   const at = (title: string) => sections.indexOf(title);
   expect(at('Notifications')).toBeGreaterThanOrEqual(0);
-  expect(at('Notifications')).toBeLessThan(at('To-dos'));
-  expect(at('To-dos')).toBeLessThan(at('Waiting for you'));
+  expect(at('Notifications')).toBeLessThan(at('Waiting for you'));
   expect(at('Waiting for you')).toBeLessThan(at('The agency’s numbers'));
   expect(at('The agency’s numbers')).toBeLessThan(at('Start'));
 
@@ -70,10 +68,8 @@ test('the home page welcomes the user, shows the work waiting, the numbers and t
   noErrors();
 });
 
-// A new visitor's lists start with two of each (DemoHomeLists).
-test('a notification leads to its record and is then gone, and a to-do is added, ticked off and brought back', async ({
-  page,
-}) => {
+// A new visitor starts with two (DemoNotices).
+test('a notification leads to its record and is then gone', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const homeLink = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Home' });
@@ -93,28 +89,7 @@ test('a notification leads to its record and is then gone, and a to-do is added,
   await expect(notices.getByText('Nothing new.')).toBeVisible();
   await expect(notices.getByRole('heading', { name: 'Notifications' })).toBeFocused();
 
-  const toDos = page.getByRole('region', { name: 'To-dos' });
-  await expect(toDos.getByRole('checkbox')).toHaveCount(2);
-  await expect(toDos.getByText('Only you see these. Not part of any record.')).toBeVisible();
-  const box = toDos.getByRole('textbox', { name: 'Add a to-do' });
-  await box.fill('Pick up the court packet');
-  await box.press('Enter');
-  const added = toDos.getByRole('checkbox', { name: 'Pick up the court packet' });
-  await expect(added).not.toBeChecked();
-  await expect(box).toHaveValue('');
-
-  // A wrong press is taken back where it was made; one that stays ticked is gone the next time.
-  const saved = () =>
-    page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/api/v1/me/to-dos/') && r.ok());
-  const row = toDos.getByText('Pick up the court packet');
-  await Promise.all([saved(), row.click()]);
-  await expect(added).toBeChecked();
-  await Promise.all([saved(), row.click()]);
-  await expect(added).not.toBeChecked();
-  await Promise.all([saved(), row.click()]);
   await page.reload();
-  await expect(toDos.getByRole('checkbox')).toHaveCount(2);
-  await expect(added).toHaveCount(0);
   await expect(notices.getByText('Nothing new.')).toBeVisible();
   noErrors();
 });

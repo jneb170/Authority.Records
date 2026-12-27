@@ -23,7 +23,7 @@ import {
   type Notices,
 } from './noticesApi';
 import home from './home.module.css';
-import styles from './homeLists.module.css';
+import styles from './notifications.module.css';
 
 /** How many show before "Show all": the box stays small. */
 const shown = 4;
@@ -46,6 +46,7 @@ const icons: Record<string, ReactNode> = {
 
 const clearing = ['me', 'notices', 'clear'] as const;
 
+/** For a reader of records: its request asks records.read. */
 export function Notifications() {
   const queryClient = useQueryClient();
   const [all, setAll] = useState(false);
@@ -119,7 +120,7 @@ export function Notifications() {
   };
 
   return (
-    <section className={styles.list} aria-labelledby="home-notices-title">
+    <section className={styles.box} aria-labelledby="home-notices-title">
       <div className={styles.head}>
         <h2 id="home-notices-title" ref={title} tabIndex={-1} className={styles.title}>
           Notifications

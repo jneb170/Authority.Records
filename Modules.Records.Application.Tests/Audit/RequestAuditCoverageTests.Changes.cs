@@ -46,10 +46,6 @@ public sealed partial class RequestAuditCoverageTests
             "the user's own list of recently opened records, emptied whole; it may hold records they can no longer see, which its row must not name",
         [typeof(Modules.Records.Application.WorkNotices.ClearMyNoticesCommand)] =
             "the user's own notifications, taken off their home page; they may be about records the user can no longer see, which its row must not name",
-        [typeof(Modules.Records.Application.OwnToDos.AddToDoCommand)] =
-            "a line on the user's own to-do list, which belongs to no record; its text is left off the row",
-        [typeof(Modules.Records.Application.OwnToDos.TickToDoCommand)] =
-            "a line on the user's own to-do list, which belongs to no record",
         [typeof(Modules.Records.Application.Narratives.Templates.SaveMyNarrativeTemplateCommand)] =
             "the user's own narrative template, which is a choice of theirs and not a record",
         [typeof(Modules.Records.Application.Narratives.Templates.DeleteMyNarrativeTemplateCommand)] =

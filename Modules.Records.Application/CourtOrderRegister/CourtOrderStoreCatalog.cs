@@ -229,10 +229,6 @@ public static class CourtOrderStoreCatalog
         // What the home page told each user of their work (roadmap 4.4): ids and codes, no text. A notice goes with its record, and one
         // about a supplement goes with the supplement.
         Row("WorkNotices", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects).GoesWith("AboutId", "NarrativeLinks", "CaseTasks"),
-        // Each user's own to-dos (4.4): prose typed for themselves, which can name a person or a record and points at none. Nobody else may
-        // read the lists, so no review opens them: what the agency still holds of them is counted and named as not cleared (CountToDosAsync).
-        // They are short-lived: one ticked off goes within about a day, one left open after the agency's days.
-        Row("OwnToDos", CourtOrderStoreClass.OtherRecord, null, "Text").By(CourtOrderStoreEffect.NotCleared),
         // What each person chose for themselves (roadmap 3.11, D25): a setting's key and a value from a closed set, no record data.
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),

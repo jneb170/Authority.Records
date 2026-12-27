@@ -25,15 +25,11 @@ public sealed class OwnListCleanerOptions
 
 /// <summary>
 /// Deletes what is past its days on the lists a user has for themselves, once a day, by each agency's own settings: the records they
-/// opened lately (roadmap 5.1), their notifications and their to-dos (4.4), a to-do that was ticked off among them. The lists
-/// never show a row past its days, so this decides only how long the row lies in the database, an account's that no longer signs
-/// in among them. Register it in one host only (the UI host).
+/// opened lately (roadmap 5.1) and their notifications (4.4). The lists never show a row past its days, so this decides only how
+/// long the row lies in the database, an account's that no longer signs in among them. Register it in one host only (the UI host).
 /// </summary>
 public sealed class OwnListCleaner : BackgroundService
 {
-    /// <summary>How long a to-do that was ticked off can still be brought back: the page that ticked it offers it until it is left.</summary>
-    private static readonly TimeSpan TickedOffFor = TimeSpan.FromHours(1);
-
     private readonly IServiceProvider _services;
     private readonly OwnListCleanerOptions _options;
     private readonly TimeProvider _time;
@@ -90,11 +86,9 @@ public sealed class OwnListCleaner : BackgroundService
             // The filters are the signed-in user's, and nobody is signed in: each statement names its agency itself.
             var agencies = await db.RecentRecords.IgnoreQueryFilters().Select(r => new { r.JurisdictionId, r.AgencyId })
                 .Union(db.WorkNotices.IgnoreQueryFilters().Select(n => new { n.JurisdictionId, n.AgencyId }))
-                .Union(db.OwnToDos.IgnoreQueryFilters().Select(t => new { t.JurisdictionId, t.AgencyId }))
                 .ToListAsync(cancellationToken);
             var settings = await AgencySettings.ReadEveryAgencyAsync(
-                db, [ConfigurationKeys.RecentRecordsDays, ConfigurationKeys.WorkNoticeDays, ConfigurationKeys.OwnToDoDays],
-                anyJurisdiction: true, cancellationToken);
+                db, [ConfigurationKeys.RecentRecordsDays, ConfigurationKeys.WorkNoticeDays], anyJurisdiction: true, cancellationToken);
             foreach (var agency in agencies)
             {
                 var own = settings.For(agency.JurisdictionId, agency.AgencyId);
@@ -107,12 +101,6 @@ public sealed class OwnListCleaner : BackgroundService
                 var happened = Before(ConfigurationKeys.WorkNoticeDays);
                 deleted += await db.WorkNotices.IgnoreQueryFilters()
                     .Where(n => n.JurisdictionId == agency.JurisdictionId && n.AgencyId == agency.AgencyId && n.HappenedAtUtc < happened)
-                    .ExecuteDeleteAsync(cancellationToken);
-                var typed = Before(ConfigurationKeys.OwnToDoDays);
-                var ticked = now - TickedOffFor;
-                deleted += await db.OwnToDos.IgnoreQueryFilters()
-                    .Where(t => t.JurisdictionId == agency.JurisdictionId && t.AgencyId == agency.AgencyId
-                                && (t.CreatedAtUtc < typed || t.DoneAtUtc < ticked))
                     .ExecuteDeleteAsync(cancellationToken);
             }
         }

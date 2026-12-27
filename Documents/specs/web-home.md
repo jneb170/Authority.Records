@@ -62,8 +62,8 @@ a record. A part with nothing in it takes no room.
 **The order follows permissions, never a role's name** (`leadOf`, `workCards.ts`): agencies name and build their own
 roles, and a person may hold several. Somebody who holds any permission that makes other people's records their work
 (`incident.approve`, `arrest.approve`, `incident.reopen`, `fieldcontact.review`, `case.supervise`, `nibrs.report`,
-`name.merge`, `release.read`, `interface.review`) works from a desk: their notifications and to-dos come first, then their
-queues, the numbers and Start. Anybody else writes their own reports: Start comes first, then their notifications and to-dos,
+`name.merge`, `release.read`, `interface.review`) works from a desk: their notifications come first, then their
+queues, the numbers and Start. Anybody else writes their own reports: Start comes first, then their notifications,
 their own work and the numbers. Start is one
 row of small buttons for everybody ("New", then Incident report, Arrest, Citation, Field contact, then Search; two short
 rows on a phone): the owner asked on 27 December for no large boxes that take the room of the work. Document order is
@@ -71,12 +71,11 @@ screen order at every width. There is no setting for it: the order is derived, s
 
 Directly under the page header is the place of the demo's guided tour panel (`features/tour`, a later PR).
 
-### Notifications and To-dos (`HomeLists.tsx`, roadmap 4.4)
+### Notifications (`Notifications.tsx`, roadmap 4.4)
 
-Two small boxes side by side (one under the other on a phone), for `records.read`: what happened to this person's work since
-they looked, each a link to its record, and the reminders they typed for themselves, which nobody else can read. They never
-repeat a queue's count: that is "Waiting for you", below them. Empty, they take one line. The specification is
-[4.4](4.4-notifications.md).
+One small box across the page, for `records.read`: what happened to this person's work since they looked, a line each with a link
+to its record. It never repeats a queue's count: that is "Waiting for you", below it. Empty, it takes one line. The specification
+is [4.4](4.4-notifications.md).
 
 ### Waiting for you (`WorkWaiting.tsx`, `workCards.ts`, `workQueries.ts`)
 
@@ -217,5 +216,5 @@ user, agency and jurisdiction come from the session.
   changes (Brief Z of the demo preparation, 30 November 2026).
 - [x] Pinned records (roadmap 5.5): `GET /api/v1/me/pins` and the "Pinned records" block beside "My recent work", for `records.read`; each row links to the record's React page (a vehicle, which has none yet, is named, not linked). The block says only "Nothing pinned" when the list is empty, never why a pin is missing.
 - [x] The page by what the person may do (27 December 2026): "Waiting for you", the agency's numbers, Start, the order by permission, and the folded empty sections. No new server request and no migration. The demo's records clerks start on Home (the dispatchers have Search in their place).
-- [x] Notifications and to-dos (roadmap 4.4): `GET /api/v1/me/notices` and `GET /api/v1/me/to-dos`, for `records.read` ([4.4](4.4-notifications.md)).
+- [x] Notifications (roadmap 4.4): `GET /api/v1/me/notices`, for `records.read` ([4.4](4.4-notifications.md)). A to-do list stood beside them for a day and was taken out.
 - [x] Recently opened (roadmap 5.1): the latest five records the user opened, after the pinned records, for `records.read`: `GET /api/v1/me/recent?take=5` ([5.1](5.1-recent-records.md)).
