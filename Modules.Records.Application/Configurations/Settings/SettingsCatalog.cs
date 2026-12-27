@@ -2339,7 +2339,7 @@ public static class SettingsCatalog
                           "and submits it for approval as any report. A call with no matched officer, or that may have a report already, " +
                           "waits in the review queue for a person. Off: every such call waits there, unless its connection is set to accept incoming data " +
                           "automatically. Calls already waiting when this is " +
-                          "turned on stay in the queue until dispatch sends them again. Before turning it on, check how the connection's matching answers dispatch's " +
+                          "turned on stay in the queue until dispatch sends something new about them. Before turning it on, check how the connection's matching answers dispatch's " +
                           "report-needed and officer codes: one wrong answer starts drafts nobody needs.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices(

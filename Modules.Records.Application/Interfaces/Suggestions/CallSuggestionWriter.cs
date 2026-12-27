@@ -84,7 +84,7 @@ internal static class CallSuggestionWriter
         if (unanswered is not null && (automatic || (await InterfaceSettings.ReadAsync(db, call.AgencyId, cancellationToken)).CallDrafts))
             unanswered.AskEngine(nowUtc);
         if (automatic)
-            changes.ForEach(c => c.AskEngine(nowUtc));
+            changes.ForEach(c => c.AskEngine(nowUtc, message));
         return suggested;
     }
 

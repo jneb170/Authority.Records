@@ -22,7 +22,7 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// <item><b>What it writes</b>: the call number and when it was reported, and only where the report still says what dispatch said before.</item>
 /// <item><b>What it leaves to a person</b>, the whole suggestion each time: a corrected address, whose place of the index is chosen by a person
 /// (D14); a report that is approved or once was, waits for its review, is closed, or is being edited; one that says something else by now; one
-/// a person already rejected or undid a change of dispatch's for; a value the report cannot hold. The suggestion keeps why
+/// where a person has overruled dispatch before (<see cref="OverruledAsync"/>); a value the report cannot hold. The suggestion keeps why
 /// (<see cref="InterfaceNoDraftReason"/>). A report sealed or held for a court order is its custodian's, and nothing is said of it.</item>
 /// <item><b>Whose word it takes</b>: the connected system's, which the agency chose. A person who uploads a file gets no further than by accepting
 /// it themselves: what they may not change or see, their file does not change.</item>
@@ -34,8 +34,7 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// engine's save guard lets that one change through (<see cref="InterfaceEngineWork.AllowChange"/>), and no other change to a record.
 /// </para>
 /// </remarks>
-public sealed class CallChangeApplier(
-    IUserDirectory directory, IAgencyRolePermissions roles, IUserRecordAccess userAccess, TimeProvider? time = null)
+public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAccess userAccess, TimeProvider? time = null)
 {
     private const int ClosedByOrder = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
 
@@ -76,11 +75,7 @@ public sealed class CallChangeApplier(
         }
         if (toWrite.Any(v => !before.Says(v.Field, v.Earlier)))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportDiffers, cancellationToken);
-        // A person has overruled dispatch on this report before: its next word, the same or another, is not written over theirs.
-        if (await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
-                .AnyAsync(s => s.RecordId == report.Id && s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
-                               && s.Kind == InterfaceSuggestionKind.ReportChange
-                               && (s.Status == InterfaceSuggestionStatus.Rejected || s.Status == InterfaceSuggestionStatus.Undone), cancellationToken))
+        if (await OverruledAsync(db, report, before, toWrite, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.DecidedBefore, cancellationToken);
         if (!await SenderMayChangeAsync(db, suggestion, report, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.UploaderCannotChange, cancellationToken);
@@ -110,6 +105,26 @@ public sealed class CallChangeApplier(
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     /// <summary>
+    /// Whether a person has overruled dispatch on this report before, so its next word, the same or another, is not written over theirs: they
+    /// rejected or undid a correction of it, or the report no longer <paramref name="holds"/> what the last accepted correction of a value to
+    /// write said. That is how its officer overrules one, who does not work the queue: they type the older value back on the report. A reviewer
+    /// does so by keeping it as they accept the rest.
+    /// </summary>
+    private static async Task<bool> OverruledAsync(
+        IApplicationDbContext db, Incident report, SuggestedFieldsOfReport holds, List<InterfaceProposedValue> toWrite, CancellationToken cancellationToken)
+    {
+        var answered = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(s => s.RecordId == report.Id && s.JurisdictionId == report.JurisdictionId && s.AgencyId == report.AgencyId
+                        && s.Kind == InterfaceSuggestionKind.ReportChange
+                        && (s.Status == InterfaceSuggestionStatus.Accepted || s.Status == InterfaceSuggestionStatus.Rejected
+                            || s.Status == InterfaceSuggestionStatus.Undone))
+            .OrderByDescending(s => s.AnsweredUtc).ToListAsync(cancellationToken);
+        return answered.Exists(s => s.Status != InterfaceSuggestionStatus.Accepted)
+               || toWrite.Exists(v => answered.SelectMany(s => s.Proposed).FirstOrDefault(p => p.Field == v.Field) is { } last
+                                      && !holds.Says(last.Field, last.Value));
+    }
+
+    /// <summary>
     /// Whether what it proposes came from the connected system, or in a file of a person who could make the change themselves: who holds
     /// <c>incident.write</c> over the agency's reports, and whose permissions let them see this one. An upload takes <c>interface.review</c> alone.
     /// </summary>
@@ -129,11 +144,11 @@ public sealed class CallChangeApplier(
 
         var user = (await directory.GetAgencyUsersAsync(suggestion.AgencyId, cancellationToken))
             .FirstOrDefault(u => u.UserId == userId && u.JurisdictionId == suggestion.JurisdictionId);
-        if (user is not { IsActive: true }
-            || roles.ScopeOf(suggestion.AgencyId, userId, Permissions.IncidentWrite, role => user.Roles.Contains(role, StringComparer.Ordinal)) != PermissionScope.Agency)
+        if (user is not { IsActive: true })
             return false;
+        // As the scope applies in the agency: a supervisor's unit is the whole agency until it organizes access by unit (1.3, D8).
         var access = await userAccess.ForAsync(suggestion.AgencyId, userId, cancellationToken);
-        if (!access.CanReadIncidents || access.ScopeFor(Permissions.IncidentRead) != PermissionScope.Agency)
+        if (access.ScopeFor(Permissions.IncidentWrite) != PermissionScope.Agency || access.ScopeFor(Permissions.IncidentRead) != PermissionScope.Agency)
             return false;
         var marks = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(r => r.RecordId == report.Id).Select(r => r.Restrictions).ToListAsync(cancellationToken);

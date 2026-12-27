@@ -39,7 +39,7 @@ export function AcceptingSection({
               ? 'Your agency requires a second person to put a change live. Pause the connection to turn this on, then have someone else turn the connection on again.'
               : on
                 ? 'Calls that need a report start a draft, and dispatch’s corrections go into the report, with no one checking first.'
-                : 'Now a person accepts or rejects each new report and each correction in Incoming review.'
+                : 'Now a person accepts or rejects each correction in Incoming review, and each new report unless your agency has drafts started from its calls.'
           }
           isSelected={on}
           isDisabled={isBusy || pauseFirst}
@@ -49,14 +49,14 @@ export function AcceptingSection({
         <p>
           {on
             ? 'Accepted automatically: calls that need a report start a draft, and dispatch’s corrections go into the report.'
-            : 'A person accepts or rejects each new report and each correction in Incoming review.'}
+            : 'A person accepts or rejects each correction in Incoming review, and each new report unless the agency has drafts started from its calls.'}
         </p>
       )}
       {on && (
         <p className={styles.note}>
           What cannot be accepted cleanly still waits for a person: a corrected address, a call with no officer matched
-          here, or a report that is being edited, in review, approved or closed, or where a person turned down an
-          earlier correction.{' '}
+          here, or a report that is being edited, in review, approved or closed, or where a person turned down or
+          changed back an earlier correction.{' '}
           {hasPermission(user, Permissions.interfaceReview) && (
             <Link to="/incoming" search={{}}>
               Open Incoming review
@@ -79,11 +79,11 @@ export function AcceptingSection({
       >
         <p>
           From then on a call that needs a report starts a draft for the first officer dispatch lists, and a corrected
-          call number or time goes into its report. No one checks them first. A supervisor still approves every report.
+          call number or time goes into its report. No one checks them first. No report is approved by this.
         </p>
         <p>
           What cannot be accepted cleanly waits in Incoming review. What is there now stays until a person answers it or
-          dispatch sends the call again. Each automatic change is logged and can be undone.
+          dispatch sends something new about the call. Each automatic change is logged and can be undone.
         </p>
       </ConfirmDialog>
     </section>

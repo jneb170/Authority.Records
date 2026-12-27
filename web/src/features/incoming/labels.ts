@@ -94,7 +94,7 @@ const noDraftReasons: Record<NoDraft, string> = {
   ReportDiffers: 'The report no longer says what dispatch said before. Compare the two, then accept or reject it.',
   ValueNotValid: 'The report cannot hold one of the values, such as a time in the future. Check it before you accept.',
   DecidedBefore:
-    'Someone rejected or undid an earlier change from dispatch to this report, so a person decides on this one too.',
+    'Someone rejected, undid or changed back an earlier change from dispatch to this report, so a person decides on this one too.',
   UploaderCannotChange: 'Something got in the way. Accept or reject it yourself.',
 };
 

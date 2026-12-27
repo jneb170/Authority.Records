@@ -132,7 +132,7 @@ public enum InterfaceNoDraftReason
     /// <summary>For a change, the report cannot hold what dispatch says (a time to come, or before the event began).</summary>
     ValueNotValid,
 
-    /// <summary>For a change, a person rejected or undid an earlier one to the same report.</summary>
+    /// <summary>For a change, a person rejected or undid an earlier one to the same report, or gave it another value than an accepted one said.</summary>
     DecidedBefore,
 
     /// <summary>For a change, it came in a file whose uploader may not change the report themselves.</summary>
@@ -203,7 +203,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public Guid AgencyId { get; private set; }
     public Guid ConnectionId { get; private set; }
 
-    /// <summary>The message that says what it proposes: the newest one, while it waits.</summary>
+    /// <summary>The message that says what it proposes: while it waits, the newest one that changed that, or that the connected system sent itself (<see cref="AskEngine"/>).</summary>
     public Guid MessageId { get; private set; }
 
     /// <summary>The call it is about. It goes when the call goes.</summary>
@@ -352,11 +352,17 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// says something new. Nothing changes while a person's accept of it runs, which a write here would end: that accept answers it, and if it
     /// is refused, what was asked before still stands.
     /// </summary>
-    public void AskEngine(DateTime nowUtc)
+    /// <param name="saidBy">
+    /// The message that asks. One the connected system sent itself stands behind what is proposed from then on, also where a file proposed the same
+    /// first (<see cref="MessageId"/>): whose word a correction is decides whether the engine may write it.
+    /// </param>
+    public void AskEngine(DateTime nowUtc, InterfaceMessage? saidBy = null)
     {
         EnsureOpen();
         if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
             return;
+        if (saidBy is { ReceivedByUserId: null })
+            MessageId = saidBy.Id;
         DraftDueUtc = nowUtc;
         DraftTries = 0;
         NoDraftReason = null;

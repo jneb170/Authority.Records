@@ -159,11 +159,11 @@ internal static class InterfaceEngineSaveGuard
         entry.Metadata.GetTableName() is { } table && CopiesOfIncidents.TryGetValue(table, out var column)
         && entry.Property(column).CurrentValue is Guid of && of == reportId;
 
-    /// <summary>The statistics' copies of a report, and its case's row in the case queues, by the column that names the report.</summary>
+    /// <summary>The statistics' copies of a report and of its case, and the case's row in the case queues, by the column that names the report.</summary>
     private static readonly IReadOnlyDictionary<string, string> CopiesOfIncidents = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["IncidentFacts"] = "IncidentId", ["OffenseFacts"] = "IncidentId", ["VictimFacts"] = "IncidentId", ["ClearanceFacts"] = "IncidentId",
-        ["ReportFactAreas"] = "RecordId", ["CaseReadModels"] = "IncidentId",
+        ["CaseFacts"] = "IncidentId", ["ReportFactAreas"] = "RecordId", ["CaseReadModels"] = "IncidentId",
     };
 
     /// <summary>Whether a row of <paramref name="type"/> is one of <see cref="Records"/> or part of one.</summary>

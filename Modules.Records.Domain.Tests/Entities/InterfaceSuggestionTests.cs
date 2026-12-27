@@ -270,6 +270,26 @@ public sealed class InterfaceSuggestionTests
     }
 
     [Fact]
+    public void What_the_connected_system_says_again_is_its_word_and_not_the_files_before_it()
+    {
+        var suggestion = Change();
+        var file = suggestion.MessageId;
+        suggestion.AskEngine(Now, Message());
+        Assert.Equal(file, suggestion.MessageId);
+
+        var system = InterfaceMessage.Receive(Jurisdiction, Agency, Connection, "call-for-service", 1, false, Now, null, Digest, Guid.NewGuid(), null);
+        // Not under a person's running accept, whose save would fail on it.
+        suggestion.Claim(Reviewer, Now);
+        suggestion.AskEngine(Now, system);
+        Assert.Equal(file, suggestion.MessageId);
+        suggestion.Release(Reviewer, InterfaceSuggestionRefusal.Locked, Now);
+        suggestion.AskEngine(Now, system);
+        Assert.Equal((system.Id, 1), (suggestion.MessageId, suggestion.Revision));
+        suggestion.AskEngine(Now, Message());
+        Assert.Equal(system.Id, suggestion.MessageId);
+    }
+
+    [Fact]
     public void No_draft_is_due_while_a_person_accepts_it_nor_once_it_is_answered()
     {
         var suggestion = NewReport();

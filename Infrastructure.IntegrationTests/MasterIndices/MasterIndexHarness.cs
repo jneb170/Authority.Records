@@ -722,6 +722,10 @@ public abstract class MasterIndexHarness : IDisposable
             Task.FromResult(roles.TryGetValue(userId, out var role)
                 ? RecordAccess.For(agencyId, userId, RolePermissions.For(role).Contains,
                     organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
+                    permission => RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null,
+                    () => organization?.ScopesByUnit(agencyId) == true
+                        ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
+                        : new ScopeUnits(false, [], []),
                     nondisclosureByPermissionOnly: organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId),
                     fieldContactCutoffs: organization is null ? null : () => organization.FieldContactCutoffs(agencyId))
                 : RecordAccess.For(agencyId, userId, static _ => false));

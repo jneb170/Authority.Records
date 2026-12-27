@@ -191,7 +191,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
       () => setAutomaticAcceptance(connection.id, on, version),
       on
         ? 'What it brings is now accepted automatically.'
-        : 'What it brings now waits in Incoming review for a person.',
+        : 'What it brings is no longer accepted automatically.',
       on ? 'Could not accept its data automatically' : 'Could not turn automatic acceptance off',
     );
 
@@ -363,7 +363,8 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         />
       )}
 
-      {!retired && connection.canAcceptAutomatically && (
+      {/* While it is on it is shown whatever this server can do with the connection, so it can always be turned off. */}
+      {!retired && (connection.canAcceptAutomatically || connection.acceptsAutomatically) && (
         <AcceptingSection
           connection={connection}
           isBusy={busy !== undefined}

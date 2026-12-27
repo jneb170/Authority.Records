@@ -12,6 +12,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Files;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Application.Reports.Facts;
@@ -58,6 +59,18 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         var report = await StartAsync(Officer, "26-0001", place);
         AsAdmin();
         return (report, connection);
+    }
+
+    /// <summary>The call as the connected system hands it in with its key: as an import, received from nobody.</summary>
+    private async Task SystemSendsAsync(InterfaceConnection connection, Row row)
+    {
+        AsAdmin();
+        Time.Advance(TimeSpan.FromMinutes(1));
+        var receipt = await Send(new ImportInterfaceFileCommand(connection.Id, File(row)));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.BatchId == receipt.BatchId)
+                .ExecuteUpdateAsync(m => m.SetProperty(x => x.ReceivedByUserId, (Guid?)null).SetProperty(x => x.ReceivedByKeyId, Guid.NewGuid())));
+        await RunWorkerAsync();
     }
 
     /// <summary>The report still says what it took from the call; the suggestion waits with <paramref name="why"/> and is not tried again.</summary>
@@ -212,6 +225,9 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await OpenAsync(report);
         AsAdmin();
         await Send(new OpenCaseCommand(report));
+        // Its case's row in the statistics is behind, so the correction's own save brings it up to date.
+        await using (var behind = CreateDb())
+            Assert.Equal(1, await behind.CaseFacts.IgnoreQueryFilters().Where(f => f.IncidentId == report).ExecuteDeleteAsync());
         await ImportAsync(connection, Second with { Number = "26-0009", Case = "C-1" });
 
         Assert.Equal(1, await MakeDraftsAsync());
@@ -224,6 +240,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal("26-0009", (await db.IncidentReadModels.IgnoreQueryFilters().SingleAsync(i => i.Id == report)).CFSNum);
         // Its copies in the read models, its case's row among them, pass the save guard with it.
         Assert.True(await db.CaseReadModels.IgnoreQueryFilters().AnyAsync(c => c.IncidentId == report));
+        Assert.True(await db.CaseFacts.IgnoreQueryFilters().AnyAsync(f => f.IncidentId == report));
         Assert.DoesNotContain(Logs.Lines, l => l.StartsWith("[Error]", StringComparison.Ordinal) || l.Contains("dispatch failed", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -265,28 +282,94 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     }
 
     [Theory]
+    [InlineData("typed back by its officer")]
+    [InlineData("kept by who accepted the rest")]
+    public async Task What_a_person_put_back_or_kept_is_not_written_over_by_dispatchs_next_word(string decided)
+    {
+        // Dispatch's own identifier says it is the same call, whatever its number.
+        var connection = await OnAsync();
+        await PutLiveAsync(connection.Id, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")]);
+        await ImportAsync(connection, First with { Case = "C-1" });
+        var report = await StartAsync(Officer, "26-0001");
+        if (decided == "typed back by its officer")
+        {
+            AsAdmin();
+            await ImportAsync(connection, Second with { Number = "26-0009", Case = "C-1" });
+            await MakeDraftsAsync();
+            Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+            // Who wrote the report does not work the queue: the report is where they say that dispatch is wrong.
+            As(Officer);
+            await SaveAsync(report, d => d, reportedOn: DateTime.SpecifyKind(Taken, DateTimeKind.Utc));
+        }
+        else
+        {
+            await AcceptByItselfAsync(connection, on: false);
+            await ImportAsync(connection, Second with { Number = "26-0009", Case = "C-1" });
+            As(Supervisor);
+            await AcceptAsync((await StoredSuggestionAsync()).Id, new SuggestedReportValues(ReportedOn: DateTime.SpecifyKind(Taken, DateTimeKind.Utc)));
+            await AcceptByItselfAsync(connection);
+        }
+        var stood = await ReportAsync(report);
+        Assert.Equal(("26-0009", Taken), (stood.CFSNum, stood.ReportedOnUtc));
+
+        AsAdmin();
+        await ImportAsync(connection, Second with { Number = "26-0009", Case = "C-1", Seq = "3", Received = "12/20/2026 13:40" });
+        await MakeDraftsAsync();
+
+        var after = await ReportAsync(report);
+        Assert.Equal((Taken, stood.ModifiedBy, stood.Version), (after.ReportedOnUtc, after.ModifiedBy, after.Version));
+        var left = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
+        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.NoDraftReason);
+
+        // Of the number nobody said otherwise: a correction of that alone goes in once a person has answered this one.
+        As(Supervisor);
+        await AcceptAsync(left.Id);
+        AsAdmin();
+        await ImportAsync(connection, Second with { Number = "26-0010", Case = "C-1", Seq = "4", Received = "12/20/2026 13:40" });
+        await MakeDraftsAsync();
+        Assert.Equal("26-0010", (await ReportAsync(report)).CFSNum);
+    }
+
+    [Fact]
+    public async Task One_correction_after_another_goes_in_and_dispatchs_first_word_again_too()
+    {
+        var (report, connection) = await ReportedAsync();
+        foreach (var (seq, received, says) in new[]
+                 {
+                     ("2", "12/20/2026 13:45", Corrected), ("3", "12/20/2026 13:40", Corrected.AddMinutes(-5)), ("4", First.Received, Taken), ("5", "12/20/2026 13:45", Corrected),
+                 })
+        {
+            await ImportAsync(connection, First with { Seq = seq, Received = received });
+            Assert.Equal(1, await MakeDraftsAsync());
+            Assert.Equal(says, (await ReportAsync(report)).ReportedOnUtc);
+        }
+    }
+
+    [Theory]
     [InlineData("restricted from them")]
     [InlineData("may not write reports")]
     [InlineData("no longer active")]
     [InlineData("a colleague who may")]
+    [InlineData("a supervisor, whose unit is the agency")]
     public async Task A_file_changes_no_report_its_uploader_could_not_change_themselves(string uploader)
     {
         var (report, connection) = await ReportedAsync();
         // A records clerk works the queue and imports the day's file; a restricted report is not theirs to see.
-        ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Records] });
-        UserRoles[Investigator] = RoleNames.Records;
+        var role = uploader.StartsWith("a supervisor", StringComparison.Ordinal) ? RoleNames.Supervisor : RoleNames.Records;
+        ChangeAccount(Investigator, u => u with { Roles = [role] });
+        UserRoles[Investigator] = role;
         if (uploader == "restricted from them")
             await RestrictAsync(report);
         As(Investigator);
         await ImportAsync(connection, Second);
         if (uploader == "may not write reports")
-            ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Auditor] });
+            UserRoles[Investigator] = RoleNames.Auditor;
         if (uploader == "no longer active")
             ChangeAccount(Investigator, u => u with { IsActive = false });
 
         await MakeDraftsAsync();
 
-        if (uploader == "a colleague who may")
+        if (uploader.StartsWith("a ", StringComparison.Ordinal))
         {
             Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
             return;
@@ -302,11 +385,30 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     {
         var (report, connection) = await ReportedAsync();
         await RestrictAsync(report);
-        AsAdmin();
-        await ImportAsync(connection, Second);
-        await using (var db = CreateDb())
-            await db.InterfaceMessages.IgnoreQueryFilters().ExecuteUpdateAsync(m => m.SetProperty(x => x.ReceivedByUserId, (Guid?)null));
+        await SystemSendsAsync(connection, Second);
 
+        await MakeDraftsAsync();
+
+        Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Fact]
+    public async Task What_a_file_said_first_goes_in_once_the_connected_system_says_it_itself()
+    {
+        var (report, connection) = await ReportedAsync();
+        await RestrictAsync(report);
+        ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Records] });
+        UserRoles[Investigator] = RoleNames.Records;
+        As(Investigator);
+        await ImportAsync(connection, Second);
+        await MakeDraftsAsync();
+        await LeftAsync(report, InterfaceNoDraftReason.UploaderCannotChange);
+
+        // The same from another file of theirs changes nothing; from the system itself it is the system's word.
+        await ImportAsync(connection, Second with { Seq = "3" });
+        await MakeDraftsAsync();
+        await LeftAsync(report, InterfaceNoDraftReason.UploaderCannotChange);
+        await SystemSendsAsync(connection, Second with { Seq = "4" });
         await MakeDraftsAsync();
 
         Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
@@ -443,7 +545,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     }
 
     [Fact]
-    public async Task What_waits_already_stays_until_dispatch_sends_the_call_again()
+    public async Task What_waits_already_stays_until_dispatch_says_something_new_of_the_call()
     {
         var connection = await DispatchAsync();
         await ImportAsync(connection, First);
@@ -451,6 +553,9 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         AsAdmin();
         await ImportAsync(connection, Second);
         await AcceptByItselfAsync(connection);
+        Assert.Equal(0, await MakeDraftsAsync());
+        // The same file again says nothing: each of its messages is a repeat.
+        await ImportAsync(connection, Second);
         Assert.Equal(0, await MakeDraftsAsync());
         Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
 

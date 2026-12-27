@@ -216,12 +216,12 @@ describe('a connection', () => {
     const { container } = await open(aCadConnection({ status: 'Live', version: 3 }));
     const section = screen.getByRole('region', { name: 'Incoming data' });
     expect(within(section).getByRole('checkbox', { name: accepts })).not.toBeChecked();
-    expect(section).toHaveTextContent('Now a person accepts or rejects each new report');
+    expect(section).toHaveTextContent('Now a person accepts or rejects each correction in Incoming review');
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
     let question = await screen.findByRole('alertdialog', { name: 'Accept what County dispatch brings automatically?' });
-    expect(question).toHaveTextContent('A supervisor still approves every report.');
+    expect(question).toHaveTextContent('No report is approved by this.');
     await userEvent.click(within(question).getByRole('button', { name: 'Keep a person checking' }));
     expect(setAutomaticAcceptance).not.toHaveBeenCalled();
     expect(screen.getByRole('checkbox', { name: accepts })).not.toBeChecked();
@@ -241,7 +241,7 @@ describe('a connection', () => {
     setAutomaticAcceptance.mockResolvedValue(connection);
     await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
     expect(setAutomaticAcceptance).toHaveBeenLastCalledWith(on.id, false, 4);
-    expect(await screen.findByText('What it brings now waits in Incoming review for a person.')).toBeInTheDocument();
+    expect(await screen.findByText('What it brings is no longer accepted automatically.')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -266,6 +266,11 @@ describe('a connection', () => {
     expect(screen.getByText(/Pause the connection to turn this on/)).toBeInTheDocument();
     view.unmount();
     await open(aCadConnection({ status: 'Live', secondPersonRequired: true, acceptsAutomatically: true }));
+    expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
+  });
+
+  it('can still be turned off where this server no longer knows what the connection brings', async () => {
+    await open(aCadConnection({ status: 'Live', canAcceptAutomatically: false, acceptsAutomatically: true }));
     expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
   });
 
