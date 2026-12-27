@@ -660,7 +660,7 @@ internal static class AgencyScopeExtensions
     /// they took part in. The same test as the aggregates' Visibility filter, in SQL as correlated <c>EXISTS</c>. A category
     /// the user holds at unit or division scope (PR 5, second part) qualifies them where the record's owning unit, looked up
     /// in its type's read model, is in their unit or division subtree, or it has none; a record with no read-model row there
-    /// (a deleted arrest or citation, or any record during a rebuild) is then qualified for agency-wide only (fails closed).
+    /// (a deleted arrest or citation) is then qualified for agency-wide only (fails closed).
     /// </summary>
     internal static IQueryable<T> WhereRestrictionsAllow<T>(
         this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)

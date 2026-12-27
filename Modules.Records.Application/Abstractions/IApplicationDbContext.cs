@@ -416,9 +416,10 @@ public interface IApplicationDbContext
     /// <summary>
     /// Copies every column of <paramref name="source"/> (an untracked row) onto <paramref name="target"/> (a tracked row
     /// with the same key), so the save updates only the columns that differ. The report facts replace a record's rows
-    /// this way, in place, in the save that writes them.
+    /// this way, in place, in the save that writes them, and so does the read-model rebuild.
     /// </summary>
-    void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
+    /// <returns>Whether any column differs, so that the save will write the row.</returns>
+    bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
         throw new NotSupportedException("This context cannot copy values.");
 
     /// <summary>

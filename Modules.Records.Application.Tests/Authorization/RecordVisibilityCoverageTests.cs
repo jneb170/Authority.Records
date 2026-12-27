@@ -142,7 +142,7 @@ public sealed class RecordVisibilityCoverageTests
     private static readonly IReadOnlyDictionary<string, int> UnfilteredReadsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         // System mode (D19): the rebuild repopulates every projection.
-        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 21,
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 8,
         // The rule itself: WhereVisibleTo, WhereReadableDeletedOrNot, ReadExpired and ReadHeld are defined here.
         ["Common/Extensions/AgencyScopeExtensions.cs"] = 3,
         // The audit viewer resolves a record number to its rows' ids and names deleted incidents and field contacts; audit readers see that an
@@ -457,7 +457,7 @@ public sealed class RecordVisibilityCoverageTests
     private static readonly IReadOnlyDictionary<string, int> UnfilteredNameReadsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         // System mode (D19): the rebuild repopulates the name read model.
-        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 3,
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 1,
         // The audit viewer resolves a name's record number to its rows' ids: audit readers see that a row exists (D17), and a
         // row about a name hidden from them is withheld by the same test (RestrictedRowsAsync).
         ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
@@ -557,7 +557,7 @@ public sealed class RecordVisibilityCoverageTests
     private static readonly IReadOnlyDictionary<string, int> NameLookupsWithoutPseudonymRule = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         // System mode (D19): the rebuild repopulates the name read model and the keys.
-        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 6,
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 5,
         // The audit viewer resolves a name's record number to its rows' ids, and tests the rows' names for the juvenile-only
         // rule: it finds audit rows, never a name, and its own rules withhold rows (AuditLogPseudonyms).
         ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 2,

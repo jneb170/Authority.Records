@@ -8,12 +8,12 @@ namespace Modules.Records.Application.Reports.Facts;
 /// <summary>
 /// Internal counts follow the reader's visibility, by the lists' own rule (roadmap 1.21, D10). Every query over the facts
 /// keeps only the rows whose record is in that record type's visible set: a semi-join on the record id against the type's
-/// own records, filtered by <c>WhereVisibleTo</c> on the aggregate, never on the read models (the maintenance rebuild
-/// empties and refills those outside a transaction, and a report run then would count nothing). So the agency, the read
+/// own records, filtered by <c>WhereVisibleTo</c> on the aggregate, never on the read models (copies that can miss a row
+/// until the maintenance rebuild adds it, and a report must not count without it). So the agency, the read
 /// permission, the module, the restrictions and grants, and the read's scope (roadmap 1.3, PR 5), decide what a report
 /// counts exactly as they decide what a list shows. There is no second copy of the rule. One read-model lookup remains, by
 /// the aggregates' own filter: a case read at unit or division scope takes its incident's owning unit from the incident
-/// read model, so during a rebuild such a reader counts only the cases their grants cover (it fails closed).
+/// read model, so where that row is missing such a reader counts only the cases their grants cover (it fails closed).
 /// <para>
 /// Take the access once per query (<c>var access = db.Access;</c>), as for the lists.
 /// </para>

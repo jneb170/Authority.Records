@@ -28,7 +28,7 @@ public enum AnalyticsMapWindow
 /// <summary>
 /// The analytics page's activity map (roadmap 1.21, D21): a point for each reportable incident, arrest and citation (D2)
 /// in the window that the reader may open, read from the report facts by the lists' own rule (D10), never from the read
-/// models the maintenance rebuild empties. It is internal and record-level, so it is audited as a List naming every
+/// models. It is internal and record-level, so it is audited as a List naming every
 /// record mapped, as the classic home map was. Needs <see cref="Permissions.ReportsRun"/>, then <c>location.read</c>,
 /// checked in the handler. It reads the latitude and longitude only of the locations of the records it returns
 /// (roadmap 1.12, D25), never the coordinate text.

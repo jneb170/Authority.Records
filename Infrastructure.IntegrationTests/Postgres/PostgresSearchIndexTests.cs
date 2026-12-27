@@ -173,8 +173,8 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Amendment A3: what this PR's indexes add to <c>RebuildReadModelsCommand</c>, which deletes and writes again every
-    /// read-model row of the jurisdiction. Two measures, each with the indexes and without them: the database's share at
+    /// Amendment A3: what this PR's indexes add to <c>RebuildReadModelsCommand</c> at its dearest, when every read-model
+    /// row of the jurisdiction is missing (it writes no row that is right). Two measures, each with the indexes and without them: the database's share at
     /// the fixture's full volume (each read model the rebuild writes that gains an index here, deleted and written again
     /// in SQL), and the whole rebuild at a fifth of it (at full volume Entity Framework's change tracking alone takes
     /// minutes, with or without the indexes: 1.6's question). Not a check, since a runner's speed varies, so it runs
@@ -224,19 +224,24 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
 
             async Task<TimeSpan> Rebuild()
             {
+                foreach (var table in rewritten)
+                    database.Query($"DELETE FROM \"{table}\"");
                 database.Query("VACUUM ANALYZE");
                 var (elapsed, result) = await RebuildAsync(database);
                 Assert.Equal(fifth.Names, result.NamesRebuilt);
                 return elapsed;
             }
 
-            // The first run replaces the fixture's read models with the rebuild's own and warms the caches.
+            // The first run warms the caches.
             var warm = await Rebuild();
             var with = await Rebuild();
             var without = await WithoutSearchIndexesAsync(database, Rebuild);
             var withAgain = await Rebuild();
             output.WriteLine($"RebuildReadModelsCommand, with the search indexes: {with.TotalSeconds:F1} s, again " +
                              $"{withAgain.TotalSeconds:F1} s (first run {warm.TotalSeconds:F1} s); without them: {without.TotalSeconds:F1} s.");
+
+            var (nothingToWrite, _) = await RebuildAsync(database);
+            output.WriteLine($"The same with every row right already: {nothingToWrite.TotalSeconds:F1} s.");
         }
     }
 
