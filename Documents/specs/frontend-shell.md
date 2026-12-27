@@ -653,13 +653,15 @@ Lite" file (about 120 MB, monthly, no account) from `download.db-ip.com` when a 
 `Demo:Visits:PlacesPath` (the system's temporary folder unless set), and again when a new month begins. It sends the month and nothing else. `Demo:Visits:FindPlaces` = `false`
 switches it off. A place is a guess: a phone or a VPN can show another city.
 
-**A visitor never waits for any of it.** The row is written after the sign-in, and a failure to write it is logged by its kind, without the
-address, and changes nothing for the visitor. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
+**A visitor does not wait for a place, and a failure stops nobody.** One row is written after the sign-in; if it cannot be, the log names the
+kind of error, without the address, and the visitor comes in all the same. At most 300 visits an hour are recorded
+(`DemoVisitLog.MostInAnHour`), so a machine pressing the button cannot bury the people. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
 
 **Who sees it.** `/app/demo-visits` ("Demo visits", System; `features/installation/DemoVisitsScreen.tsx`) from
 `GET /api/v1/installation/demo-visits`, with `super.audit-read`, which only Super holds: no role of an agency, so no visitor. The menu
-has it, and the address exists, only where the demo is offered. No address is in the audit log's account changes (`AccountChangeReader`
-leaves the table out) or in the application's log.
+has it, and the address exists, only where the demo is offered. No address of a visit is in the audit log's account changes (`AccountChangeReader`
+leaves the table out) or in the application's log. The demo agency's audit log has the address of each sign-in, as it had before (roadmap 1.4),
+for the holders of `audit.read` until the next reset; no role a visitor takes holds it.
 
 **The project's own checks** (after a deploy and a reset, and on demand) come in by the same button. `scripts/demo-browser/lib.js` sends
 the cookie `ar-demo-check`, and those visits are listed apart and left out of the count. Anybody can send it, which hides them among the checks and does nothing else.

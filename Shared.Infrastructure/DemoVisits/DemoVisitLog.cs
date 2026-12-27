@@ -15,12 +15,18 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
 {
     private const string Separator = ", ";
 
+    /// <summary>
+    /// The most visits recorded in an hour, far above the visitor accounts made in one. The demo's button is free to press, so a machine
+    /// pressing it would otherwise bury the people in a list that is kept for a year.
+    /// </summary>
+    internal const int MostInAnHour = 300;
+
     /// <summary>Records that somebody came in. The place is found later (<see cref="DemoVisitUpkeep"/>): nobody waits for it.</summary>
     public Task EnteredAsync(string? sessionId, string role, string? address, bool automatic) =>
-        WriteAsync(sessionId, (visits, now) =>
+        WriteAsync(sessionId, async (visits, now) =>
         {
-            visits.Add(New(sessionId!, role, address, automatic, now, now));
-            return Task.CompletedTask;
+            if (!await IsFullAsync(visits, now))
+                visits.Add(New(sessionId!, role, address, automatic, now, now));
         });
 
     /// <summary>
@@ -32,6 +38,8 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
         {
             if (await visits.FirstOrDefaultAsync(v => v.SessionId == earlierSessionId) is not { } visit)
             {
+                if (await IsFullAsync(visits, now))
+                    return;
                 visits.Add(New(sessionId!, role, address, automatic, sinceUtc, now));
                 return;
             }
@@ -54,6 +62,12 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
             new PagedResult<DemoVisitDto>(items, total, page, pageSize),
             await visits.CountAsync(v => !v.Automatic && v.StartedUtc >= week, cancellationToken),
             automatic ? total : await visits.CountAsync(v => v.Automatic, cancellationToken));
+    }
+
+    private static async Task<bool> IsFullAsync(DbSet<RecordedDemoVisit> visits, DateTime now)
+    {
+        var hour = now.AddHours(-1);
+        return await visits.CountAsync(v => v.StartedUtc > hour) >= MostInAnHour;
     }
 
     private static RecordedDemoVisit New(string sessionId, string role, string? address, bool automatic, DateTime startedUtc, DateTime now) => new()
@@ -86,5 +100,6 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
         }
     }
 
-    internal static string? Shortened(string? text, int length) => text is null || text.Length <= length ? text : text[..length];
+    internal static string? Shortened(string? text, int length) =>
+        text is null || text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 }

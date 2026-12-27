@@ -17,7 +17,7 @@ public static class DemoVisitRegistration
     public static IServiceCollection AddDemoVisitUpkeep(this IServiceCollection services)
     {
         services.AddOptions<DemoVisitOptions>().BindConfiguration(DemoVisitOptions.SectionName);
-        services.AddHttpClient(IpPlaceDatabase.ClientName, client => client.Timeout = TimeSpan.FromMinutes(10));
+        services.AddHttpClient(IpPlaceDatabase.ClientName);
         services.AddSingleton<IIpPlaces, IpPlaceDatabase>();
         return services.AddHostedService<DemoVisitUpkeep>();
     }

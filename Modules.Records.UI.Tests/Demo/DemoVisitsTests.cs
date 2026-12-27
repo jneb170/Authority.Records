@@ -181,6 +181,31 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         Assert.DoesNotContain(host.Logged, m => m.Contains("8.8.4.10", StringComparison.Ordinal));
     }
 
+    /// <summary>The button is free to press: a machine that presses it all day must not bury the people. It still lets everybody in.</summary>
+    [Fact]
+    public async Task Past_the_hour_s_most_visits_are_let_in_and_not_recorded()
+    {
+        await InAuthAsync(async db =>
+        {
+            db.DemoVisits.AddRange(Enumerable.Range(0, DemoVisitLog.MostInAnHour).Select(i => new RecordedDemoVisit
+            {
+                SessionId = $"flood-{i}", Roles = "Supervisor", Address = "8.8.4.17", StartedUtc = DateTime.UtcNow, LastActiveUtc = DateTime.UtcNow,
+            }));
+            return await db.SaveChangesAsync();
+        });
+        try
+        {
+            using var visitor = host.ClientAt("8.8.4.18");
+            await DemoRoleTests.EnterAsync(visitor, "patrol");
+            await ChangeAsync(visitor, "records");
+            Assert.False(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.18")));
+        }
+        finally
+        {
+            await InAuthAsync(db => db.DemoVisits.Where(v => v.Address == "8.8.4.17").ExecuteDeleteAsync());
+        }
+    }
+
     /// <summary>One begun before visits were recorded counts from when its visitor came in.</summary>
     [Fact]
     public async Task A_change_of_role_in_a_visit_nobody_recorded_begins_its_entry()
@@ -225,7 +250,8 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         await AddAsync(null);
         var places = new Places
         {
-            Known = { ["8.8.4.13"] = new IpPlace(new string('x', 150), " ", "United States"), ["8.8.4.14"] = IpPlace.Unknown },
+            // Too long, cut inside a character; and what a database refuses as text.
+            Known = { ["8.8.4.13"] = new IpPlace(new string('x', 99) + "\U0001F600", " ", "United\0 States"), ["8.8.4.14"] = IpPlace.Unknown },
         };
 
         // While nobody can say, they wait.
@@ -237,7 +263,7 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         await Upkeep(places).FindPlacesAsync(default);
 
         var found = await StoredAsync("8.8.4.13");
-        Assert.Equal((new string('x', RecordedDemoVisit.PlaceMaxLength), null, "United States"), (found.City, found.Region, found.Country));
+        Assert.Equal((new string('x', 99), null, "United States"), (found.City, found.Region, found.Country));
         Assert.NotNull((await StoredAsync("8.8.4.14")).PlaceCheckedUtc);
         Assert.NotNull((await StoredAsync("10.0.0.13")).PlaceCheckedUtc);
         Assert.Equal(asked, places.Asked.Count);

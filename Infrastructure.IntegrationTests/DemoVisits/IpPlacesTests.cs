@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.IO.Pipelines;
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -102,6 +103,49 @@ public sealed class IpPlacesTests : IDisposable
         Assert.Equal("Texas", (await FindAsync(places, "8.8.8.8"))!.Region);
     }
 
+    /// <summary>One whose description of itself says nothing, one where it breaks off, and one that is cut short.</summary>
+    [Theory]
+    [InlineData(new byte[] { 0xE1, 0x41, (byte)'a', 0x41, (byte)'a' })]
+    [InlineData(new byte[] { 0xE2, 0x41 })]
+    [InlineData(null)]
+    public async Task A_damaged_file_is_thrown_away_and_a_good_one_fetched_in_its_place(byte[]? description)
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "dbip-city-lite-2026-12.mmdb"),
+            description is null ? December[..(December.Length / 2)] : [.. new byte[64], 0xAB, 0xCD, 0xEF, .. "MaxMind.com"u8, .. description]);
+        using var places = Database();
+
+        Assert.Equal("Austin", (await FindAsync(places, "2600:1700::1"))!.City);
+        Assert.Equal(["2026-12"], _site.Asked);
+    }
+
+    [Fact]
+    public async Task An_entry_that_is_damaged_leaves_its_address_unknown_and_the_others_found()
+    {
+        var damaged = December.ToArray();
+        // The length of the city's name: far more than the file holds.
+        var name = damaged.AsSpan().IndexOf("Dallas"u8);
+        damaged[name - 1] = 0x5F;
+        (damaged[name], damaged[name + 1], damaged[name + 2]) = (0xFF, 0xFF, 0xFF);
+        _site.Files["2026-12"] = damaged;
+        using var places = Database();
+
+        Assert.Equal(IpPlace.Unknown, await FindAsync(places, "8.8.8.8"));
+        Assert.Equal("Austin", (await FindAsync(places, "2600:1700::1"))!.City);
+    }
+
+    /// <summary>What waits for it is also what deletes the visits past their year, so it must end.</summary>
+    [Fact]
+    public async Task A_download_that_stops_half_way_is_given_up()
+    {
+        _site.Stalls = true;
+        _clock.TimersRingAtOnce = true;
+        using var places = Database();
+
+        Assert.Null(await FindAsync(places, "8.8.8.8").WaitAsync(TimeSpan.FromMinutes(2)));
+        Assert.Equal(["2026-12", "2026-11"], _site.Asked);
+    }
+
     [Fact]
     public async Task Switched_off_it_fetches_nothing()
     {
@@ -136,7 +180,19 @@ public sealed class IpPlacesTests : IDisposable
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
+        public bool TimersRingAtOnce { get; set; }
         public override DateTimeOffset GetUtcNow() => Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, TimersRingAtOnce && dueTime > TimeSpan.Zero ? TimeSpan.FromMilliseconds(50) : dueTime, period);
+    }
+
+    /// <summary>An answer whose body never comes.</summary>
+    private sealed class Stalled : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new Pipe().Reader.AsStream());
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
+        protected override bool TryComputeLength(out long length) => (length = 0) != 0;
     }
 
     /// <summary>The publisher's site: the months it has, packed as it packs them, and the months it was asked for.</summary>
@@ -145,6 +201,7 @@ public sealed class IpPlacesTests : IDisposable
         public Dictionary<string, byte[]> Files { get; } = [];
         public List<string> Asked { get; } = [];
         public bool Down { get; set; }
+        public bool Stalls { get; set; }
         public byte[]? Raw { get; set; }
 
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
@@ -160,6 +217,8 @@ public sealed class IpPlacesTests : IDisposable
             Asked.Add(month);
             if (Down)
                 throw new HttpRequestException("No such host is known.");
+            if (Stalls)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new Stalled() });
             if (Raw is null && !Files.ContainsKey(month))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Raw ?? Packed(Files[month])) });

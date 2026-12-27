@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -110,7 +111,12 @@ public sealed class DemoVisitUpkeep(
                 cancellationToken);
         }
 
-        static string? Kept(string? name) => string.IsNullOrWhiteSpace(name) ? null : DemoVisitLog.Shortened(name.Trim(), RecordedDemoVisit.PlaceMaxLength);
+        // As text the database takes, whatever the file holds: no control character, and no half of a character.
+        static string? Kept(string? name)
+        {
+            var text = string.Concat((name ?? string.Empty).EnumerateRunes().Where(r => !Rune.IsControl(r))).Trim();
+            return text.Length == 0 ? null : DemoVisitLog.Shortened(text, RecordedDemoVisit.PlaceMaxLength);
+        }
     }
 
     internal async Task RemoveOldAsync(CancellationToken cancellationToken)

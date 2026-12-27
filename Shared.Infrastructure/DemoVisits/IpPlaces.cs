@@ -47,6 +47,9 @@ public sealed class IpPlaceDatabase(
 
     private static readonly TimeSpan TryAgainAfter = TimeSpan.FromHours(6);
 
+    /// <summary>For the whole file: the client's own limit ends once the answer's headers are in.</summary>
+    private static readonly TimeSpan LongestFetch = TimeSpan.FromMinutes(10);
+
     private Reader? _reader;
     private DateOnly _month;
     private DateTime _lastTryUtc = DateTime.MinValue;
@@ -66,7 +69,18 @@ public sealed class IpPlaceDatabase(
             if (!await FetchAsync(month, cancellationToken) && (_reader is null || _month < month.AddMonths(-1)))
                 await FetchAsync(month.AddMonths(-1), cancellationToken);
         }
-        return _reader is null ? null : PlaceOf(_reader.Find<Dictionary<string, object>>(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address));
+        if (_reader is null)
+            return null;
+        try
+        {
+            return PlaceOf(_reader.Find<Dictionary<string, object>>(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address));
+        }
+        catch (Exception exception)
+        {
+            // Damaged where this address is: the others go on.
+            logger.LogWarning("The database of places could not be read for one address ({Error}).", exception.GetType().Name);
+            return IpPlace.Unknown;
+        }
     }
 
     public void Dispose() => _reader?.Dispose();
@@ -98,19 +112,42 @@ public sealed class IpPlaceDatabase(
         }
     }
 
+    /// <summary>
+    /// Opens a file and takes it into use. One that is no database, whatever the reader says of it, is deleted: kept, it would be met again
+    /// at every lookup.
+    /// </summary>
     private bool Open(string file, DateOnly month)
     {
         try
         {
             var reader = new Reader(file, FileAccessMode.MemoryMapped);
+            // The reader opens a file whose description of itself is damaged, and then knows no address.
+            if (string.IsNullOrEmpty(reader.Metadata.DatabaseType))
+            {
+                reader.Dispose();
+                throw new InvalidDatabaseException("It does not say what it holds.");
+            }
             _reader?.Dispose();
             (_reader, _month) = (reader, month);
             return true;
         }
-        catch (Exception exception) when (exception is InvalidDatabaseException or IOException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
             logger.LogWarning("The database of places {File} could not be read ({Error}).", Path.GetFileName(file), exception.GetType().Name);
+            Remove(file);
             return false;
+        }
+    }
+
+    private static void Remove(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Left for the next month's file to replace.
         }
     }
 
@@ -118,21 +155,23 @@ public sealed class IpPlaceDatabase(
     {
         var file = FileOf(month);
         var partial = file + ".partial";
+        using var tooLong = new CancellationTokenSource(LongestFetch, clock);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(tooLong.Token, cancellationToken);
         try
         {
             Directory.CreateDirectory(options.Value.PlacesPath);
             using var response = await http.CreateClient(ClientName).GetAsync(
-                $"https://download.db-ip.com/free/dbip-city-lite-{month:yyyy-MM}.mmdb.gz", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                $"https://download.db-ip.com/free/dbip-city-lite-{month:yyyy-MM}.mmdb.gz", HttpCompletionOption.ResponseHeadersRead, either.Token);
             response.EnsureSuccessStatusCode();
-            await using (var packed = await response.Content.ReadAsStreamAsync(cancellationToken))
+            await using (var packed = await response.Content.ReadAsStreamAsync(either.Token))
             await using (var unpacked = new GZipStream(packed, CompressionMode.Decompress))
             await using (var target = File.Create(partial))
-                await CopyAsync(unpacked, target, cancellationToken);
+                await CopyAsync(unpacked, target, either.Token);
             File.Move(partial, file, overwrite: true);
             if (!Open(file, month))
                 return false;
             foreach (var old in Directory.GetFiles(options.Value.PlacesPath, "dbip-city-lite-*").Where(f => f != file))
-                File.Delete(old);
+                Remove(old);
             logger.LogInformation("The database of places for {Month} is in use.", month.ToString("yyyy-MM"));
             return true;
         }
