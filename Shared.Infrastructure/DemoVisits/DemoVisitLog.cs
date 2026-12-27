@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DemoVisits;
+using Shared.Infrastructure.Identity;
+
+namespace Shared.Infrastructure.DemoVisits;
+
+/// <summary>
+/// The visits to the public demo, in the accounts database, each call on a context of its own (<see cref="AccountsContextLease"/>), so
+/// a visit that cannot be written spoils nothing of the sign-in it belongs to.
+/// </summary>
+public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock, ILogger<DemoVisitLog> logger) : IDemoVisitLog
+{
+    private const string Separator = ", ";
+
+    /// <summary>Records that somebody came in. The place is found later (<see cref="DemoVisitUpkeep"/>): nobody waits for it.</summary>
+    public Task EnteredAsync(string? sessionId, string role, string? address, bool automatic) =>
+        WriteAsync(sessionId, (visits, now) =>
+        {
+            visits.Add(New(sessionId!, role, address, automatic, now, now));
+            return Task.CompletedTask;
+        });
+
+    /// <summary>
+    /// Records that a visitor took another role: the same visit, in the session that took the earlier one's place. A visit nobody
+    /// recorded (one begun before visits were) begins here, at the time its first session did.
+    /// </summary>
+    public Task RoleChangedAsync(string earlierSessionId, string? sessionId, string role, DateTime sinceUtc, string? address, bool automatic) =>
+        WriteAsync(sessionId, async (visits, now) =>
+        {
+            if (await visits.FirstOrDefaultAsync(v => v.SessionId == earlierSessionId) is not { } visit)
+            {
+                visits.Add(New(sessionId!, role, address, automatic, sinceUtc, now));
+                return;
+            }
+            visit.SessionId = sessionId!;
+            visit.LastActiveUtc = now;
+            if (!visit.Roles.Split(Separator).Contains(role))
+                visit.Roles += Separator + role;
+        });
+
+    public async Task<DemoVisitsDto> ReadAsync(bool automatic, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        await using var lease = AccountsContextLease.Create(scopes);
+        var visits = lease.Context.DemoVisits.AsNoTracking();
+        var (items, total, page) = await visits.Where(v => v.Automatic == automatic)
+            .OrderByDescending(v => v.StartedUtc).ThenBy(v => v.Id)
+            .Select(v => new DemoVisitDto(v.Id, v.StartedUtc, v.LastActiveUtc, v.Roles, v.Address, v.City, v.Region, v.Country))
+            .ReadPageAsync(pageNumber, pageSize, cancellationToken);
+        var week = clock.GetUtcNow().UtcDateTime.AddDays(-7);
+        return new DemoVisitsDto(
+            new PagedResult<DemoVisitDto>(items, total, page, pageSize),
+            await visits.CountAsync(v => !v.Automatic && v.StartedUtc >= week, cancellationToken),
+            automatic ? total : await visits.CountAsync(v => v.Automatic, cancellationToken));
+    }
+
+    private static RecordedDemoVisit New(string sessionId, string role, string? address, bool automatic, DateTime startedUtc, DateTime now) => new()
+    {
+        SessionId = sessionId,
+        Roles = role,
+        Address = Shortened(address, RecordedDemoVisit.AddressMaxLength),
+        Automatic = automatic,
+        StartedUtc = startedUtc,
+        LastActiveUtc = now,
+    };
+
+    /// <summary>
+    /// The visitor is signed in already, so a visit that cannot be written is only named in the log, and by the kind of error alone: a
+    /// database's own words can hold the address.
+    /// </summary>
+    private async Task WriteAsync(string? sessionId, Func<DbSet<RecordedDemoVisit>, DateTime, Task> write)
+    {
+        if (sessionId is null)
+            return;
+        try
+        {
+            await using var lease = AccountsContextLease.Create(scopes);
+            await write(lease.Context.DemoVisits, clock.GetUtcNow().UtcDateTime);
+            await lease.Context.SaveChangesAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning("A visit to the demo could not be recorded ({Error}).", exception.GetType().Name);
+        }
+    }
+
+    internal static string? Shortened(string? text, int length) => text is null || text.Length <= length ? text : text[..length];
+}

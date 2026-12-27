@@ -119,6 +119,15 @@ describe('visibleNavigation', () => {
     }
   });
 
+  it('shows Demo visits to Super only, and only where the demo is offered (roadmap 0.1)', () => {
+    const offered = (permission: string, demo: boolean) =>
+      visibleNavigation([permission], demo).flatMap((s) => s.entries.map((e) => e.label));
+    expect(offered('super.audit-read', true)).toContain('Demo visits');
+    expect(offered('super.audit-read', false)).not.toContain('Demo visits');
+    for (const other of ['audit.read', 'admin.users', 'jurisdiction.settings', 'super.jurisdictions'])
+      expect(offered(other, true)).not.toContain('Demo visits');
+  });
+
   it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
     expect(labels(['interface.read'])).toEqual(['Interfaces']);
     expect(sections(['interface.read']).map((s) => [s.group, s.title])).toEqual([['Administration', 'System']]);
@@ -200,7 +209,11 @@ describe('menuGroups', () => {
         ],
       ],
       ['Personal', true, [['Personal', ['My settings', 'Help']]]],
-      ['System', true, [['System', ['Jurisdictions', 'Installation notice', 'Former administrators', 'System logs']]]],
+      [
+        'System',
+        true,
+        [['System', ['Jurisdictions', 'Installation notice', 'Former administrators', 'Demo visits', 'System logs']]],
+      ],
     ]);
   });
 
