@@ -40,7 +40,7 @@ internal static class DemoJuvenileCustody
             SuffixId: null, PlaceOfBirth: null, FbiNumber: null, LocalNumber: null, SocialSecurityNumber: null, IsCitizen: true,
             DeceasedDate: null, PrimaryPhone: null, EthnicityId: null),
         HoursAgo: 3, "Criminal Trespass", DemoOfficers.Ramirez,
-        "Taken into custody at Haggard Park on a directive to apprehend issued by the juvenile court for a criminal trespass. He was brought " +
+        "Taken into custody at Lantern Hill Park on a directive to apprehend issued by the juvenile court for a criminal trespass. He was brought " +
         "to the juvenile processing office. His mother did not answer the first call; a message was left.",
         (arrestId, of) => new SaveArrestCustodyCommand(
             arrestId, ExpectedVersion: null, ArrestCustodyAnswers.ProcessingOffice, ForeignNational: false, EntryTimeZoneId: of.ZoneId,

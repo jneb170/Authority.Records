@@ -132,10 +132,14 @@ password for <name>" (the group labelled "Temporary password"), valid 7 days, un
 and continue"), then two-step enrolment. The API refuses such an account's sign-in with 403 `password-change-required`.
 
 **Officers of record:** three demo officers (Jordan Ramirez #214, Morgan Chen #231, Sgt. Leslie Thompson #108;
-accounts with no password, nameable but not sign-in-able) are the reporting and assisting officers of the seeded reports
-and the arresting and transporting officers of the seeded arrests (`Modules.Records.UI/Demo/DemoOfficers.cs`); the
-served warrant is linked to arrest `10000`. Every arrest has a custody record: `10000`'s magistrate limit is past, `10001`'s clocks run
+accounts with no password, nameable but not sign-in-able) write the seeded reports, arrests and citations, and are their
+reporting, assisting, arresting and transporting officers (`Modules.Records.UI/Demo/DemoOfficers.cs`). The sergeant approves the
+officers' reports, and Lt. Robin Castellano #52 the ones the sergeant wrote or helped with, so none is self-approved. The
+served warrant is linked to arrest `10000`. Every arrest has a custody record: `10000`'s limits were met, `10001`'s clocks run, the juvenile's is past
 (`Modules.Records.UI/Demo/DemoDataset.Custody.cs`).
+**The whole story in one report** is burglary `10000` (`26-004512`): report, approval, arrest `10000` on warrant W-26-00871, the duffel bag
+in evidence, and the case filed with the prosecutor. **Places are made up** (`Demo/DemoPlaces.cs`, with the former names a kept database holds).
+**Possible duplicate names** has one pair (`Demo/DemoDuplicateNames.cs`): Eleanor and Elenor Whitaker.
 
 **Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that
 waits for a review, `70002` an unidentified teenager (restricted), `70003` the motor vehicle stop linked to citation `10003`, with
@@ -145,7 +149,7 @@ ago are past the default retention period: `70004` expired (only the retention q
 it is listed as any other. The seed gives the Supervisor role `fieldcontact.manage`, so a visitor may open the queue, place and release holds and propose
 a disposal; no visitor may confirm one.
 
-**Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `10015` (`26-004597`, `CFS-26-019377`; an assault at @15th Apartments yesterday
+**Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `10015` (`26-004597`, `CFS-26-019377`; an assault at Alder Flats Apartments yesterday
 evening, Lena and Derek Corbin), has its family violence section answered Yes and still owes the victim's written notice and the photographs, so it can't
 be submitted until the notice is answered (the Texas default). It is the newest seeded report.
 
@@ -214,7 +218,7 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 The year of history (demo sprint S-c): 130 incidents 30 to 410 days back, with their NIBRS offenses, 23 arrests of 16 more names and finished
 cases (all approved, closed or suspended, none in a queue), written in the background by `DemoSeeder.SeedHistoryAsync` after
 the app answers: about four minutes on a four-core session, `Demo history seeded in N s` at Information level. Its record numbers
-come after the seeded weeks' (incidents from `10016`, arrests from `10007`, names from `10032`), so the weeks' numbers below hold; a
+come after the seeded weeks' (incidents from `10016`, arrests from `10007`, names from `10034`), so the weeks' numbers below hold; a
 record you create in the first minutes takes a number before or between the history's. It is on locally (`DEMO_HISTORY=0` skips it),
 off when `CI` is set, off in tests (`Demo:History:Enabled`), and only on a database seeded by that start (`--fresh`, the nightly reset).
 Do not sign in as the admin for the first time before it is done: the second factor set up then ends every session of the account, the
@@ -222,7 +226,7 @@ history's too, and its later steps are refused ("You don't have permission to do
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
-arrests `10000-10003`, the juvenile's, `10004` (Tyler Whitlock, at the processing office, person `10027`), and the simulated jail's two, `10005` and `10006` (persons `10030` and `10031`), citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
+arrests `10000-10003`, the juvenile's, `10004` (Tyler Whitlock, at the processing office, person `10028`), and the simulated jail's two, `10005` and `10006` (persons `10032` and `10033`), citations `10000-10005`, names `10000-10014`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/arrests/{n}` (and `/incidents/{i}/arrests/{n}`) redirect to the React arrest (`/app/arrests/by-number/{n}`, B11; `?autoModify=true` opens it in Modify); `/arrests/{n}/relationships`, `/names/{n}/relationships` and
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident

@@ -48,13 +48,13 @@ internal static class DemoCountyJail
         (SentLastName, new DemoWarrantArrest(
             of => Person(of, SentLastName, "Tobias", of.ArrestedUtc.Date.AddYears(-34).AddMonths(-5)),
             HoursAgo: 1, "Evading Arrest on Foot", DemoOfficers.Chen,
-            "Arrested at Haggard Park on a warrant for evading arrest. Dispatch confirmed the warrant and he gave his name and date of birth, which match it. " +
+            "Arrested at Lantern Hill Park on a warrant for evading arrest. Dispatch confirmed the warrant and he gave his name and date of birth, which match it. " +
             "He was taken to the Collin County Jail without incident.",
             ToTheCountyJail), null),
         (HeldBackLastName, new DemoWarrantArrest(
             of => Person(of, HeldBackLastName, "Roland", dateOfBirth: null),
             HoursAgo: 2, "Criminal Trespass", DemoOfficers.Ramirez,
-            "Arrested at Haggard Park on a warrant for criminal trespass, which gives no date of birth. He matched the description on the warrant and answered " +
+            "Arrested at Lantern Hill Park on a warrant for criminal trespass, which gives no date of birth. He matched the description on the warrant and answered " +
             "to the name, but had no identification and gave two different dates of birth. He appears to be about thirty. His date of birth is left out " +
             "until it is confirmed. He was taken to the Collin County Jail.",
             ToTheCountyJail), EstimatedAge),

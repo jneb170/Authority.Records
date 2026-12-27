@@ -17,17 +17,17 @@ namespace Modules.Records.UI.Demo;
 /// its seeded place, and one of each kind the organization type is for, so the Names list's type filter, a closed store and
 /// the "type not recorded" review list all have something to show.
 /// <list type="bullet">
-/// <item>Walgreens, the burglary victim, 7-Eleven, the robbery victim, and Walmart Neighborhood Market, the shoplifting victim:
+/// <item>Cottonbell Pharmacy, the burglary victim, Redbud Corner Store, the robbery victim, and Harvest Lane Market, the shoplifting victim:
 /// businesses, each with its store as premises (its primary location); the pharmacy also with its legal name and a trade name
 /// (PR 3a, D6);</item>
-/// <item>the city's library services at Harrington Library (government), a community bank, the senior high school of the
-/// independent school district and a church, with no premises seeded;</item>
+/// <item>the city's public library at Cedar Elm Library (government), a community bank, a high school and a church, with no premises seeded;</item>
 /// <item>a video store that closed last year;</item>
 /// <item>a credit union whose type is not recorded, the review list's row, which the list suggests is a financial
 /// institution (D20) and nothing records until a person saves it.</item>
 /// </list>
 /// Each goes through the create command a user's entry does (and a closed date through the organization save), so every rule
-/// applies. Each is added only when the jurisdiction has no organization of that name, so a visitor's changes are kept and a
+/// applies. Each is added only when the jurisdiction has no organization of that name, or of the name an older demo database gave it
+/// (<see cref="DemoPlaces"/>), so a visitor's changes are kept and a
 /// restart adds nothing twice. Runs before the NIBRS segments, while the reports are drafts, so a later step can link a
 /// business victim to its organization (PR 6). The pharmacy also has a key holder, reviewed today, and an emergency contact
 /// recorded fourteen months ago and never reviewed, so its people view and its store's "Organizations here" show one due for
@@ -42,16 +42,16 @@ internal static class DemoOrganizations
 
     private static readonly OrganizationSeed[] Seeds =
     [
-        new("Walgreens", OrganizationTypes.Business, "Walgreens", "972-555-0180",
-            OtherNames: [(AliasTypes.LegalName, "Walgreen Co.", null), (AliasTypes.TradeName, "Walgreens Pharmacy", new DateTime(2012, 4, 1))]),
-        new("7-Eleven", OrganizationTypes.Business, "7-Eleven", "972-555-0181"),
-        new("Walmart Neighborhood Market", OrganizationTypes.Business, "Walmart Neighborhood Market", "972-555-0182"),
-        new("City of Plano Library Services", OrganizationTypes.Government, "Harrington Library", "972-555-0183"),
+        new("Cottonbell Pharmacy", OrganizationTypes.Business, "Cottonbell Pharmacy", "972-555-0180",
+            OtherNames: [(AliasTypes.LegalName, "Cottonbell Pharmacy Co.", null), (AliasTypes.TradeName, "Cottonbell Drugs", new DateTime(2012, 4, 1))]),
+        new("Redbud Corner Store", OrganizationTypes.Business, "Redbud Corner Store", "972-555-0181"),
+        new("Harvest Lane Market", OrganizationTypes.Business, "Harvest Lane Market", "972-555-0182"),
+        new("Cedar Elm Public Library", OrganizationTypes.Government, "Cedar Elm Library", "972-555-0183"),
         new("Prairie Creek Community Bank", OrganizationTypes.FinancialInstitution, null, "972-555-0184"),
-        new("Plano Senior High School", OrganizationTypes.School, null, "972-555-0185"),
+        new("Prairie Creek High School", OrganizationTypes.School, null, "972-555-0185"),
         new("Grace Fellowship Church", OrganizationTypes.Religious, null),
         new("Downtown Plano Video", OrganizationTypes.Business, null, ClosedLastYear: true),
-        new("Lone Star Credit Union", null, null),
+        new("Cedar Elm Credit Union", null, null),
     ];
 
     /// <summary>A contact of the pharmacy: a new adult person, the role, since when, and the after-hours phone.</summary>
@@ -60,7 +60,7 @@ internal static class DemoOrganizations
         string Last, string First, string Middle, string Sex, DateTime DateOfBirth, string Phone,
         string Role, DateTime FromDate, string? AfterHoursPhone, int RecordedMonthsAgo);
 
-    private const string ContactsOrganization = "Walgreens";
+    private const string ContactsOrganization = "Cottonbell Pharmacy";
 
     private static readonly ContactSeed[] Contacts =
     [
@@ -78,14 +78,16 @@ internal static class DemoOrganizations
         {
             try
             {
+                var names = DemoPlaces.NamesOf(seed.Name);
                 if (await db.Names.IgnoreQueryFilters().AsNoTracking().AnyAsync(n =>
-                        n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.LastOrBusinessName == seed.Name))
+                        n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && names.Contains(n.LastOrBusinessName)))
                     continue;
 
-                Guid? premises = seed.PremisesPlace is null
+                var places = seed.PremisesPlace is null ? [] : DemoPlaces.NamesOf(seed.PremisesPlace);
+                Guid? premises = places.Length == 0
                     ? null
                     : await db.Locations.AsNoTracking()
-                        .Where(l => l.JurisdictionId == jurisdictionId && l.CommonPlaceName == seed.PremisesPlace)
+                        .Where(l => l.JurisdictionId == jurisdictionId && places.Contains(l.CommonPlaceName!))
                         .OrderBy(l => l.CreatedAt)
                         .Select(l => (Guid?)l.Id)
                         .FirstOrDefaultAsync();
@@ -126,9 +128,10 @@ internal static class DemoOrganizations
     /// </summary>
     private static async Task EnsureContactsAsync(IServiceProvider sp, ISender sender, AppDbContext db, Guid jurisdictionId, ILogger logger)
     {
+        var names = DemoPlaces.NamesOf(ContactsOrganization);
         var organizationId = await db.Names.AsNoTracking()
             .Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null
-                        && n.LastOrBusinessName == ContactsOrganization)
+                        && names.Contains(n.LastOrBusinessName))
             .OrderBy(n => n.RecordNumber)
             .Select(n => (Guid?)n.Id)
             .FirstOrDefaultAsync();

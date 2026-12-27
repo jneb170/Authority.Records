@@ -128,18 +128,18 @@ test('a location the picker did not find is offered from the index in the window
   await page.goto('/app/incidents/new');
   const box = page.getByRole('combobox', { name: 'Location' });
   await box.focus();
-  await page.keyboard.type('1200 East 15th Street');
+  await page.keyboard.type('1200 East Marlow Street');
   await page.getByRole('option', { name: /New location from/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'New location' });
   await dialog.getByRole('textbox', { name: /^City/ }).fill('Plano');
   await dialog.getByRole('textbox', { name: /^ZIP/ }).focus();
   await dialog
-    .getByRole('button', { name: /^Use this one: 1200 E 15th St/ })
+    .getByRole('button', { name: /^Use this one: 1200 E Marlow St/ })
     .first()
     .click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText(/1200 E 15th St/).first()).toBeVisible();
+  await expect(page.getByText(/1200 E Marlow St/).first()).toBeVisible();
   noErrors();
 });
 

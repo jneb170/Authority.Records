@@ -16,12 +16,12 @@ namespace Modules.Records.UI.Demo;
 /// acceptance, for reports keyed into the state's portal; a report a 1.15 submission sends is accepted from the state's
 /// answer instead), dated from the seeding day:
 /// <list type="bullet">
-/// <item>the Haggard Park narcotics report, accepted as it stands (Accepted, so not in the queue);</item>
-/// <item>the Walgreens burglary, accepted before its method of entry was corrected to forced (the Offense segment
+/// <item>the Lantern Hill Park narcotics report, accepted as it stands (Accepted, so not in the queue);</item>
+/// <item>the Cottonbell Pharmacy burglary, accepted before its method of entry was corrected to forced (the Offense segment
 /// changed: resubmit);</item>
-/// <item>the Fillmore Pub assault, accepted before the victim's laceration was recorded (the Victim segment changed:
+/// <item>the Brass Finch Pub assault, accepted before the victim's laceration was recorded (the Victim segment changed:
 /// resubmit);</item>
-/// <item>the Harrington Library trespass, first classified as a burglary (staff took the man who stayed in the building
+/// <item>the Cedar Elm Library trespass, first classified as a burglary (staff took the man who stayed in the building
 /// after closing for someone hiding to steal) and accepted so, then reclassified as criminal trespass, a Group B offense,
 /// once the officer found he meant no theft: the incident reports no Group A offense, and the state must be asked to
 /// delete its report (deletion needed).</item>
@@ -54,7 +54,7 @@ internal static class DemoNibrsReports
     private static readonly Story[] Stories =
     [
         new("26-004102", AcceptedDaysAgo: NarcoticsAcceptedDaysAgo, ChangedAgo: null, (_, _, _, current) => Task.FromResult(AsSeeded(current))),
-        new("26-004512", AcceptedDaysAgo: 3, ChangedAgo: TimeSpan.FromDays(1), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
+        new("26-004512", AcceptedDaysAgo: 1, ChangedAgo: TimeSpan.FromHours(6), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
         new("26-004530", AcceptedDaysAgo: 2, ChangedAgo: TimeSpan.FromHours(5), (_, _, _, current) => Task.FromResult(BeforeInjuryRecorded(current))),
         new("26-004421", AcceptedDaysAgo: 7, ChangedAgo: TimeSpan.FromDays(2), (seeding, incident, context, current) => seeding.BeforeReclassifiedAsync(incident, context, current)),
     ];

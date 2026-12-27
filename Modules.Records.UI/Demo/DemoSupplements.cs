@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Review.Supplements;
@@ -21,7 +20,7 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static class DemoSupplements
 {
-    /// <summary>The closed report the supplement is written on: the fight at The Fillmore Pub.</summary>
+    /// <summary>The closed report the supplement is written on: the fight at The Brass Finch Pub.</summary>
     internal const string ReportNumber = "26-004530";
 
     internal const string Title = "Assisting officer's statement";
@@ -68,11 +67,7 @@ internal static class DemoSupplements
                 return;
             }
 
-            await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-            var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(officer);
-            if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-                throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-            hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+            await using var scope = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Ramirez.Email);
             var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
             await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, Title, Text, AsSupplement: true));

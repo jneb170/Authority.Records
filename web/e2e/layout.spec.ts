@@ -172,7 +172,7 @@ test('a finished report says who, what, when and where on the first screen of a 
   await page.goto('/app/incidents/by-number/10000');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('26-004512');
   const cells = page.locator('[data-record-summary]');
-  await expect(cells).toContainText('Walgreens');
+  await expect(cells).toContainText('Cottonbell Pharmacy');
   await expect(cells).toContainText('Arrested: Carter, Marcus James');
   await expect(cells.locator('[aria-busy]')).toHaveCount(0);
   // The approval, which comes with a read of its own, has nothing left to do, so it stands below them.
