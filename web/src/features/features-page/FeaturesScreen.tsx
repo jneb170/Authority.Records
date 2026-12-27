@@ -1,7 +1,8 @@
 // The public features page (Documents/specs/frontend-shell.md, "Features page"): what the app does, with real pictures of
 // the seeded demo and links to the records that show it. Public like the About page, and shown only where the demo sign-in
 // is on (routes/base.tsx). It calls no API: a link into the app asks for the session, and sign-in brings a visitor back to
-// the record they chose. Every line says what the demo does today; check it again when a screen it names changes, and take
+// the record they chose. A tag, request or report number the demo makes when it is filled carries that year, so a record is
+// named without it. Every line says what the demo does today; check it again when a screen it names changes, and take
 // the pictures again with scripts/demo-browser/features-pictures.js.
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -115,17 +116,17 @@ export function FeaturesScreen() {
                 'Buttons to start a report, then the calls that need one',
                 'What waits: incoming data, crime reports the state sent back, duplicate names and records requests',
               ],
-              [
-                'Menu',
-                '22 entries, without the records desk’s queues',
-                '27 entries, adding the work only records does',
-              ],
+              ['Menu', '22 entries, without the records desk’s queues', '27 entries, adding the records desk’s queues'],
               [
                 'Work of their own',
                 'Reports, arrests, citations and field contacts',
                 'Incoming review, possible duplicate names, crime reporting to the state, and public records requests',
               ],
-              ['On a report', 'Take an item into evidence', 'Correct the report number, write a supplement'],
+              [
+                'On a report',
+                'Change their own reports, and take an item into evidence',
+                'Change other people’s reports, correct the report number, and write a supplement',
+              ],
             ]}
           />
           <Points
@@ -174,7 +175,7 @@ export function FeaturesScreen() {
                 ],
                 [
                   'A person decides, unless the agency says otherwise.',
-                  'A call that needs a report waits in a review queue. Accepting it starts a draft, and that can be undone. An agency can let a connection accept by itself; what is unclear still waits for a person.',
+                  'A call that needs a report waits in a review queue. Accepting it starts a draft, and that can be undone until someone adds to it. An agency can let a connection accept by itself; what is unclear still waits for a person.',
                 ],
               ]}
             />
@@ -187,7 +188,7 @@ export function FeaturesScreen() {
             rows={[
               ['Calls from dispatch', 'All but the types the agency marks as about a child', 'Those types too'],
               ['The caller and dispatch’s remarks', 'Hidden', 'Shown on the call’s own page, and each view is logged'],
-              ['Incoming review', 'Not in the menu', 'Accepts, rejects or undoes what came in'],
+              ['Incoming review', 'Not in the menu', 'Accepts or rejects what came in'],
             ]}
           />
           <p>
@@ -202,8 +203,8 @@ export function FeaturesScreen() {
             </Picture>
           </div>
           <p className={styles.muted}>
-            Dispatch is the one live feed coming in today. In the demo it comes from a simulated dispatch center, and
-            arrests go out to a simulated jail.
+            Calls from dispatch are the one kind of record that comes in today. In the demo they come from a simulated
+            dispatch center, and arrests go out to a simulated jail, which answers with a booking number.
           </p>
         </Section>
 
@@ -213,7 +214,7 @@ export function FeaturesScreen() {
           lead="A public records request is logged, prepared and answered in the same system that holds the report."
           see={
             <Link className={styles.see} to="/release">
-              Records requests: open R-2026-000001, then Copy 1
+              Records requests: open the one ending in 000001, then Copy 1
             </Link>
           }
         >
@@ -245,7 +246,7 @@ export function FeaturesScreen() {
           lead="Some victims may choose a pseudonym. The system then uses it for them, on screen and on paper."
           see={
             <Link className={styles.see} to="/incidents/by-number/$recordNumber" params={{ recordNumber: '10014' }}>
-              Incident 26-004596
+              The stalking report, where a supervisor sees the name
             </Link>
           }
         >
@@ -310,14 +311,14 @@ export function FeaturesScreen() {
                 'A list of what is missing.',
                 'The report says what it still needs before a supervisor sees it.',
                 <IncidentLink key="see" number="10015">
-                  Incident 26-004597
+                  The family violence report
                 </IncidentLink>,
               ],
               [
                 'Help with the hard ones.',
                 'The family violence section asks for the written notice and the injury photographs, and says which are still to do.',
                 <IncidentLink key="see" number="10015">
-                  Incident 26-004597
+                  The family violence report
                 </IncidentLink>,
               ],
             ]}
@@ -370,11 +371,8 @@ export function FeaturesScreen() {
               title="Evidence, from the scene to the shelf"
               steps={[
                 <>
-                  An item on a report is taken into evidence and gets a tag. Open{' '}
-                  <Link to="/evidence/by-tag/$tag" params={{ tag: 'EV-2026-000002' }}>
-                    EV-2026-000002
-                  </Link>
-                  .
+                  An item on a report is taken into evidence and gets a tag. Open <Link to="/evidence">Evidence</Link>,
+                  the tag ending in 000002.
                 </>,
                 <>
                   The <Link to="/evidence/scan">scan station</Link> records a move, a checkout or a return for many tags
@@ -389,7 +387,7 @@ export function FeaturesScreen() {
               steps={[
                 <>
                   A request is logged, and its due dates are worked out on the agency’s business calendar. Open{' '}
-                  <Link to="/release">Records requests</Link>, R-2026-000001.
+                  <Link to="/release">Records requests</Link>, the one ending in 000001.
                 </>,
                 'Staff prepare a release copy of the report, and the requester’s details stay off it.',
               ]}
@@ -422,8 +420,8 @@ export function FeaturesScreen() {
               [
                 'Evidence with a complete history.',
                 'Every move is numbered in the chain of custody, and holds block disposal while a case still needs the item.',
-                <Link key="see" className={styles.see} to="/evidence/by-tag/$tag" params={{ tag: 'EV-2026-000002' }}>
-                  Evidence, EV-2026-000002
+                <Link key="see" className={styles.see} to="/evidence">
+                  Evidence, the tag ending in 000002
                 </Link>,
               ],
               [
@@ -447,8 +445,8 @@ export function FeaturesScreen() {
         <section className={styles.end} aria-labelledby="try-it">
           <h2 id="try-it">See it for yourself</h2>
           <p>
-            Every person, place and record in the demo is made up. You start as a supervisor at a fictional agency, and
-            there is no sign-up.
+            Every person and record in the demo is made up. You start as a supervisor at a fictional agency, and there
+            is no sign-up.
           </p>
           <OpenDemo />
         </section>

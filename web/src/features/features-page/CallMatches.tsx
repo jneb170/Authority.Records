@@ -1,5 +1,6 @@
 // One made-up call from the demo, N104404, followed from what dispatch sends to where it lands: three fields start the
-// draft report, and the rest stay on the call. The answers are the ones the seeded Northline CAD connection holds
+// draft report when a person accepts the call, and the rest stay on the call. A connection that accepts by itself picks no
+// place, and makes the call's officer the reporting officer. The answers are the ones the seeded Northline CAD connection holds
 // (Modules.Records.UI/Demo/DemoInterfaces.cs), so a change there changes this too.
 import { ArrowRight } from 'lucide-react';
 import styles from './CallMatches.module.css';
@@ -14,7 +15,7 @@ const report: readonly Match[] = [
 
 const call: readonly Match[] = [
   ['BadgeNumber', '231', '231 is Morgan Chen', 'Officer', 'Morgan Chen'],
-  ['Disposition', 'RPT', 'RPT means report needed', 'Report needed', 'Sends it to Incoming review'],
+  ['Disposition', 'RPT', 'RPT means report needed', 'Report needed', 'Asks for a report'],
   ['Nature', 'BURG VEH', 'Not a type about a child', 'Who sees the call', 'Everyone who reads calls'],
   ['Comments', 'Dispatch’s notes', 'Copied as they are', 'Remarks', 'Some roles only, views logged'],
 ];
@@ -31,7 +32,7 @@ export function CallMatches() {
             <th scope="col">Where it lands</th>
           </tr>
         </thead>
-        <Rows title="Draft report, once accepted" matches={report} main />
+        <Rows title="Draft report, once a person accepts" matches={report} main />
         <Rows title="The call’s own page" matches={call} />
       </table>
       <figcaption>One made-up call from the demo, N104404, with seven of its matched fields</figcaption>

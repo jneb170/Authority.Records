@@ -13,7 +13,7 @@ const { clerkAndOfficer, loaded, picture } = require('./pictures');
 
 const OUT = path.join(__dirname, '../../web/src/features/features-page/pictures');
 const REPORT = '/app/incidents/by-number/10000'; // the burglary, 26-004512
-const PROTECTED = '/app/incidents/by-number/10014'; // the stalking report, 26-004596, whose victim chose a pseudonym
+const PROTECTED = '/app/incidents/by-number/10014'; // the stalking report, whose victim chose a pseudonym
 
 const desk = { width: 1280, height: 800, scale: 1.25 };
 // Read beside its neighbour at half the page's width: a smaller screen, without the side menu, keeps its words legible.
@@ -66,10 +66,10 @@ const shots = ({ clerk, officer }) => ({
   'release-copy': {
     route: '/app/release', ...half,
     prepare: async (page) => {
-      await page.getByRole('row', { name: /R-2026-000001/ }).click();
+      await page.getByRole('row', { name: /R-\d{4}-000001/ }).click();
       await page.getByRole('link', { name: /^Copy 1/ }).click();
       await loaded(page);
-      // The rows below it show a name struck through and what the law withholds.
+      // The row below it shows a name struck through, with what replaces it.
       await toTop(page.getByRole('listitem', { name: /^Reporting officer/ }));
     },
   },

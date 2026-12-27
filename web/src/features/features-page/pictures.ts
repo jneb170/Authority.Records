@@ -64,12 +64,12 @@ export const pictures = {
   releaseCopy: {
     src: releaseCopy,
     ...half,
-    alt: 'A release copy being prepared: each part of the report is included or withheld, the victim’s name is struck through with M.V. beside it, and one part reads withheld by law.',
+    alt: 'A release copy being prepared: each part of the report is included or withheld, the victim’s name is struck through with M.V. beside it.',
   },
   protectedOfficer: {
     src: protectedOfficer,
     ...half,
-    alt: 'Report 26-004596 as a patrol officer: the narrative calls the victim M.V. and withholds the phone number.',
+    alt: 'The stalking report as a patrol officer: the narrative calls the victim M.V. and withholds the phone number.',
   },
   protectedClerk: {
     src: protectedClerk,

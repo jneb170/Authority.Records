@@ -364,6 +364,6 @@
   .compare td {
     padding: var(--space-2);
     font-size: var(--font-size-300);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 }
