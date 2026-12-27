@@ -185,6 +185,13 @@ a.barRow:hover .barLabel {
   overflow-wrap: anywhere;
 }
 
+/* What the figure needs beside it, under the label and quieter than it. */
+.barNote {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
 .barTrack {
   display: flex;
   align-items: center;
