@@ -53,6 +53,23 @@
   box-shadow: 0 0 0 1px var(--color-danger);
 }
 
+/* Safari on iPhone sizes its own date control, shorter than the fields beside it, unless its appearance is dropped.
+   Only iOS knows -webkit-touch-callout, so every other browser keeps its own date control. */
+@supports (-webkit-touch-callout: none) {
+  .control[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .control[type='date']::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: start;
+  }
+}
+
 .mono {
   font-family: var(--font-mono);
 }
