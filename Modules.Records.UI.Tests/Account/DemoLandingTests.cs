@@ -71,10 +71,58 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.InRange(Regex.Matches(list, "<li>").Count, 6, 8);
         Assert.Contains("Warrants and protection orders", list);
         Assert.Contains("audit of every view, search, print and change", list);
+        Assert.Contains("One app on every screen", list);
+        Assert.Contains("Screens that fit the role", list);
         // Not built yet, so not promised.
-        Assert.DoesNotContain("vehicle", list, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("report builder", list, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("offline", list, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("expun", list, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Explore the live demo", html);
+        Assert.Contains("href=\"/app/about\"", html);
+    }
+
+    /// <summary>With nobody named, no empty line and no link out of the site: the code is not public.</summary>
+    [Fact]
+    public async Task The_page_names_nobody_and_links_to_no_repository_when_nothing_is_configured()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        Assert.DoesNotContain("ar-auth-about-links", html);
+        Assert.DoesNotContain("github", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"http", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The picture is the page's first impression, so a renamed or forgotten file must not leave a hole.</summary>
+    [Fact]
+    public async Task Every_picture_on_the_page_is_served_and_described()
+    {
+        using var client = host.NewClient();
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        var pictures = Regex.Matches(html, "<img[^>]*>").Select(m => m.Value).ToArray();
+        Assert.Equal(2, pictures.Length);
+        foreach (var picture in pictures)
+        {
+            Assert.Matches("alt=\"[^\"]{20,}\"", picture);
+            var file = await client.Http.GetAsync(Regex.Match(picture, "src=\"([^\"]+)\"").Groups[1].Value);
+            Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+            Assert.Equal("image/webp", file.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
+    /// <summary>The sign-in card is far below the picture, so a refused sign-in opens the page on it; a first visit opens at the top.</summary>
+    [Fact]
+    public async Task A_refused_sign_in_opens_the_page_on_the_card()
+    {
+        using var client = host.NewClient();
+        Assert.DoesNotContain("autofocus", await client.Http.GetStringAsync("/account/login"));
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Matches("<input[^>]*id=\"Input_Email\"[^>]*autofocus", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

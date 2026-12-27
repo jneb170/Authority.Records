@@ -138,14 +138,67 @@ html, body {
     color: var(--ar-ink);
 }
 
+/* Signing in, and the pages around it (codes, passwords, errors): the app's own mark, type and colours. The values are the night
+   direction's in web/src/theme/tokens.css: its dark theme around the card, its light theme in it, whatever the visitor's theme. */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-mono-latin-600-normal.woff2') format('woff2'); }
+
 .ar-auth-body {
+    --auth-canvas: #0d1117;
+    --auth-raised: #141a22;
+    --auth-line: #263040;
+    --auth-text: #e4e9f0;
+    --auth-muted: #9aa7b8;
+    --auth-accent: #f5b83d;
+    --auth-focus: #ffd27a;
+    --auth-card-text: #111821;
+    --auth-card-muted: #4f5b6b;
+    --auth-card-line: #cfd6df;
+    --auth-card-control: #6b7889;
+    --auth-card-sunken: #eef1f5;
+    --auth-card-focus: #8a5700;
+
     height: auto;
     min-height: 100vh;
     margin: 0;
-    background:
-        radial-gradient(circle at top left, rgba(201,162,39,.18), transparent 32%),
-        linear-gradient(160deg, #162236 0%, #1c2e49 46%, #111a29 100%);
-    color: #e8edf5;
+    background: var(--auth-canvas);
+    color: var(--auth-text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+.ar-auth-body .btn {
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.ar-auth-body .btn-lg {
+    font-size: 1.05rem;
+}
+
+.ar-auth-body .btn-primary {
+    --bs-btn-bg: #f0a91c;
+    --bs-btn-border-color: #f0a91c;
+    --bs-btn-color: #1b1300;
+    --bs-btn-hover-bg: #ffb933;
+    --bs-btn-hover-border-color: #ffb933;
+    --bs-btn-hover-color: #1b1300;
+    --bs-btn-active-bg: #ffb933;
+    --bs-btn-active-border-color: #ffb933;
+    --bs-btn-active-color: #1b1300;
+    --bs-btn-disabled-bg: #f0a91c;
+    --bs-btn-disabled-border-color: #f0a91c;
+    --bs-btn-disabled-color: #1b1300;
+}
+
+.ar-auth-body :is(a, button, .btn):focus-visible {
+    outline: 3px solid var(--auth-focus);
+    outline-offset: 2px;
+}
+
+.ar-auth-card :is(a, button, .btn):focus-visible {
+    outline-color: var(--auth-card-focus);
 }
 
 .ar-auth-shell {
@@ -156,45 +209,48 @@ html, body {
     padding: 1.5rem;
 }
 
+.ar-auth-shell.ar-auth-shell-wide {
+    align-items: flex-start;
+    padding: 0 2rem 3rem;
+}
+
+/* The mark, as the app's own frame draws it (web/src/layout/AppFrame.module.css, brandMark). */
+.ar-auth-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 3px;
+    background: #f0a91c;
+    color: #1b1300;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
 .ar-auth-brand {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
-}
-
-.ar-auth-brand-icon-wrap {
-    width: 3rem;
-    height: 3rem;
-    border-radius: 1rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(145deg, rgba(201,162,39,.2), rgba(255,255,255,.08));
-    border: 1px solid rgba(255,255,255,.12);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+    gap: 0.75rem;
 }
 
 .ar-auth-brand-title {
     font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--ar-navy);
+    font-weight: 600;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-brand-sub {
-    color: #748295;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
 }
 
 .ar-auth-eyebrow {
     display: inline-block;
-    color: #6f7c8d;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
 }
 
 .ar-auth-card-panel {
@@ -208,29 +264,16 @@ html, body {
     max-width: 30rem;
     margin: 0 auto;
     padding: 1.9rem;
-    border-radius: 1.3rem;
-    background: rgba(255,255,255,.96);
-    color: #1f3047;
-    border: 1px solid rgba(255,255,255,.35);
-    box-shadow: 0 24px 60px rgba(10, 17, 29, 0.22);
-    position: relative;
-}
-
-.ar-auth-card::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 1.25rem;
-    right: 1.25rem;
-    height: 3px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, rgba(201,162,39,.95), rgba(201,162,39,.18));
+    border: 1px solid var(--auth-card-line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-brand-card {
     margin-bottom: 1.35rem;
     padding-bottom: 1rem;
-    border-bottom: 1px solid rgba(30,45,69,.08);
+    border-bottom: 1px solid var(--auth-card-line);
 }
 
 .ar-auth-card-header {
@@ -238,15 +281,15 @@ html, body {
 }
 
 .ar-auth-card-title {
-    margin: 0.55rem 0 0.4rem;
+    margin: 0.25rem 0 0.4rem;
     font-size: 1.5rem;
-    font-weight: 800;
-    color: var(--ar-navy);
+    font-weight: 600;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-card-text {
     margin: 0;
-    color: #5d6b7b;
+    color: var(--auth-card-muted);
     font-size: 0.92rem;
     line-height: 1.55;
 }
@@ -254,20 +297,18 @@ html, body {
 .ar-auth-card-notice {
     margin-bottom: 1rem;
     color: #b42318;
-    font-size: 0.83rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 
-/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across both panels. */
+/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across the top. */
 .ar-auth-logon-notice {
     margin-bottom: 1.1rem;
     padding: 0.7rem 0.9rem;
-    border-left: 3px solid var(--ar-gold);
-    border-radius: 0.5rem;
-    background: #eef1f6;
-    color: #1f3047;
+    border-left: 3px solid #f0a91c;
+    border-radius: 3px;
+    background: var(--auth-card-sunken);
+    color: var(--auth-card-text);
     font-size: 0.85rem;
     line-height: 1.5;
 }
@@ -285,8 +326,10 @@ html, body {
 .ar-auth-logon-notice-wide {
     grid-column: 1 / -1;
     margin-bottom: 0;
-    background: rgba(255,255,255,.08);
-    color: #e8edf5;
+    border-left-color: var(--auth-accent);
+    background: var(--auth-raised);
+    color: var(--auth-text);
+    font-size: 0.8125rem;
 }
 
 .ar-auth-notice-tick {
@@ -299,34 +342,40 @@ html, body {
 }
 
 .ar-auth-about-cta .ar-auth-notice-tick {
-    flex-basis: 100%;
     margin-bottom: 0;
 }
 
 .ar-auth-notice-acknowledged {
     margin: 0.5rem 0 0;
-    color: #5d6b7b;
-    font-size: 0.8rem;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
 }
 
 .ar-auth-about-cta .ar-auth-notice-acknowledged {
-    flex-basis: 100%;
     margin: 0;
-    color: #c5d0de;
+    color: var(--auth-muted);
 }
 
 .ar-auth-form .form-label {
-    font-size: 0.8rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #4b5a6a;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-form .form-control {
-    border-radius: 0.85rem;
-    border-color: rgba(30,45,69,.12);
+    border-radius: 4px;
+    border-color: var(--auth-card-control);
     box-shadow: none;
+}
+
+.ar-auth-form .form-control:focus {
+    border-color: var(--auth-card-focus);
+    outline: 2px solid var(--auth-card-focus);
+}
+
+/* The page's "Sign in" link, and a refused sign-in, open on the email field: with the card's heading and any message above it. */
+.ar-auth-layout-split .ar-auth-form #Input_Email {
+    scroll-margin-top: 16rem;
 }
 
 .ar-auth-form .form-control::placeholder {
@@ -340,17 +389,21 @@ html, body {
 .ar-auth-validation {
     margin-bottom: 1rem;
     padding: 0.8rem 0.95rem;
-    border-radius: 0.9rem;
-    border: 1px solid rgba(185,28,28,.14);
-    background: rgba(185,28,28,.05);
-    color: #9d1b1b;
+    border-radius: 4px;
+    border: 1px solid #b42318;
+    background: #fdecea;
+    color: #8f1b12;
     font-size: 0.88rem;
+}
+
+/* No message: MVC leaves an empty list, not an empty box. */
+.ar-auth-validation.validation-summary-valid {
+    display: none;
 }
 
 .ar-auth-validation-wide {
     grid-column: 1 / -1;
     margin-bottom: 0;
-    background: #fdf3f3;
 }
 
 .ar-auth-validation ul {
@@ -362,10 +415,8 @@ html, body {
     display: flex;
     align-items: center;
     text-align: center;
-    color: #8a97a8;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    color: var(--auth-card-muted);
+    font-size: 0.875rem;
     margin: 1.25rem 0;
 }
 
@@ -373,14 +424,14 @@ html, body {
 .ar-auth-divider::after {
     content: '';
     flex: 1;
-    border-bottom: 1px solid rgba(30,45,69,.12);
+    border-bottom: 1px solid var(--auth-card-line);
 }
 
 .ar-auth-divider span {
     padding: 0 0.85rem;
 }
 
-/* ── Login: project panel (demo deployments) ───────────── */
+/* ── The site's first page: the project panel (demo deployments) ───────────── */
 .ar-auth-layout {
     width: 100%;
     display: flex;
@@ -388,124 +439,277 @@ html, body {
 }
 
 .ar-auth-layout-split {
-    max-width: 72rem;
+    max-width: 82rem;
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 1.75rem 3rem;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1.25rem 3.5rem;
+    align-items: start;
+}
+
+.ar-auth-bar {
+    grid-column: 1 / -1;
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3.5rem;
+    margin-bottom: -0.5rem;
+}
+
+.ar-auth-bar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ar-auth-bar-links {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.ar-auth-bar-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    white-space: nowrap;
+}
+
+.ar-auth-bar-links a:last-child {
+    padding-right: 0;
+}
+
+.ar-auth-bar-links a,
+.ar-auth-about-links a {
+    color: var(--auth-text);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.ar-auth-bar-links a:hover,
+.ar-auth-about-links a:hover {
+    color: var(--auth-accent);
+    text-decoration: underline;
 }
 
 .ar-auth-about {
-    color: #dbe3ee;
-}
-
-.ar-auth-about-eyebrow {
-    display: inline-block;
-    color: var(--ar-gold-light);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+    gap: 3rem;
+    align-items: center;
+    padding: 1.5rem 0 2.5rem;
 }
 
 .ar-auth-about-title {
-    margin: 0.5rem 0 0.75rem;
-    font-size: clamp(2rem, 4vw, 2.75rem);
-    font-weight: 800;
+    margin: 0 0 1rem;
+    font-size: clamp(1.75rem, 3.1vw, 2.6rem);
+    font-weight: 600;
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
     color: #fff;
-    letter-spacing: -0.01em;
 }
 
 .ar-auth-about-lead {
+    max-width: 32rem;
+    margin-bottom: 1.5rem;
     font-size: 1.08rem;
-    line-height: 1.6;
-    color: #c5d0de;
-    max-width: 38rem;
+    line-height: 1.55;
+    color: #c5cedb;
+}
+
+.ar-auth-about-cta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.ar-auth-about-cta-note {
+    max-width: 26rem;
+    font-size: 0.875rem;
+    color: var(--auth-muted);
+}
+
+.ar-auth-picture {
+    margin: 0;
+}
+
+/* The phone stands over the computer's lower corner, so the stage leaves it room at the right and below. */
+.ar-auth-picture-stage {
+    position: relative;
+    padding: 0 7% 5% 0;
+}
+
+.ar-auth-picture-stage img {
+    display: block;
+    height: auto;
+    background: #eef1f5;
+}
+
+.ar-auth-picture-desk {
+    width: 100%;
+    border: 1px solid #3a475a;
+    border-radius: 6px;
+}
+
+.ar-auth-picture-phone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 25%;
+    border: 4px solid #05070a;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px #5b6b80, 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+.ar-auth-picture figcaption {
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--auth-muted);
+}
+
+.ar-auth-about-subtitle {
+    margin: 0 0 1.25rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    color: #fff;
 }
 
 .ar-auth-about-list {
     list-style: none;
     padding: 0;
-    margin: 1.5rem 0;
+    margin: 0;
     display: grid;
-    gap: 0.7rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 2rem;
 }
 
 .ar-auth-about-list li {
     display: flex;
     gap: 0.75rem;
+    font-size: 0.9375rem;
     line-height: 1.5;
-    font-size: 0.95rem;
+    color: #c5cedb;
+}
+
+.ar-auth-about-list strong {
+    font-weight: 600;
+    color: #fff;
 }
 
 .ar-auth-about-list i {
-    color: var(--ar-gold-light);
-    font-size: 1.1rem;
     flex: 0 0 auto;
+    font-size: 1.1rem;
+    color: var(--auth-accent);
 }
 
 .ar-auth-about-stack {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
-    margin-top: 1.75rem;
+    gap: 0.4rem;
+    margin-top: 2rem;
 }
 
 .ar-auth-about-stack span {
-    padding: 0.28rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid rgba(255,255,255,.16);
-    background: rgba(255,255,255,.06);
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #e8edf5;
-}
-
-.ar-auth-about-cta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem 1rem;
-}
-
-.ar-auth-about-cta-note {
-    font-size: 0.85rem;
-    color: #9fb0c4;
-    max-width: 22rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--auth-line);
+    border-radius: 3px;
+    font-size: 0.8125rem;
+    color: #b6c1cf;
 }
 
 .ar-auth-about-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 1.25rem;
-    margin-top: 1.75rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid rgba(255,255,255,.1);
-    font-size: 0.9rem;
+    gap: 0.25rem 1.5rem;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--auth-line);
+    font-size: 0.9375rem;
 }
 
 .ar-auth-about-links a {
-    color: #e8edf5;
-    text-decoration: none;
-    font-weight: 600;
-}
-
-.ar-auth-about-links a:hover,
-.ar-auth-about-links a:focus-visible {
-    color: var(--ar-gold-light);
-    text-decoration: underline;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
 }
 
 .ar-auth-about-author {
-    color: #9fb0c4;
+    color: var(--auth-text);
 }
 
 @media (max-width: 991.98px) {
-    .ar-auth-layout-split {
+    .ar-auth-shell.ar-auth-shell-wide {
+        padding: 0 1rem 2rem;
+    }
+
+    .ar-auth-layout-split,
+    .ar-auth-about {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ar-auth-layout-split {
+        gap: 1rem;
+        max-width: 44rem;
+    }
+
+    .ar-auth-about {
         gap: 2rem;
-        max-width: 34rem;
+        padding: 0.75rem 0 1.5rem;
+    }
+
+    .ar-auth-about-title {
+        margin-bottom: 0.6rem;
+    }
+
+    .ar-auth-about-lead {
+        margin-bottom: 1.1rem;
+        font-size: 1rem;
+    }
+
+    .ar-auth-about-more {
+        margin-bottom: 1rem;
+    }
+}
+
+/* Phones: the notice, the heading and the demo button share the first screen. */
+@media (max-width: 575.98px) {
+    .ar-auth-logon-notice-wide {
+        padding: 0.5rem 0.7rem;
+        font-size: 0.75rem;
+        line-height: 1.4;
+    }
+
+    .ar-auth-bar {
+        min-height: 3rem;
+    }
+
+    .ar-auth-bar-more {
+        display: none;
+    }
+
+    .ar-auth-about-title {
+        font-size: 1.6rem;
+    }
+
+    .ar-auth-about-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ar-auth-about-cta .btn {
+        width: 100%;
+    }
+
+    .ar-auth-picture-phone {
+        width: 30%;
+        border-width: 3px;
+        border-radius: 10px;
     }
 }
 

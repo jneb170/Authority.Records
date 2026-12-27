@@ -100,10 +100,23 @@ public class LoginModel : PageModel
     /// <summary>Project panel shown beside the sign-in card (demo deployments).</summary>
     public AboutPanel About { get; private set; } = AboutPanel.Disabled;
 
+    /// <summary>Whether the server offers the demo, and so has the public page about it (<c>/app/about</c>).</summary>
+    public bool DemoOffered { get; private set; }
+
+    /// <summary>
+    /// Whether the page answers a refused sign-in with a password: the card is below the project panel, so the page then opens
+    /// on its email field, beside the reason.
+    /// </summary>
+    public bool SignInRefused { get; private set; }
+
+    /// <summary>Whether the form came without the notice, so its message belongs above the notice, which is to be read first.</summary>
+    public bool NoticeRefused { get; private set; }
+
     public override void OnPageHandlerExecuting(Microsoft.AspNetCore.Mvc.Filters.PageHandlerExecutingContext context)
     {
         About = AboutPanel.FromConfiguration(_configuration);
         Notice = Demo.DemoSignIn.Notice(_security, _configuration);
+        DemoOffered = Demo.DemoSignIn.IsOffered(_configuration);
         base.OnPageHandlerExecuting(context);
     }
 
@@ -113,12 +126,16 @@ public class LoginModel : PageModel
 
         // Set by LoginMfa when second-factor failures lock the account or it changed since the password step.
         if (TempData["LoginError"] is string error)
+        {
+            SignInRefused = true;
             ModelState.AddModelError(string.Empty, error);
+        }
     }
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
     {
         ReturnUrl = returnUrl;
+        SignInRefused = true; // The page is shown again only when the sign-in is refused; otherwise the user is redirected.
         returnUrl ??= Url.Content("~/");
 
         // Before anything is read or recorded: past the limit of wrong tries from here, nothing is (roadmap 1.5 PR 7a, D17).
@@ -187,6 +204,8 @@ public class LoginModel : PageModel
     {
         await _signInAudit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, step,
             "Sign-in refused: the notice shown before signing in was not acknowledged.", attemptedName);
+        NoticeRefused = true;
+        SignInRefused = false;
         ModelState.AddModelError(string.Empty, Notice.IsVersion(NoticeVersion) ? NoticeNotTickedMessage : NoticeNotShownMessage);
         return Page();
     }
@@ -293,14 +312,16 @@ public class LoginModel : PageModel
 
     /// <summary>
     /// Settings for the "About this project" panel, bound from the <c>About</c>
-    /// configuration section (env vars <c>About__AuthorName</c>, <c>About__GitHubUrl</c>,
-    /// <c>About__LinkedInUrl</c>, <c>About__WebsiteUrl</c>; <c>About__Enabled=false</c> hides it).
+    /// configuration section (env vars <c>About__AuthorName</c>, <c>About__LinkedInUrl</c>, <c>About__WebsiteUrl</c>;
+    /// <c>About__Enabled=false</c> hides it). The React app's page about the demo shows the same names and links
+    /// (<c>GET /api/v1/auth/options</c>).
     /// </summary>
-    public sealed record AboutPanel(bool Enabled, string? AuthorName, string? GitHubUrl, string? LinkedInUrl, string? WebsiteUrl)
+    public sealed record AboutPanel(bool Enabled, string? AuthorName, string? LinkedInUrl, string? WebsiteUrl)
     {
-        public const string DefaultGitHubUrl = "https://github.com/jneb170/Authority.Records";
+        public static readonly AboutPanel Disabled = new(false, null, null, null);
 
-        public static readonly AboutPanel Disabled = new(false, null, null, null, null);
+        /// <summary>Whether there is anybody or anything to name: with nothing configured, no empty line is shown.</summary>
+        public bool NamesAnyone => AuthorName is not null || LinkedInUrl is not null || WebsiteUrl is not null;
 
         public static AboutPanel FromConfiguration(IConfiguration configuration)
         {
@@ -308,7 +329,6 @@ public class LoginModel : PageModel
             return new AboutPanel(
                 Enabled: section.GetValue("Enabled", true),
                 AuthorName: Clean(section["AuthorName"]),
-                GitHubUrl: section["GitHubUrl"] is null ? DefaultGitHubUrl : SafeUrl(section["GitHubUrl"]),
                 LinkedInUrl: SafeUrl(section["LinkedInUrl"]),
                 WebsiteUrl: SafeUrl(section["WebsiteUrl"]));
         }

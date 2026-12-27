@@ -93,6 +93,12 @@ public sealed record ReauthenticateRequest(string? Password, string? Code);
 /// <summary>The antiforgery request token for the <see cref="HeaderName"/> header of every unsafe request.</summary>
 public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestToken);
 
+/// <summary>
+/// Who built the public demo, from the server's <c>About</c> settings, as the Razor sign-in page shows it. At least one is present;
+/// each link is an absolute http or https address.
+/// </summary>
+public sealed record DemoBuiltByResponse(string? AuthorName, string? LinkedInUrl, string? WebsiteUrl);
+
 /// <summary>What the sign-in screen may offer, and what it must show first. Anonymous, so it carries nothing else.</summary>
 /// <param name="DemoSignIn">Whether the public demo sign-in (a visitor account at the demo agency) is offered.</param>
 /// <param name="Notice">
@@ -103,7 +109,9 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 /// <c>sign-in</c>: selecting the button acknowledges the notice, and a sentence beside the button says so. <c>checkbox</c>: the
 /// user ticks it first.
 /// </param>
-public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement)
+/// <param name="BuiltBy">Who the demo's own pages name; absent where the demo is not offered or nobody is configured.</param>
+public sealed record SignInOptionsResponse(bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement,
+    DemoBuiltByResponse? BuiltBy)
 {
     public const string BySigningIn = "sign-in";
     public const string ByCheckbox = "checkbox";
