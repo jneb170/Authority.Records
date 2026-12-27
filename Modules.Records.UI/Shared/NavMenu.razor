@@ -11,7 +11,7 @@
 @inject TimeProvider Time
 @implements IDisposable
 
-@* The React app's menu, on the pages the host still serves: the same sections, entries, icons and permissions (HostMenu), in
+@* The React app's menu, on the pages the host still serves: the same groups, entries, icons and permissions (HostMenu), in
    the same look (css/frame.css), so opening one of these pages does not change the menu. js/menu.js starts it at the page's entry. *@
 <div class="menu-head">
     <div class="menu-brand">
@@ -22,34 +22,55 @@
         <i class="bi bi-x-lg" aria-hidden="true"></i>
     </button>
 </div>
-<nav class="menu-scroll" aria-label="Primary">
-    @foreach (var part in _sections)
+<nav class="menu-scroll" aria-label="Primary" data-user="@_userId">
+    @* js/menu.js folds and opens the groups, as this person last left them here or in the React app. *@
+    @foreach (var group in _groups)
     {
-        <div class="menu-section" @key="part.Title">
-            <h2 class="menu-title">@part.Title</h2>
-            <ul class="menu-list">
-                @foreach (var entry in part.Entries)
+        var id = $"menu-group-{group.Title.Replace(' ', '-')}";
+        <div class="menu-group" @key="group.Title">
+            <h2 class="menu-title">
+                <button type="button" class="menu-fold" data-group="@group.Title" aria-controls="@id"
+                        aria-expanded="@(group.OpenAtFirst ? "true" : "false")">
+                    <span>@group.Title</span>
+                    @foreach (var entry in group.Parts.SelectMany(p => p.Entries).Where(e => e.Count is not null))
+                    {
+                        <span class="menu-fold-count" @key="entry.Address">@CountBeside(entry)</span>
+                    }
+                    <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                </button>
+            </h2>
+            <div id="@id">
+                @foreach (var part in group.Parts)
                 {
-                    <li @key="entry.Address">
-                        @if (entry.IsAppScreen)
+                    @if (part.Group is not null)
+                    {
+                        <h3 class="menu-part">@part.Title</h3>
+                    }
+                    <ul class="menu-list" @key="part.Title">
+                        @foreach (var entry in part.Entries)
                         {
-                            @* target="_top": Blazor's router leaves the link to the browser, which loads the screen from the server. *@
-                            <a href="@entry.Address" target="_top" class="menu-link">
-                                @((MarkupString)entry.Icon)
-                                <span>@entry.Label</span>
-                                @CountBeside(entry)
-                            </a>
+                            <li @key="entry.Address">
+                                @if (entry.IsAppScreen)
+                                {
+                                    @* target="_top": Blazor's router leaves the link to the browser, which loads the screen from the server. *@
+                                    <a href="@entry.Address" target="_top" class="menu-link">
+                                        @((MarkupString)entry.Icon)
+                                        <span>@entry.Label</span>
+                                        @CountBeside(entry)
+                                    </a>
+                                }
+                                else
+                                {
+                                    <NavLink href="@entry.Address" class="menu-link" @onclick="OnClose">
+                                        @((MarkupString)entry.Icon)
+                                        <span>@entry.Label</span>
+                                    </NavLink>
+                                }
+                            </li>
                         }
-                        else
-                        {
-                            <NavLink href="@entry.Address" class="menu-link" @onclick="OnClose">
-                                @((MarkupString)entry.Icon)
-                                <span>@entry.Label</span>
-                            </NavLink>
-                        }
-                    </li>
+                    </ul>
                 }
-            </ul>
+            </div>
         </div>
     }
     @if (HasOwnAccount)
@@ -101,7 +122,8 @@
 
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
 
-    private IReadOnlyList<HostMenuSection> _sections = [];
+    private IReadOnlyList<HostMenuGroup> _groups = [];
+    private string? _userId;
     private ElementReference _close;
     private bool _wasOpen;
     private bool _rendered;
@@ -120,7 +142,7 @@
         var user = (await AuthenticationState).User;
         if (user.Identity?.IsAuthenticated != true)
         {
-            _sections = [];
+            _groups = [];
             return;
         }
         var demoOffered = DemoSignIn.IsOffered(Configuration);
@@ -135,7 +157,8 @@
             if (entries.Count > 0)
                 sections.Add(section with { Entries = entries });
         }
-        _sections = sections;
+        _groups = HostMenu.Groups(sections);
+        _userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     }
 
     private async Task<bool> HoldsAnyAsync(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<string> permissions) =>
@@ -160,9 +183,9 @@
     private async Task ReadCountsAsync()
     {
         var now = Time.GetUtcNow();
-        if (!_rendered || _disposed || _sections.Count == 0 || now - _countsReadAt < CountsFor) return;
+        if (!_rendered || _disposed || _groups.Count == 0 || now - _countsReadAt < CountsFor) return;
         _countsReadAt = now;
-        var shown = _sections.SelectMany(s => s.Entries).Select(e => e.Count).ToHashSet();
+        var shown = _groups.SelectMany(g => g.Parts).SelectMany(p => p.Entries).Select(e => e.Count).ToHashSet();
         if (shown.Contains("incoming"))
             _incoming = await ReadAsync(new GetSuggestionCountsQuery());
         if (shown.Contains("interfaces"))
