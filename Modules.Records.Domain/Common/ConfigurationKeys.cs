@@ -1260,8 +1260,8 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// Whole minutes since a session's sign-in or latest password check within which an administrator's change (a privileged
-    /// function) goes ahead without asking for the password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11 and
-    /// AC-6(1)): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
+    /// function), or anybody's replacement of their own authenticator app or recovery codes, goes ahead without asking for the
+    /// password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11, AC-6(1) and IA-5 n): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
     /// <see cref="MaxPrivilegedReauthenticationMinutes"/>, default <see cref="DefaultPrivilegedReauthenticationMinutes"/>. A
     /// session takes the strictest value among every agency its account belongs to (D8).
     /// </summary>
