@@ -452,6 +452,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
     private sealed class FixedMinimum(int minimum) : IAccountRules
     {
         public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(minimum);
+
+        public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
@@ -472,11 +474,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
                 ? AuthenticateResult.Success(ticket)
                 : AuthenticateResult.NoResult());
 
-        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
-        {
-            _tickets[scheme!] = new AuthenticationTicket(principal, properties, scheme!);
-            return Task.CompletedTask;
-        }
+        public async Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
+            _tickets[scheme!] = await CookieTickets.IssueAsync(context, scheme!, principal, properties);
 
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {

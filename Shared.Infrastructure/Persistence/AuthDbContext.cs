@@ -61,9 +61,17 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             // Roadmap 1.5 PR 5a (D12): the last authenticator code used. Left out of every save: Identity saves an account with
             // all its columns as it read them, so one read before a code was used would put the old step back and let the code
             // be used again. RecordsAuthenticatorTokenProvider alone writes it, by a conditional update.
-            var lastStep = e.Property(u => u.LastAuthenticatorStep).Metadata;
-            lastStep.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
-            lastStep.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+            NeverSaved(e.Property(u => u.LastAuthenticatorStep).Metadata);
+
+            // Roadmap 1.5 PR 6b (D14): when, and against which list, the password was last looked up. PasswordRecheck alone writes them.
+            NeverSaved(e.Property(u => u.PasswordListCheckedUtc).Metadata);
+            NeverSaved(e.Property(u => u.PasswordListVersion).HasMaxLength(Identity.PasswordRecheck.ListVersionMaxLength).Metadata);
+
+            static void NeverSaved(IMutableProperty property)
+            {
+                property.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+                property.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+            }
         });
 
         builder.Entity<JurisdictionEntity>(e =>
