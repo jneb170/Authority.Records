@@ -71,6 +71,11 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
       </p>
       {current && (
         <div className={styles.change}>
+          {reason && (
+            <span id={reasonId} className={styles.reason}>
+              {reason}
+            </span>
+          )}
           <Button
             // A description is linked to the button only if it is there when the button mounts (AgencySwitcher.tsx).
             key={reason ?? 'enabled'}
@@ -81,11 +86,6 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
             <Repeat2 aria-hidden="true" />
             Switch role
           </Button>
-          {reason && (
-            <span id={reasonId} className={styles.reason}>
-              {reason}
-            </span>
-          )}
           {open && (
             <SwitchRole user={user} place={place} roles={roles} current={current} onClose={() => setOpen(false)} />
           )}
