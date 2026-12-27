@@ -144,9 +144,13 @@
 }
 
 /* The link's target is as tall as a thumb needs where there is a touch screen; it reaches into the card's own padding,
-   so the title stays beside its count and the card stays small. */
-.workTitle a {
-  margin-block-start: calc((1lh - var(--link-target)) / 2);
+   so the first line of the title stays beside its count, however many lines it takes, and the card stays small. */
+.workTitle a,
+.numberTitle a {
+  --reach: max(0px, calc((var(--link-target) - 1lh) / 2));
+
+  padding-block: var(--reach);
+  margin-block-start: calc(-1 * var(--reach));
 }
 
 /* Words, on the warning surface: "1 overdue". The colour only repeats them. */
@@ -254,7 +258,7 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--link-target);
-  margin-block: calc((1lh - var(--link-target)) / 2);
+  margin-block-end: calc(-1 * var(--reach));
   gap: calc(var(--space-1) / 2);
   color: inherit;
   text-decoration: none;

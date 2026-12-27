@@ -3,7 +3,7 @@
 // each read's audit row (a List naming the records on the page) names exactly what the page shows; nothing is counted
 // from a list the user never saw. Each is asked only of a user whose permissions its route admits (WorkWaiting.tsx).
 //
-// Read again whenever home is shown, so Back from a queue just worked does not show its old count, but not on window
+// Read again whenever home is shown (the two rejected reads excepted, below), so Back from a queue just worked does not show its old count, but not on window
 // focus: a tab left open would add a row to the audit log each time its window is clicked.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
@@ -65,8 +65,8 @@ export const nibrsToFixQuery = queryOptions({
 });
 
 /**
- * The reports the state rejected (nibrs.report), as the work queue's two rejected tabs list them. The server builds each
- * rejected report again to say whether it changed since, so an answer is kept five minutes rather than read on every
+ * The reports the state rejected (nibrs.report), as the work queue's two rejected tabs list them. For the first, the
+ * server builds each rejected report again to say whether it changed since, so an answer is kept five minutes rather than read on every
  * return to home; a change made on the NIBRS screens drops it (their keys start with 'nibrs').
  */
 export const nibrsRejectedQuery = (kind: RejectedKind) =>

@@ -100,8 +100,9 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     myCalls,
     agencyCalls,
   ];
-  // A read that is not asked for is neither loading nor failed.
-  const loading = reads.some((r) => r.isLoading);
+  // A read that is not asked for is neither loading nor failed; one the browser holds back while it is offline has not
+  // answered either.
+  const loading = reads.some((r) => r.isLoading || (r.isPending && r.isPaused));
   // Any read that failed: the page must not say that nothing waits when it could not look.
   const unread = reads.some((r) => r.isError);
   // The sections further down say so themselves when their own read fails; here, only the reads this block alone makes.

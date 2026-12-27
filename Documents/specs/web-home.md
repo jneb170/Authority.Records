@@ -101,7 +101,7 @@ the section says "Nothing is waiting for you.", but only when every read answere
 - The case queues of a supervisor are one card across the grid, a count and a link per queue. A case can wait in two
   of them, so the card has no single figure.
 - The queues' one-row reads are made again whenever home is shown, and not on window focus (each is audited), but the
-  two rejected ones are kept five minutes: the server builds each rejected report again to answer. The reads shared with
+  two rejected ones are kept five minutes: to answer the first, the server builds each rejected report again. The reads shared with
   the sections further down, and the counts of cases and incoming items, keep the app's usual rules (read again on focus
   once older than their stale time).
 

@@ -1,7 +1,7 @@
 // The home page with the session, the settings and its reads replaced: what each role is shown, and that a record type
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -608,6 +608,17 @@ describe('the home page', () => {
     it('says nothing is waiting when no queue holds anything', async () => {
       mount();
       expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+    });
+
+    it('never says that nothing is waiting while the browser is offline and nothing was read', async () => {
+      onlineManager.setOnline(false);
+      try {
+        mount();
+        expect(await screen.findByText('Checking what is waiting…')).toBeInTheDocument();
+        expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+      } finally {
+        onlineManager.setOnline(true);
+      }
     });
 
     it('never says that nothing is waiting when a review queue could not be read', async () => {
