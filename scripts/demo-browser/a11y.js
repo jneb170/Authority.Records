@@ -127,6 +127,8 @@ const DEFAULT_PAGES = [
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
     { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
+    // The demo banner's change of role (roadmap 0.1), opened and left unanswered.
+    { route: '/app/', clicks: ['button:text-is("Switch role")'], waitFor: '[role="dialog"] [role="radiogroup"]', as: 'switch role dialog' },
     { route: '/app/incidents' },
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
     // Its empty parts are folded into "Not on this report" (roadmap 4.13); then with one opened from the Sections menu.

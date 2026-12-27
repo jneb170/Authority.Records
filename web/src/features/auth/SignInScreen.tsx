@@ -18,6 +18,7 @@ import {
   type SignInOptions,
 } from '../../auth/session';
 import { Button } from '../../components/Button';
+import { ChoiceField } from '../../components/ChoiceField';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, TextField } from '../../components/fields';
@@ -273,7 +274,7 @@ function SignInError({ error }: { error: unknown }) {
 /**
  * The public demo's visitor sign-in: a plain form post to the Razor sign-in page's demo handler, which creates the
  * visitor account and redirects back here. Shown only when the server offers it (GET /api/v1/auth/options). It sends the
- * notice shown here, and its tick where one is asked for, as that page's own form does.
+ * notice shown here, its tick where one is asked for, and the role chosen, as that page's own form does.
  */
 function DemoSignIn({
   returnTo,
@@ -287,6 +288,7 @@ function DemoSignIn({
   acknowledged: boolean;
 }) {
   const [token, setToken] = useState<string>();
+  const [role, setRole] = useState<string>();
   const acknowledgesId = useId();
   useEffect(() => {
     antiforgeryToken()
@@ -303,7 +305,19 @@ function DemoSignIn({
       <input type="hidden" name="__RequestVerificationToken" value={token ?? ''} />
       <input type="hidden" name="NoticeVersion" value={options.noticeVersion} />
       {needsTick && acknowledged && <input type="hidden" name="NoticeAcknowledged" value="true" />}
-      <p className={styles.demoText}>No account? Explore the demo as a supervisor at a fictional agency.</p>
+      <p className={styles.demoText}>
+        No account? Explore the demo at a fictional agency.
+        {options.demoRoles.length > 0 && ' You can switch role inside it.'}
+      </p>
+      {options.demoRoles.length > 0 && (
+        <ChoiceField
+          label="Choose your role"
+          name="DemoRole"
+          options={options.demoRoles.map((r) => ({ id: r.key, label: r.name, description: r.description }))}
+          value={role ?? options.demoRoles[0]?.key ?? ''}
+          onChange={setRole}
+        />
+      )}
       <Button
         type="submit"
         isDisabled={!token || !acknowledged}

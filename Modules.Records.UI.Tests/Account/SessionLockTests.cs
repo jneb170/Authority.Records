@@ -40,6 +40,9 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         client.StateAgency(Guid.NewGuid());
         Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
             await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = ApiTestHost.AgencyB }), HttpStatusCode.Unauthorized)));
+        // Nor does a demo visitor's change of role, which would leave the lock behind with the session.
+        Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync("/api/v1/auth/demo-role", new { role = "patrol" }), HttpStatusCode.Unauthorized)));
         // Activity cannot unlock.
         Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
             await client.PostAsync("/api/v1/auth/session/activity"), HttpStatusCode.Unauthorized)));

@@ -87,7 +87,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Geofile/AreaWorker.cs` | | `AreaWorkerOptions`, `RunOnceAsync` | Runs `AreaWork` for every jurisdiction, every 10 seconds, in the UI host; the first pass waits for `LocationBackfillService`. |
 | `Persistence/EditedAdminGeofileGrant.cs` | | `RunAsync` | `admin.geofile` once to each edited Admin role that holds `location.read`. |
 | `Api/AreaApiEndpoints.cs` | | `MapAreaApi`, `ImportAsync` | The routes under `/area-layers`; the multipart import, read whole in memory within the upload deadline. |
-| `Api/ApiContracts.cs` | 500-702 | `LocationSearchRequest` (502), `LocationRequest` (566), `UpdateLocationRequest` (642), `ToSaveCommand` (685), `HasFieldsOfAWholeSave` (699) | The bodies. |
+| `Api/ApiContracts.cs` | 507-709 | `LocationSearchRequest` (509), `LocationRequest` (573), `UpdateLocationRequest` (649), `ToSaveCommand` (692), `HasFieldsOfAWholeSave` (706) | The bodies. |
 | `Demo/DemoDataset.cs` | 522-711 | `Places` (545), `RelocateLegacyPlacesAsync` (611) | Seeded places, made up (`Demo/DemoPlaces.cs` has their former names), with source `Geocoder`, two of them intersections; old rows found by their point. `CreateLocationAsync` (1175). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
