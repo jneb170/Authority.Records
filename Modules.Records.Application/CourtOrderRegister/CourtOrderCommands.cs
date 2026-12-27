@@ -538,7 +538,7 @@ internal static class CourtOrderRules
     /// Whether no victim's name is kept from the caller on any report of the agency: they hold <c>records.pseudonym</c> for all of it, or its screens show true
     /// names (<see cref="PseudonymScreens"/>).
     /// </summary>
-    private static async Task<bool> SeesEveryVictimAsync(
+    public static async Task<bool> SeesEveryVictimAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CancellationToken cancellationToken) =>
         (user.HasPermission(Permissions.RecordsPseudonym) && access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency)
         || !await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken);
@@ -767,11 +767,13 @@ internal static class CourtOrderRules
         var withheld = await CourtOrderInvolvements.WithheldAsync(db, user, access, records, WithholdsArrests(order), cancellationToken);
         if (withheld.Count == 0)
             return;
-        var types = records.Where(r => withheld.Contains(r.RecordId)).Select(r => r.RecordType).ToHashSet();
+        var own = await CourtOrderInvolvements.WithheldForTheirOwnAsync(db, user, access, records, WithholdsArrests(order), cancellationToken);
+        var types = records.Where(r => own.Contains(r.RecordId)).Select(r => r.RecordType).ToHashSet();
         throw new DomainException(CourtOrders.PseudonymCode,
             types.Contains(CourtOrders.IncidentRecord) || types.Contains(CourtOrders.CaseRecord) ? ReportWithheldMessage
             : types.Contains(CourtOrders.ArrestRecord) ? ArrestWithheldMessage
-            : ContactWithheldMessage);
+            : types.Count > 0 ? ContactWithheldMessage
+            : LinkedArrestWithheldMessage);
     }
 
     /// <summary>Of a report or its case, whose own page shows the pseudonym to whoever is told this.</summary>
@@ -785,6 +787,10 @@ internal static class CourtOrderRules
     /// <summary>As <see cref="ArrestWithheldMessage"/>, in the words of the contact's own page (<see cref="FieldContacts.FieldContactPseudonyms"/>).</summary>
     private const string ContactWithheldMessage =
         "Something on this field contact is kept from you. Only a user who may see it can decide what an order does with it.";
+
+    /// <summary>Of a record that shows them everything itself, beside an arrest they can open and that does not.</summary>
+    private const string LinkedArrestWithheldMessage =
+        "Something about an arrest that this record is linked to is kept from you. Only a user who may see it can decide what an order does with it.";
 
     /// <summary>
     /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the

@@ -278,7 +278,7 @@ internal static class EvidenceHoldAccess
 /// court sealed one of the two, it is told as a legal hold instead, which is what the item's own report would be (roadmap 1.20). An
 /// order of the register is "legal hold" to anyone without <c>court-order.read</c>, told exactly as a placed one is to a reader who may
 /// not place holds: with no report, no date and no name. So it is to a reader of the register where the order's own page keeps the line from
-/// them for a victim's sake (roadmap 1.27; the owner's yes of 24 December 2026): the hold would name the report beside the order. The court, the number, the words typed and who placed it are for a holder of
+/// them, for a victim's sake above all (roadmap 1.27; the owner's yes of 24 December 2026): the hold would name the report beside the order. The court, the number, the words typed and who placed it are for a holder of
 /// <c>evidence.hold</c> who may see the report it is on: a note can name an internal investigation, and the officer it is about can
 /// hold the item.
 /// </summary>
@@ -289,7 +289,8 @@ internal static class EvidenceHoldAccess
 /// able to tell a hold they can lift from one they cannot.
 /// </remarks>
 internal sealed class EvidenceHoldViews(
-    bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports, IReadOnlySet<Guid> sealedReports, IReadOnlySet<Guid> orderedUnsaid)
+    bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports, IReadOnlySet<Guid> sealedReports,
+    IReadOnlySet<(Guid OrderId, Guid SourceId)> orderedUnsaid)
 {
     /// <param name="item">The item whose holds they are; null for a report's own.</param>
     public static async Task<EvidenceHoldViews> ForAsync(IApplicationDbContext db, ICurrentUserContext currentUser,
@@ -297,6 +298,7 @@ internal sealed class EvidenceHoldViews(
     {
         var reports = facts.Where(f => f.SourceType is not null).SelectMany(f => f.ListedOn.Append((f.SourceType!, f.SourceId!.Value))).Distinct().ToList();
         var visible = (await EvidenceItemViews.VisibleReportsAsync(db, reports, cancellationToken)).ToHashSet();
+        var unsaid = await OrderedUnsaidAsync(db, currentUser, facts, visible.ToHashSet(), cancellationToken);
         // A victim's vehicle on a report that hides it and on one that does not (the owner's ruling of 23 December 2026): the other is told
         // of as one out of the reader's sight is.
         if (item is not null)
@@ -305,24 +307,43 @@ internal sealed class EvidenceHoldViews(
         var sealedToThem = unseen.Count == 0 || !db.Access.SealedRecordsHidden || db.Access.SeesEverySeal
             ? []
             : await db.Access.RestrictedRecords!.SealsClosedTo(db.Access).Where(id => unseen.Contains(id)).ToHashSetAsync(cancellationToken);
-        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem,
-            await OrderedUnsaidAsync(db, currentUser, facts, cancellationToken));
+        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem, unsaid);
     }
 
     /// <summary>
-    /// The reports an order of the register holds the item through, of which the order's page says nothing to the reader: a report with a victim whose
-    /// name is kept from them, its case, which holds through the report, and an arrest that lists such a victim
-    /// (<see cref="CourtOrderInvolvements.WithheldAsync"/>). Named beside the order, the hold would say that the order has a line on the report, and the report's
-    /// own page then says by elimination whom the pseudonym stands for. Whoever the order is about, as there.
+    /// Each order of the register that holds the item, with a report it holds it through, where the order's page shows the reader no line of the order on that
+    /// report or its case (<see cref="CourtOrderRules.ReadableLinesAsync"/>, the one rule of what the page shows): a report with a victim whose name is kept from
+    /// them, an arrest that lists such a victim, a line that was carried out on either, or one that names a person to somebody who reads no name records. Named
+    /// beside the order, the hold would say what the page does not: that the order has a line on the report, whose own page then says by elimination whom the
+    /// pseudonym stands for. A report the reader may not see is told as "a related report" (D24), unless a victim's name is kept from them on it.
     /// </summary>
-    private static async Task<IReadOnlySet<Guid>> OrderedUnsaidAsync(
-        IApplicationDbContext db, ICurrentUserContext currentUser, IEnumerable<EvidenceHoldFact> facts, CancellationToken cancellationToken)
+    /// <param name="visibleReports">The reports of <paramref name="facts"/> that the reader may see.</param>
+    private static async Task<IReadOnlySet<(Guid OrderId, Guid SourceId)>> OrderedUnsaidAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, IEnumerable<EvidenceHoldFact> facts, IReadOnlySet<Guid> visibleReports,
+        CancellationToken cancellationToken)
     {
-        var ordered = facts.Where(f => f is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder, SourceType: not null })
-            .Select(f => (f.SourceType!, f.SourceId!.Value)).Distinct().ToList();
-        return ordered.Count == 0 || !db.Access.CanReadCourtOrders
-            ? new HashSet<Guid>()
-            : await CourtOrderInvolvements.WithheldAsync(db, currentUser, db.Access, ordered, withArrests: false, cancellationToken);
+        var unsaid = new HashSet<(Guid, Guid)>();
+        var ordered = facts.Where(f => f is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder, CourtOrderId: not null, SourceId: not null })
+            .Select(f => (OrderId: f.CourtOrderId!.Value, SourceType: f.SourceType!, SourceId: f.SourceId!.Value)).Distinct().ToList();
+        if (ordered.Count == 0 || !db.Access.CanReadCourtOrders)
+            return unsaid;
+        var withheld = await CourtOrderInvolvements.WithheldAsync(
+            db, currentUser, db.Access, ordered.Select(o => (o.SourceType, o.SourceId)), withArrests: false, cancellationToken);
+        var orderIds = ordered.Select(o => o.OrderId).Distinct().ToList();
+        var orders = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, cancellationToken);
+        var said = new HashSet<(Guid, Guid)>();
+        foreach (var order in orders.Values)
+        {
+            var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken);
+            var lines = order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList();
+            // A line on a case holds through its report.
+            var reportOf = await CourtOrderInvolvements.IncidentsOfAsync(
+                db, db.Access, lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+            said.UnionWith(lines.Select(l => (order.Id, reportOf.GetValueOrDefault(l.RecordId, l.RecordId))));
+        }
+        unsaid.UnionWith(ordered.Where(o => withheld.Contains(o.SourceId) || (visibleReports.Contains(o.SourceId) && !said.Contains((o.OrderId, o.SourceId))))
+            .Select(o => (o.OrderId, o.SourceId)));
+        return unsaid;
     }
 
     /// <summary>
@@ -350,7 +371,7 @@ internal sealed class EvidenceHoldViews(
     private EvidenceHoldDto Show(EvidenceHoldFact fact, EvidenceHoldRelease? lift)
     {
         var fromRegister = fact is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder };
-        var reason = fromRegister && (!seesCourtOrders || (fact.SourceId is { } ordered && orderedUnsaid.Contains(ordered)))
+        var reason = fromRegister && (!seesCourtOrders || (fact is { CourtOrderId: { } order, SourceId: { } ordered } && orderedUnsaid.Contains((order, ordered))))
             ? EvidenceHoldReason.LegalHold
             : fact.Reason;
         // Named only to whoever sees a report it holds the item through: else the name would tell of a link to a report out of their sight.

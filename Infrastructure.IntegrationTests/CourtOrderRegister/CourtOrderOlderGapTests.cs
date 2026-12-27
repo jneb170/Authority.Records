@@ -1,12 +1,18 @@
 using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -168,6 +174,86 @@ public sealed class CourtOrderOlderGapTests : CourtOrderSharedReportHarness
         Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == r.ArrestId);
     }
 
+    // ---- What stands beside such an arrest ----
+
+    /// <summary>A second report the arrest is on, which has nobody to protect, its case, and a stop that names nobody: the search finds each by the arrest alone.</summary>
+    private async Task<(string Type, Guid Id)[]> BesideAsync(Guid arrestId)
+    {
+        var report = await CreateIncidentAsync();
+        await Send(new LinkArrestToIncidentCommand(arrestId, report));
+        var caseId = await OpenCaseAsync(report);
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]), UserA,
+            TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver));
+        var by = new UserModificationContext(UserA);
+        contact.AcquireLock(by, TimeSpan.FromMinutes(10));
+        contact.AddLink(InvolvementOwnerTypes.Arrest, arrestId, null, by);
+        await using var db = CreateDb();
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return [(CourtOrders.IncidentRecord, report), (CourtOrders.CaseRecord, caseId), (CourtOrders.FieldContactRecord, contact.Id)];
+    }
+
+    /// <summary>
+    /// A row that says "found by a link" beside an arrest that is only counted says which arrest that is, and its page, which names everybody else, then says who
+    /// the order's subject is on it.
+    /// </summary>
+    [Theory]
+    [InlineData(VictimName)]
+    [InlineData(SubjectName)]
+    public async Task What_is_linked_to_an_arrest_that_lists_the_victim_is_counted_with_it(string subject)
+    {
+        var r = await ArrestListingTheVictimAsync();
+        var beside = await BesideAsync(r.ArrestId);
+        var orderId = await AboutAsync(subject);
+        var before = await CandidatesAsync(orderId);
+        Assert.Equal([CourtOrders.MatchedLinked], Assert.Single(before.Candidates, c => c.RecordId == beside[0].Id).Reasons);
+        Assert.Single(before.Candidates, c => c.RecordId == beside[1].Id);
+        Assert.Empty(Assert.Single(before.OtherRecords, c => c.RecordId == beside[2].Id).PersonNameIds);
+
+        AsReader();
+        var found = await CandidatesAsync(orderId);
+        Assert.Equal(before.UndecidedCount, found.UndecidedCount);
+        foreach (var (type, id) in beside)
+        {
+            TellsNothingOf(id, found);
+            // The arrest is theirs to open, and its page keeps somebody from them: the refusal says no more, and says it whoever the order is about.
+            var refused = await Assert.ThrowsAsync<DomainException>(() => SetAsideAsync(orderId, type, id));
+            Assert.Equal(CourtOrders.PseudonymCode, refused.Code);
+            Assert.StartsWith("Something about an arrest that this record is linked to is kept from you.", refused.Message, StringComparison.Ordinal);
+        }
+
+        // Nor does the order's page say that somebody else decided on one, which only a record the search found can be.
+        AsHolder();
+        foreach (var (type, id) in beside)
+            await SetAsideAsync(orderId, type, id);
+        AsReader();
+        var page = await GetAsync(orderId);
+        foreach (var (_, id) in beside)
+        {
+            TellsNothingOf(id, page);
+            TellsNothingOf(id, await CandidatesAsync(orderId));
+        }
+        Assert.Equal(beside.Length, page.SetAsides.Count(a => !a.Readable));
+    }
+
+    /// <summary>That a record beside an arrest they cannot open is kept back would tell them that the arrest is there.</summary>
+    [Fact]
+    public async Task What_is_linked_to_an_arrest_the_reader_cannot_open_is_shown_as_before()
+    {
+        var r = await ArrestListingTheVictimAsync();
+        var beside = await BesideAsync(r.ArrestId);
+        var orderId = await AboutAsync(SubjectName);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, r.ArrestId, RestrictionCategories.Sensitive, "Officer involved."));
+
+        ActAs(UserB, AgencyA); // whoever wrote the arrest may open it
+        ActWith(Clerk.Except([Permissions.RecordsPseudonym, Permissions.RestrictedSensitive]).ToHashSet());
+        var found = await CandidatesAsync(orderId);
+        TellsNothingOf(r.ArrestId, found);
+        Assert.Single(found.Candidates, c => c.RecordId == beside[0].Id);
+        Assert.Single(found.OtherRecords, c => c.RecordId == beside[2].Id);
+        await SetAsideAsync(orderId, beside[0].Type, beside[0].Id);
+    }
+
     // ---- A report that names the person only in its crime data ----
 
     [Theory]
@@ -203,6 +289,47 @@ public sealed class CourtOrderOlderGapTests : CourtOrderSharedReportHarness
         await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
     }
 
+    /// <summary>Another offender whom only the crime data lists makes the report theirs too: it is not suggested for removal, nor removed without the adviser's word.</summary>
+    [Fact]
+    public async Task A_report_whose_crime_data_lists_another_offender_is_not_removed_whole_on_the_clerks_word()
+    {
+        var r = await ArrestAsync();
+        var other = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        var (alone, shared) = (await CreateIncidentAsync(), await CreateIncidentAsync());
+        foreach (var report in new[] { alone, shared })
+        {
+            await PlantAsync("IncidentOffenders", ("IncidentId", report), ("SequenceNumber", 1), ("NameId", r.NameId), ("Age", "36"), ("Sex", "M"), ("Race", "W"));
+            await PlantAsync("IncidentVictims", ("IncidentId", report), ("SequenceNumber", 1), ("VictimType", NibrsCodes.VictimSociety));
+        }
+        await PlantAsync("IncidentOffenders", ("IncidentId", shared), ("SequenceNumber", 2), ("NameId", other), ("Age", "47"), ("Sex", "M"), ("Race", "W"));
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        var found = await CandidatesAsync(orderId);
+        var (theirs, both) = (Assert.Single(found.Candidates, c => c.RecordId == alone), Assert.Single(found.Candidates, c => c.RecordId == shared));
+        Assert.Equal((false, CourtOrders.Remove), (theirs.ConcernsOthers, theirs.SuggestedDisposition));
+        Assert.Equal((true, CourtOrders.Obliterate), (both.ConcernsOthers, both.SuggestedDisposition));
+
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, alone, CourtOrders.Remove));
+        var refused = await Assert.ThrowsAsync<DomainException>(
+            () => Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, shared, CourtOrders.Remove)));
+        Assert.Equal("court-order.instruction", refused.Code);
+        // Taken out of it instead, though no entry of theirs is on it: the crime data alone makes them an offender there.
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, shared, CourtOrders.Obliterate, r.NameId, "The report is another's too."));
+    }
+
+    [Fact]
+    public async Task Whom_the_crime_data_alone_lists_as_a_victim_is_taken_off_there_first_and_the_refusal_says_so()
+    {
+        var r = await ArrestAsync();
+        var report = await CreateIncidentAsync();
+        await PlantAsync("IncidentVictims", ("IncidentId", report), ("SequenceNumber", 1), ("NameId", r.NameId), ("VictimType", "I"));
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, r.NameId));
+        Assert.Equal((CourtOrders.InvolvementCode, "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first."),
+            (refused.Code, refused.Message));
+    }
+
     [Fact]
     public async Task A_report_that_names_somebody_else_in_its_crime_data_is_not_proposed_for_it_and_one_the_person_is_on_says_both()
     {
@@ -224,10 +351,15 @@ public sealed class CourtOrderOlderGapTests : CourtOrderSharedReportHarness
     {
         var r = await SharedReportAsync();
         // The victim's entry is gone from the list of people; the crime data and the pseudonym of the report stay.
+        await using (var db = CreateDb())
+            await db.NameInvolvements.Where(x => x.Id == r.VictimEntry)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.UnlinkedAtUtc, DateTime.UtcNow).SetProperty(x => x.IsDeleted, true));
         var plain = await CreateIncidentAsync();
         await PlantAsync("IncidentVictims", ("IncidentId", plain), ("SequenceNumber", 1), ("NameId", r.VictimId), ("VictimType", "I"));
         var orderId = await AboutAsync(VictimName);
-        Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == plain);
+        var all = (await CandidatesAsync(orderId)).Candidates;
+        Assert.Single(all, c => c.RecordId == plain);
+        Assert.Equal([CourtOrders.MatchedCrimeData], Assert.Single(all, c => c.RecordId == r.IncidentId).Reasons);
 
         AsReader();
         var found = await CandidatesAsync(orderId);

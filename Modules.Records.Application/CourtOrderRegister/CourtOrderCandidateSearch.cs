@@ -883,7 +883,7 @@ internal static class CourtOrderRecordFacts
     /// The records among <paramref name="records"/> that are not the person's alone, which are removed only on the
     /// adviser's instruction: an incident (and, by its incident, a case) that concerns someone besides the person (D14): a
     /// person on it who is not one of <paramref name="person"/>'s name records, anyone in the victim's role, a victim
-    /// segment for anyone but society, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
+    /// segment for anyone but society, an offender of its crime data who is somebody else, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
     /// record whose arrestee, defendant or name is not one of the person's. A record with no person counts as someone
     /// else's. An arrest or a citation whose seal is closed to the caller is left out, as <see cref="JuvenileAsync"/> leaves it out.
     /// </summary>
@@ -925,8 +925,10 @@ internal static class CourtOrderRecordFacts
             others.Add(x.OwnerId);
 
         var society = NibrsCodes.VictimSociety;
+        var personIds = person.ToList();
         others.UnionWith(await db.Incidents.AsNoTracking().ReadToDecide(access)
-            .Where(i => incidentIds.Contains(i.Id) && i.Victims.Any(v => v.VictimType != society))
+            .Where(i => incidentIds.Contains(i.Id) && (i.Victims.Any(v => v.VictimType != society)
+                                                       || i.Offenders.Any(o => o.NameId != null && !personIds.Contains(o.NameId.Value))))
             .Select(i => i.Id).ToListAsync(cancellationToken));
 
         others.UnionWith((await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken, evenSealed))

@@ -53,7 +53,9 @@ public static class CourtOrderInvolvements
             if (asOffender.Count + wasOffender.Count == 0
                 && ((given is null && live.Count > 0) || !await IsConcernedAsync(db, access, incidentId, names, cancellationToken)))
                 throw new DomainException(CourtOrders.InvolvementCode, live.Count == 0
-                    ? "The person named is not on this report."
+                    ? await IsCrimeDataVictimAsync(db, access, incidentId, names, cancellationToken)
+                        ? "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first."
+                        : "The person named is not on this report."
                     : "The person named is on this report in no offender's role. Say which of their entries are taken off it.");
             if (given is null)
                 return [];
@@ -69,7 +71,8 @@ public static class CourtOrderInvolvements
     /// <summary>
     /// Of the incidents and the cases among <paramref name="records"/>, those with a victim whose name is kept from the caller (1.27); a case shows its
     /// report's people. What an order does with one follows from who is on it, and a line that takes a person out of it says who: neither is the
-    /// caller's to decide or to read. And of the field contacts, those of <see cref="WithheldContactsAsync"/>.
+    /// caller's to decide or to read. And of the field contacts, those of <see cref="WithheldContactsAsync"/>. And of all three, those beside an arrest that
+    /// is one itself (<see cref="BesideListingArrestsAsync"/>).
     /// </summary>
     /// <param name="withArrests">
     /// The arrests of such a report too: an order for mistaken identity says who is taken off one (D17), and whether somebody is on it is what a line
@@ -77,6 +80,55 @@ public static class CourtOrderInvolvements
     /// name on its own screens (the owner, 6 December 2026), so it is never one.
     /// </param>
     public static async Task<IReadOnlySet<Guid>> WithheldAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
+        bool withArrests, CancellationToken cancellationToken)
+    {
+        var asked = records.Distinct().ToList();
+        var own = await WithheldForTheirOwnAsync(db, user, access, asked, withArrests, cancellationToken);
+        var beside = await BesideListingArrestsAsync(db, user, access, asked.Where(r => !own.Contains(r.RecordId)).ToList(), cancellationToken);
+        return beside.Count == 0 ? own : own.Union(beside).ToHashSet();
+    }
+
+    /// <summary>
+    /// Of <paramref name="records"/>, the incidents, the cases and the field contacts that are linked to an arrest the caller can open and that lists somebody to
+    /// them by a pseudonym (<see cref="WithheldArrestsAsync"/>), whatever they show themselves. The search finds one by that arrest, so a row, a line or a
+    /// set-aside of it says that the arrest is about the order's subject, though nothing is told of the arrest. It is one whoever the order is about and
+    /// however the search came to it, or the answer would tell those apart. Beside an arrest the caller cannot open it is not one: that would tell them that
+    /// the arrest is there.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> BesideListingArrestsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IReadOnlyList<(string RecordType, Guid RecordId)> records,
+        CancellationToken cancellationToken)
+    {
+        var byType = records.ToLookup(r => r.RecordType, r => r.RecordId);
+        var reportOf = byType[CourtOrders.IncidentRecord].Select(id => (RecordId: id, IncidentId: id))
+            .Concat((await IncidentsOfAsync(db, access, byType[CourtOrders.CaseRecord].ToList(), cancellationToken)).Select(c => (RecordId: c.Key, IncidentId: c.Value)))
+            .ToList();
+        var contactIds = byType[CourtOrders.FieldContactRecord].ToList();
+        if ((reportOf.Count == 0 && contactIds.Count == 0) || await CourtOrderRules.SeesEveryVictimAsync(db, user, access, cancellationToken))
+            return new HashSet<Guid>();
+
+        var linked = new List<(Guid RecordId, Guid ArrestId)>();
+        if (reportOf.Count > 0)
+        {
+            var arrestsOn = (await CourtOrderSealing.LinkedAsync(db, access, reportOf.Select(r => r.IncidentId).Distinct().ToList(), cancellationToken))
+                .Where(l => l.RecordType == CourtOrders.ArrestRecord).ToLookup(l => l.IncidentId, l => l.RecordId);
+            linked.AddRange(reportOf.SelectMany(r => arrestsOn[r.IncidentId].Select(arrestId => (r.RecordId, arrestId))));
+        }
+        if (contactIds.Count > 0)
+            linked.AddRange((await db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => contactIds.Contains(c.Id))
+                    .SelectMany(c => c.Links).Where(l => l.RecordType == InvolvementOwnerTypes.Arrest)
+                    .Select(l => new { l.FieldContactId, l.RecordId }).ToListAsync(cancellationToken))
+                .Select(l => (l.FieldContactId, l.RecordId)));
+        var listing = await WithheldArrestsAsync(db, user, access, linked.Select(l => l.ArrestId).Distinct().ToList(), cancellationToken);
+        if (listing.Count == 0)
+            return listing;
+        var opened = await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.ArrestRecord, listing.ToList(), cancellationToken);
+        return linked.Where(l => opened.Contains(l.ArrestId)).Select(l => l.RecordId).ToHashSet();
+    }
+
+    /// <summary>As <see cref="WithheldAsync"/>, for what each record shows itself: what a refusal may say of it.</summary>
+    public static async Task<IReadOnlySet<Guid>> WithheldForTheirOwnAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
         bool withArrests, CancellationToken cancellationToken)
     {
@@ -133,13 +185,11 @@ public static class CourtOrderInvolvements
         foreach (var arrest in listed)
         {
             var screen = screens.For(incidentsOf[arrest.Key].Cast<Guid?>());
-            if (!screen.SeesTrueName && arrest.Any(p => screen.PersonWithoutReveal(p.NameId, PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null))
+            if (!screen.SeesTrueName && arrest.Any(p =>
+                    screen.PersonWithoutReveal(p.NameId, ScreenSubstitution.PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null))
                 withheld.Add(arrest.Key);
         }
         return withheld;
-
-        static string? PrintedName(string? first, string? middle, string? last) =>
-            string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name ? name : null;
     }
 
     /// <summary>
@@ -209,6 +259,12 @@ public static class CourtOrderInvolvements
             && db.IncidentCitationLinks.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId), cancellationToken)
         || await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access).AnyAsync(i => i.Id == incidentId
             && i.Offenders.Any(o => o.NameId != null && names.Contains(o.NameId.Value)), cancellationToken);
+
+    /// <summary>Whether the report's crime data lists the person as a victim, of a report the caller may open.</summary>
+    private static Task<bool> IsCrimeDataVictimAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlySet<Guid> names, CancellationToken cancellationToken) =>
+        db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
+            .AnyAsync(i => i.Id == incidentId && i.Victims.Any(v => v.NameId != null && names.Contains(v.NameId.Value)), cancellationToken);
 
     /// <summary>Whether a line that names these entries leaves the person on the report no way at all, of those that are on it now.</summary>
     public static bool IsGone(IEnumerable<Guid> live, IEnumerable<Guid> named) => !live.Except(named).Any();
