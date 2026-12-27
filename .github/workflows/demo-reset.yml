@@ -43,9 +43,9 @@ jobs:
     # Expression string comparison ignores case, so OFF and Off also stop it.
     if: github.event_name == 'workflow_dispatch' || vars.DEMO_RESET != 'off'
     environment: production
-    # Room for the host lock (up to 10 minutes behind a deploy), the health wait, an undo
-    # and the visitor check.
-    timeout-minutes: 30
+    # Room for the host lock (up to 10 minutes behind a deploy), the health wait (about 9), an undo
+    # that waits as long and the visitor check.
+    timeout-minutes: 45
     env:
       DEPLOY_DIR: /opt/authority-records
       SSH_TARGET: ubuntu@${{ secrets.LIGHTSAIL_HOST }}
@@ -64,8 +64,13 @@ jobs:
       # matches the version that is running. Detached from the SSH session (setsid, output
       # to a log file), so cancelling this run or a dropped connection cannot kill it
       # between setting the data aside and starting the app; the log is streamed here.
+      #
+      # The app fills the empty database before it answers: an estimated three minutes on the server in
+      # December 2026, as long as deploy.sh's 45 tries, 4 seconds apart, which are for a start on
+      # data that is there. So 120 here. The server's shell reads it, and one set there stands:
+      # test-deploy.sh, which runs this command, has its own.
       - name: Reset
-        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && bash -s reset" < deploy/aws/run-detached.sh
+        run: ssh "$SSH_TARGET" "cd '$DEPLOY_DIR' && HEALTH_TRIES=\${HEALTH_TRIES:-120} bash -s reset" < deploy/aws/run-detached.sh
 
       - name: Install Playwright
         run: |
