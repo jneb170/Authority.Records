@@ -22,9 +22,9 @@ and "Cloud responsibility for a SaaS RMS"). Quote that file, and behind it the p
 exact numbers. Texas DPS is the state CJIS Systems Agency and has the final say on what
 is acceptable in Texas.
 
-For a portfolio piece the honest position is: the demo is not CJIS compliant and does not
-need to be, because it holds only fictional data. The value is in showing that the gaps
-are known, ranked and designed for.
+The honest position for the demo is: it is not CJIS compliant and does not need to be,
+because it holds only fictional data. What matters is that the gaps are known, ranked and
+designed for.
 
 ## Deployment shapes
 

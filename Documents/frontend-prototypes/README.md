@@ -38,7 +38,7 @@ text. Sorting on phones is for the shell's table, which adds a sort control ther
 | Type | IBM Plex Sans, with IBM Plex Mono for record numbers and labels | Source Serif 4 headings over Inter | Atkinson Hyperlegible Next throughout |
 | Density | Tight rows (40 px), small uppercase mono labels | Comfortable rows, sentence-case labels, ruled tables | 56 px rows, 48 px controls, 2 px borders, striped rows |
 | Status | Uppercase mono tags | Soft pills | Solid colour blocks with white or black text |
-| Suits | Officers at night, clerks entering volume | Records unit, supervisors reviewing, the portfolio audience | In-car and tablet use, low vision, gloves |
+| Suits | Officers at night, clerks entering volume | Records unit, supervisors reviewing, demo visitors | In-car and tablet use, low vision, gloves |
 
 Screenshots are named `<direction>-<screen>-<viewport>-<theme>.png`:
 

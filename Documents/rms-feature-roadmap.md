@@ -143,11 +143,11 @@ policy.
 
 ## Always demo-ready
 
-Potential clients and employers may open the public demo at any time, for example from a
-LinkedIn profile, with no warning and nobody watching. So what the demo runs must work and
-look presentable, even while the product is incomplete. (Since 29 November 2026 nobody relies
-on it being current at every moment, so it deploys nightly rather than on every merge; see
-`Documents/dev-efficiency-plan.md`.) This is a second rule for every item:
+Visitors may open the public demo at any time, with no warning and nobody watching. So what
+the demo runs must work and look presentable, even while the product is incomplete. (Since
+29 November 2026 nobody relies on it being current at every moment, so it deploys nightly
+rather than on every merge; see `Documents/dev-efficiency-plan.md`.)
+This is a second rule for every item:
 
 - **`master` is always demo-ready.** The demo deploys `master` nightly when it moved (or on demand).
   Unfinished features merge switched off for the demo agency (the "module switched off"
@@ -175,19 +175,15 @@ locally and in CI, and file storage has a disk version for local work and tests.
 
 Short version of the market research behind this roadmap (sources at the end):
 
-- **Officer time is the main buying criterion.** In Mark43's vendor-sponsored surveys, 76%
-  of officers say reporting takes about half a shift, and 97% say not retyping the same
-  information would make a difference.
-- **Reliability and security are screening criteria.** 95% reported an outage or malfunction
-  in the past year, and 98% call cybersecurity critical when buying. RFPs ask for
-  CJIS-compliant cloud hosting, state NIBRS certification, mobile field reporting, full
-  APIs and data export.
-- **Implementations fail on data migration and broken promises.** Bloomington, Illinois
-  (Caliber), Houston and New Orleans (Hexagon contract terminated) are recent examples.
-- **The leaders compete on** entering data once, AI narrative drafting with officer review
-  (Axon Draft One, Truleo), universal search across NCIC, DMV and RMS (Mark43), in-app
-  CJIS audit logs, report expungement and redaction (Mark43 and Axon, 2026), and evidence
-  ecosystems.
+- **Officer time is the main buying criterion.** Officers should not have to type the same
+  information twice.
+- **Security and certification are screening criteria.** RFPs ask for CJIS-compliant cloud
+  hosting, state NIBRS certification, mobile field reporting, full APIs and data export.
+- **Implementations fail on data migration and broken promises.** Bloomington, Illinois,
+  Houston and New Orleans are recent examples.
+- **Areas to hold up against other records systems:** entering data once, AI narrative drafting with
+  officer review, universal search across NCIC, DMV and RMS, in-app CJIS audit logs,
+  report expungement and redaction, and evidence ecosystems.
 - **Gaps nobody has fully closed:** agency-owned, portable data; migration tooling;
   entering data once from CAD through to court; AI drafts that can be traced back to
   their sources and defended in court; one release-and-redaction workflow across
@@ -315,10 +311,9 @@ Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
 
-**Why.** Potential clients and employers open the demo without warning. Today a deploy that
-breaks the app fails the workflow but leaves the broken version running until someone
-notices, nothing alerts anyone when the site is down, and records created by visitors
-accumulate.
+**Why.** Visitors open the demo without warning. Today a deploy that breaks the app
+fails the workflow but leaves the broken version running until someone notices, nothing alerts anyone when the site is down, and records created
+by visitors accumulate.
 
 **Scope.**
 - **Automatic rollback.** The deploy keeps the previous image and returns to it if the
@@ -498,8 +493,7 @@ restart.
 
 Effort M · Value 5 · Status: done (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, a correction to an issued citation with its reason (required by default, the `CitationCorrectionReason` setting), and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures, a refused change naming the record it was about), sign-ins (each outcome, with a session id on every row of the session), administration calls outside MediatR, every change to an account, password, second factor, role, agency membership, agency or jurisdiction, refusals decided before MediatR (a page's or endpoint's permission policy, the router's refusal), the filing packet and the agency settings export as exports naming what they hold, jurisdiction settings and arrest finalisation as change rows audited; tamper evidence built (PR 5a: every row MAC'd as it is saved, hash chains with their heads in the accounts database, epochs, a daily verifier that records each break); identifiers in criteria and account rows, and SSN- and phone-shaped runs in typed text, kept only as keyed tokens (PR 5b: an identifier key, and a user-name key no lookup holds); `audit.manage` and `super.audit-manage`, with the audit-read and integrity rows and the audit settings' history shown only to their holders, and the three audit settings (retention, the purge suspension, recording reference reads) written only by `SetAuditSettingsCommand` (PR 5c; a fourth, the identifier lookups per hour, in PR 6b2), with `audit.manage` given once, at start-up, to each Admin role an agency edited before it; retention built (PR 5d: access entries older than the agency's period removed daily behind MAC'd checkpoints the verifier continues from, a cut waiting 30 days, a suspension keeping everything, successful reference reads recorded while the agency asks, maintenance updates named); alerting built (PR 5e: alerts in the accounts database for a failed audit write, the sealer behind, a break, an audit key that cannot be read and the verifier overdue, posted to an optional webhook; the integrity status, an agency seeing the logs it shares only as healthy or not; an on-demand verification; acknowledging an alert with a recorded reason, a break's as a known exception retention may go past); the audit search with its filters and `/api/v1/audit` (PR 6a and 6b); the identifier lookup, limited per user and hour by a fourth audit setting, and free text matching the message only within 31 days (PR 6b2); the viewer (PR 6c: the outcome, source, session, request and address filters and columns, a change row's request outcome, an entry's detail that follows its session, request, address or record, the integrity panel with "Verify now", "Acknowledge" with a reason and the audit settings, and the alert banner on every classic page for audit readers) · Depends on: none
 
-**Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
-audit logs.
+**Why.** CJIS requires audit of access, not just change.
 
 **Scope.**
 - Audit record views (at least for restricted and person records), searches with their
@@ -693,7 +687,7 @@ Effort L · Value 4 · Status: built (`Documents/specs/1.14-search-across-indice
 
 One search box across persons, locations, vehicles, property, organizations and report
 numbers, filtered by the viewer's permissions. When 1G.1 exists, NCIC and state results join
-it (Mark43 markets this as Universal Search).
+it.
 
 ### 1.15 Texas NIBRS submission file and submission tracking
 
@@ -1062,7 +1056,7 @@ Not standard, each a small PR, each noticeable in a demo or to an officer.
 |---|---|---|---|---|
 | 2.1 | Driver's licence barcode scan to prefill a person or citation | Removes the most retyped data; scanners act as keyboards | Parse the AAMVA PDF417 payload from a keyboard-wedge scanner; prefill name, DOB, address, licence; search the name index first (see the `rms-interfaces` skill) | none |
 | 2.2 | "My work" queue | Officers open the system to see what they owe | My drafts, returned reports, my case tasks and overdue items, my open locks, on the dashboard | 1.1 for returned reports |
-| 2.3 | Per-record access log | Mark43 markets it; agencies use it to check misuse | "Who viewed or printed this" tab on each record for authorized users | 1.4 |
+| 2.3 | Per-record access log | Agencies use it to check misuse | "Who viewed or printed this" tab on each record for authorized users | 1.4 |
 | 2.4 | Narrative templates by offense | Faster, more complete reports | Agency-defined templates inserted into a new narrative, selected by offense code | none |
 | 2.5 | Command palette and jump-to-record | Keyboard-first users move faster | Ctrl+K: type a record number or name to open it; list available hotkeys | none |
 | 2.6 | Completeness checklist before submit | Fewer returned reports | Show required items, NIBRS findings and missing persons or offenses before submit | 1.1 |
@@ -1073,7 +1067,7 @@ Not standard, each a small PR, each noticeable in a demo or to an officer.
 ## Tier 3: Marketability multipliers
 
 Not standard. These are the features that would make Authority.Records stand out, chosen
-because they address gaps the large vendors have not closed and because the existing
+because they address gaps other records systems have not closed and because the existing
 architecture (domain events, outbox, rebuildable read models, snapshots, outside services
 behind interfaces) suits them.
 
@@ -1112,8 +1106,8 @@ match the source, and rerunning it does not create duplicates.
 
 Effort M (after 1.20) · Value 5 · Status: specified with 1.20 (`Documents/specs/3.3-sealing-and-expunction.md`); the store catalog and the test that every table is classified are built; the certificate and the reach test suite are not · Depends on: 1.20; 4.10 for the second stage only
 
-**Why.** Mark43 only added report expungement in August 2026. Few products can show that an
-order reached every copy, including copies shared with other agencies.
+**Why.** An expunction order has to reach every copy, including copies shared with other
+agencies, and the agency has to be able to show that it did.
 
 **Scope**, in two stages:
 - **First, without 4.10:** a completion certificate listing each store checked and cleared;
@@ -1331,12 +1325,9 @@ gaps between phases, and tier 6 is built only if a customer pays for it.
 
 - [IJIS/IACP Standard Functional Specifications for Law Enforcement RMS, Version IV (2025)](https://ijis.org/wp-content/uploads/2025/05/RMS-Functional-Specifications_Version-IV_2025-FINAL.pdf)
 - [LEITSC Standard Functional Specifications for Law Enforcement RMS](https://bja.ojp.gov/sites/g/files/xyckuh186/files/media/document/leitsc_law_enforcement_rms_systems.pdf) (copy in `Documents/leitsc_law_enforcement_rms_systems.pdf`)
-- [Mark43 2025 Public Safety Trends Report](https://www.businesswire.com/news/home/20241211924060/en/New-2025-US-Public-Safety-Trends-Report-Reveals-First-Responders-Are-Embracing-AI-Concerned-About-Cybersecurity-and-Want-to-Improve-Efficiency-With-Modern-Tech-Systems) and [2026 Trends Report](https://www.businesswire.com/news/home/20251209555770/en/Mark43-2026-Trends-Report-Reveals-Shift-Toward-AI-With-Human-Oversight-and-Clear-Opportunities-to-Modernize-Public-Safety-Tech) (vendor-sponsored surveys)
 - [Dallas County RMS RFP, 2026](https://www.dallascounty.org/Assets/uploads/docs/purchasing/Annual-Quotes-Bids-RFPs/IFB-RFP-RFQ/2026/Bid%20Packet%202026-012-7097.pdf)
-- [Axon Records release notes, April 2026](https://www.axon.com/help/release-notes/rms/2026/04-2026.htm) and [January 2026](https://cdn.mediavalet.com/usva/axon/4Eojg4AeNkSM8VH3O43ZmQ/ieJaRZ6I10qVta8xijedcg/Original/Axon%20Records%20and%20Standards%202026-01%20Release%20Notes%20-%20EN_US.pdf)
-- [Mark43 product releases, April 2026](https://mark43.com/product-updates/whats-new-april-2026-product-releases/) and [Q2 2026 updates](https://lp.mark43.com/2026-08-WBR-Whats-New---Q2-Updates-On-Demand_Reg-Page.html)
-- [COPS Office on AI-drafted reports](https://cops.usdoj.gov/html/dispatch/01-2025/ai_reports.html), [FAS on safe AI police reports](https://fas.org/publication/safe-ai-police-reports/), [EFF on Axon AI report records](https://eff.org/deeplinks/2025/07/effs-guide-getting-records-about-axons-ai-generated-police-reports)
-- [WGLT on the Bloomington RMS dispute](https://www.wglt.org/local-news/2025-10-06/another-aspect-of-the-city-county-town-dispute-on-sales-tax-money-comes-to-light), [ABC13 on Houston's RMS delay](https://abc13.com/post/houston-police-department-delays-launch-new-rms-system-following-sl-code-debacle/16098834/), [New Orleans terminates Hexagon](https://www.opcdla.gov/?p=4468)
-- [Peregrine on vendor lock-in](https://www.peregrine.io/resources/e-book-own-your-data-interoperability-and-the-risks-of-vendor-lock-in) (vendor advocacy), [RAND on law enforcement information sharing](https://www.rand.org/pubs/research_reports/RR645.html)
+- [COPS Office on AI-drafted reports](https://cops.usdoj.gov/html/dispatch/01-2025/ai_reports.html), [FAS on safe AI police reports](https://fas.org/publication/safe-ai-police-reports/)
+- [WGLT on the Bloomington RMS dispute](https://www.wglt.org/local-news/2025-10-06/another-aspect-of-the-city-county-town-dispute-on-sales-tax-money-comes-to-light), [ABC13 on Houston's RMS delay](https://abc13.com/post/houston-police-department-delays-launch-new-rms-system-following-sl-code-debacle/16098834/), [New Orleans RMS contract termination](https://www.opcdla.gov/?p=4468)
+- [RAND on law enforcement information sharing](https://www.rand.org/pubs/research_reports/RR645.html)
 - [Albuquerque body camera records requests](https://www.officer.com/on-the-street/body-cameras/news/55366370/albuquerque-new-mexico-sees-jump-in-public-records-requests-for-police-body-camera-footage), [Phoenix video release process](https://www.phoenix.gov/newsroom/police-department-news/updated-process-expedites-public-release-of-video-requests.html)
 - Texas statutes as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`
