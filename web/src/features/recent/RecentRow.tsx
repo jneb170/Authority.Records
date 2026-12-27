@@ -41,8 +41,9 @@ export function RecentRow({ item, when, onOpen, start, end, className, ...root }
         className={styles.link}
         onClick={onOpen}
         data-recent-link=""
-        // A browser drags a link by itself, with its address and its words in the drag: here the row is what is dragged.
-        {...(root.draggable && { draggable: false })}
+        // A browser drags a link by itself, with its address and its words in the drag: a person's name and date of birth would
+        // be left in another program. Where a form takes the record, the row is what is dragged.
+        draggable={false}
       >
         {icons[item.recordType]}
         <span className={styles.text}>

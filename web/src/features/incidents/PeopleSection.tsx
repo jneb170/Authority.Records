@@ -167,6 +167,12 @@ export function PeopleSection({
   // What was typed or chosen in the open form: kept on screen when the rules stop offering Add (Save on an amendment
   // releases the lock, and an approved report then takes no change), so Save never drops a half-filled form silently.
   const [addHasInput, setAddHasInput] = useState(false);
+  // Whether the Add form holds more than a person, as it stands when Undo is pressed.
+  const addHasMore = useRef(false);
+  const onAddInput = useCallback((hasInput: boolean, hasMore: boolean) => {
+    setAddHasInput(hasInput);
+    addHasMore.current = hasMore;
+  }, []);
   useEffect(() => {
     onDraft?.(addHasInput);
     return () => onDraft?.(false);
@@ -204,8 +210,9 @@ export function PeopleSection({
     label: 'People',
     hint: 'Drop here to add this person to the report.',
     // Never by who is on the report: the server says so when the person is added, as after a search.
-    enabled: rules.canAdd && (adding || !rows) && !choiceFixed,
-    value: choice.chosen?.id,
+    enabled: rules.takesRecent && (adding || !rows) && !choiceFixed,
+    // Somebody described instead is another choice, whoever was chosen before.
+    value: choice.unknown ? undefined : choice.chosen?.id,
     take: (record) => {
       const label = recentTitle(record);
       onActivity?.();
@@ -216,7 +223,8 @@ export function PeopleSection({
         text: `${label} chosen. Choose the role, then Add to the report.`,
         undo: () => {
           setChoice(choice);
-          if (!adding) setAdding(false);
+          // The form it opened, unless the user went on in it.
+          if (!adding && !addHasMore.current) setAdding(false);
         },
         next: () => document.getElementById(fieldId(addFormId, 'roleId')),
       };
@@ -309,7 +317,7 @@ export function PeopleSection({
             onUnknown={(unknown) => setChoice((c) => ({ ...c, unknown }))}
             onFixed={setChoiceFixed}
             chosenNote={recent.taken}
-            onHasInput={setAddHasInput}
+            onHasInput={onAddInput}
             incidentId={incident.id}
             user={user}
             hotkeys={settings.hotkeys}
@@ -880,7 +888,8 @@ function AddPersonForm({
   onFixed: (isFixed: boolean) => void;
   /** What the section says of a person who came from the Recent panel. */
   chosenNote: React.ReactNode;
-  onHasInput: (hasInput: boolean) => void;
+  /** Whether anything is entered, and whether anything besides the person chosen is. */
+  onHasInput: (hasInput: boolean, hasMore: boolean) => void;
   incidentId: string;
   user: CurrentUser;
   hotkeys: Hotkeys;
@@ -907,11 +916,12 @@ function AddPersonForm({
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
   // Ticked, the box counts as input; unticked, what was described is hidden and sends nothing, so it does not count.
-  const hasInput = Boolean(chosen || roleId || typed || unknown);
+  const hasMore = Boolean(roleId || typed || unknown);
+  const hasInput = Boolean(chosen) || hasMore;
   useEffect(() => {
-    onHasInput(hasInput);
-    return () => onHasInput(false);
-  }, [hasInput, onHasInput]);
+    onHasInput(hasInput, hasMore);
+    return () => onHasInput(false, false);
+  }, [hasInput, hasMore, onHasInput]);
   const [creating, setCreating] = useState(false);
   const [issues, setIssues] = useState<{ nameId?: string | undefined; roleId?: string | undefined }>({});
   const [describedIssues, setDescribedIssues] = useState<Partial<Record<UnidentifiedField, string>>>({});

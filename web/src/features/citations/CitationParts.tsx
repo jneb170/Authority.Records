@@ -301,12 +301,17 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
     take: (record) => {
       const name = form.getValues('oName');
       const label = recentTitle(record);
+      if (sourceId === record.recordId && name.trim())
+        return { text: `The officer is already taken from the name record of ${label}.` };
       takeFrom(record.recordId, record.recordNumber, label);
+      const filled = form.getValues('oName');
       return {
         text: `Officer taken from the name record of ${label}.`,
         undo: () => {
           setSource(sourceId, sourceNumber);
-          form.setValue('oName', name, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+          // A name typed since is the user's own.
+          if (form.getValues('oName') === filled)
+            form.setValue('oName', name, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
         },
       };
     },

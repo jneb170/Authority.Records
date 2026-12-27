@@ -851,6 +851,12 @@ export function useCitationEditing(
         lock.noteActivity();
         setStagedDefendant(undefined);
       }}
+      keepStaged={() => () => {
+        lock.noteActivity();
+        setStagedDefendant(stagedDefendant);
+        setCopyStaged(copyStaged);
+        setRemoveStaged(removeStaged);
+      }}
       onCopy={copyFromName}
       onUndoCopy={() => {
         lock.noteActivity();

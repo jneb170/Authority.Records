@@ -307,6 +307,8 @@ const { courtDraftWarning } = await import('./citationForm');
 
 let client: QueryClient;
 let recent: ReturnType<typeof recentForm>;
+/** A record from the panel takes the focus to its field a moment later: typing before that would be cut short. */
+const focusIn = (field: string) => waitFor(() => expect(screen.getByRole('group', { name: field })).toHaveFocus());
 function mount() {
   recent = recentForm();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -659,6 +661,39 @@ describe('the defendant and the snapshot', () => {
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('puts back what was staged for the defendant with a phone’s Undo, a removal too', async () => {
+    mount();
+    await modify();
+    const diaz = recentRecord('Name', 'name2', 'Diaz, Marco');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    recent.use(diaz, 'Defendant');
+    expect(screen.queryByText(/Removed from the citation on save/)).toBeNull();
+    recent.undo();
+    expect(screen.getByText(/Removed from the citation on save/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep the defendant' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    recent.use(diaz, 'Defendant');
+    recent.undo();
+    expect(screen.queryByText('Diaz, Marco')).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1', refreshAtTimeOfName: true });
+  });
+
+  it('says that a person is the defendant already only until another is staged', async () => {
+    mount();
+    await modify();
+    recent.use(recentRecord('Name', 'name1', 'Reyes, Ana'), 'Defendant');
+    expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
+    await focusIn('Defendant');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(recent.line()).toBeUndefined());
   });
 
   it('asks before a person from the Recent panel discards the snapshot edits', async () => {
@@ -1325,7 +1360,20 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(name).toHaveValue('Diaz, Marco');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(name).toHaveValue('');
+    // A name typed after the drop is the user's own: Undo leaves it.
     recent.use(diaz, 'Officer');
+    await focusIn('Officer');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Sgt. Alvarez');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(name).toHaveValue('Sgt. Alvarez');
+    expect(screen.queryByText('Name record #20002')).toBeNull();
+    await userEvent.clear(name);
+    recent.use(diaz, 'Officer');
+    // The same person again changes nothing, and says so.
+    recent.use(diaz, 'Officer');
+    expect(screen.getByText('The officer is already taken from the name record of Diaz, Marco.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({

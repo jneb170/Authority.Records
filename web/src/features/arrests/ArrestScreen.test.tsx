@@ -1161,6 +1161,17 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
   });
 
+  it('puts back what was staged for the arrestee with a phone’s Undo', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    recent.use(recentRecord('Name', 'dddddddd-cccc-4ccc-8ccc-cccccccccccc', 'Lee, Ann'), 'Arrestee');
+    expect(screen.getByText(/Will be copied from Lee, Ann/)).toBeInTheDocument();
+    recent.undo();
+    expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
+  });
+
   it('asks before a person from the Recent panel discards snapshot edits, and says who is the arrestee already', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

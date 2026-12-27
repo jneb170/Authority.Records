@@ -68,8 +68,8 @@ interface FieldsState {
   taken?: (Taken & { fieldId: string; recordId: string }) | undefined;
   /** What a field says that is as it was: it takes no record of that kind, or has that one already. */
   unchanged?: { fieldId: string; text: string } | undefined;
-  /** For screen readers; `count` makes the same words twice a change (see useAnnouncement). */
-  said: { text: string; count: number };
+  /** For screen readers; `count` makes the same words twice a change (see useAnnouncement). Goes with the field it is about. */
+  said: { text: string; count: number; fieldId?: string | undefined };
 }
 
 const aKind: Record<RecordKind, string> = { person: 'A person', place: 'A place', vehicle: 'A vehicle' };
@@ -88,7 +88,11 @@ export function createRecordFields() {
     state = { ...state, ...change };
     for (const changed of listeners) changed();
   };
-  const say = (text: string) => set({ said: { text, count: state.said.count + 1 } });
+  /** About a field: not said once its form has gone, whose words would stay on the next page. */
+  const say = (text: string, fieldId?: string) => {
+    if (fieldId && !state.fields.some(({ id }) => id === fieldId)) return;
+    set({ said: { text, count: state.said.count + 1, fieldId } });
+  };
   const fieldsFor = (kind: RecordKind) => state.fields.filter((field) => field.kind === kind).sort(inPageOrder);
 
   /** Gives the record to the field, as a choice in its search does, and takes the user there. */
@@ -103,7 +107,7 @@ export function createRecordFields() {
       unchanged: taken.undo ? undefined : { fieldId, text: taken.text },
     });
     // Once a drag by keyboard, a menu or the phone's sheet has let go of the focus and of the page around the field.
-    afterDialog(() => say(taken.text));
+    afterDialog(() => say(taken.text, fieldId));
     focusAfterDialog(taken.next ?? field.element);
   };
 
@@ -120,6 +124,7 @@ export function createRecordFields() {
           fields: state.fields.filter((other) => other !== field),
           ...(state.taken?.fieldId === field.id && { taken: undefined }),
           ...(state.unchanged?.fieldId === field.id && { unchanged: undefined }),
+          ...(state.said.fieldId === field.id && { said: { text: '', count: state.said.count } }),
         });
     },
     fieldsFor,
@@ -143,7 +148,7 @@ export function createRecordFields() {
       const where = eitherOf.format(fieldsFor(drag.kind).map(({ label }) => label));
       const text = `${aKind[drag.kind]} can't go in ${field.label}. Drop it on ${where}.`;
       set({ unchanged: { fieldId, text } });
-      say(text);
+      say(text, fieldId);
     },
     undo: () => {
       const { taken } = state;
@@ -156,6 +161,12 @@ export function createRecordFields() {
       if (field) focusAfterDialog(field.element);
     },
     forgetTaken: () => set({ taken: undefined }),
+    /** The phone's line was sent away, and the button pressed with it: the focus goes to the field, and the page stays where it is. */
+    dismissTaken: () => {
+      const field = state.fields.find(({ id }) => id === state.taken?.fieldId);
+      set({ taken: undefined });
+      if (field) afterDialog(() => field.element()?.focus({ preventScroll: true }));
+    },
     forgetUnchanged: () => set({ unchanged: undefined }),
   };
 }
@@ -342,7 +353,7 @@ export function UsedRecordLine() {
   return (
     <>
       <p role="status" className="sr-only">
-        {said.count % 2 === 0 ? said.text : `${said.text}\u00a0`}
+        {said.text && (said.count % 2 === 0 ? said.text : `${said.text}\u00a0`)}
       </p>
       {fields &&
         phone &&
@@ -356,7 +367,7 @@ export function UsedRecordLine() {
                 Undo
               </Button>
             )}
-            <Button variant="quiet" aria-label="Dismiss" onPress={fields.forgetTaken}>
+            <Button variant="quiet" aria-label="Dismiss" onPress={fields.dismissTaken}>
               <X aria-hidden="true" />
             </Button>
           </div>,

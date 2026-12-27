@@ -42,5 +42,13 @@ export function recentForm() {
       if (!field) throw new Error(`No field takes a record as "${label}".`);
       act(() => fields.put(field.id, record));
     },
+    /** Undo as the phone's line at the bottom of the screen offers it, also where the field has an Undo of its own; false if gone. */
+    undo: () => {
+      const offered = fields.get().taken?.undo !== undefined;
+      act(fields.undo);
+      return offered;
+    },
+    /** What a phone's line says now. */
+    line: () => fields.get().taken?.text,
   };
 }

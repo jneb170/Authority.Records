@@ -362,6 +362,13 @@ describe('the parts that are not on the report', () => {
     expect(await screen.findByRole('button', { name: 'IncidentVehiclesSection, adding' })).toBeInTheDocument();
   });
 
+  it('take no person from the Recent panel from a user who could not find every one of them without it', async () => {
+    state.denied = ['name.write', 'records.pseudonym'];
+    state.mode = 'editing';
+    await mount();
+    expect([recent.offers('person'), recent.offers('vehicle')]).toEqual([[], ['Vehicles']]);
+  });
+
   it('take none from the Recent panel from a user who may not add them', async () => {
     state.denied = ['records.write'];
     state.mode = 'editing';

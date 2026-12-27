@@ -28,6 +28,8 @@ export interface ArresteePickerProps {
   /** Whether the choice is staged, is the current arrestee already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
+  /** What is staged now, to be put back by Undo after a person from the Recent panel took its place. */
+  keepStaged: () => () => void;
   /** Typing in the search is the user's input: it renews the lock. */
   onActivity?: () => void;
 }
@@ -42,7 +44,15 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
 export const arresteeSearchId = 'arrest-arrestee-search';
 const searchId = arresteeSearchId;
 
-export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onActivity }: ArresteePickerProps) {
+export function ArresteePicker({
+  current,
+  staged,
+  editing,
+  onChoose,
+  onUndo,
+  keepStaged,
+  onActivity,
+}: ArresteePickerProps) {
   const [announcement, say] = useAnnouncement();
   const currentLabel = current.label ?? 'No name linked';
   /** What came of a choice, in words. One that asks first is said by its dialog. */
@@ -60,12 +70,13 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
     label: 'Arrestee',
     hint: 'Drop here to make this person the arrestee.',
     enabled: editing,
-    value: staged?.id,
+    value: staged?.id ?? current.id,
     take: (record) => {
       onActivity?.();
+      const putBack = keepStaged();
       const said = choose({ id: record.recordId, label: recentTitle(record) });
-      // "Already the arrestee" changed nothing that Undo could bring back.
-      return said && { text: said.text, ...(said.staged && { undo: onUndo, hasOwnUndo: true }) };
+      // The arrestee as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
+      return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
     },
   });
   return (

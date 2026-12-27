@@ -101,6 +101,7 @@ const user = (...permissions: string[]) => ({ userId: 'me', permissions, roles: 
 const incident = { id: 'inc-1', status: 'Open', reviewStatus: 'NotSubmitted', isDeleted: false } as Incident;
 const all: PeopleRules = {
   canAdd: true,
+  takesRecent: true,
   canEdit: true,
   canChooseRole: true,
   canRefresh: true,
@@ -109,6 +110,7 @@ const all: PeopleRules = {
 };
 const none: PeopleRules = {
   canAdd: false,
+  takesRecent: false,
   canEdit: false,
   canChooseRole: false,
   canRefresh: false,
@@ -1191,15 +1193,45 @@ describe('a person from the Recent panel (roadmap 5.1)', () => {
   it('goes with Undo, which shuts the form it opened, or puts back who was chosen in one that was open', async () => {
     const { recent } = show(all);
     await screen.findByText('No people are recorded on this report.');
-    recent.use(carter, 'People');
+    await fromRecent(recent);
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
 
     await bySearch();
     recent.use(recentRecord('Name', 'name-7', 'Lee, Ann'), 'People');
     expect(screen.getByRole('form')).toHaveTextContent('Person: Lee, Ann');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Role/ })).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByRole('form')).toHaveTextContent('Person: Doe, John');
+  });
+
+  it('leaves the form open after Undo where a role was chosen meanwhile', async () => {
+    const { recent } = show(all);
+    await screen.findByText('No people are recorded on this report.');
+    await fromRecent(recent);
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const form = screen.getByRole('form', { name: 'Add a person' });
+    expect(form).not.toHaveTextContent('Person: Doe, John');
+    expect(within(form).getByRole('button', { name: /Role/ })).toHaveTextContent('Witness');
+  });
+
+  it('is no longer undone once somebody not identified is described instead', async () => {
+    const { recent } = show(all, ['records.read', 'records.write', 'name.read', 'name.write', 'picklist.read']);
+    await screen.findByText('No people are recorded on this report.');
+    await fromRecent(recent);
+    expect(recent.line()).toContain('Doe, John chosen.');
+    await userEvent.click(screen.getByRole('checkbox', { name: /Not identified/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hat');
+    expect(recent.undo()).toBe(false);
+    expect(screen.getByRole('textbox', { name: /Description and clothing/ })).toHaveValue('Red hat');
+  });
+
+  it('is not taken by a user who could not find a victim whose name is kept from them', async () => {
+    const { recent } = show({ ...all, takesRecent: false });
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    expect(recent.offers('person')).toEqual([]);
   });
 
   it('takes the place of somebody not identified who was being described, and Undo brings the description back', async () => {

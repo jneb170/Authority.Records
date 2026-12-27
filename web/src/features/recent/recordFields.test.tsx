@@ -1,6 +1,6 @@
 // From the Recent panel onto a form (roadmap 5.1, PR 2): "Use", the drag with the mouse and with the keyboard, a drop on a
 // field of another kind, Undo, and what the panel shows where no form takes anything. The forms' own fields are tested with
-// them (recentOnForms.test.tsx); here a form of three fields stands in for them.
+// their forms (test/recentFields.tsx); here a form of three fields stands in for them.
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -43,7 +43,10 @@ const place = row('Location', 'l1', '2300 E 14th St');
 const truck = row('Vehicle', 'v1', '2019 FORD F-150');
 const report = row('Incident', 'i1', '26-004613');
 
+const hale = row('Name', 'n3', 'Hale, Rita', { nameType: 'Person' });
+
 let notes: string[] = [];
+let listed: RecentRecord[] = [];
 
 function windowOf(rem: number) {
   vi.stubGlobal('matchMedia', (query: string) => {
@@ -62,13 +65,13 @@ const json = (body: unknown) =>
 
 beforeEach(() => {
   notes = [];
+  listed = [carter, pawn, place, truck, report];
   windowOf(85);
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'), init);
     const path = new URL(request.url).pathname.replace('/api/v1', '');
     if (path === '/auth/antiforgery') return json({ headerName: 'X-T', requestToken: 't' });
-    if (request.method === 'GET')
-      return json({ items: [carter, pawn, place, truck, report], pinnedItems: [], keptDays: 30 });
+    if (request.method === 'GET') return json({ items: listed, pinnedItems: [], keptDays: 30 });
     notes.push(`${request.method} ${path} ${await request.text()}`);
     return new Response(null, { status: 204 });
   });
@@ -224,7 +227,10 @@ describe('where no form takes anything', () => {
   it('shows plain links', async () => {
     const { container } = await open(<h1>A list</h1>);
     expect(screen.queryByRole('button', { name: /^(Use|Drag) / })).toBeNull();
-    expect(container.querySelector('[draggable]')).toBeNull();
+    expect(container.querySelector('[draggable="true"]')).toBeNull();
+    // Nor does the browser drag the link, with the person's name and date of birth in it.
+    for (const link of container.querySelectorAll('[data-recent-link]'))
+      expect(link).toHaveAttribute('draggable', 'false');
     expect(screen.getByText(/Choose a record to open it/)).not.toHaveTextContent('Use');
   });
 
@@ -295,6 +301,42 @@ describe('Use', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Choose another Location' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('what was said of a field', () => {
+  function Form() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        {open && <Field kind="person" label="Arrestee" />}
+        <button type="button" onClick={() => setOpen(false)}>
+          Leave
+        </button>
+      </>
+    );
+  }
+  const everySaying = () =>
+    screen
+      .getAllByRole('status')
+      .map((s) => s.textContent)
+      .join();
+
+  it('goes with its form: no name stays on the next page', async () => {
+    const { user } = await open(<Form />);
+    await user.click(screen.getByRole('button', { name: 'Use Carter, Marcus' }));
+    await said('Arrestee set to Carter, Marcus.');
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(everySaying()).not.toContain('Carter');
+  });
+
+  it('is not said once the form has gone', async () => {
+    await open(<Form />);
+    // In one go, before the words are read out, two frames after the record was put there.
+    fireEvent.click(screen.getByRole('button', { name: 'Use Carter, Marcus' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(everySaying()).not.toContain('Carter');
   });
 });
 
@@ -437,8 +479,30 @@ describe('on a phone', () => {
     windowOf(24);
     const { user } = await open(threeFields);
     await user.click(screen.getByRole('button', { name: 'Use 2300 E 14th St' }));
+    await waitFor(() => expect(screen.getByTestId('Location')).toHaveFocus());
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(screen.getByText('Location: l1')).toBeInTheDocument();
+    // The button is gone: the keyboard goes on from the field.
+    await waitFor(() => expect(screen.getByTestId('Location')).toHaveFocus());
+  });
+
+  it('offers Undo again for the next record put in the same field', async () => {
+    windowOf(24);
+    listed = [carter, hale, place];
+    const { user } = await open(threeFields);
+    const use = async (name: string) => {
+      if (!screen.queryByRole('dialog')) await user.click(screen.getByRole('button', { name: 'Recent' }));
+      await user.click(await screen.findByRole('button', { name: `Use ${name}` }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Arrestee' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.getByTestId('Arrestee')).toHaveFocus());
+    };
+    await use('Carter, Marcus');
+    await screen.findByText('Arrestee: n1');
+    await use('Hale, Rita');
+    await screen.findByText('Arrestee: n3');
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Arrestee: n1')).toBeInTheDocument();
   });
 });

@@ -66,6 +66,13 @@ export const removePerson = (incidentId: string, involvementId: string) =>
 export interface PeopleRules {
   /** Whether a person may be put on the report: needs a name search (name.read) and a role (picklist.read). */
   canAdd: boolean;
+  /**
+   * Whether a person from the Recent panel may be put in the Add form (roadmap 5.1). The name search leaves out a victim whose
+   * name is kept from the user; the panel has one whose own record the user opened, and adding them says whether they are on
+   * the report. So only for a user who finds them without the panel: by "New name…" (name.write), or because they may see the
+   * name. By the user's role alone, never by the person, which would tell.
+   */
+  takesRecent: boolean;
   /** Whether a person's row (role, statement, estimated age, description at the time) may be saved. */
   canEdit: boolean;
   /** Whether the role can be chosen in the row (the agency's roles need picklist.read); otherwise it is kept. */
@@ -80,6 +87,7 @@ export interface PeopleRules {
 
 const none: PeopleRules = {
   canAdd: false,
+  takesRecent: false,
   canEdit: false,
   canChooseRole: false,
   canRefresh: false,
@@ -130,6 +138,10 @@ export function peopleRules(
   ].filter(Boolean);
   return {
     canAdd: names && picklists,
+    takesRecent:
+      names &&
+      picklists &&
+      (hasPermission(user, Permissions.nameWrite) || hasPermission(user, Permissions.recordsPseudonym)),
     canEdit: true,
     canChooseRole: picklists,
     canRefresh: names && open,

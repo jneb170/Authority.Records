@@ -78,6 +78,8 @@ export interface DefendantSectionProps {
   /** Whether the choice is staged, is the defendant already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
+  /** What is staged now, to be put back by Undo after a person from the Recent panel took its place. */
+  keepStaged: () => () => void;
   /** Stages a copy from the name record; 'asking' when edits to the snapshot must be discarded first. */
   onCopy: () => 'staged' | 'asking';
   onUndoCopy: () => void;
@@ -108,6 +110,7 @@ export function DefendantSection({
   removeStaged,
   onChoose,
   onUndo,
+  keepStaged,
   onCopy,
   onUndoCopy,
   onRemove,
@@ -156,11 +159,12 @@ export function DefendantSection({
     label: 'Defendant',
     hint: 'Drop here to make this person the defendant.',
     enabled: editing && canReadNames,
-    value: staged?.id,
+    value: staged?.id ?? (removeStaged ? undefined : defendant.id),
     take: (record) => {
+      const putBack = keepStaged();
       const said = stage({ id: record.recordId, label: recentTitle(record) });
-      // "Already the defendant" changed nothing that Undo could bring back.
-      return said && { text: said.text, ...(said.staged && { undo: onUndo, hasOwnUndo: true }) };
+      // The defendant as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
+      return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
     },
   });
 

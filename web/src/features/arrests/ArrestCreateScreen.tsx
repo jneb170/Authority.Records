@@ -200,6 +200,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     named: true,
     value: arrestee?.id,
     take: (record) => {
+      if (arrestee?.id === record.recordId) return { text: `${arrestee.label} is already the arrestee.` };
       const label = recentTitle(record);
       // With the date of birth, as from the search: the custody answers below are a juvenile's or an adult's by it.
       setArresteeTo({ id: record.recordId, label, dateOfBirth: record.dateOfBirth });

@@ -1178,6 +1178,10 @@ function ArrestEditor({
                         editing={changeable}
                         onChoose={chooseArrestee}
                         onUndo={() => stageLinks((l) => ({ ...l, arrestee: undefined }))}
+                        keepStaged={() => {
+                          const { arrestee, refreshSnapshot } = links;
+                          return () => stageLinks((l) => ({ ...l, arrestee, refreshSnapshot }));
+                        }}
                         onActivity={lock.noteActivity}
                       />
                     </Dd>

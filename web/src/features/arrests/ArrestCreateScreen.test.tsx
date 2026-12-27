@@ -573,6 +573,15 @@ describe('a new arrest', () => {
       expect(posted[0]).toMatchObject({ nameId: created.nameId });
     });
 
+    it('says that a person is the arrestee already, and changes nothing', async () => {
+      mount();
+      await chooseArrestee();
+      recent.use(roe(), 'Arrestee');
+      const section = screen.getByRole('region', { name: /^Arrestee/ });
+      expect(section).toHaveTextContent(/Roe, Rick.* is already the arrestee\./);
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
     it('offers only what the user may choose here', () => {
       user = { ...user, permissions: ['arrest.read', 'arrest.write', 'name.read', 'location.read'] };
       const { unmount } = mount();

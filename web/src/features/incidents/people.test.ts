@@ -34,6 +34,7 @@ describe('peopleRules', () => {
     for (const status of ['Draft', 'Open'])
       expect(peopleRules(report({ status }), writer, plain)).toEqual({
         canAdd: true,
+        takesRecent: false,
         canEdit: true,
         canChooseRole: true,
         canRefresh: true,
@@ -88,6 +89,22 @@ describe('peopleRules', () => {
     });
     // An amended report is back in review and is changed as a reopened one is.
     expect(peopleRules(report({ reviewStatus: 'Amended' }), writer, plain).canEdit).toBe(true);
+  });
+
+  it('takes a person from the Recent panel only for a user who finds one without it: a victim whose name is kept from them is there', () => {
+    const takes = (...more: string[]) =>
+      peopleRules(report(), user('records.write', 'name.read', 'picklist.read', ...more), plain);
+    expect(takes()).toMatchObject({ canAdd: true, takesRecent: false });
+    expect(takes('name.write').takesRecent).toBe(true);
+    expect(takes('records.pseudonym').takesRecent).toBe(true);
+    expect(peopleRules(report(), user('records.write', 'name.write', 'picklist.read'), plain).takesRecent).toBe(false);
+    expect(
+      peopleRules(
+        report({ status: 'Archived' }),
+        user(...['records.write', 'name.read', 'name.write', 'picklist.read']),
+        plain,
+      ).takesRecent,
+    ).toBe(false);
   });
 
   it('adds and refreshes only for a reader of names, and chooses a role only with picklist.read', () => {

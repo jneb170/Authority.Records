@@ -662,7 +662,7 @@ function IncidentEditor({
     if (!kind || reading) return undefined;
     const canAdd =
       key === 'people'
-        ? peopleRules(incident, user, approvedChange).canAdd
+        ? peopleRules(incident, user, approvedChange).takesRecent
         : vehicleReportRules(incident, user, approvedChange).canLink;
     return canAdd ? { kind, take: (record) => startAdding(key, record) } : undefined;
   };

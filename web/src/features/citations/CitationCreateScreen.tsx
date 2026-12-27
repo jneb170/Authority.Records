@@ -147,6 +147,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     named: true,
     value: defendant?.id,
     take: (record) => {
+      if (defendant?.id === record.recordId) return { text: `${defendant.label} is already the defendant.` };
       const label = recentTitle(record);
       setDefendantTo({ id: record.recordId, label });
       return { text: `${label} is the defendant.`, undo: () => setDefendantTo(defendant) };

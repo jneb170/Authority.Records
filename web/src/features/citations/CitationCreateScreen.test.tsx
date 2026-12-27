@@ -270,6 +270,10 @@ describe('a new citation', () => {
       [],
     ]);
     recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    // The same person again changes nothing, and says so.
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(screen.getByText('Diaz, Marco is already the defendant.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     recent.use(recentRecord('Location', 'loc-1', '100 Main St'), 'Location');
     await create();
     await waitFor(() => expect(posted).toHaveLength(1));
