@@ -82,6 +82,8 @@ builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorO
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
 builder.Services.AddScoped<DemoRecentRecords>();
+builder.Services.AddSingleton<DemoRoleChoice>();
+builder.Services.AddScoped<DemoEntry>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
 {
     builder.Services.AddHostedService<DemoVisitorCleanupService>();

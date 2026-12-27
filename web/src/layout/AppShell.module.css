@@ -8,13 +8,6 @@
   --color-text-muted: var(--color-nav-text);
 }
 
-.demo {
-  padding: var(--space-2) var(--space-5);
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-info-subtle);
-  font-size: var(--font-size-300);
-}
-
 @media (max-width: 52rem) {
   .signOutText {
     display: none;

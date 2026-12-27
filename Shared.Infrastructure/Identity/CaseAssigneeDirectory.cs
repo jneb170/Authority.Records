@@ -16,7 +16,7 @@ namespace Shared.Infrastructure.Identity;
 /// <para>
 /// The temporary per-visitor accounts of the public demo (marked with the demo-visitor claim)
 /// can hold cases but are left out of listings, which would otherwise fill with hundreds of
-/// "Demo Visitor" supervisors. The shared demo sign-in account (<see cref="DemoUserMatching.LoginEmailConfigKey"/>)
+/// "Demo Visitor" supervisors, "Demo Officer" officers and "Demo Clerk" records clerks. The shared demo sign-in account (<see cref="DemoUserMatching.LoginEmailConfigKey"/>)
 /// is left out the same way.
 /// </para>
 /// <para>Each call reads on an accounts context of its own (see <see cref="AccountsContextLease"/>).</para>

@@ -88,6 +88,7 @@ public sealed class MustChangePasswordMiddlewareTests
     [InlineData("GET", "/api/v1/auth/me")]
     [InlineData("POST", "/api/v1/incidents")]
     [InlineData("PUT", "/api/v1/auth/active-agency")]
+    [InlineData("PUT", "/api/v1/auth/demo-role")]
     public async Task An_api_request_gets_the_problem_never_a_redirect(string method, string path)
     {
         var (context, reachedNext) = await RunAsync(Confined("officer@example.test"), method, path);

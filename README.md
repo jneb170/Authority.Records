@@ -2,7 +2,7 @@
 
 A records management system (RMS) for law-enforcement agencies: incident reports, arrests and citations, plus the people and places connected to them.
 
-**Live demo:** <https://authorityrecords.dev>. Click **Explore the live demo** to sign in as a supervisor at a fictional agency. No account is needed, and every person, address and record in the demo is made up.
+**Live demo:** <https://authorityrecords.dev>. Choose a role (supervisor, patrol officer or records clerk) and click **Explore the live demo** to enter a fictional agency. No account is needed, and every person, address and record in the demo is made up.
 
 ## What it does
 
@@ -107,4 +107,4 @@ Every push to `master` builds and tests the solution, unless the same tree alrea
 
 ## About the demo
 
-Each "Explore the live demo" click signs in a separate visitor account (for example "Demo Visitor 4821", a Supervisor at the demo agency), so record locking, the audit trail and create quotas are per visitor. Open a record in two browsers and press Modify in both to see locking. Each visitor can create 30 records per hour, all visitors together 600 per hour (records made by Admins and the seeder don't count), and a save is capped at 64 KB, so the demo can't be used to fill the server. Visitor accounts are deleted after 14 days and can't change their password. Demo data is seeded once per agency by [`DemoDataset`](Modules.Records.UI/Demo/DemoDataset.cs). It goes through the same MediatR commands a user would trigger, so it passes the same validation, domain rules and projections.
+Each "Explore the live demo" click signs in a separate visitor account (for example "Demo Visitor 4821", a supervisor at the demo agency, or "Demo Officer 4821" for a patrol officer), so record locking, the audit trail and create quotas are per visitor. Open a record in two browsers and press Modify in both to see locking. Each visitor can create 30 records per hour, all visitors together 600 per hour (records made by Admins and the seeder don't count), and a save is capped at 64 KB, so the demo can't be used to fill the server. Visitor accounts are deleted after 14 days and can't change their password. Demo data is seeded once per agency by [`DemoDataset`](Modules.Records.UI/Demo/DemoDataset.cs). It goes through the same MediatR commands a user would trigger, so it passes the same validation, domain rules and projections.

@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Common.Behaviors;
@@ -22,6 +24,8 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's bulk
 /// run or the demo seeder doesn't use up the visitors' allowance (#131).</item>
 /// </list>
+/// And one thing no visitor does at all, whatever their role holds: change a court order
+/// (<see cref="CourtOrderRules.ChangesCourtOrder"/>).
 /// </summary>
 public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     : IPipelineBehavior<TRequest, TResponse>
@@ -54,6 +58,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     {
         if (!_currentUser.IsDemoUser)
             return await next();
+
+        if (CourtOrderRules.ChangesCourtOrder(typeof(TRequest)))
+            throw new DomainException(CourtOrderRules.DemoCode, CourtOrderRules.DemoMessage);
 
         EnforceWriteSize(request);
 

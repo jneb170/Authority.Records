@@ -187,6 +187,9 @@ public static class ApiProblems
     /// </summary>
     public const string AgencyChangedCode = "agency-changed";
     public const string DemoLimitCode = "demo-limit";
+
+    /// <summary>409: a demo visitor's account for the role they asked for is not ready, or may not sign in (<see cref="DemoRoleApi"/>).</summary>
+    public const string DemoRoleUnavailableCode = "demo-role-unavailable";
     public const string RateLimitedCode = "rate-limited";
 
     /// <summary>On the systems routes (roadmap 1G.0, D28): one answer for a key that is missing, unknown, stopped or used from elsewhere.</summary>
