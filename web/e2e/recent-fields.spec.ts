@@ -130,7 +130,7 @@ test('over the page the panel lets a drag through to the form, and "Use" on a ci
   await takeHoldOf(page, panel.getByRole('link', { name: /Carter, Marcus/ }));
   const defendant = page.getByRole('region', { name: /^Defendant/ });
   await letGoOn(page, defendant);
-  await expect(defendant).toContainText('Carter, Marcus is the defendant.');
+  await expect(defendant).toContainText('Carter, Marcus James is the defendant.');
   await expect(panel).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Create the citation/ }).click();

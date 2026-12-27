@@ -39,7 +39,7 @@ test('"Use" puts a recent person in the form behind the sheet, with Undo within 
   await expect(arrestee).toContainText('Carter, Marcus');
   await expect(arrestee).toBeInViewport();
   const bar = page.locator('#main-actions');
-  await expect(bar).toContainText('Carter, Marcus is the arrestee.');
+  await expect(bar).toContainText('Carter, Marcus James is the arrestee.');
   // Nothing to drag with a finger: the row is pressed.
   await page.getByRole('button', { name: 'Recent', exact: true }).tap();
   await expect(panel.getByRole('button', { name: /^Drag / })).toHaveCount(0);
