@@ -150,8 +150,6 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             entryZone,
             entered,
             timeUnknown);
-        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, arrest.AgencyId, InvolvementOwnerTypes.Arrest,
-            arrest.ArrestNum, numberBefore, arrest.Id, nameof(request.ArrestNum), cancellationToken);
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
@@ -161,6 +159,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         arrest.EnsureVersion(addresses.Version(arrest.ContentVersion, request.ExpectedVersion), "arrest");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, arrest.AgencyId, InvolvementOwnerTypes.Arrest,
+            arrest.ArrestNum, numberBefore, arrest.Id, nameof(request.ArrestNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.

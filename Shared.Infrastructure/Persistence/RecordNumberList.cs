@@ -94,6 +94,8 @@ public static class RecordNumberList
         {
             var sharing = await db.RecordNumbersInUse.IgnoreQueryFilters()
                 .Where(r => r.JurisdictionId == jurisdiction && r.AgencyId == agency && r.RecordType == type && r.Number == number)
+                // Thousands can share one (NONE, say). This save changes no more of them than it has records, so the next in line is among these.
+                .OrderBy(r => r.Occurrence).Take(records.Count + 1)
                 .ToListAsync(cancellationToken);
             // As this save leaves them: the rows it changes come back as they stand here, not as they are stored.
             sharing.RemoveAll(r => r.Number != number || db.Entry(r).State == EntityState.Deleted);
@@ -172,7 +174,7 @@ public static class RecordNumberList
         }
     }
 
-    internal static IEnumerable<string> Statements(bool postgres)
+    private static IEnumerable<string> Statements(bool postgres)
     {
         // The key of RecordNumberKey.Of: {0} is its blanks, and both databases put only a to z in capitals here (SQLite always, PostgreSQL by the "C" collation).
         string Key(string column) => postgres ? $"""upper(btrim("{column}", {"{0}"}) COLLATE "C")""" : $"""upper(trim("{column}", {"{0}"}))""";
@@ -207,11 +209,12 @@ public static class RecordNumberList
             ON CONFLICT DO NOTHING
             """;
 
-        // A shared number whose holder went: the next one holds it.
+        // A shared number whose holder went: the next one holds it. The lowest occurrences are read once, for the same reason.
         yield return
             $"""
-            UPDATE "{Table}" AS a SET "Occurrence" = 1 WHERE a."Occurrence" > 1 AND NOT EXISTS (
-                SELECT 1 FROM "{Table}" AS b WHERE {sameNumber} AND b."Occurrence" < a."Occurrence")
+            UPDATE "{Table}" SET "Occurrence" = 1 WHERE ("JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence") IN (
+                SELECT "JurisdictionId", "AgencyId", "RecordType", "Number", MIN("Occurrence") FROM "{Table}"
+                GROUP BY "JurisdictionId", "AgencyId", "RecordType", "Number" HAVING MIN("Occurrence") > 1)
             """;
     }
 }

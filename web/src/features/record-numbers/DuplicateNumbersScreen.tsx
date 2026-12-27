@@ -32,7 +32,7 @@ const columns: DataColumn<DuplicateNumber>[] = [
       <ul className={styles.records}>
         {records.map((r) => (
           <li key={r.id}>
-            <Link to={recordRoute({ recordType, recordId: r.id })}>
+            <Link className="standaloneLink" to={recordRoute({ recordType, recordId: r.id })}>
               {recordType} record {r.recordNumber}
             </Link>
             <span className={styles.about}>{[r.on && formatWallDate(r.on), statusText(r.status)].filter(Boolean).join(', ')}</span>
@@ -62,7 +62,7 @@ export function DuplicateNumbersScreen({ search }: { search: DuplicateNumbersSea
       <PageHeader
         eyebrow="Records"
         title="Duplicate numbers"
-        meta="Incidents, arrests or citations with the same number. Open a record to give it another. A closed arrest or citation can’t be changed."
+        meta="Incidents, arrests or citations with the same number. Open a record to give it another. A closed arrest or citation, or a voided or archived report, can’t be changed."
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load the duplicate numbers" />
@@ -74,7 +74,7 @@ export function DuplicateNumbersScreen({ search }: { search: DuplicateNumbersSea
             rows={page?.items ?? []}
             rowKey={({ records }) => records[0]?.id ?? ''}
             isLoading={isFetching}
-            empty="No two records share a number."
+            empty="No two records you can open share a number."
           />
           {page && page.totalCount > 0 && (
             <Pager

@@ -133,6 +133,22 @@ public sealed class RecordNumberTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_page_that_is_out_of_date_is_told_that_before_its_number_is_checked()
+    {
+        await ArrestAsync("26-V1");
+        await CitationAsync("C-V1");
+        var arrest = await ArrestAsync("26-V2");
+        var citation = await CitationAsync("C-V2");
+        await using var db = CreateDb();
+        var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest);
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(
+            Versioned(new SaveArrestPageCommand(arrest, stored.NameId!.Value, stored.ArrestedAt, stored.ArrestTypeId, "26-V1")) with { ExpectedVersion = Guid.NewGuid() }));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(
+            Versioned(new SaveCitationPageCommand(citation, null, "Speeding", When, null, "C-V1")) with { ExpectedVersion = Guid.NewGuid() }));
+    }
+
+    [Fact]
     public async Task A_number_is_free_again_once_its_record_has_another_or_none()
     {
         var changed = await ArrestAsync("26-1");

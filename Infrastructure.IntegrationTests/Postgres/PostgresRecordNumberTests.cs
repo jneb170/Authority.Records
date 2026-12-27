@@ -1,4 +1,3 @@
-using System.Globalization;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -78,15 +77,24 @@ public sealed class PostgresRecordNumberTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task The_first_fill_reads_the_list_once_and_not_for_each_record()
+    public async Task The_first_fill_of_a_large_database_with_one_number_on_very_many_records_ends_in_time()
     {
-        // A subquery PostgreSQL runs for each record made the first start take minutes at 100,000 records, past what a deploy waits for. It shows in the plan.
+        // 100,000 citations, half of them with one number. Statements that looked the list up for each record took over three minutes here, past what a
+        // deploy waits for; reading it once takes about a second. The minute is a guard far from both, not a measure.
         await MigrateAsync();
-        var plans = RecordNumberList.Statements(postgres: true)
-            .Select(statement => string.Join('\n', Database.Query("EXPLAIN " + string.Format(CultureInfo.InvariantCulture, statement, "E' \\t\\n\\r\\u00A0'")))).ToList();
+        await using var db = Database.CreateAppContext();
+        db.Citations.Add(Citation("CT-1"));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO "Citations" SELECT r.* FROM (SELECT to_jsonb(c) AS j FROM "Citations" c) AS one, generate_series(1, 100000) AS i,
+            LATERAL jsonb_populate_record(NULL::"Citations", one.j || jsonb_build_object(
+                'Id', gen_random_uuid(), 'RecordNumber', 5000000 + i, 'CitationNum', CASE WHEN i % 2 = 0 THEN 'NONE' ELSE 'OLD-' || i END)) AS r
+            """);
 
-        Assert.Equal(3, plans.Count);
-        Assert.All(plans, plan => Assert.DoesNotContain("SubPlan", plan, StringComparison.Ordinal));
+        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        Assert.Equal(49_999, await RecordNumberList.SyncAsync(db, guard.Token));
+        Assert.Equal(100_001, await db.RecordNumbersInUse.IgnoreQueryFilters().CountAsync());
     }
 
     [PostgresFact]

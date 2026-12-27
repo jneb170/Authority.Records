@@ -162,7 +162,7 @@ export const clerkGuide: Guide = {
       ],
       notes: [
         'The number leaves the list once only one record has it.',
-        'A closed arrest or citation can’t be changed. Give the other record the new number.',
+        'A closed arrest or citation, or a voided or archived report, can’t be changed. Give the other record the new number.',
       ],
     },
     {

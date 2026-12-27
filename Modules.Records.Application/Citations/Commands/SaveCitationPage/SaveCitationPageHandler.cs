@@ -133,8 +133,6 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             courtAppearanceTimeEntered,
             entered,
             timeUnknown);
-        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
-            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
@@ -144,6 +142,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
         citation.EnsureVersion(addresses.Version(citation.ContentVersion, request.ExpectedVersion), "citation");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
+            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.

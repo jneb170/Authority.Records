@@ -82,7 +82,7 @@ it('asks for the page in the URL and goes to the next one there', async () => {
 it('says so when no two records share a number, and when the list cannot be read', async () => {
   items = [];
   const { unmount } = mount();
-  expect(await screen.findByText('No two records share a number.')).toBeInTheDocument();
+  expect(await screen.findByText('No two records you can open share a number.')).toBeInTheDocument();
   unmount();
   status = 500;
   mount();
