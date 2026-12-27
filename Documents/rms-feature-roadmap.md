@@ -268,7 +268,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Specified for incidents (`Documents/specs/4.11-added-fields.md`, seven build PRs). PR 1 built: the page where an administrator adds a field and previews it, on the demo only; no report shows one yet. PR 2, the answers, waits for the 1.20 PRs that change how a court order is carried out (its PR 7b, 7c, 4d and 10) |
 | 4.12 | Gang intelligence under CCP ch. 67 and 28 CFR Part 23 | 4 | L | 2 | Not built; built only if an agency asks, with its own specification (owner, 7 December 2026) |
 | 4.13 | Record screens built around common entries: who, what, when and where first, empty parts folded, entry by what happened | 4 | L | 5 | Specified (`Documents/specs/4.13-record-screens.md`, fourteen build PRs); PRs 1 to 3 built: an incident, an arrest, a citation, a field contact, a case, a name, a vehicle and a property item say who, what, when and where at their top, and an incident's empty parts are one card; a name, a vehicle and a property item say when they were last on a report the reader may open |
-| 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
+| 5.1 | Recently viewed records | 5 | S | 2 | Built: a Recent button on every page of the React app opens the records the user opened lately, newest first, with their pinned ones on top; it stays open beside the page at a desk and fills the screen on a phone. The latest are in Ctrl K too. Private to the user, 30 days by default, read through the same visibility rules as everything else (`Documents/specs/5.1-recent-records.md`). Dragging a record from it into a form comes next |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Built: a user sets their own New, Modify, Save and Release shortcuts, or resets one to the agency's, on My settings in the React app (`/app/settings`; `GET`/`PUT /api/v1/me/settings`). Kept once per user in `UserSettings` since 3.11 PR 9a, and put aside where the region has locked the shortcut; the classic pages and the React app both read the result (`/agency/settings` `hotkeys` is what applies to the caller). A key the browser keeps, the command palette's Ctrl+K, a malformed shortcut or one two actions would share is refused on its field |
 | 5.4 | Dark theme | 5 | S | 1 | Built: system, light or dark in the React app and on the classic pages. Both read the same `ar.theme` browser preference (`js/theme.js` on the classic pages; a Theme selector in their header); "system" follows `prefers-color-scheme`. Classic colours are CSS custom properties with dark values; prints and print layouts stay light; the axe crawl runs the classic pages in both themes (gradient backgrounds it can only report as incomplete were checked by hand) |
@@ -1252,7 +1252,7 @@ Fill-in work. None of these changes a buying decision.
 
 | ID | Feature | Effort | Value |
 |---|---|---|---|
-| 5.1 | Recently viewed records list | S | 2 |
+| 5.1 | Recently viewed records list (built: `Documents/specs/5.1-recent-records.md`) | S | 2 |
 | 5.2 | Agency logo and header on prints | S | 2 |
 | 5.3 | Per-user hotkey overrides | S | 1 |
 | 5.4 | Dark theme | S | 1 |

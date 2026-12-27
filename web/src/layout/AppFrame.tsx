@@ -22,6 +22,8 @@ export interface AppFrameProps {
   header: ReactNode;
   /** A banner under the header (the demo notice). */
   banner?: ReactNode;
+  /** What stands beside the banner and the page, at their right: a panel that sets its own width (Recent). */
+  side?: ReactNode;
   children: ReactNode;
   /** The current route's path. The drawer closes when it changes (a link was followed). */
   currentPath?: string;
@@ -34,7 +36,7 @@ export interface AppFrameProps {
 export const DRAWER_QUERY = '(max-width: 52rem)';
 
 /** Whether a media query matches, kept current. False where the browser has no `matchMedia` (a component test). */
-function useMediaQuery(query: string): boolean {
+export function useMediaQuery(query: string): boolean {
   // One subscription per query, not one per render.
   const subscribe = useCallback(
     (changed: () => void) => {
@@ -61,7 +63,7 @@ const NavDrawer = createContext<{ close: () => void }>({ close: () => {} });
 /** Closes the navigation drawer; a navigation link calls it when followed (even to the page already open). */
 export const useCloseNavDrawer = () => useContext(NavDrawer).close;
 
-export function AppFrame({ nav, header, banner, children, currentPath }: AppFrameProps) {
+export function AppFrame({ nav, header, banner, side, children, currentPath }: AppFrameProps) {
   const narrow = useMediaQuery(DRAWER_QUERY);
   const [navOpen, setNavOpen] = useState(false);
   // The bar (roadmap 1.23 D14): main's last child, stuck to the bottom. SectionNav renders into its start (D18),
@@ -140,16 +142,21 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
           </button>
           {header}
         </header>
-        {banner}
-        <main id="main-content" tabIndex={-1} className={styles.main}>
-          <SectionSlot.Provider value={sectionSlot}>
-            <ActionSlot.Provider value={actionSlot}>{children}</ActionSlot.Provider>
-          </SectionSlot.Provider>
-          <div id="main-actions" ref={setSlot} className={styles.bar}>
-            <div ref={setSectionSlot} className={styles.sections} />
-            <div ref={setActionSlot} className={styles.actions} />
+        <div className={styles.body}>
+          <div className={styles.page}>
+            {banner}
+            <main id="main-content" tabIndex={-1} className={styles.main}>
+              <SectionSlot.Provider value={sectionSlot}>
+                <ActionSlot.Provider value={actionSlot}>{children}</ActionSlot.Provider>
+              </SectionSlot.Provider>
+              <div id="main-actions" ref={setSlot} className={styles.bar}>
+                <div ref={setSectionSlot} className={styles.sections} />
+                <div ref={setActionSlot} className={styles.actions} />
+              </div>
+            </main>
           </div>
-        </main>
+          {side}
+        </div>
       </div>
     </div>
   );

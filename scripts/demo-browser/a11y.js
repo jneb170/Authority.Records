@@ -124,6 +124,8 @@ const DEFAULT_PAGES = [
     { route: '/app/help' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
+    // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
+    { route: '/app/', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'recent' },
     // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
     { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
     { route: '/app/incidents' },
@@ -132,6 +134,7 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },

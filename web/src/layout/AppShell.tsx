@@ -7,6 +7,9 @@ import { Permissions } from '../auth/permissions';
 import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
+import { RecentButton } from '../features/recent/RecentButton';
+import { RecentPanel } from '../features/recent/RecentPanel';
+import { RecentProvider } from '../features/recent/RecentProvider';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, frameStyles, useCloseNavDrawer } from './AppFrame';
@@ -63,6 +66,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them). The notice for every
   // agency (roadmap 1.6, D32) belongs to none, so the third is shown it, and Super through a request of its own.
   const inAgency = worksInAgency(user);
+  // Recently opened records (roadmap 5.1) are read like the records themselves.
+  const recent = inAgency && hasPermission(user, Permissions.recordsRead);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const current = currentEntryOf(
     sections.flatMap((section) => section.entries),
@@ -99,7 +104,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   });
 
   return (
-    <>
+    <RecentProvider>
       <AppFrame
         currentPath={pathname}
         nav={
@@ -115,7 +120,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         header={
           <>
             <AgencySwitcher user={user} />
-            <CommandPalette sections={sections} inAgency={inAgency} />
+            <CommandPalette sections={sections} inAgency={inAgency} recent={recent} />
+            {recent && <RecentButton />}
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}
@@ -148,6 +154,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <SessionWarning inAgency={inAgency} />
           </>
         }
+        side={recent && <RecentPanel />}
       >
         {children}
         <WhatsNewPanel userId={user.userId} />
@@ -159,7 +166,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
       <ReauthenticatePrompt user={user} page={pathname} />
       {/* Over the whole viewport, header and portals included (roadmap 1.5 PR 3b). */}
       <LockScreen user={user} />
-    </>
+    </RecentProvider>
   );
 }
 

@@ -19,6 +19,7 @@ import { incomingCountsQuery } from '../api/incoming';
 import { mySettingsQuery, type MySettings } from '../api/mySettings';
 import { mySettingsOf } from '../test/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
+import { latestRecentQuery, type RecentRecord } from '../features/recent/api';
 import { DRAWER_QUERY } from './AppFrame';
 import {
   installationNoticeQuery,
@@ -267,6 +268,21 @@ describe("AppShell links to the host's pages", () => {
   });
 });
 
+describe('Recent (roadmap 5.1)', () => {
+  it('is in the header of a user who reads records in an agency, and of nobody else', async () => {
+    const reader = mountAt('/app/');
+    expect(await screen.findByRole('button', { name: 'Recent' })).toBeInTheDocument();
+    reader.unmount();
+    const other = mountAt('/app/', ['config.read']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
+    other.unmount();
+    mountAt('/app/', undefined, undefined, null, { session: { agencyId: null }, agencyReads: false });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
+  });
+});
+
 describe('command palette', () => {
   it('opens with Ctrl+K, offers only the screens the sidebar shows, and jumps to one', async () => {
     const user = userEvent.setup();
@@ -316,6 +332,71 @@ describe('command palette', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
     expect(router.state.location.state.typedSearch?.search).toEqual({ term: 'Doyle', run: 1 });
     expect(router.state.location.href).not.toMatch(/doyle/i);
+  });
+
+  describe('before anything is typed (roadmap 5.1)', () => {
+    const recent = (recordId: string, identifier: string): RecentRecord => ({
+      recordType: 'Incident',
+      recordId,
+      recordNumber: 1,
+      identifier,
+      detail: null,
+      nameType: null,
+      status: 'Open',
+      pinned: false,
+      lastAtUtc: '2026-12-27T06:00:00Z',
+    });
+    const list = {
+      items: [recent('i1', '26-000001'), recent('i2', '26-000002')],
+      pinnedItems: [],
+      keptDays: 30,
+    };
+    const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
+
+    it('leads with the records opened lately, the first of them chosen, and drops them for a typed word', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      client.setQueryData(latestRecentQuery(9).queryKey, list);
+      await user.keyboard('{Control>}k{/Control}');
+      const box = await screen.findByRole('combobox');
+      expect(within(screen.getByRole('group', { name: 'Recently opened' })).getAllByRole('option')).toHaveLength(2);
+      expect(labels().slice(0, 3)).toEqual([
+        'Incident 26-000001Report · Open',
+        'Incident 26-000002Report · Open',
+        'Home',
+      ]);
+      await user.type(box, 'inc');
+      expect(labels()).toEqual(['Incidents', 'Search all records for “inc”']);
+      await user.clear(box);
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
+    });
+
+    it('leaves out the record on the screen, so that Enter goes back to the one before it', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/incidents/i1', ['records.read', 'incident.read']);
+      await screen.findByRole('button', { name: 'Recent' });
+      client.setQueryData(latestRecentQuery(9).queryKey, list);
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      expect(labels()[0]).toContain('26-000002');
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i2'));
+    });
+
+    it('keeps the choice the user moved to when the records arrive above it', async () => {
+      const user = userEvent.setup();
+      const { client } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Search');
+      act(() => client.setQueryData(latestRecentQuery(9).queryKey, list));
+      expect(await screen.findByRole('group', { name: 'Recently opened' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Search');
+    });
   });
 
   it('leaves Ctrl+K to an agency hotkey bound to it', async () => {

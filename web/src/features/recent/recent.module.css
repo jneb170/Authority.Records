@@ -1,0 +1,288 @@
+/* The Recent button, its panel (a column beside the page, over its edge, or a sheet on a phone) and a record's row (roadmap 5.1). */
+.button[aria-expanded='true'] {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-text-inverse);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  outline: none;
+}
+
+.panel:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The width is RECENT_COLUMN_QUERY's (RecentPanel.tsx). */
+.column,
+.over {
+  width: 24rem;
+  border-left: var(--border-width) solid var(--color-border-strong);
+}
+
+.column {
+  position: sticky;
+  top: var(--main-header-height, var(--header-height));
+  flex: none;
+  align-self: flex-start;
+  height: calc(100vh - var(--main-header-height, var(--header-height)));
+}
+
+/* Over the page and its bar, under the header. */
+.over {
+  position: fixed;
+  top: var(--main-header-height, var(--header-height));
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  box-shadow: var(--shadow-popover);
+}
+
+.sheetOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.sheet {
+  height: 100%;
+}
+
+.sheet .panel {
+  height: 100%;
+  padding-top: env(safe-area-inset-top, 0);
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-1) 0 var(--space-4);
+}
+
+/* An icon alone, over the button's own padding whatever order the stylesheets load in. */
+.head button,
+.row .remove {
+  padding: 0;
+}
+
+.title {
+  font-size: var(--font-size-500);
+}
+
+.hint {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.filter {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter[data-hovered] {
+  background: var(--color-surface-sunken);
+}
+
+.filter[data-selected] {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-text-inverse);
+}
+
+.filter[data-focus-visible],
+.link:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+}
+
+.filter[data-focus-visible] {
+  outline-offset: var(--focus-ring-offset);
+}
+
+.link:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.group {
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-canvas);
+  color: var(--color-text-muted);
+  font-family: var(--font-label);
+  font-size: var(--font-size-100);
+  font-weight: 500;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.row:hover {
+  background: var(--color-accent-subtle);
+}
+
+.link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.link svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--color-accent-text);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.when {
+  flex: none;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-100);
+}
+
+/* Out of the way until the row is pointed at or reached by the keyboard. On a touch screen, which has no pointing, the list is
+   cleared as a whole. */
+.remove {
+  flex: none;
+  opacity: 0;
+}
+
+.row:hover .remove,
+.row:focus-within .remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .remove {
+    display: none;
+  }
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px)) var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-canvas);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+}
+
+.foot button {
+  padding: 0 var(--space-2);
+  color: var(--color-accent-text);
+  text-decoration: underline;
+}
+
+/* The latest few on the home page. */
+.homeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--space-2);
+}
+
+.homeRows {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.homeRows > :last-child .row {
+  border-bottom: 0;
+}
+
+@media (max-width: 52rem) {
+  .buttonText {
+    display: none;
+  }
+
+  .button.button {
+    padding: 0;
+  }
+}

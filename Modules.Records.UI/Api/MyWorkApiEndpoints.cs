@@ -1,9 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Configurations.Mine;
 using Modules.Records.Application.Pins;
+using Modules.Records.Application.RecentRecords;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.UI.Api;
@@ -73,6 +76,49 @@ public static class MyWorkApiEndpoints
             .WithSummary("Unpin a record")
             .WithDescription("Needs records.read. 204 whether or not the record was pinned.");
 
+        // Recently opened records (roadmap 5.1): the user's own list, kept as a type, an id and when. Whose list comes from the
+        // session only, and the same two rules as the pins hold: a record they may not see is refused as opening it is (404), and
+        // one they can no longer see is left out with no word about why.
+        me.MapGet("/recent", (int? take, bool? pinned, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetMyRecentRecordsQuery(take, pinned ?? false), ct))
+            .Produces<MyRecentRecordsDto>()
+            .WithSummary("The records you opened or used lately")
+            .WithDescription("Needs records.read. The records whose page you opened, or that you put into a form, in this agency, the latest first; take "
+                + $"asks for the first so many. At most {RecentRecord.MaxPerType} of each type, for the agency's number of days (keptDays). Only the ones you "
+                + "may see now: a record that was deleted, restricted or put out of your reach is left out, and nothing says why. A name merged into "
+                + "another is listed as the one that was kept. detail tells a record from others of its kind (a date of birth, an address, a plate). "
+                + "pinned=true gives your pinned records as pinnedItems too, newest pin first, opened lately or not (lastAtUtc is null where not). "
+                + "Nobody else can read your list. recordType is one of " + string.Join(", ", PinnedRecordTypes.All) + ".");
+
+        me.MapPut("/recent/{recordType}/{recordId:guid}",
+                async (string recordType, Guid recordId, NoteRecentRecordRequest body, ISender sender, CancellationToken ct) =>
+                {
+                    await sender.Send(new NoteRecentRecordCommand(recordType, recordId, body.Act), ct);
+                    return TypedResults.NoContent();
+                })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Put a record at the top of your recent list")
+            .WithDescription("Needs records.read. act is Opened when you opened the record's page, Used when you put it into a form. 404 for a record "
+                + $"you may not see (or that is not there), as opening it. The oldest of its type goes when there are more than {RecentRecord.MaxPerType}.");
+
+        me.MapDelete("/recent/{recordType}/{recordId:guid}", async (string recordType, Guid recordId, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new RemoveRecentRecordCommand(recordType, recordId), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take a record off your recent list")
+            .WithDescription("Needs records.read. 204 whether or not the record was on it. It comes back when you open it again.");
+
+        me.MapDelete("/recent", async (ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ClearMyRecentRecordsCommand(), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Empty your recent list")
+            .WithDescription("Needs records.read. In this agency only. Your pins stay, and so does the audit log.");
+
         // What the user chose for themselves on every device (roadmap 3.11, D25 to D29). Whose comes from the session only. Any
         // signed-in user, one who works in no agency included.
         me.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetMySettingsQuery(), ct))
@@ -101,7 +147,14 @@ public static class MyWorkApiEndpoints
 
         return me;
     }
+
+    /// <summary>What was done with a record is a word on the wire, not a number.</summary>
+    public static void AddJsonConverters(JsonSerializerOptions options) =>
+        options.Converters.Add(new JsonStringEnumConverter<RecentRecordAct>());
 }
+
+/// <summary>What you did with the record: opened its page, or put it into a form.</summary>
+public sealed record NoteRecentRecordRequest(RecentRecordAct Act);
 
 /// <summary>The settings to change, by key; those left out stay as they are.</summary>
 public sealed record SetMySettingsRequest(IReadOnlyList<MySettingChange> Settings)

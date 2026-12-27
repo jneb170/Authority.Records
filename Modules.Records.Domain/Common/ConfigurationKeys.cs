@@ -1101,6 +1101,16 @@ public static class ConfigurationKeys
 
     public const string DefaultSearchSoundsLike = "On";
 
+    /// <summary>
+    /// How many days a record stays on a user's own list of recently opened records (roadmap 5.1): 1 to
+    /// <see cref="MaxRecentRecordsDays"/>. No law sets it; the list is a convenience, and the audit log keeps who opened what.
+    /// </summary>
+    public const string RecentRecordsDays = "RecentRecordsDays";
+
+    public const int DefaultRecentRecordsDays = 30;
+    public const int MinRecentRecordsDays = 1;
+    public const int MaxRecentRecordsDays = 90;
+
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 

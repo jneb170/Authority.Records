@@ -81,6 +81,7 @@ builder.Services.AddOptions<Modules.Records.Application.Common.DemoRateLimitOpti
 builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorOptions.SectionName);
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
+builder.Services.AddScoped<DemoRecentRecords>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
 {
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
@@ -104,6 +105,11 @@ builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicle
 // Once a day, sets aside the attachment files that no record names (roadmap 1.8, D15). Here, in the one deployed host, so two
 // processes never move one file.
 builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
+
+// Roadmap 5.1: once a day, deletes what is past its days on the users' lists of recently opened records. Here, in the one deployed host.
+builder.Services.Configure<Shared.Infrastructure.RecentRecords.RecentRecordCleanerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.RecentRecords.RecentRecordCleanerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.RecentRecords.RecentRecordCleaner>();
 
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();

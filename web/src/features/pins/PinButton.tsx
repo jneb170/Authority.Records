@@ -10,6 +10,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import buttons from '../../components/Button.module.css';
+import { recentKey } from '../recent/api';
 import styles from './pins.module.css';
 import { pinRecord, pinsKey, pinStatusQuery, unpinRecord, type PinRecordType } from './api';
 
@@ -20,7 +21,12 @@ export function PinButton({ recordType, recordId }: { recordType: PinRecordType;
   const status = useQuery({ ...pinStatusQuery(recordType, recordId), enabled: allowed });
   const toggle = useMutation({
     mutationFn: (pinned: boolean) => (pinned ? pinRecord(recordType, recordId) : unpinRecord(recordType, recordId)),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: pinsKey }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: pinsKey }),
+        // The Recent panel leads with the pinned records (roadmap 5.1).
+        queryClient.invalidateQueries({ queryKey: recentKey }),
+      ]),
   });
 
   if (!allowed || status.data === undefined) return null;

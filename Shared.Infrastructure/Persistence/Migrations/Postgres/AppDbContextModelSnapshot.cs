@@ -14751,6 +14751,49 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ProtectionOrders", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecentRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LastAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastOpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastUsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "LastAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "LastAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "RecordType", "RecordId")
+                        .IsUnique();
+
+                    b.ToTable("RecentRecords", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordAccessGrant", b =>
                 {
                     b.Property<Guid>("Id")

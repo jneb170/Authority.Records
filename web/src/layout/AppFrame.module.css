@@ -176,6 +176,19 @@
   min-width: 0;
 }
 
+/* Under the header: the page, and what stands beside it. */
+.body {
+  display: flex;
+  flex: 1;
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .header {
   position: sticky;
   top: 0;

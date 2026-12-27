@@ -244,6 +244,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
 
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
+    public DbSet<RecentRecord> RecentRecords => Set<RecentRecord>();
 
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
@@ -1851,6 +1852,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<PinnedRecord>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The records each user opened or used lately (roadmap 5.1): the same.
+        modelBuilder.Entity<RecentRecord>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecentRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.
