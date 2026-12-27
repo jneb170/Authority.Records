@@ -218,6 +218,20 @@ public sealed class AuditingSignInManager(
         return new Restore(() => AcknowledgedNotice.Value = previous);
     }
 
+    /// <summary>True while a demo visitor changes role: their session in the other role takes this one's place.</summary>
+    private static readonly AsyncLocal<bool> DemoRoleChange = new();
+
+    /// <summary>
+    /// Marks the demo sign-in the caller is about to make as a visitor changing role in the demo they are in, so its rows say so. No
+    /// notice is shown again, and none is named: the visitor acknowledged it on the way in.
+    /// </summary>
+    public static IDisposable ChangingDemoRole()
+    {
+        var previous = DemoRoleChange.Value;
+        DemoRoleChange.Value = true;
+        return new Restore(() => DemoRoleChange.Value = previous);
+    }
+
     public override async Task<SignInResult> PasswordSignInAsync(
         string userName, string password, bool isPersistent, bool lockoutOnFailure)
     {
@@ -518,6 +532,7 @@ public sealed class AuditingSignInManager(
 
             await CreateSessionAsync(user, sessionId, attribution, MethodsOf(CredentialStep.Value, demo));
             var how = CredentialStep.Value is { } step ? $"Signed in with {step}."
+                : demo && DemoRoleChange.Value ? "Signed in to the demo without a password: the visitor changed role."
                 : demo ? "Signed in to the demo without a password."
                 : "Signed in without a password.";
             try
@@ -623,7 +638,9 @@ public sealed class AuditingSignInManager(
         {
             if (await sessions.EndAsync(previousSession, SessionEndReasons.Replaced))
                 await audit.RecordAsync(AuthenticationActions.SessionReplaced, "SignInWithClaims", previous,
-                    "Session ended: a new sign-in in the same browser took its place.");
+                    DemoRoleChange.Value
+                        ? "Session ended: the demo visitor changed role, and a session in the other role took its place."
+                        : "Session ended: a new sign-in in the same browser took its place.");
         }
         catch (Exception exception)
         {

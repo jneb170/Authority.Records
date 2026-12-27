@@ -1,0 +1,49 @@
+/* The public demo's banner (DemoBanner.tsx). Tokens only. */
+.demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-1) var(--space-5);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-info-subtle);
+  font-size: var(--font-size-300);
+}
+
+.text {
+  flex: 1 1 24rem;
+  margin: 0;
+}
+
+.waits {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-300);
+}
+
+.problem {
+  margin-top: var(--space-3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 52rem) {
+  .demo {
+    flex-wrap: nowrap;
+    padding-inline: var(--space-3);
+  }
+
+  .text {
+    flex: 1 1 0;
+  }
+
+  /* Not for a phone in the hand: it needs a second browser. */
+  .tip {
+    display: none;
+  }
+}

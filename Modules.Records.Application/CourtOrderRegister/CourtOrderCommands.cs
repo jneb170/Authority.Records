@@ -1,3 +1,4 @@
+using System.Reflection;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -277,6 +278,19 @@ internal static class CourtOrderRules
 
     /// <summary>The refusal of what a visitor of the shared demo may not do to its records.</summary>
     public const string DemoCode = "court-order.demo";
+
+    /// <inheritdoc cref="DemoCode"/>
+    public const string DemoMessage =
+        "Court orders cannot be changed in the demo: every visitor shares its records, and an order can close or remove them for everybody.";
+
+    /// <summary>
+    /// Whether <paramref name="request"/> changes a court order: any change under a permission of the register, so one added later is
+    /// refused in the demo too. A visitor who takes the records clerk's role holds those permissions, as a clerk does.
+    /// </summary>
+    public static bool ChangesCourtOrder(Type request) =>
+        request.GetCustomAttribute<AuditedAttribute>()?.Kind == AuditKind.Change
+        && request.GetCustomAttribute<RequiresPermissionAttribute>()?.Permission
+            is Permissions.CourtOrderWrite or Permissions.CourtOrderConfirm or Permissions.CourtOrderCarryOut;
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {

@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
 
 const notice = {
   demoSignIn: false,
+  demoRoles: [] as { key: string; name: string; description: string }[],
   notice: 'You are accessing a restricted information system.\n\nThe agency asks you to read this.',
   noticeVersion: 'aaaaaaaaaaaaaaaa',
   noticeAcknowledgement: 'sign-in',
@@ -245,6 +246,25 @@ describe('the notice before signing in', () => {
       __RequestVerificationToken: 'a-token',
       NoticeVersion: notice.noticeVersion,
     });
+  });
+
+  it('sends the role chosen for the demo, the first one offered until another is', async () => {
+    const demoRoles = [
+      { key: 'supervisor', name: 'Supervisor', description: 'Reviews reports.' },
+      { key: 'patrol', name: 'Patrol officer', description: 'Writes reports.' },
+    ];
+    mock.options.mockResolvedValue({ ...notice, demoSignIn: true, demoRoles });
+    const { container } = show();
+    const user = userEvent.setup();
+
+    const roles = await screen.findByRole('radiogroup', { name: 'Choose your role' });
+    expect(within(roles).getByRole('radio', { name: 'Supervisor' })).toBeChecked();
+    expect(within(roles).getByRole('radio', { name: 'Patrol officer' })).toHaveAccessibleDescription('Writes reports.');
+    expect(demoForm(container)).toMatchObject({ DemoRole: 'supervisor' });
+    expect((await axe(container)).violations).toEqual([]);
+
+    await user.click(within(roles).getByRole('radio', { name: 'Patrol officer' }));
+    expect(demoForm(container)).toMatchObject({ DemoRole: 'patrol' });
   });
 
   it('holds both buttons until it is ticked, where the server asks for a tick', async () => {

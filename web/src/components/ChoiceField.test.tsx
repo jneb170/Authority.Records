@@ -67,3 +67,25 @@ it('chooses no answer by an arrow key pressed on its help', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(chosen).not.toHaveBeenCalled();
 });
+
+it('gives an answer its own description, and sends the answer chosen with the form it is in', async () => {
+  const { container } = render(
+    <form>
+      <ChoiceField
+        label="Role"
+        name="DemoRole"
+        options={[
+          { id: 'patrol', label: 'Patrol officer', description: 'Writes reports.' },
+          { id: 'records', label: 'Records clerk' },
+        ]}
+        value="patrol"
+        onChange={() => {}}
+      />
+    </form>,
+  );
+  expect(screen.getByRole('radio', { name: 'Patrol officer' })).toHaveAccessibleDescription('Writes reports.');
+  expect(screen.getByRole('radio', { name: 'Records clerk' })).not.toHaveAccessibleDescription();
+  expect(Object.fromEntries(new FormData(container.querySelector('form') as HTMLFormElement))).toEqual({
+    DemoRole: 'patrol',
+  });
+});

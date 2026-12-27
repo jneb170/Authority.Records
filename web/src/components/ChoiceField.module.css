@@ -12,6 +12,26 @@
   gap: var(--space-2);
 }
 
+/* Each option with what it is under its name. */
+.described {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.described .option {
+  padding-block: var(--space-2);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  font-weight: 600;
+}
+
 .option {
   display: inline-flex;
   align-items: center;

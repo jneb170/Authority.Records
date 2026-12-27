@@ -17,26 +17,26 @@ namespace Modules.Records.UI.Pages.Account;
 public class LoginModel : PageModel
 {
     private readonly SignInManager<ApplicationUser> _signInManager;
-    private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
-    private readonly DemoVisitorAccounts _visitorAccounts;
+    private readonly DemoEntry _demo;
+    private readonly DemoRoleChoice _demoRoles;
     private readonly SignInAuditRecorder _signInAudit;
     private readonly SignInSecurityOptions _security;
     private readonly SignInThrottle _throttle;
 
     public LoginModel(
         SignInManager<ApplicationUser> signInManager,
-        UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
-        DemoVisitorAccounts visitorAccounts,
+        DemoEntry demo,
+        DemoRoleChoice demoRoles,
         SignInAuditRecorder signInAudit,
         IOptions<SignInSecurityOptions> security,
         SignInThrottle throttle)
     {
         _signInManager = signInManager;
-        _userManager = userManager;
         _configuration = configuration;
-        _visitorAccounts = visitorAccounts;
+        _demo = demo;
+        _demoRoles = demoRoles;
         _signInAudit = signInAudit;
         _security = security.Value;
         _throttle = throttle;
@@ -71,6 +71,16 @@ public class LoginModel : PageModel
     public const string NoticeNotShownMessage =
         "The notice about using this system has changed since this page was opened. Read it, then sign in.";
 
+    /// <summary>Shown for a demo form that names something other than the roles the page offers.</summary>
+    public const string DemoRoleNotOfferedMessage = "The demo does not offer that role. Choose one of the roles below.";
+
+    /// <summary>
+    /// Shown when no visitor account could be made for <paramref name="role"/>. Visitors without one share the demo's supervisor
+    /// account, so that role is still open: the visitor is told, and never given another role than the one chosen.
+    /// </summary>
+    public static string DemoRoleFullMessage(DemoVisitorRole role) =>
+        $"The demo has no more places for a {role.Name.ToLowerInvariant()} this hour. Try again later, or go in as a supervisor now.";
+
     [BindProperty]
     public InputModel Input { get; set; } = default!;
 
@@ -84,6 +94,19 @@ public class LoginModel : PageModel
     /// <summary>Whether the submitted form's box was ticked, where the notice asks for a tick.</summary>
     [BindProperty, FromForm]
     public bool NoticeAcknowledged { get; set; }
+
+    /// <summary>
+    /// The <see cref="DemoVisitorRole.Key"/> the demo's form sent, from the form alone, as the notice's fields are: a link must not
+    /// choose. None is the default role.
+    /// </summary>
+    [BindProperty, FromForm]
+    public string? DemoRole { get; set; }
+
+    /// <summary>The roles the demo's form offers; none where the visitor has no choice, and the button is all there is.</summary>
+    public IReadOnlyList<DemoVisitorRole> DemoRoles { get; private set; } = [];
+
+    /// <summary>The role chosen in the form shown: the one a refused form sent, else the default.</summary>
+    public DemoVisitorRole ChosenDemoRole => DemoVisitorRoles.Find(DemoRole) ?? DemoVisitorRoles.Default;
 
     /// <summary>The notice shown before every field and every sign-in button (roadmap 1.5 PR 4, D10; CJIS AC-8).</summary>
     public LogonNotice Notice { get; private set; } = default!;
@@ -117,6 +140,7 @@ public class LoginModel : PageModel
         About = AboutPanel.FromConfiguration(_configuration);
         Notice = Demo.DemoSignIn.Notice(_security, _configuration);
         DemoOffered = Demo.DemoSignIn.IsOffered(_configuration);
+        DemoRoles = _demoRoles.Roles;
         base.OnPageHandlerExecuting(context);
     }
 
@@ -223,72 +247,33 @@ public class LoginModel : PageModel
             return press;
         }
 
-        // A server with the demo switched off signs no one in without a password, whoever posts here.
-        if (!Demo.DemoSignIn.IsOffered(_configuration))
-        {
-            if (CountRefusal() is { IsRefused: true } tooMany)
-                return Refused(tooMany);
-            await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
-                "Sign-in refused: the demo is switched off on this server.");
-            ModelState.AddModelError(string.Empty, "Demo account is not available.");
-            return Page();
-        }
-
-        if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
+        // The notice first, where there is a demo to enter.
+        if (DemoOffered && !Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
         {
             if (CountRefusal() is { IsRefused: true } tooMany)
                 return Refused(tooMany);
             // The demo's form has no email or password: their "required" messages are not about it.
             ModelState.Clear();
-            return await NoticeNotAcknowledgedAsync("DemoSignIn", attemptedName: null);
+            return await NoticeNotAcknowledgedAsync(DemoEntry.SignInStep, attemptedName: null);
         }
 
-        // The passwordless login target is configurable so an admin can point
-        // "Try the demo" at any curated account (set "Demo:LoginEmail" in app
-        // config / the Demo__LoginEmail environment variable). It is intentionally separate from the
-        // DemoSeeder's account so the seeder never repairs/stomps the chosen
-        // user's agency or roles. Falls back to the seeded demo account.
-        var demoEmail = _configuration["Demo:LoginEmail"];
-        if (string.IsNullOrWhiteSpace(demoEmail))
-            demoEmail = DemoUserDefaults.Email;
+        // Every rule of who gets in, and as what, is there: a server with the demo switched off signs no one in without a password,
+        // whoever posts here.
+        var entry = await _demo.EnterAsync(DemoRole, Notice.Version, HttpContext.RequestAborted);
+        if (entry.Outcome == DemoEntryOutcome.Entered)
+            return LocalRedirect(DemoLandingUrl(returnUrl, Url));
 
-        var demoUser = await _userManager.FindByEmailAsync(demoEmail);
-        // SignInAsync skips the pre-sign-in checks PasswordSignInAsync performs, so apply
-        // them here: a deactivated demo account must not be usable either.
-        if (demoUser is null || !await _signInManager.CanSignInAsync(demoUser))
+        if (CountRefusal() is { IsRefused: true } refusedTooOften)
+            return Refused(refusedTooOften);
+        await _demo.RecordRefusalAsync(entry, DemoEntry.SignInStep);
+        ModelState.Clear();
+        ModelState.AddModelError(string.Empty, entry.Outcome switch
         {
-            if (CountRefusal() is { IsRefused: true } tooMany)
-                return Refused(tooMany);
-            await (demoUser is null
-                ? _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
-                    "Sign-in refused: the demo account does not exist.")
-                : _signInAudit.RecordAsync(AuthenticationActions.NotAllowed, "DemoSignIn", demoUser,
-                    "Sign-in refused: the demo account may not sign in (deactivated)."));
-            ModelState.AddModelError(string.Empty, "Demo account is not available.");
-            return Page();
-        }
-
-        // Bypass the password challenge — the credentials live server-side and
-        // are not surfaced to the client. Use an absolute 12h ticket so demo
-        // sessions don't accumulate indefinitely.
-        var properties = new AuthenticationProperties
-        {
-            IsPersistent = true,
-            ExpiresUtc = DateTimeOffset.UtcNow.Add(DemoUserDefaults.SessionLifetime),
-            AllowRefresh = false,
-        };
-
-        // Each visitor gets their own account copied from the demo account (agency, roles), so create
-        // quotas, record locks and the audit trail are per visitor (issues #90, #92). Falls back to the
-        // shared account when visitor accounts are disabled or the hourly cap is reached.
-        var signInAs = demoUser;
-        if (_visitorAccounts.Enabled)
-            signInAs = await _visitorAccounts.CreateVisitorAsync(demoUser, HttpContext.RequestAborted) ?? demoUser;
-
-        // Named, so the audit records a new demo session even for a browser already signed in to the shared account.
-        using (AuditingSignInManager.AcknowledgingNotice(Notice.Version))
-            await _signInManager.SignInAsync(signInAs, properties, AuditingSignInManager.DemoAuthenticationMethod);
-        return LocalRedirect(DemoLandingUrl(returnUrl, Url));
+            DemoEntryOutcome.UnknownRole => DemoRoleNotOfferedMessage,
+            DemoEntryOutcome.Full => DemoRoleFullMessage(DemoVisitorRoles.Find(DemoRole) ?? DemoVisitorRoles.Default),
+            _ => "Demo account is not available.",
+        });
+        return Page();
     }
 
     /// <summary>

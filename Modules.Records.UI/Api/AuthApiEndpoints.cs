@@ -136,6 +136,15 @@ public static class AuthApiEndpoints
                 "switch moved the session meanwhile. " +
                 "Choosing the agency already active changes nothing.");
 
+        auth.MapPut("/demo-role", ChangeDemoRoleAsync).Produces<CurrentUserResponse>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithSummary("Change role in the public demo")
+            .WithDescription(DemoRoleApi.Description);
+
         return auth;
     }
 
@@ -146,11 +155,12 @@ public static class AuthApiEndpoints
         return TypedResults.Ok(new AntiforgeryTokenResponse(AntiforgeryHeader.Name, tokens.RequestToken!));
     }
 
-    private static IResult GetOptions(IConfiguration configuration, IOptions<SignInSecurityOptions> security)
+    private static IResult GetOptions(IConfiguration configuration, IOptions<SignInSecurityOptions> security, Demo.DemoRoleChoice demoRoles)
     {
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
         return TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration), notice.Text, notice.Version,
-            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn, Demo.DemoSignIn.BuiltBy(configuration)));
+            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn, Demo.DemoSignIn.BuiltBy(configuration),
+            DemoRoleResponse.Of(demoRoles.Roles)));
     }
 
     private static async Task<IResult> SignInAsync(
@@ -481,6 +491,15 @@ public static class AuthApiEndpoints
         };
     }
 
+    /// <summary>A demo visitor's change of role (<see cref="DemoRoleApi"/>), answered as a sign-in is.</summary>
+    private static Task<IResult> ChangeDemoRoleAsync(
+        DemoRoleRequest request, HttpContext http, ClaimsPrincipal user, Demo.DemoEntry demo, SignInThrottle throttle,
+        SignInManager<ApplicationUser> signInManager, IConfiguration configuration, ActiveAgencySwitcher agencies, ICurrentUserContext currentUser,
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, IAgencyModules modules) =>
+        DemoRoleApi.ChangeAsync(request, http, user, demo, throttle, async account => account is null
+            ? Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules, http.RequestServices)
+            : await DescribeAsync(account, signInManager, configuration, agencies));
+
     /// <summary>The principal the new session cookie carries, described as <c>/me</c> will describe it.</summary>
     private static async Task<CurrentUserResponse> DescribeAsync(
         ApplicationUser user, SignInManager<ApplicationUser> signInManager, IConfiguration configuration, ActiveAgencySwitcher agencies)
@@ -530,7 +549,8 @@ public static class AuthApiEndpoints
             Agencies: (active?.Agencies ?? [])
                 .Select(a => new AgencyChoiceResponse(a.Id, a.Name, a.Code, a.Id == home))
                 .ToArray(),
-            SignInSettingsBelowPolicy: SignInSettingsNotice.ToldPermissions.Any(Holds) && SignInSettingsNotice.Concerns(user, host));
+            SignInSettingsBelowPolicy: SignInSettingsNotice.ToldPermissions.Any(Holds) && SignInSettingsNotice.Concerns(user, host),
+            DemoRole: host.GetRequiredService<Demo.DemoRoleChoice>().CurrentOf(user)?.Key);
     }
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>

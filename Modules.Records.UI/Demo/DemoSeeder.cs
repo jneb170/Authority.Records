@@ -43,6 +43,9 @@ public static class DemoSeeder
             await EnsureRoleAsync(roleMgr, RoleNames.Admin);
             await EnsureRoleAsync(roleMgr, DemoUserDefaults.Role);
             await EnsureRoleAsync(roleMgr, DemoUserDefaults.CaseRole);
+            // The roles a visitor may choose, before anybody can: the sample people who hold them come later and may fail alone.
+            foreach (var role in DemoVisitorRoles.All.Select(r => r.ProductRole).OfType<string>())
+                await EnsureRoleAsync(roleMgr, role);
 
             // One-time cleanup: the demo user used to carry a read-only "Demo"
             // role enforced by a write guard. That concept is gone. Strip any

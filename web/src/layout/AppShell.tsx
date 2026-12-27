@@ -11,6 +11,7 @@ import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
+import { DemoBanner } from './DemoBanner';
 import { DisplayPreferences, useDisplayDefaults } from './DisplayPreferences';
 import { LockScreen } from './LockScreen';
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
@@ -133,12 +134,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         }
         banner={
           <>
-            {user.isDemoUser && (
-              <div className={styles.demo} role="status">
-                You are using the public demo as a visitor at a fictional agency. All people and records are made up.
-                Open a record in a second browser to see record locking.
-              </div>
-            )}
+            {user.isDemoUser && <DemoBanner user={user} pathname={pathname} search={search} />}
             <NoAgencyBanner user={user} />
             <SignInSettingsBanner user={user} />
             <InstallationNoticeBanner user={user} />

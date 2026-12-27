@@ -1,4 +1,5 @@
-﻿using Infrastructure.IntegrationTests.Common;
+﻿using System.Reflection;
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Common.Exceptions;
@@ -14,6 +16,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Holds;
@@ -26,6 +29,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -767,6 +771,43 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         new(new IncidentDetails { IncidentNum = "INC-1", LocalNum = "L-1", Description = description });
 
     /// <param name="demoAccounts">The users that are demo accounts; null treats every user as one.</param>
+    /// <summary>
+    /// A visitor who takes the records clerk's role holds the court order permissions, but the demo is one database that every visitor
+    /// shares: nothing that changes an order runs for them, and what only reads the register does.
+    /// </summary>
+    [Fact]
+    public async Task DemoUser_ChangingACourtOrder_IsRejected_AndARealUserIsNot()
+    {
+        var options = new DemoRateLimitOptions();
+        var change = new HoldCourtOrderCommand(Guid.NewGuid(), null, "Waiting for the court.", null);
+
+        var reached = 0;
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            RunBehavior<HoldCourtOrderCommand, Unit>(change, Unit.Value, isDemo: true, options, () => reached++));
+        Assert.Equal("court-order.demo", refused.Code);
+        Assert.Equal(0, reached);
+
+        await RunBehavior<HoldCourtOrderCommand, Unit>(change, Unit.Value, isDemo: false, options, () => reached++);
+        Assert.Equal(1, reached);
+    }
+
+    /// <summary>Every request of the register that changes something is refused, one added later too; no query is.</summary>
+    [Fact]
+    public void EveryChangeOfACourtOrder_AndNoOtherRequest_IsWhatAVisitorIsRefused()
+    {
+        var requests = typeof(LogCourtOrderCommand).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<RequiresPermissionAttribute>() is not null).ToList();
+        var refused = requests.Where(CourtOrderRules.ChangesCourtOrder).ToHashSet();
+
+        Assert.Equal(
+            requests.Where(t => t.Namespace == typeof(LogCourtOrderCommand).Namespace && t.Name.EndsWith("Command", StringComparison.Ordinal)
+                && t.GetCustomAttribute<AuditedAttribute>()!.Kind == AuditKind.Change).OrderBy(t => t.Name).Select(t => t.Name),
+            refused.OrderBy(t => t.Name).Select(t => t.Name));
+        Assert.Contains(typeof(LogCourtOrderCommand), refused);
+        Assert.Contains(typeof(ConfirmCourtOrderScopeCommand), refused);
+        Assert.DoesNotContain(typeof(GetCourtOrdersQuery), refused);
+    }
+
     private Task<long> Handle(
         CreateIncidentCommand command, bool isDemo, DemoRateLimitOptions options, Action onNext,
         Guid[]? demoAccounts = null)

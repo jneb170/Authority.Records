@@ -34,6 +34,26 @@
         }
     }
 
+    // The role a visitor goes in as (Demo/DemoVisitorRoles.cs): nothing where there is no choice. Plain radio buttons, so the form works
+    // without a script; a phone shows the names in one row and what the chosen one does (app.css, .ar-auth-roles).
+    void DemoRoleFields(string id)
+    {
+        if (Model.DemoRoles.Count > 0)
+        {
+            <fieldset class="ar-auth-roles">
+                <legend>Choose your role</legend>
+                @foreach (var role in Model.DemoRoles)
+                {
+                    <label class="ar-auth-role">
+                        <input type="radio" name="DemoRole" value="@role.Key" checked="@(role == Model.ChosenDemoRole)" aria-describedby="@id-@role.Key" />
+                        <span class="ar-auth-role-name">@role.Name</span>
+                        <span class="ar-auth-role-what" id="@id-@role.Key">@role.Description</span>
+                    </label>
+                }
+            </fieldset>
+        }
+    }
+
     // After the button it names, never before it: the deploy's visitor check selects "Explore the live demo" by its text.
     void SelectingAcknowledges(string id, string button)
     {
@@ -91,11 +111,12 @@
                     @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
                        Above the picture and the lists, so that the button is in view on a phone with the notice over it. *@
                     <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
+                        @{ DemoRoleFields("role-about"); }
                         @{ NoticeFields("notice-tick-about"); }
                         <button type="submit" class="btn btn-primary btn-lg" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
                             <i class="bi bi-play-circle me-1" aria-hidden="true"></i> Explore the live demo
                         </button>
-                        <span class="ar-auth-about-cta-note">No sign-up. You'll be a supervisor at a fictional agency. All people and records are made up.</span>
+                        <span class="ar-auth-about-cta-note">No sign-up. @(Model.DemoRoles.Count > 0 ? "You can switch role inside the demo. " : "")The agency, its people and its records are made up.</span>
                         @{ SelectingAcknowledges("notice-by-about", "Explore the live demo"); }
                     </form>
                 </div>
@@ -208,6 +229,7 @@
                     </div>
 
                     <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                        @{ DemoRoleFields("role-card"); }
                         @{ NoticeFields("notice-tick-demo"); }
                         <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
                             <i class="bi bi-eye me-1"></i> Try the demo

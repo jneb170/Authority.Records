@@ -68,7 +68,10 @@ public sealed class ScopedContextHolderTests
             "A user's own password change for the set-password page (roadmap 1.5 PR 6b-1, D15): reads the account and "
             + "changes it inside that page's one request, and issues its cookie again; never from a circuit.",
         [typeof(Modules.Records.UI.Demo.DemoVisitorAccounts)] =
-            "Creates a demo visitor's account for the sign-in page, in that one request.",
+            "Creates a demo visitor's account for the sign-in page or a change of role, in that one request.",
+        [typeof(Modules.Records.UI.Demo.DemoEntry)] =
+            "Signs a demo visitor in for the sign-in page, or in to their account for another role for the demo-role endpoint, each "
+            + "inside one request; never from a circuit.",
         [typeof(global::Shared.Infrastructure.Outbox.OutboxCleanupProcessor)] =
             "Resolved by OutboxCleanupService in a scope of its own for each pass, and called once in it.",
     };
