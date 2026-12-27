@@ -98,10 +98,11 @@
   height: 1rem;
 }
 
-/* The whole line is the link, its time too, so it is as tall as a pointer or a finger needs. */
+/* The whole line is the link, its time too, so it is as tall as a pointer or a finger needs; the padding alone rounds to a hair less. */
 .text {
   flex: 1;
   min-width: 0;
+  min-height: var(--link-target);
   padding-block: calc((var(--link-target) - 1.4em) / 2);
   color: var(--color-text);
   font-size: var(--font-size-300);
@@ -156,7 +157,7 @@
 /* One line of it is as tall as a pointer or a finger needs, through its padding; a longer one keeps its box at the first. */
 .row .toDo {
   align-items: flex-start;
-  min-height: 0;
+  min-height: var(--link-target);
   padding-block: calc((var(--link-target) - 1.4em) / 2);
   color: var(--color-value);
   font-size: var(--font-size-300);
