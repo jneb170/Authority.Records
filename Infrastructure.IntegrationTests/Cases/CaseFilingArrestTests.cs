@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
@@ -174,6 +175,55 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         await DiscloseAsync(filingId);
         Assert.Null(Assert.Single((await PacketAsync(filingId, 4)).Narratives).Kind);
         Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task GiveKindAsync(string? kind)
+        {
+            await using var db = CreateDb();
+            await db.Narratives.Where(n => n.Id == narrative).ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, kind == null ? (Guid?)null : kinds[kind]));
+        }
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: the same where no packet says what was sent, since a court order took it or it is from before packets said which narrative each is.
+    /// One sent whole, with a kind or none, is not offered beside it for its kind alone; it is once its text says something else.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, NarrativeKinds.Report)]
+    [InlineData(false, null)]
+    [InlineData(false, NarrativeKinds.Report)]
+    public async Task A_kind_given_since_does_not_give_away_a_name_replaced_since_where_the_packet_cannot_be_read(bool isTaken, string? sentAs)
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: false);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson followed Hiddenvale home.");
+        await GiveKindAsync(sentAs);
+        var filingId = await FileAsync(s);
+        await PseudonymOnAsync(involvement);
+        await using (var db = CreateDb())
+        {
+            if (isTaken)
+                Assert.Equal(1, await db.CaseFilingPackets.ExecuteDeleteAsync());
+            else
+            {
+                var packet = JsonNode.Parse(await db.CaseFilingPackets.Select(p => p.Content).SingleAsync())!.AsObject();
+                foreach (var row in packet["Narratives"]!.AsArray().OfType<JsonObject>())
+                    Assert.True(row.Remove("Id"));
+                var stored = packet.ToJsonString();
+                await db.CaseFilingPackets.ExecuteUpdateAsync(p => p.SetProperty(x => x.Content, stored));
+            }
+        }
+
+        foreach (var kind in new[] { sentAs, NarrativeKinds.Statement, null })
+        {
+            await GiveKindAsync(kind);
+            Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+        }
+
+        await EditAsync(narrative, "Probable cause", "Suspectson followed Hiddenvale home and waited.");
+        Assert.Single((await FilingAsync(s, filingId)).Undisclosed);
 
         async Task GiveKindAsync(string? kind)
         {

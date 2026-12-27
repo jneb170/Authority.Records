@@ -263,6 +263,25 @@ describe('the kind of a new narrative', () => {
     expect(kindButton(form)).toHaveTextContent('Arrest narrative');
   });
 
+  it('keeps the kind of a template inserted before the agency’s list was read', async () => {
+    let answer: (items: typeof kinds) => void = () => undefined;
+    mock.kinds.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    mock.offered.mockResolvedValue([
+      { id: 't1', name: 'Witness', offenseCodes: [], text: 'Said:', from: 'Agency', roleName: null, kind: 'Statement' },
+    ]);
+    show({ startKind: 'Report', offenseCodes: [] });
+    const form = await screen.findByRole('form', { name: 'Add a narrative' });
+    await userEvent.click(await within(form).findByRole('button', { name: /Start from a template/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Insert template' }));
+
+    answer(kinds);
+    await waitFor(() => expect(kindButton(form)).toHaveTextContent('Witness statement'));
+    await userEvent.type(within(form).getByRole('textbox', { name: /^Title/ }), 'What she saw');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add narrative' }));
+    await waitFor(() => expect(mock.add).toHaveBeenCalledWith('What she saw', 'Said:', 'k-statement'));
+  });
+
   it('shows the server’s refusal of the kind on its field, with the text kept', async () => {
     mock.add.mockRejectedValue(
       new ApiProblem(400, {

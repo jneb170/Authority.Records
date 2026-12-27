@@ -586,8 +586,8 @@ function AddNarrative({
         onInsert={(content, caret, kind) => {
           set('content')(content);
           // A template that names a kind the agency offers gives the form that kind where it has none or still has the
-          // one it started as; a kind the writer chose stays.
-          if (!kindChoice && kindIdByValue(kinds, kind)) {
+          // one it started as; a kind the writer chose stays. While the list is still on its way the kind is kept until it is here.
+          if (!kindChoice && kind && (!kinds || kindIdByValue(kinds, kind))) {
             setTemplateKind(kind);
             setKindChoice(undefined);
           }

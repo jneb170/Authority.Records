@@ -88,7 +88,8 @@ history row from the event.
 it. `CaseDisclosableItems.NarrativeFingerprint` adds the kind's item id only when there is one: giving a sent narrative a kind, or
 another kind, is told to the prosecutor with the next disclosure; renaming an item is not. One exception, for a narrative of an arrest
 or a citation that names somebody protected on another report since it was sent: the kind alone does not send it again, because two
-texts that differ by one name would say whose it is (`FilingRecords`, `SaysNothingNew`; the rule of 1.8 for the text).
+texts that differ by one name would say whose it is (`FilingRecords`, `SaysNothingNew`; the rule of 1.8 for the text). Where the packet
+that sent it is gone or does not say which narrative is which, a text sent whole is known by its fingerprint, tried with each kind.
 `IncidentReleaseBuilder` is untouched.
 
 **Templates.** The three save commands (agency and role, region, a person's own) take `Kind`; the lists and the writer's list
