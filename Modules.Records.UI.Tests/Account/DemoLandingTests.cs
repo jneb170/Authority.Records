@@ -122,7 +122,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
             ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Matches("<input[^>]*id=\"Input_Email\"[^>]*autofocus", await response.Content.ReadAsStringAsync());
+        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*autofocus", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]
