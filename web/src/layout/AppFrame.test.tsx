@@ -1,5 +1,5 @@
 // The frame's navigation (roadmap 1.23 D12): the sidebar above 52 rem; at 52 rem and below a modal drawer behind the
-// Menu button, which focuses its first link, closes on Escape, its Close button or a followed link, gives the focus back
+// Menu button, which focuses its first control, closes on Escape, its Close button or a followed link, gives the focus back
 // to the Menu button, and makes the page behind inert.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -89,7 +89,7 @@ describe('the drawer at 52 rem and below', () => {
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('opens as a modal dialog and puts the focus on its first link', async () => {
+  it('opens as a modal dialog and puts the focus on its first control', async () => {
     stubMatchMedia(true);
     const user = userEvent.setup();
     render(<Frame />);

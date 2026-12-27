@@ -9,7 +9,8 @@ import { signInAsVisitor, watchForErrors } from './helpers';
 // records exports. Each visitor is a Supervisor, who holds reports.build.
 
 const choose = async (page: Page, label: RegExp, option: string) => {
-  await page.getByRole('button', { name: label }).click();
+  // In the page: the menu's groups are buttons too, and one is called Records.
+  await page.getByRole('main').getByRole('button', { name: label }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 };
 
