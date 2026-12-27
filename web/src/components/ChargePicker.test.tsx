@@ -1,6 +1,6 @@
-// The charge picker's options as the catalogue search returns them (Brief Q, write-flow audit item 6): the server lists
-// the charges that cite a statute first, and the picker says "no statute" on a generic one, whose statute, if any, is
-// the DPS marker of a generic Class C code.
+// The charge picker's options as the catalogue search returns them (Brief Q, write-flow audit item 6), in the server's
+// order: the picker says "no statute" on a generic charge, whose statute, if any, is the DPS marker of a generic Class C
+// code.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -180,6 +180,20 @@ describe('ChargePicker, finding faster', () => {
       theft('b', 'THEFT PROP <$100', 'Theft, under $100'),
     ]);
     expect(box).toHaveAccessibleDescription(/Add the value to see its grade, for example: theft 450\./);
+  });
+
+  it('says so where no charge offered is for the value typed, and keeps the others listed', async () => {
+    const { box, options } = await type('theft 450', [
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { notForValue: 450 }),
+    ]);
+    expect(options[0]).toHaveTextContent('Not for a value of $450');
+    expect(options[0]).toHaveAccessibleName(/Not for a value of \$450/);
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
+  });
+
+  it('asks for no value where one grade alone is offered, as on a citation', async () => {
+    const { box } = await type('theft', [theft('b', 'THEFT PROP <$100', 'Theft, under $100')]);
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
   });
 
   it('asks for no value where no charge listed is graded by one', async () => {

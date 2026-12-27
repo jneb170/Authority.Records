@@ -48,11 +48,11 @@ internal static class ChargeShorthandRules
         if (list.Count > ChargeShorthand.MaxFinds)
             return $"A shorthand finds at most {ChargeShorthand.MaxFinds} codes or sections.";
         if (isEnabled && list.Count == 0)
-            return "Enter what the words find: a statute code and its section as your charges cite it, or a code from the state's charge list.";
+            return "Enter what the words find: a statute code and its section as your charges cite it, or a code from the state's charge list where it has one.";
         foreach (var find in list)
         {
             if (!ChargeTarget.TryParse(find, out _))
-                return $"\"{Shown(find)}\" is not a statute code and its section, or a code from the state's charge list.";
+                return $"\"{Shown(find)}\" is not a statute code and its section, or a code from the state's charge list where it has one.";
         }
         return null;
     }

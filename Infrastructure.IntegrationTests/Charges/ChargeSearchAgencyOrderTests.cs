@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges.Commands.UpdateCharge;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.DTOs;
@@ -97,6 +98,89 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
         Assert.Contains("have changed", half.Message);
         var switchedOff = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new MoveChargeUpCommand(off.Id)));
         Assert.Contains("switched off", switchedOff.Message);
+    }
+
+    /// <summary>A charge moved up stays so when its own row is renamed or given another statute, and the audit log says it.</summary>
+    [Fact]
+    public async Task AChargeMovedUp_StaysSo_WhenItsRowIsRenamed_OrGivenAnotherStatute()
+    {
+        var abandoned = Agency("Abandoned Vehicle", "TRC", "683.002");
+        var zoning = Agency("Zoning Violation", "LGC", "211.012");
+        await AddAsync(abandoned, zoning);
+        var entry = await Send(new MoveChargeUpCommand(zoning.Id));
+
+        await Send(Renamed(zoning, "Zoning Ordinance Violation", "LGC", "211.0125"));
+
+        Assert.Equal(["Zoning Ordinance Violation", "Abandoned Vehicle"], await NamesAsync(""));
+        var line = Assert.Single((await Send(new GetChargeSearchListQuery())).MovedUp);
+        Assert.Equal((entry, 1, "Zoning Ordinance Violation", "LGC 211.0125", (Guid?)zoning.Id),
+            (line.EntryId, line.Place, line.OffenseName, line.Statute!, line.ChargeId));
+
+        // A change of neither name, statute nor code writes nothing of the line.
+        await Send(Renamed(zoning, "Zoning Ordinance Violation", "LGC", "211.0125"));
+        await using var db = CreateDb();
+        var followed = Assert.Single(await db.AuditLogReadModels.AsNoTracking()
+            .Where(r => r.EventType == ChargeSearchChangeRows.EventType && r.ActionType == "Updated").ToListAsync());
+        Assert.Equal("Charge \"Zoning Ordinance Violation\" stays moved up the pickers; it was \"Zoning Violation\".", followed.Message);
+    }
+
+    /// <summary>The line stays with a row that still is what it names, and never becomes a second line for one charge.</summary>
+    [Fact]
+    public async Task ARenamedCharge_TakesNoLineOfAnotherRow()
+    {
+        var zoning = Agency("Zoning Violation", "LGC", "211.012");
+        var namesake = new Charge(
+            JurisdictionId, AgencyA, UsStates.Texas, "Zoning Violation", "", "", "", "90J", OffenseLevel.ClassCMisdemeanor,
+            OffenseLevel.ClassCMisdemeanor.IsFineOnly(), "LGC", "211.012");
+        var abandoned = Agency("Abandoned Vehicle", "TRC", "683.002");
+        await AddAsync(zoning, namesake, abandoned);
+        await Send(new MoveChargeUpCommand(zoning.Id));
+        await Send(new MoveChargeUpCommand(abandoned.Id));
+
+        await Send(Renamed(zoning, "Zoning, Repeat", "LGC", "211.012"));
+        Assert.Equal([("Zoning Violation", (Guid?)namesake.Id), ("Abandoned Vehicle", abandoned.Id)],
+            (await Send(new GetChargeSearchListQuery())).MovedUp.Select(m => (m.OffenseName, m.ChargeId)));
+
+        // Renamed to what the other line names: that line has it, and the older one says that its charge is gone.
+        await Send(Renamed(namesake, "Abandoned Vehicle", "TRC", "683.002"));
+        var after = (await Send(new GetChargeSearchListQuery())).MovedUp;
+        Assert.Equal([("Zoning Violation", false), ("Abandoned Vehicle", true)], after.Select(m => (m.OffenseName, m.ChargeId is not null)));
+    }
+
+    /// <summary>Two people move up two charges at the same moment: both get the same place, and the page and the pickers agree on the order.</summary>
+    [Fact]
+    public async Task TwoChargesThatShareAPlace_AreInOneOrder_OnThePageAndInThePickers()
+    {
+        // By name and by the starting order Alpha is first; by key, the statute decides.
+        var alpha = Agency("Offense Alpha", "PC", "99.009");
+        var bravo = Agency("Offense Bravo", "PC", "99.001");
+        await AddAsync(alpha, bravo);
+        await using (var db = CreateDb())
+        {
+            foreach (var c in new[] { alpha, bravo })
+                db.ChargeSearchEntries.Add(ChargeSearchEntry.MovedUp(JurisdictionId, AgencyA, null, c.StatuteCode, c.StatuteCitation, c.OffenseName, 1, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var listed = (await Send(new GetChargeSearchListQuery())).MovedUp;
+        Assert.Equal(["Offense Bravo", "Offense Alpha"], listed.Select(m => m.OffenseName));
+        Assert.Equal(["Offense Bravo", "Offense Alpha"], await NamesAsync("offense"));
+
+        // Put in order again, each has a place of its own.
+        await Send(new OrderMovedUpChargesCommand(listed.Reverse().Select(m => m.EntryId).ToList()));
+        Assert.Equal([(1, "Offense Alpha"), (2, "Offense Bravo")],
+            (await Send(new GetChargeSearchListQuery())).MovedUp.Select(m => (m.Place, m.OffenseName)));
+    }
+
+    /// <summary>One over the limit, as two people at the same moment can leave it, is still a list that can be ordered.</summary>
+    [Fact]
+    public void AListOneOverTheLimit_CanStillBeOrdered()
+    {
+        var validator = new OrderMovedUpChargesCommandValidator();
+        List<Guid> Ids(int count) => Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToList();
+
+        Assert.True(validator.Validate(new OrderMovedUpChargesCommand(Ids(ChargeSearchEntry.MaxMovedUp + 1))).IsValid);
+        Assert.False(validator.Validate(new OrderMovedUpChargesCommand(Ids((2 * ChargeSearchEntry.MaxMovedUp) + 1))).IsValid);
     }
 
     // ----- The agency's own use -----
@@ -261,13 +345,21 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
     /// moved up would tell them of the tenth.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ARestrictedRecord_IsNotCounted_ForAnybody(bool readerQualifies)
+    [InlineData(RestrictableRecordTypes.Arrest, true)]
+    [InlineData(RestrictableRecordTypes.Arrest, false)]
+    [InlineData(RestrictableRecordTypes.Citation, true)]
+    [InlineData(RestrictableRecordTypes.Citation, false)]
+    [InlineData(RestrictableRecordTypes.Incident, true)]
+    [InlineData(RestrictableRecordTypes.Incident, false)]
+    public async Task ARestrictedRecord_IsNotCounted_ForAnybody(string recordType, bool readerQualifies)
     {
         var (_, bravo) = await AlphaAndBravoAsync();
-        var arrests = await UseAsync(bravo, arrests: 10);
-        await SealAsync(RestrictableRecordTypes.Arrest, arrests[0]);
+        var records = await UseAsync(
+            bravo,
+            arrests: recordType == RestrictableRecordTypes.Arrest ? 10 : 0,
+            citations: recordType == RestrictableRecordTypes.Citation ? 10 : 0,
+            incidents: recordType == RestrictableRecordTypes.Incident ? 10 : 0);
+        await SealAsync(recordType, records[0]);
         if (!readerQualifies)
             ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
 
@@ -374,6 +466,22 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
             ChargeSearchSaves.SaveNewAsync(again, moved, "already there", CancellationToken.None));
     }
 
+    /// <summary>Two administrators change one line at once: the later is refused, so no change row says it was what it no longer was.</summary>
+    [Fact]
+    public async Task OneLineChangedByTwoAtOnce_IsRefusedForTheLater()
+    {
+        var entryId = await Send(new AddChargeShorthandCommand("Wreck", ["TRC 550.022"]));
+        await using var later = CreateDb();
+        var line = await later.ChargeSearchEntries.SingleAsync(e => e.Id == entryId);
+
+        _clock.Now = _clock.Now.AddMinutes(1);
+        await Send(new UpdateChargeShorthandCommand(entryId, ["TRC 550.021"], IsEnabled: true));
+
+        line.SetShorthand([ChargeTarget.Statute("TRC", "550.024")], true, DateTime.UtcNow);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => later.SaveChangesAsync());
+        Assert.Equal(["TRC 550.021"], Line(await Send(new GetChargeSearchListQuery()), "Wreck").Finds);
+    }
+
     /// <summary>
     /// The audit log keeps what each line was and became: the list itself keeps neither, and a line taken off is deleted.
     /// </summary>
@@ -460,8 +568,9 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
 
         var onACitation = Assert.Single(await SearchAsync("theft", citationEligibleOnly: true));
         Assert.Equal("THEFT PROP <$100", onACitation.OffenseName);
-        // $900 is the Class A row's, which a citation does not take: nothing is offered in its place, not the row for less than $100.
-        Assert.Empty(await SearchAsync("theft 900", citationEligibleOnly: true));
+        // $900 is the Class A row's, which a citation does not take: the row offered stays, and says that it is not for $900.
+        var notForIt = Assert.Single(await SearchAsync("theft 900", citationEligibleOnly: true));
+        Assert.Equal(("THEFT PROP <$100", null, 900m), (notForIt.OffenseName, notForIt.SuggestedForValue, notForIt.NotForValue));
         Assert.Equal(50m, Assert.Single(await SearchAsync("theft 50", citationEligibleOnly: true)).SuggestedForValue);
         // On an arrest the value's row comes first and says so.
         var onAnArrest = await SearchAsync("theft 900");
@@ -496,6 +605,11 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
         Guid? agencyId = null, string state = UsStates.Texas) =>
         new(JurisdictionId, agencyId ?? AgencyA, state, name, "", "", "", "90Z", level, level.IsFineOnly(), statuteCode, statuteCitation);
 
+    /// <summary>The Charges page's Save of an agency's own row, with another name and statute.</summary>
+    private static UpdateChargeCommand Renamed(Charge charge, string name, string statuteCode, string statuteCitation) =>
+        new(charge.Id, name, charge.UcrCategory, charge.NibrsGroup, charge.CrimeAgainst, charge.UcrCode, charge.OffenseLevel!.Value,
+            charge.IsCitationEligible, IsActive: true, statuteCode, statuteCitation);
+
     private Charge Dps(string code, string literal, string statuteCode, string statuteCitation, OffenseLevel level) =>
         Charge.FromDpsList(JurisdictionId, AgencyA, code, literal, statuteCode, statuteCitation, level, 20, ListDate);
 
@@ -509,7 +623,7 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
     /// <summary>
     /// Records of <paramref name="agencyId"/> that name <paramref name="charge"/>, dated <paramref name="on"/> (an arrest's and
     /// a citation's wall-clock time; an incident's time reported, and <paramref name="occurred"/> where given). Their charge
-    /// links are all made now. Returns the arrests' ids.
+    /// links are all made now. Returns the records' ids.
     /// </summary>
     private async Task<List<Guid>> UseAsync(
         Charge charge, int arrests = 0, int citations = 0, int incidents = 0, DateTime? on = null, DateTime? occurred = null,
@@ -531,6 +645,7 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
             var citation = new Citation(JurisdictionId, agency, "Charge search test", when, $"C-{++_numbers:D5}");
             db.Citations.Add(citation);
             db.CitationChargeLinks.Add(new CitationChargeLink(JurisdictionId, citation.Id, charge.Id, UserA));
+            made.Add(citation.Id);
         }
         for (var i = 0; i < incidents; i++)
         {
@@ -546,6 +661,7 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
             if (occurred is { } at)
                 db.Entry(incident).Property(nameof(Incident.OccurredOn)).CurrentValue = at;
             db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incident.Id, charge.Id, UserA));
+            made.Add(incident.Id);
         }
         await db.SaveChangesAsync();
         return made;

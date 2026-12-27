@@ -253,6 +253,27 @@ describe('the shorthand', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Shorthand' })).toHaveFocus());
   });
 
+  it('keeps the keyboard on its own line where two lines differ only by a hyphen', async () => {
+    const twins = (off: boolean) => ({
+      ...texasList,
+      shorthands: [
+        line({ words: 'hit and run' }),
+        line({ entryId: 'own', words: 'hit-and-run', source: 'own', suppliedFinds: null, isEnabled: !off }),
+      ],
+    });
+    mock.list.mockResolvedValue(twins(false));
+    show();
+    mock.save.mockImplementation(() => {
+      mock.list.mockResolvedValue(twins(true));
+      return Promise.resolve();
+    });
+    await press('Switch off hit-and-run');
+    const back = await screen.findByRole('button', { name: 'Switch on hit-and-run' });
+    await waitFor(() => expect(back).toHaveFocus());
+    const ids = screen.getAllByRole('button', { name: /^(Change|Switch)/ }).map((b) => b.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('reads what is typed in the box one on a line, commas and semicolons too', () => {
     expect(findsOf(' PC 30.04 \n\n22990011, HSC 481.121; TRC 550.022\n')).toEqual([
       'PC 30.04',

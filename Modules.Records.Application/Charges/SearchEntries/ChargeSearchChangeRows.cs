@@ -46,6 +46,11 @@ internal sealed class ChargeSearchChangeRows(ITenantProvider tenant, IAuditIdent
             new { Words = Kept(line.Words), Finds = Kept(FindsOf(line)), line.IsEnabled })
         : Row(line, "Deleted", $"Charge \"{Kept(line.OffenseName)}\" no longer moved up the pickers.", Moved(line));
 
+    /// <summary>A charge moved up whose own row was renamed or given another statute or code.</summary>
+    public AuditLogReadModel Followed(ChargeSearchEntry line, string previousName) =>
+        Row(line, "Updated", $"Charge \"{Kept(line.OffenseName)}\" stays moved up the pickers; it was \"{Kept(previousName)}\".",
+            new { Charge = Moved(line), PreviousOffenseName = Kept(previousName) });
+
     /// <param name="inOrder">Every charge moved up, first place first.</param>
     public AuditLogReadModel Ordered(IReadOnlyList<ChargeSearchEntry> inOrder) =>
         Row(inOrder[0], "Updated", $"The order of the {inOrder.Count} charges moved up the pickers changed.",

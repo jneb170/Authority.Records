@@ -28,6 +28,8 @@ internal sealed class ChargeSearchEntryConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.StatuteCitation).HasMaxLength(50);
         builder.Property(x => x.OffenseName).HasMaxLength(ChargeSearchEntry.OffenseNameMaxLength).IsRequired();
         builder.Ignore(x => x.FindList);
+        // Two administrators' changes of one line at once: the later is refused, so the audit log's "it was" is what it was.
+        builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Kind, x.Key }).IsUnique();
     }

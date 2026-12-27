@@ -145,8 +145,18 @@ public sealed record ChargeShorthand(string Words, IReadOnlyList<ChargeTarget> F
 }
 
 /// <summary>One step of a ladder: the row for a value of <paramref name="From"/> or more, up to the next step.</summary>
-/// <param name="Else">The row that stands for the step in a catalog without <paramref name="Row"/>: the state list's general one.</param>
-public sealed record ChargeValueStep(decimal From, ChargeTarget Row, ChargeTarget? Else = null);
+/// <param name="Cited">
+/// The paragraph of the statute that sets the grade by value, where <paramref name="Row"/> is a state code: an agency's own row,
+/// which has no state code, is the step's when it cites exactly this.
+/// </param>
+/// <param name="Else">The row that stands for the step in a catalog without one of its own: the state list's general one.</param>
+public sealed record ChargeValueStep(decimal From, ChargeTarget Row, ChargeTarget? Cited = null, ChargeTarget? Else = null)
+{
+    /// <summary>Whether a row is this grade's: the state's, or the agency's own.</summary>
+    public bool Holds(string? stateCode, string? statuteCode, string? statuteCitation) =>
+        Row.Matches(stateCode, statuteCode, statuteCitation)
+        || (Cited is { } cited && string.IsNullOrWhiteSpace(stateCode) && cited.Fit(null, statuteCode, statuteCitation) == 0);
+}
 
 /// <summary>
 /// The rows of one offense graded by a value (the property stolen, the loss caused), lowest first. The grade it suggests is
@@ -262,27 +272,28 @@ public static class TexasChargeSearch
 
     // Penal Code 31.03(e) and 28.03(b): the same steps. The Class C step has no DPS code of its own (the list itemises no
     // Class C offense), so it is found by its section, as the agency's own row cites it; a catalog without that row has only
-    // the list's general Class C codes ("THEFT CLASS C", "DAMAGE PROPERTY CLASS C").
+    // the list's general Class C codes ("THEFT CLASS C", "DAMAGE PROPERTY CLASS C"). Each other step names the paragraph that
+    // sets it by value too (the official text, 27 December 2026), for an agency that keeps rows of its own.
     private static readonly ChargeValueLadder Theft = new("Theft",
     [
         new(0m, Pc("31.03(e)(1)"), Else: Dps("23999999")),
-        new(100m, Dps("23990191")),
-        new(750m, Dps("23990193")),
-        new(2_500m, Dps("23990194")),
-        new(30_000m, Dps("23990198")),
-        new(150_000m, Dps("23990201")),
-        new(300_000m, Dps("23990203")),
+        new(100m, Dps("23990191"), Pc("31.03(e)(2)(A)")),
+        new(750m, Dps("23990193"), Pc("31.03(e)(3)")),
+        new(2_500m, Dps("23990194"), Pc("31.03(e)(4)(A)")),
+        new(30_000m, Dps("23990198"), Pc("31.03(e)(5)")),
+        new(150_000m, Dps("23990201"), Pc("31.03(e)(6)(A)")),
+        new(300_000m, Dps("23990203"), Pc("31.03(e)(7)")),
     ]);
 
     private static readonly ChargeValueLadder Mischief = new("Criminal mischief",
     [
         new(0m, Pc("28.03(b)(1)(A)"), Else: Dps("29999999")),
-        new(100m, Dps("29990042")),
-        new(750m, Dps("29990043")),
-        new(2_500m, Dps("29990044")),
-        new(30_000m, Dps("29990065")),
-        new(150_000m, Dps("29990070")),
-        new(300_000m, Dps("29990048")),
+        new(100m, Dps("29990042"), Pc("28.03(b)(2)")),
+        new(750m, Dps("29990043"), Pc("28.03(b)(3)(A)")),
+        new(2_500m, Dps("29990044"), Pc("28.03(b)(4)(A)")),
+        new(30_000m, Dps("29990065"), Pc("28.03(b)(5)(A)")),
+        new(150_000m, Dps("29990070"), Pc("28.03(b)(6)(A)")),
+        new(300_000m, Dps("29990048"), Pc("28.03(b)(7)")),
     ]);
 
     private static ChargeTarget[] Rows(ChargeValueLadder ladder) => [.. ladder.Steps.Select(s => s.Row)];
@@ -302,7 +313,9 @@ public static class TexasChargeSearch
             .. Each(["PI"], Pc("49.02")),
             .. Each(["CT", "criminal trespass"], Dps("57070020"), Pc("30.05")),
             .. Each(["BMV"], Dps("22990011"), Pc("30.04")),
-            .. Each(["criminal mischief", "crim mischief"], Rows(Mischief)),
+            // The general row last: its name ("DAMAGE PROPERTY CLASS C") holds none of these words, and with the state's list alone
+            // it is all a citation offers for them.
+            .. Each(["criminal mischief", "crim mischief"], [.. Rows(Mischief), Dps("29999999")]),
             .. Each(["graffiti"], Pc("28.08")),
             .. Each(["evading"], Dps("48010017"), Pc("38.04")),
             .. Each(["resisting", "resisting arrest"], Dps("48010006"), Pc("38.03")),

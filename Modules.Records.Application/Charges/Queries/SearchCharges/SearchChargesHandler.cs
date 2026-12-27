@@ -147,12 +147,20 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
         var uses = await _uses.GetAsync(agencyId, today,
             () => ChargeUse.StepsAsync(_dbContext, agencyId, today, zone, cancellationToken));
 
+        // By place, and by key where two were moved up at the same moment and share one: as the Charges page lists them.
+        var movedUp = entries
+            .Where(e => e.Kind == ChargeSearchEntryKind.MovedUp)
+            .OrderBy(e => e.Place)
+            .ThenBy(e => e.Key, StringComparer.Ordinal)
+            .Select((e, i) => (e.Key, Place: i + 1))
+            .ToDictionary(e => e.Key, e => e.Place, StringComparer.Ordinal);
+
         var ranked = ChargeRanking.Rank(
             term, rows,
             new ChargeRankContext(
                 profile,
                 ChargeRankContext.InForce(profile, entries),
-                entries.Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).ToDictionary(e => e.Key, e => e.Place, StringComparer.Ordinal),
+                movedUp,
                 uses),
             MaxResults, NoStatuteReserve);
 
@@ -164,6 +172,7 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             {
                 ReadableName = r.ReadableName,
                 SuggestedForValue = r.SuggestedForValue,
+                NotForValue = r.NotForValue,
                 GradedByValue = r.GradedByValue,
             })
             .ToList();

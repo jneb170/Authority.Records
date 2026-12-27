@@ -39,9 +39,14 @@ public sealed record ChargeDto(
     /// </summary>
     public decimal? SuggestedForValue { get; init; }
 
+    /// <summary>
+    /// The value typed with the search, on a row of another grade where no charge the picker offers is for that value: "theft 450"
+    /// on a citation, which takes Class C alone. The charge stays listed and says that it is not for the value.
+    /// </summary>
+    public decimal? NotForValue { get; init; }
+
     /// <summary>The row is one step of a ladder by value, so typing the value with the words shows its grade.</summary>
     public bool GradedByValue { get; init; }
-
 
     public bool IsAgencyDefined => DpsListVersion is null;
 

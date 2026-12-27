@@ -147,8 +147,9 @@ const movedButtonId = (entryId: string, button: 'up' | 'down' | 'off') => `moved
 
 /** A shorthand's words as the server tells them apart (ChargeShorthand.Normalize): a line keeps its place when the agency's takes a supplied one's. */
 const shorthandKey = (s: ChargeShorthand) => s.words.toLowerCase().replace(/\./g, '').trim().replace(/\s+/g, ' ');
+// Encoded, not simplified: an id takes no space, and "hit and run" and an agency's own "hit-and-run" are two lines.
 const shorthandButtonId = (s: ChargeShorthand, button: 'change' | 'switch') =>
-  `shorthand-${shorthandKey(s).replace(/ /g, '-')}-${button}`;
+  `shorthand-${encodeURIComponent(shorthandKey(s))}-${button}`;
 
 function MovedUp({
   list,

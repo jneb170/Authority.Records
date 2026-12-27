@@ -408,17 +408,17 @@ public sealed class ChargeRankingTests
     }
 
     /// <summary>
-    /// A picker that offers Class C alone (a citation's): a higher value has no charge there, and the one for less than $100
-    /// is not listed as if it were.
+    /// A picker that offers Class C alone (a citation's): a higher value has no charge there. The one for less than $100 stays
+    /// listed, since every charge can be found, and says that it is not for the value.
     /// </summary>
     [Theory]
-    [InlineData("theft 450", 0)]
-    [InlineData("theft $5,000", 0)]
-    [InlineData("theft under 750", 0)]
-    [InlineData("criminal mischief 450", 0)]
-    [InlineData("theft 50", 1)]
-    [InlineData("theft under 100", 1)]
-    public void WhereNoChargeOfferedIsForTheValue_TheChargeForAnotherIsNotListed(string typed, int suggested)
+    [InlineData("theft 450", null, 450)]
+    [InlineData("theft $5,000", null, 5000)]
+    [InlineData("criminal mischief 450", null, 450)]
+    [InlineData("theft 50", 50, null)]
+    [InlineData("theft under 100", null, null)]
+    [InlineData("theft under 750", null, null)] // less than $100 is under $750: nothing untrue to warn of
+    public void WhereNoChargeOfferedIsForTheValue_TheOthersStayListed_AndSaySo(string typed, int? suggested, int? notFor)
     {
         foreach (var offered in new[]
                  {
@@ -427,8 +427,74 @@ public sealed class ChargeRankingTests
                  })
         {
             Assert.Equal(2, offered.Count);
-            Assert.Equal(suggested, ChargeRanking.Rank(typed, offered, Texas, 100, 20).Count);
+            var only = Assert.Single(ChargeRanking.Rank(typed, offered, Texas, 100, 20));
+            Assert.Equal((suggested, notFor), ((int?)only.SuggestedForValue, (int?)only.NotForValue));
         }
+    }
+
+    /// <summary>With the state's list alone a citation has one charge for criminal mischief, whose name holds neither word.</summary>
+    [Fact]
+    public void WithTheGeneralClassCRowsAlone_CriminalMischief_FindsItsRow()
+    {
+        var offered = Catalog.Value.Where(r => r.StateCode is "23999999" or "29999999").ToList();
+
+        Assert.Equal("29999999", Row(Assert.Single(ChargeRanking.Rank("criminal mischief", offered, Texas, 100, 20))).StateCode);
+    }
+
+    /// <summary>The value's own row switched off, or closed by a later list: the other grades stay, none taken for the value's.</summary>
+    [Fact]
+    public void WithTheValuesOwnRowOutOfTheCatalog_EveryOtherGradeSaysItIsNotForTheValue()
+    {
+        var offered = Catalog.Value.Where(r => r.StateCode != "23990191").ToList();
+
+        var ranked = ChargeRanking.Rank("theft 450", offered, Texas, 100, 20);
+
+        Assert.DoesNotContain(ranked, r => r.SuggestedForValue is not null);
+        Assert.Equal(["Theft Under $100", "23990193", "23990194", "23990198", "23990201", "23990203"],
+            ranked.Take(6).Select(r => Row(r).StateCode ?? Row(r).Name));
+        // A theft that is no step by value ("from person") says nothing of it.
+        Assert.All(ranked, r => Assert.Equal(r.GradedByValue ? 450m : null, r.NotForValue));
+        Assert.Contains(ranked, r => !r.GradedByValue);
+    }
+
+    /// <summary>An agency's own rows, without the state's codes, are graded by the paragraph they cite.</summary>
+    [Theory]
+    [InlineData("theft 50", "31.03(e)(1)")]
+    [InlineData("theft 450", "31.03(e)(2)(A)")]
+    [InlineData("theft 900", "31.03(e)(3)")]
+    [InlineData("theft under 750", "31.03(e)(2)(A)")]
+    [InlineData("theft 40000", "31.03(e)(5)")]
+    public void AnAgencysOwnRows_AreGradedByTheParagraphTheyCite(string typed, string citation)
+    {
+        ChargeRankRow Own(string name, string cites) => new(Guid.NewGuid(), name, "PC", cites, null, "");
+        var offered = new[]
+        {
+            Own("Theft A", "31.03(e)(1)"), Own("Theft B", "31.03(e)(2)(A)"), Own("Theft C", "31.03(e)(3)"), Own("Theft D", "31.03(e)(5)"),
+            // Grades without regard to value, or cites too little to say: found, and never marked.
+            Own("Theft E, previous conviction", "31.03(e)(2)(B)"), Own("Theft F, cattle", "31.03(e)(5)(A)"), Own("Theft G", "31.03"),
+        };
+
+        var ranked = ChargeRanking.Rank(typed, offered, Texas, 100, 20);
+
+        Assert.Equal(offered.Length, ranked.Count);
+        Assert.Equal(citation, offered.Single(o => o.Id == ranked[0].Id).StatuteCitation);
+        Assert.DoesNotContain(ranked.Skip(1), r => r.SuggestedForValue is not null);
+        Assert.DoesNotContain(ranked, r => r.NotForValue is not null);
+        Assert.Equal(4, ranked.Count(r => r.GradedByValue));
+    }
+
+    /// <summary>The paragraph each step names is the one the DPS list cites for the step's own code.</summary>
+    [Fact]
+    public void EachStepsParagraph_IsTheOneItsCodeCites()
+    {
+        var steps = TexasChargeSearch.Profile.Ladders.SelectMany(l => l.Steps).Where(s => s.Row.IsStateCode).ToList();
+
+        Assert.Equal(12, steps.Count);
+        Assert.All(steps, s =>
+        {
+            var row = Catalog.Value.Single(r => r.StateCode == s.Row.StateCode);
+            Assert.Equal(s.Cited!.Value.ToString(), $"{row.StatuteCode} {ChargeTarget.Compact(row.StatuteCitation)}");
+        });
     }
 
     /// <summary>With no value typed the general row stays where its name puts it, after the rows that cite a statute.</summary>

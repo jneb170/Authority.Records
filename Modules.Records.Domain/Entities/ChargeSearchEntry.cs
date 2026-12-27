@@ -154,6 +154,25 @@ public sealed class ChargeSearchEntry : IMultiTenant
         UpdatedAtUtc = nowUtc;
     }
 
+    /// <summary>
+    /// Keeps a moved-up charge moved up when its own row is renamed or given another statute or code: the line is for the
+    /// charge, and the key follows it.
+    /// </summary>
+    public void Follow(string? stateCode, string? statuteCode, string? statuteCitation, string offenseName, DateTime nowUtc)
+    {
+        if (Kind != ChargeSearchEntryKind.MovedUp)
+            throw new InvalidOperationException("Only a charge moved up follows a charge.");
+        if (string.IsNullOrWhiteSpace(offenseName))
+            throw new ArgumentException("A charge moved up has a name.", nameof(offenseName));
+
+        Key = ChargeKey.Of(stateCode, statuteCode, statuteCitation, offenseName);
+        StateCode = Blank(stateCode);
+        StatuteCode = Blank(statuteCode)?.ToUpperInvariant();
+        StatuteCitation = Blank(statuteCitation);
+        OffenseName = offenseName.Trim();
+        UpdatedAtUtc = nowUtc;
+    }
+
     public static IReadOnlyList<ChargeTarget> ParseFinds(string? finds)
     {
         var list = new List<ChargeTarget>();

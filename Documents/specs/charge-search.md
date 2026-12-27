@@ -48,11 +48,13 @@ Class C rows are described in [class-c-charges](class-c-charges.md).
    the row for that value comes first, marked "For a value of $450, by value alone" (both sections grade some cases
    without regard to value, and PC 31.03(f) raises a grade). A suggestion: nothing is chosen, and the officer's choice
    is not compared with it. Without a number the common ladder rows come first and the picker says "Add the value to
-   see its grade, for example: theft 450." The amount is not stored. "Theft under 750" (or below, less than, <) puts the
+   see its grade, for example: theft 450.", unless one grade alone is offered, as on a citation. The amount is not stored. "Theft under 750" (or below, less than, <) puts the
    grade that ends there first, with no value marked. A number without a dollar sign that is the section or the state
    code of a row found ("theft 31.03") is that, not a value. Where no charge offered is for the value (a citation's
-   picker offers Class C alone, and the value is $450), the number is searched as text and finds nothing: the charge
-   for another value is not offered for it.
+   picker offers Class C alone, and the value is $450; or the grade's own row is switched off), the charges of the other
+   grades stay listed, each marked "Not for a value of $450": every charge can be found, and none is taken for the
+   value's. An agency's own row, without a state code, is a grade's when it cites the paragraph that sets it (PC
+   31.03(e)(2)(A)).
 6. **A readable name** for the common rows ("Burglary of a vehicle" above BURGLARY OF VEHICLES), from the supplied
    list, as `readableName` on the search answer. The state's literal stays on the row, on prints, in filings and in
    state reports.
@@ -84,7 +86,9 @@ together and fails when a code or section here finds nothing.
 **Ladders** (PC 31.03(e) and 28.03(b); the steps are the same): under $100 Class C, $100 Class B, $750 Class A,
 $2,500 state jail, $30,000 third degree, $150,000 second degree, $300,000 or more first degree. The DPS list has no
 row of its own for the Class C grade. Where the agency has none either, a value under $100 puts the list's general row
-first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
+first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row. "Criminal mischief" finds that general row too,
+last: its name holds neither word. The paragraph that sets each grade by value was read on the official text on 27
+December 2026, and `ChargeRankingTests` holds it to what the DPS list cites for the grade's code.
 
 ## As built
 
@@ -97,7 +101,7 @@ first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
   steps per agency. The three reads of charge links lift the Visibility filter (listed in
   `RecordVisibilityCoverageTests`), so the order is the same for every reader and cannot tell one reader that a record
   is hidden from another; they leave out restricted records, and only steps of 10 or more records ever affect it.
-- **The answer** gains `readableName`, `suggestedForValue` and `gradedByValue` (`ChargeDto`, `GET /api/v1/charges`).
+- **The answer** gains `readableName`, `suggestedForValue`, `notForValue` and `gradedByValue` (`ChargeDto`, `GET /api/v1/charges`).
 - **The agency's list.** `GET /api/v1/admin/charges/search` (permission `charge.read`, a reference read), and with
   `admin.charges`, audited as `Admin` naming the line: `POST …/search/shorthands`, `PUT …/search/shorthands/{id}`,
   `POST …/search/moved-up`, `PUT …/search/moved-up` (the order), `DELETE …/search/{id}`. A line or charge that is not
@@ -106,7 +110,12 @@ first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
   switching it on again puts the supplied one back, with whatever a later release supplies.
 - **Audit.** Each line added, changed, removed or moved, on the screen or by a configuration file, is a change row in
   the audit log with what it was and what it became (`ChargeSearchChangeRows`): the list itself keeps no history.
-  Saving a line as it already is writes nothing. The same line added by two people at once is refused for the later.
+  Saving a line as it already is writes nothing. The same line added by two people at once is refused for the later, and
+  so is a change of a line that somebody else changed at the same moment (a 409).
+- **A charge moved up follows its own row.** Renaming an agency's charge, or giving it another statute or code, keeps it
+  moved up (`MovedUpCharges.FollowAsync`, in the save of the charge), unless another row still is what the line names or
+  the charge it became is moved up already. Two charges moved up at the same moment may share a place: the page and the
+  pickers list them by place, then by key, until somebody puts them in order.
 - **A find** is a state code or a statute code and a section that holds a digit ("PC 30.04", "22990011"); a charge's
   name is refused unless it holds a number ("theft under 750" reads as a code and a section, as an ordinance's "LG Ord.
   12-3" must). A line whose finds match no row of the catalog is silent in pickers and marked "Finds no charge" on the
@@ -115,7 +124,7 @@ first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
   and the value hint as the field's note; its props did not change. The Charges screen has a panel, "How officers find
   a charge" (`ChargeSearchPanel`, behind the "Shorthand and order" button): the charges moved up, with Up, Down and
   Take off, and the shorthand table with Change, Switch off, Remove and "Use the supplied one". Changing a line that is
-  switched off leaves it off. Keyboard focus stays on the line worked on, or goes to the list's heading when it is gone.
+  switched off leaves it off. Both are in the accessibility and layout crawl. Keyboard focus stays on the line worked on, or goes to the list's heading when it is gone.
 - **The configuration file** (roadmap 1.26) carries the list as the section `chargeSearch`, exported and imported with
   `admin.charges`, by words and by state code or statute, never by row id. The section is taken whole: a line or a
   moved-up charge the file leaves out is removed (the preview lists it). Into a state without an offense code list, a

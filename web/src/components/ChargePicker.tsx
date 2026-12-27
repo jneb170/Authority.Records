@@ -1,14 +1,15 @@
 // Search the agency's charge catalogue as you type and choose a charge with Enter (ChargeSearchModal on the Blazor
 // pages). Shared by every record that carries charges: incidents, arrests, citations. What an option shows comes from
 // the server's catalogue: a state's code (the DPS code in Texas) appears only on a charge that carries one, so the
-// picker holds no state's code list of its own. The server lists the charges that cite a statute first; one that cites
-// none (citesStatute false: a generic charge, or one recorded without its statute) says "no statute" where the statute
-// would be. Search needs charge.read; the caller offers the picker only then.
+// picker holds no state's code list of its own. A charge that cites no statute (citesStatute false: a generic charge, or
+// one recorded without its statute) says "no statute" where the statute would be. Search needs charge.read; the caller
+// offers the picker only then.
 //
 // The server also does the finding (post-MVP item 11): shorthand ("BMV"), a statute's section, the agency's own order and
 // a value ("theft 450"). The picker only shows what the answer says: a readable name above the state's literal, which
 // stays what the record will say; and the charge a typed value suggests, marked as graded by value alone, since the
-// statute grades some cases without regard to value and the officer still chooses.
+// statute grades some cases without regard to value and the officer still chooses. Where no charge offered is for the
+// value (a citation takes fine-only charges), those of another grade stay listed and say so.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { chargeSearchQuery, type Charge } from '../api/lookups';
@@ -50,11 +51,11 @@ export function formatChargeValue(value: number) {
   return Number.isInteger(value) ? dollars.format(value).replace(/\.00$/, '') : dollars.format(value);
 }
 
-/** The words on the charge a typed value suggests. */
-function suggestion(c: Charge) {
-  return c.suggestedForValue == null
-    ? undefined
-    : `For a value of ${formatChargeValue(c.suggestedForValue)}, by value alone`;
+/** The words on the charge a typed value suggests, or on one of another grade where none offered is for the value. */
+function valueNote(c: Charge) {
+  if (c.suggestedForValue != null) return `For a value of ${formatChargeValue(c.suggestedForValue)}, by value alone`;
+  if (c.notForValue != null) return `Not for a value of ${formatChargeValue(c.notForValue)}`;
+  return undefined;
 }
 
 /** What the offense is called in the list: the readable name where the server gives one, else the catalog's name. */
@@ -99,9 +100,10 @@ export function ChargePicker({
   });
   // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
   const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data ?? []) : [];
-  // Charges graded by value are listed and no value was typed: say what typing one does.
+  // Several charges graded by value are listed and no value was typed: say what typing one does. With one there is no
+  // grade to choose.
   const askValue =
-    results.some((c) => c.gradedByValue) && !results.some((c) => c.suggestedForValue != null) && !/\d/.test(text);
+    results.filter((c) => c.gradedByValue).length > 1 && results.every((c) => valueNote(c) === undefined) && !/\d/.test(text);
 
   return (
     <SearchComboBox<Charge>
@@ -127,7 +129,7 @@ export function ChargePicker({
       emptyText={search.isError ? 'Could not search the charges. Try again.' : 'No charge matches.'}
       getKey={(c) => c.id}
       textValue={(c) =>
-        [chargeTitle(c), suggestion(c), chargeOptionLine(c), isChosen(c.id) ? 'already on the record' : undefined]
+        [chargeTitle(c), valueNote(c), chargeOptionLine(c), isChosen(c.id) ? 'already on the record' : undefined]
           .filter(Boolean)
           .join(', ')
       }
@@ -135,7 +137,7 @@ export function ChargePicker({
         <span className={styles.option}>
           <span>
             {chargeTitle(c)}
-            {suggestion(c) && <span className={styles.tag}>{suggestion(c)}</span>}
+            {valueNote(c) && <span className={styles.tag}>{valueNote(c)}</span>}
             {isChosen(c.id) && <span className={styles.tag}>Already added</span>}
           </span>
           <span className={styles.optionSub}>{chargeOptionLine(c)}</span>

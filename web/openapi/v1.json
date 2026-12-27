@@ -7806,6 +7806,13 @@
               }
             ]
           },
+          "notForValue": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "offenseLevel": {
             "oneOf": [
               {
@@ -67688,7 +67695,7 @@
     },
     "/api/v1/charges": {
       "get": {
-        "description": "q is what an officer types: words, a statute and section (PC 31.03 or 31.03, matched on the section, never 31.035), a code, a shorthand of the state's list or the agency's own (BMV), and optionally a value (theft 450). In order: the statute or code typed exactly; what a shorthand finds; charges whose name has every word at the start of a word; the rest. Within each, the charges the agency used most in the last 12 months (in steps, never a count), then those it moved up, then the state's starting order, then those that cite a statute before those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), then by name. readableName is a name easier to read than the state's literal, where there is one; offenseName stays what the record says. suggestedForValue is the value typed, on the charge that grades it by value alone: a suggestion, since the statute grades some cases without regard to value. gradedByValue marks the charges of such a ladder. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
+        "description": "q is what an officer types: words, a statute and section (PC 31.03 or 31.03, matched on the section, never 31.035), a code, a shorthand of the state's list or the agency's own (BMV), and optionally a value (theft 450). In order: the statute or code typed exactly; what a shorthand finds; charges whose name has every word at the start of a word; the rest. Within each, the charges the agency used most in the last 12 months (in steps, never a count), then those it moved up, then the state's starting order, then those that cite a statute before those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), then by name. readableName is a name easier to read than the state's literal, where there is one; offenseName stays what the record says. suggestedForValue is the value typed, on the charge that grades it by value alone: a suggestion, since the statute grades some cases without regard to value. notForValue is the value typed, on the charges of another grade where none offered is for it. gradedByValue marks the charges of such a ladder. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
         "parameters": [
           {
             "in": "query",

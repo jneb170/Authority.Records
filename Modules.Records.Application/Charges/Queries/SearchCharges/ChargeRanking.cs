@@ -56,8 +56,9 @@ internal sealed record ChargeRankContext(
 /// <summary>A row of the answer, in order, with what the search adds to it.</summary>
 /// <param name="ReadableName">A name easier to read than the state's literal, where the state's list gives one.</param>
 /// <param name="SuggestedForValue">The value typed, on the row that grades it by value alone.</param>
+/// <param name="NotForValue">The value typed, on a row graded by value where no row offered is for that value.</param>
 /// <param name="GradedByValue">The row is one step of a ladder by value.</param>
-internal sealed record RankedCharge(Guid Id, string? ReadableName, decimal? SuggestedForValue, bool GradedByValue);
+internal sealed record RankedCharge(Guid Id, string? ReadableName, decimal? SuggestedForValue, decimal? NotForValue, bool GradedByValue);
 
 /// <summary>
 /// The order a picker lists charges in (post-MVP item 11, <c>Documents/specs/charge-search.md</c>, "Order"): pure, over the
@@ -79,7 +80,7 @@ internal static partial class ChargeRanking
         var hits = search.Find((term ?? string.Empty).Trim());
         var ordered = hits.Values.OrderBy(h => h, search).ToList();
         return Capped(ordered, maxResults, noStatuteReserve)
-            .Select(h => new RankedCharge(h.Row.Id, search.ReadableName(h.Row), h.SuggestedFor, search.IsGraded(h.Row)))
+            .Select(h => new RankedCharge(h.Row.Id, search.ReadableName(h.Row), h.SuggestedFor, h.NotFor, search.IsGraded(h.Row)))
             .ToList();
     }
 
@@ -116,6 +117,9 @@ internal static partial class ChargeRanking
 
         /// <summary>The value typed, on that row; null for "under $750", which names no value.</summary>
         public decimal? SuggestedFor { get; set; }
+
+        /// <summary>The value typed, on a row of another grade where no row offered is for it: a citation takes Class C alone.</summary>
+        public decimal? NotFor { get; set; }
     }
 
     private sealed class Search(IReadOnlyList<ChargeRankRow> rows, ChargeRankContext context) : IComparer<Hit>
@@ -130,7 +134,10 @@ internal static partial class ChargeRanking
             _profile.Ladders.Any(l => IsOn(l, row));
 
         private static bool IsOn(ChargeValueLadder ladder, ChargeRankRow row) =>
-            ladder.Steps.Any(s => Fits(s.Row, row) || (s.Else is { } other && Fits(other, row)));
+            ladder.Steps.Any(s => IsRowOf(s, row) || (s.Else is { } other && Fits(other, row)));
+
+        private static bool IsRowOf(ChargeValueStep step, ChargeRankRow row) =>
+            step.Holds(row.StateCode, row.StatuteCode, row.StatuteCitation);
 
         public Dictionary<Guid, Hit> Find(string typed)
         {
@@ -170,8 +177,8 @@ internal static partial class ChargeRanking
             }
 
             // "theft 450" or "theft under 750": the words without the number, and the row that grades that value first. A
-            // number that grades nothing offered (no ladder among the rows, or no row for that value), or that is the section or
-            // the state code of a row found ("theft 31.03"), was a word after all, and is searched as one.
+            // number that grades nothing found (no ladder among the rows), or that is the section or the state code of a row
+            // found ("theft 31.03"), was a word after all, and is searched as one.
             if (Value(words) is { } value)
             {
                 AddShorthandAndWords(hits, value.Others);
@@ -282,9 +289,9 @@ internal static partial class ChargeRanking
 
         /// <summary>
         /// Puts the row that grades <paramref name="value"/> first on each ladder found, and marks it with the value; false when
-        /// no ladder was found, or none with a row for the value among those offered: a citation's picker, which offers Class C
-        /// alone, must not answer "theft 450" with the charge for less than $100. A step whose own row the catalog does not have
-        /// is the state list's general one, where it has one.
+        /// no ladder was found. A step with no row of its own in the catalog is the state list's general one, where it has one.
+        /// Where nothing offered is for the value (a citation takes Class C alone), the rows of the other grades stay listed and
+        /// say so: the officer finds the charge, and it is not taken for the value's. "Under $750" names no value, so it marks none.
         /// </summary>
         private bool Suggest(Dictionary<Guid, Hit> hits, TypedValue value)
         {
@@ -293,23 +300,25 @@ internal static partial class ChargeRanking
             {
                 if (!hits.Values.Any(h => IsOn(ladder, h.Row)))
                     continue;
+                graded = true;
                 if ((value.IsUnder ? ladder.StepUnder(value.Amount) : ladder.StepFor(value.Amount)) is not { } step)
                     continue;
-                var target = step.Row;
-                if (!rows.Any(r => Fits(target, r)))
+
+                var typed = rows.Where(r => IsRowOf(step, r)).ToList();
+                if (typed.Count == 0 && step.Else is { } general)
+                    typed = rows.Where(r => Fits(general, r)).ToList();
+                foreach (var row in typed)
                 {
-                    if (step.Else is not { } general || !rows.Any(r => Fits(general, r)))
-                        continue;
-                    target = general;
                     // Its name may hold none of the words: "DAMAGE PROPERTY CLASS C" is what "criminal mischief 50" is.
-                    foreach (var row in rows.Where(r => Fits(general, r)))
-                        Add(hits, new Hit(row, Rest, None));
+                    Add(hits, new Hit(row, Rest, None));
+                    hits[row.Id].IsGradeTyped = true;
+                    hits[row.Id].SuggestedFor = value.IsUnder ? null : value.Amount;
                 }
-                graded = true;
-                foreach (var hit in hits.Values.Where(h => Fits(target, h.Row)))
+
+                if (typed.Count == 0 && !value.IsUnder)
                 {
-                    hit.IsGradeTyped = true;
-                    hit.SuggestedFor = value.IsUnder ? null : value.Amount;
+                    foreach (var hit in hits.Values.Where(h => IsOn(ladder, h.Row)))
+                        hit.NotFor = value.Amount;
                 }
             }
             return graded;

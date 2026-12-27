@@ -35,10 +35,12 @@ public sealed class OrderMovedUpChargesCommandValidator : AbstractValidator<Orde
 {
     public OrderMovedUpChargesCommandValidator()
     {
+        // Twice the limit, not the limit: two people who move up the last one at the same moment leave one over, and that list
+        // must still be ordered. The handler takes only the list as it stands.
         RuleFor(c => c.EntryIds)
             .NotNull()
-            .Must(ids => ids is not null && ids.Count <= ChargeSearchEntry.MaxMovedUp && ids.Distinct().Count() == ids.Count && !ids.Contains(Guid.Empty))
-            .WithMessage($"Name each charge moved up once, at most {ChargeSearchEntry.MaxMovedUp}.");
+            .Must(ids => ids is not null && ids.Count <= 2 * ChargeSearchEntry.MaxMovedUp && ids.Distinct().Count() == ids.Count && !ids.Contains(Guid.Empty))
+            .WithMessage("Name each charge moved up once.");
     }
 }
 
@@ -76,6 +78,41 @@ public sealed class MoveChargeUpHandler(
         db.AuditLogReadModels.Add(new ChargeSearchChangeRows(tenant, tokenizer).Added(entry));
         await ChargeSearchSaves.SaveNewAsync(db, entry, alreadyThere, cancellationToken);
         return entry.Id;
+    }
+}
+
+/// <summary>
+/// A line is kept by its charge's code, or its statute and name, so a change of an agency's own row would leave it naming no
+/// charge: the line goes with the row, in the save that changes it.
+/// </summary>
+internal static class MovedUpCharges
+{
+    /// <param name="previousKey">The row's <see cref="ChargeKey"/> before it changed.</param>
+    /// <param name="charge">The row as changed, not yet saved.</param>
+    public static async Task FollowAsync(
+        IApplicationDbContext db, string previousKey, Charge charge, ChargeSearchChangeRows rows, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var key = ChargeKey.Of(charge.DpsOffenseCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName);
+        if (key == previousKey)
+            return;
+        var lines = await db.ChargeSearchEntries
+            .Where(e => e.AgencyId == charge.AgencyId && e.Kind == ChargeSearchEntryKind.MovedUp && (e.Key == previousKey || e.Key == key))
+            .ToListAsync(cancellationToken);
+        // Where the charge it became is moved up already, the older line stays as it is, for the page to show.
+        if (lines is not [var line] || line.Key != previousKey)
+            return;
+        // Another row may still be the charge the line names (the same name and statute under another NIBRS code).
+        var namesakes = await db.Charges.AsNoTracking()
+            .Where(c => c.JurisdictionId == charge.JurisdictionId && c.AgencyId == charge.AgencyId && c.State == charge.State && c.Id != charge.Id
+                        && c.IsActive && c.EffectiveTo == null
+                        && (c.OffenseName == line.OffenseName || (line.StateCode != null && c.DpsOffenseCode == line.StateCode)))
+            .Select(c => new { c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.OffenseName })
+            .ToListAsync(cancellationToken);
+        if (namesakes.Any(c => ChargeKey.Of(c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.OffenseName) == previousKey))
+            return;
+        var previousName = line.OffenseName;
+        line.Follow(charge.DpsOffenseCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName, nowUtc);
+        db.AuditLogReadModels.Add(rows.Followed(line, previousName));
     }
 }
 

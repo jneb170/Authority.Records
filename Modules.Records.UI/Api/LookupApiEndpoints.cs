@@ -47,7 +47,8 @@ public static class LookupApiEndpoints
                 + "(citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), then by name. readableName is a "
                 + "name easier to read than the state's literal, where there is one; offenseName stays what the record says. "
                 + "suggestedForValue is the value typed, on the charge that grades it by value alone: a suggestion, since the statute "
-                + "grades some cases without regard to value. gradedByValue marks the charges of such a ladder. At most 100; when "
+                + "grades some cases without regard to value. notForValue is the value typed, on the charges of another grade where none "
+                + "offered is for it. gradedByValue marks the charges of such a ladder. At most 100; when "
                 + "more charges that cite a statute match, up to 20 places are kept for those that cite none.");
 
         lookups.MapGet("/charges/in-effect", GetChargesInEffectAsync)
