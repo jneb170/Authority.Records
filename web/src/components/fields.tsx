@@ -256,6 +256,7 @@ export function SelectField({
         id={id}
       />
     );
+  const noValueLabel = options.find((o) => o.id === '')?.label;
   return (
     <Select
       {...props}
@@ -271,10 +272,15 @@ export function SelectField({
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
       <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
-        {/* "Not set" chosen is still the app's word for nothing chosen, as the prompt is. */}
+        {/* "Not set" chosen is still the app's word for nothing chosen, as the prompt is; so is the option that holds
+            no value ("Any status", "No unit"), whatever a screen calls it. */}
         <SelectValue>
           {({ defaultChildren, selectedText }) =>
-            isStandIn(selectedText) ? <StandIn>{defaultChildren}</StandIn> : defaultChildren
+            isStandIn(selectedText) || (selectedText !== null && selectedText === noValueLabel) ? (
+              <StandIn>{defaultChildren}</StandIn>
+            ) : (
+              defaultChildren
+            )
           }
         </SelectValue>
         <ChevronDown aria-hidden="true" className={styles.chevron} />

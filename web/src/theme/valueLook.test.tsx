@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { Dd, StandIn, isStandIn } from '../components/Value';
-import { TextField } from '../components/fields';
+import { SelectField, TextField } from '../components/fields';
 
 const src = resolve(import.meta.dirname, '..');
 const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
@@ -88,5 +88,19 @@ describe('the app’s stand-in words', () => {
     expect(screen.getByRole('textbox')).not.toHaveAttribute('data-stand-in');
     rerender(<TextField label="Description" value="Not answered" onChange={() => {}} />);
     expect(screen.getByRole('textbox')).not.toHaveAttribute('data-stand-in');
+  });
+
+  it('shows a select’s option that holds no value quietly, whatever the screen calls it, and a chosen one as a value', () => {
+    const options = [
+      { id: '', label: 'Any status' },
+      { id: 'Closed', label: 'Closed' },
+    ];
+    const { rerender } = render(<SelectField label="Status" options={options} selectedKey="" />);
+    const shown = (text: string) =>
+      screen.getByRole('button', { name: /Status/ }).querySelector('.standIn')?.textContent === text;
+    expect(shown('Any status')).toBe(true);
+    rerender(<SelectField label="Status" options={options} selectedKey="Closed" />);
+    expect(screen.getByRole('button', { name: /Status/ })).toHaveTextContent('Closed');
+    expect(screen.getByRole('button', { name: /Status/ }).querySelector('.standIn')).toBeNull();
   });
 });
