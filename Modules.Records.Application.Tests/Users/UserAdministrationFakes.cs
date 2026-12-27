@@ -27,6 +27,7 @@ internal sealed class UserAdministrationFakes
     public Agencies AgencyNames { get; } = new();
     public AgencyDays Days { get; } = new();
     public Writer Audit { get; } = new();
+    public Lockouts SignIns { get; } = new();
 
     /// <summary>What a person kept for themselves; its deletion is noted among <see cref="Users"/>' calls, so a test sees the order.</summary>
     public OwnTemplates Templates => new(Users);
@@ -55,6 +56,9 @@ internal sealed class UserAdministrationFakes
 
     /// <summary>The last-administrator rule (1.3R, R14) over the same accounts, roles and days.</summary>
     public LastAdministratorRule Administrators() => new(Roles, Permissions, Days, AgencyNames, Turns);
+
+    /// <summary>Whom a Super user may unlock (roadmap 1.5), over the same accounts, roles and days, and <see cref="SignIns"/>.</summary>
+    public LockedOutAdministratorRule Unlocks() => new(Roles, Permissions, Days, SignIns);
 
     /// <summary>The agencies each turn to change access was taken in, in order.</summary>
     public AccessTurns Turns { get; } = new();
@@ -138,6 +142,7 @@ internal sealed class UserAdministrationFakes
         public IReadOnlyList<UserAccountRefusal> DeleteRefusals { get; set; } = [];
         public IReadOnlyList<UserAccountRefusal> NewAccountRefusals { get; set; } = [];
         public IReadOnlyList<UserAccountRefusal> CreateRefusals { get; set; } = [];
+        public Func<IReadOnlyList<UserAccountRefusal>>? OnUnlock { get; set; }
 
         public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
         public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
@@ -164,7 +169,7 @@ internal sealed class UserAdministrationFakes
         }
 
         public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
-        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
+        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done(OnUnlock?.Invoke() ?? [], "Unlock");
         public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
         public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done(DeleteRefusals, "Delete");
 
@@ -183,6 +188,15 @@ internal sealed class UserAdministrationFakes
 
         public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Accounts.GetValueOrDefault(userId));
+
+        /// <summary>How often accounts were read together.</summary>
+        public int ReadsTogether { get; private set; }
+
+        public Task<IReadOnlyList<UserRoleAccount>> FindManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        {
+            ReadsTogether++;
+            return Task.FromResult<IReadOnlyList<UserRoleAccount>>([.. Accounts.Where(a => userIds.Contains(a.Key)).Select(a => a.Value)]);
+        }
 
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>(Accounts.Values.Where(a => a.Agencies.Contains(agencyId)).ToList());
@@ -217,6 +231,10 @@ internal sealed class UserAdministrationFakes
                 ? changed.Union(RolePermissions.LockedFor(role)).ToHashSet(StringComparer.Ordinal)
                 : RolePermissions.For(role);
 
+        /// <summary>The default roles, and any of the agency's own that a test set.</summary>
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) =>
+            [.. RoleNames.Agency, .. _changed.Keys.Where(k => k.Item1 == agencyId).Select(k => k.Item2).Except(RoleNames.All).Order(StringComparer.Ordinal)];
+
         public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
             IsGranted(agencyId, permission, isInRole);
 
@@ -241,6 +259,23 @@ internal sealed class UserAdministrationFakes
         public Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) => Task.FromResult<string?>("TX");
         public Task<bool> IsCodeInUseAsync(Guid jurisdictionId, string code, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task CreateAsync(Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    /// <summary>Who is locked out, and who cannot sign in for another reason; everybody else can.</summary>
+    internal sealed class Lockouts : IAccountLockouts
+    {
+        public HashSet<Guid> Locked { get; } = [];
+        public HashSet<Guid> Expired { get; } = [];
+
+        public Task<IReadOnlyList<LockedOutAccount>> GetLockedOutAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LockedOutAccount>>(jurisdictionId != Jurisdiction
+                ? []
+                : [.. Locked.Order().Select(id => new LockedOutAccount(id, $"Person {id:N}", $"{id:N}@agency.example", Expired.Contains(id)))]);
+
+        public Task<bool> IsLockedOutAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(Locked.Contains(userId));
+
+        public Task<IReadOnlySet<Guid>> GetAbleToSignInAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(userIds.Except(Locked).Except(Expired).ToHashSet());
     }
 
     internal sealed class Writer : IAuditWriter
