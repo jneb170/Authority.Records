@@ -27,6 +27,9 @@ public sealed class RebuildReadModelsHandler
 
     private readonly IRecordRestrictionMaintenance? _restrictions;
 
+    // What the rebuild could not settle: it finishes everything else first, then fails.
+    private readonly List<Exception> _unsettled = [];
+
     public RebuildReadModelsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IRecordRestrictionMaintenance? restrictions = null)
     {
         _db             = db;
@@ -92,6 +95,7 @@ public sealed class RebuildReadModelsHandler
         using var system = SystemAccess.Begin();
         var sw  = Stopwatch.StartNew();
         var jid = _tenantProvider.GetJurisdictionId();
+        _unsettled.Clear();
 
         // No table is emptied: each type's rows are compared with what the records make of them now, and only a row that is
         // missing, wrong or left without a record is written (RebuildRowsAsync). A reader meanwhile finds every record it
@@ -310,7 +314,6 @@ public sealed class RebuildReadModelsHandler
             .Select(n => new { n.Id, n.Version, n.ContentVersion })
             .ToListAsync(cancellationToken);
         var keysWrittenAgain = false;
-        List<Exception>? unsettled = null;
         foreach (var now in revisionsNow)
         {
             if (settledNames.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
@@ -327,7 +330,7 @@ public sealed class RebuildReadModelsHandler
                 // it, since a save lost to another writer of the keys fails the same way.
                 // The sync that gave up may have written keys, so the scan is asked for; once too often at worst.
                 keysWrittenAgain = true;
-                (unsettled ??= []).Add(ex);
+                _unsettled.Add(ex);
             }
         }
         // A duplicate scan that ran since step 2 asked for a full one read the keys this step has just replaced, and
@@ -335,15 +338,16 @@ public sealed class RebuildReadModelsHandler
         // name whose keys were right already (one that was only locked, say).
         if (keysWrittenAgain)
             await NameDuplicateScanRequests.RequestFullScanNowAsync(_db, jid, cancellationToken);
-        if (unsettled is not null)
-            throw new InvalidOperationException(
-                $"The read models are rebuilt, but the match keys of {unsettled.Count} name(s) could not be settled: each " +
-                "was saved during every attempt to write its keys. Run the rebuild again.",
-                new AggregateException(unsettled));
 
         // Restrictions and access grants are recomputed from the records too (roadmap 1.3, D14).
         if (_restrictions is not null)
             await _restrictions.RecomputeAsync(jid, cancellationToken);
+
+        if (_unsettled.Count > 0)
+            throw new InvalidOperationException(
+                "The read models are rebuilt, but some rows could not be settled; usually their records were saved during every " +
+                $"attempt to write them. Run the rebuild again. {string.Join(" ", _unsettled.Select(e => e.Message).Distinct())}",
+                new AggregateException(_unsettled));
 
         sw.Stop();
         return new RebuildReadModelsResult(
@@ -500,16 +504,22 @@ public sealed class RebuildReadModelsHandler
 
             if (written.Count == 0)
                 return rebuilt.Count;
+            if (attempt > MaxAttempts)
+            {
+                // The last look wrote nothing. A record that is saved at every look must not cost the types after this one
+                // their turn, so the rebuild goes on and says so at its end.
+                _db.DetachAllTracked();
+                _unsettled.Add(new InvalidOperationException(
+                    $"{written.Count} row(s) of {typeof(TRow).Name} were still behind their records after {MaxAttempts} attempts to write them.",
+                    lastFailure));
+                return rebuilt.Count;
+            }
             toCheck = written;
 
             async Task StagedAsync(Guid id)
             {
-                if (attempt > MaxAttempts)
-                    throw new InvalidOperationException(
-                        $"The read models could not be rebuilt: rows of {typeof(TRow).Name} were still behind their records after " +
-                        $"{MaxAttempts} attempts to write them. Run the rebuild again.", lastFailure);
                 written.Add(id);
-                if (++staged >= RowsPerSave[attempt - 1])
+                if (attempt <= MaxAttempts && ++staged >= RowsPerSave[attempt - 1])
                     await SaveStagedAsync();
             }
 

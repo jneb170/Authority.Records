@@ -83,8 +83,8 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
     {
         await _host.HistoryWritten;
 
-        Assert.True(_host.SignedInAgain, "the seeder's scope was signed in again after the account's stamp changed");
-        Assert.True(_host.PassedTheCheckAfterwards, "the check that every open circuit's user goes through passes the seeder");
+        Assert.True(_host.AdminWentOn, "the admin's scope was signed in again after the account's stamp changed, and passes the check of an open circuit's user");
+        Assert.True(_host.OfficerWentOn, "so was the scope of an officer the history is written as");
     }
 
     [Fact]
@@ -260,11 +260,11 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
 
         public Task HistoryWritten => _history.Value;
 
-        /// <summary>Whether the scope the history is written in was signed in with the changed account while the history was written.</summary>
-        public bool SignedInAgain { get; private set; }
+        /// <summary>Whether the admin's scope was signed in with the changed account while the history was written, and passed the provider's own check, the one it runs every minute, then.</summary>
+        public bool AdminWentOn { get; private set; }
 
-        /// <summary>Whether the provider's own check, the one it runs every minute, passed the user that scope had then.</summary>
-        public bool PassedTheCheckAfterwards { get; private set; }
+        /// <summary>The same of the first officer's scope.</summary>
+        public bool OfficerWentOn { get; private set; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -279,34 +279,49 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
         private async Task WriteAsync()
         {
             var logger = Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"); // Starts the host, which seeds the weeks.
-            var first = _signedIn.NextAsync(_ => true);
-            var writing = DemoSeeder.SeedHistoryAsync(Services, logger, Written, renewSignIn: TimeSpan.FromMilliseconds(100));
-            var (provider, admin) = await first;
+            var admin = _signedIn.NextAsync((_, _) => true);
+            var officer = _signedIn.NextAsync((_, user) => admin.IsCompleted && !SameUser(user, admin.Result.User));
+            // On another thread: the in-memory database never makes the history wait, so it would run to its end here first.
+            var writing = Task.Run(() => DemoSeeder.SeedHistoryAsync(Services, logger, Written, renewSignIn: TimeSpan.FromMilliseconds(100)));
+
+            var wentOn = await Task.WhenAll(GoesOnAsync(admin, writing), GoesOnAsync(officer, writing));
+            (AdminWentOn, OfficerWentOn) = (wentOn[0], wentOn[1]);
+            await writing;
+        }
+
+        /// <summary>
+        /// Changes the stamp of the account a scope has just been signed in as. Either the scope is signed in again as the account now
+        /// stands, and passes the check, or the history ends without that.
+        /// </summary>
+        private async Task<bool> GoesOnAsync(Task<(WatchedProvider Provider, ClaimsPrincipal User)> signedIn, Task writing)
+        {
+            if (await Task.WhenAny(signedIn, writing) != signedIn)
+                return false;
+            var (provider, user) = await signedIn;
 
             string changed;
             using (var scope = Services.CreateScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-                var account = (await users.GetUserAsync(admin))!;
+                var account = (await users.GetUserAsync(user))!;
                 await users.UpdateSecurityStampAsync(account);
                 changed = await users.GetSecurityStampAsync(account);
             }
 
-            // Either the scope is signed in again as the account now stands, or the history ends without it.
-            var again = _signedIn.NextAsync(user => user.HasClaim(c => c.Value == changed));
-            SignedInAgain = await Task.WhenAny(again, writing) == again;
-            if (SignedInAgain && (await again).Provider == provider)
-                PassedTheCheckAfterwards = await provider.CheckAsync((await again).User);
-            await writing;
+            var again = _signedIn.NextAsync((scopes, now) => scopes == provider && now.HasClaim(c => c.Value == changed));
+            return await Task.WhenAny(again, writing) == again && await provider.CheckAsync((await again).User);
         }
+
+        private static bool SameUser(ClaimsPrincipal a, ClaimsPrincipal b) =>
+            a.FindFirstValue(ClaimTypes.NameIdentifier) == b.FindFirstValue(ClaimTypes.NameIdentifier);
     }
 
     /// <summary>Tells who was signed in to a scope by the host, as it happens.</summary>
     private sealed class SignedInUsers
     {
-        private readonly List<(Func<ClaimsPrincipal, bool> When, TaskCompletionSource<(WatchedProvider Provider, ClaimsPrincipal User)> Seen)> _waiting = [];
+        private readonly List<(Func<WatchedProvider, ClaimsPrincipal, bool> When, TaskCompletionSource<(WatchedProvider Provider, ClaimsPrincipal User)> Seen)> _waiting = [];
 
-        public Task<(WatchedProvider Provider, ClaimsPrincipal User)> NextAsync(Func<ClaimsPrincipal, bool> when)
+        public Task<(WatchedProvider Provider, ClaimsPrincipal User)> NextAsync(Func<WatchedProvider, ClaimsPrincipal, bool> when)
         {
             var seen = new TaskCompletionSource<(WatchedProvider, ClaimsPrincipal)>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_waiting)
@@ -317,7 +332,7 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
         public void Add(WatchedProvider provider, ClaimsPrincipal user)
         {
             lock (_waiting)
-                foreach (var waiting in _waiting.Where(w => w.When(user)))
+                foreach (var waiting in _waiting.Where(w => w.When(provider, user)))
                     waiting.Seen.TrySetResult((provider, user));
         }
     }

@@ -52,6 +52,7 @@ public sealed class DemoSeederSignInTests(ApiTestHost host) : IClassFixture<ApiT
     [InlineData("must set a new password")]
     [InlineData("deleted")]
     [InlineData("moved to another agency")]
+    [InlineData("moved to another jurisdiction")]
     public async Task An_account_that_may_not_work_any_more_is_signed_out(string change)
     {
         var account = await host.CreateUserAsync(RoleNames.Officer);
@@ -69,6 +70,9 @@ public sealed class DemoSeederSignInTests(ApiTestHost host) : IClassFixture<ApiT
                     break;
                 case "moved to another agency":
                     user.AgencyId = ApiTestHost.AgencyB;
+                    break;
+                case "moved to another jurisdiction":
+                    user.JurisdictionId = Guid.NewGuid();
                     break;
                 default:
                     user.PasswordChangeRequired = PasswordChangeReasons.Listed;

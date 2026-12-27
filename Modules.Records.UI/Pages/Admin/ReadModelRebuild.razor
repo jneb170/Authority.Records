@@ -50,8 +50,8 @@
                 @if (!_confirming && !_running && _result is null)
                 {
                     <p class="text-muted small">
-                        Clears all read-model rows for this jurisdiction and repopulates them
-                        from the record tables. This takes a few seconds.
+                        Compares the lists of this jurisdiction with its records and corrects
+                        what differs. The lists stay available while it runs, usually a few seconds.
                     </p>
                     <button class="btn btn-primary" @onclick="RequestConfirm">Run Now</button>
                 }
@@ -59,7 +59,7 @@
                 @if (_confirming)
                 {
                     <div class="alert alert-warning">
-                        This will clear and repopulate all projection tables. Continue?
+                        This will check every list against its records and correct what differs. Continue?
                     </div>
                     <button class="btn btn-danger me-2" @onclick="RunRebuildAsync">Yes, rebuild now</button>
                     <button class="btn btn-secondary" @onclick="CancelConfirm">Cancel</button>

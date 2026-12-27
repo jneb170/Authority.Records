@@ -58,6 +58,8 @@ public sealed partial class ProjectionReplayTests : IDisposable
     private readonly Guid _userId = Guid.NewGuid();
     /// <summary>Another jurisdiction for new scopes to act in, for a test that needs one; the test's own when null.</summary>
     private Guid? _actingIn;
+    /// <summary>Another agency of the jurisdiction for new scopes to act for, for a test that needs one; the test's own when null.</summary>
+    private Guid? _actingFor;
 
     private const string Sqlite = "SQLite";
     private const string Postgres = "PostgreSQL";
@@ -103,7 +105,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
                     new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead, _beforeEachCommand),
                 ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
-        services.AddScoped<ITenantProvider>(_ => new FixedTenant(_actingIn ?? _jurisdictionId, _agencyId, _userId));
+        services.AddScoped<ITenantProvider>(_ => new FixedTenant(_actingIn ?? _jurisdictionId, _actingFor ?? _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
@@ -466,6 +468,84 @@ public sealed partial class ProjectionReplayTests : IDisposable
         Assert.Equal([nameof(IncidentReadModel)], left.Select(rows => rows.Key));
         var incident = Assert.IsType<IncidentReadModel>(Assert.Single(left[0].Value));
         Assert.Equal((true, 0, 0), (incident.IsDeleted, incident.ArrestCount, incident.CitationCount));
+    }
+
+    /// <summary>One jurisdiction holds several agencies, and whoever's request starts the rebuild, it is of all of them.</summary>
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_rebuild_started_in_another_agency_keeps_and_adds_this_ones_rows(string database)
+    {
+        Start(database);
+        await NewRecordOfEveryTypeAsync();
+        var before = (await AllRowsAsync()).ToDictionary(rows => rows.Key, rows => rows.Value.Count);
+
+        _actingFor = Guid.NewGuid();
+        await RebuildAsync();
+        Assert.Equal(before, (await AllRowsAsync()).ToDictionary(rows => rows.Key, rows => rows.Value.Count));
+
+        await RebuildMissingRowsAsync();
+        Assert.Equal(before, (await AllRowsAsync()).ToDictionary(rows => rows.Key, rows => rows.Value.Count));
+    }
+
+    /// <summary>
+    /// The rebuild reads the rows before the records. The other way round, a record created between the two would have a row and
+    /// no record to the rebuild, which would take the row away, and the record would be "not found" until its next look.
+    /// </summary>
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_record_created_between_the_rebuilds_two_reads_never_loses_its_row(string database)
+    {
+        Start(database);
+        await SaveAsync(db => db.Names.Add(NewName("There before")));
+
+        // Before the second of the two reads, whichever it is.
+        string? firstRead = null;
+        var created = false;
+        var removed = new List<string>();
+        _beforeEachCommand.Run = async command =>
+        {
+            if (command.CommandText.StartsWith("DELETE FROM \"NameReadModels\"", StringComparison.Ordinal))
+                removed.Add(command.CommandText);
+            var read = command.CommandText.Contains("FROM \"NameReadModels\"") ? "rows"
+                : command.CommandText.Contains("FROM \"Names\"") && command.CommandText.Contains("\"LastOrBusinessName\"") ? "records"
+                : null;
+            if (created || read is null)
+                return;
+            firstRead ??= read;
+            if (read == firstRead)
+                return;
+            created = true;
+            await SaveAsync(db => db.Names.Add(NewName("Created meanwhile")));
+        };
+        await RebuildAsync();
+        _beforeEachCommand.Run = null;
+
+        Assert.True(created, "a name was created between the two reads");
+        Assert.Empty(removed);
+        Assert.Equal((2, 2), await ReadAsync(async db => (await db.Names.CountAsync(), await db.NameReadModels.CountAsync())));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_record_saved_at_every_look_of_the_rebuild_does_not_cost_the_later_types_their_turn(string database)
+    {
+        Start(database);
+        var (incident, _) = await NewRecordOfEveryTypeAsync();
+        var vehicles = await ReadAsync(db => db.VehicleReadModels.CountAsync());
+        await SaveAsync(db => db.VehicleReadModels.ExecuteDeleteAsync());
+
+        // Each time the rebuild has read the incidents' rows and is about to read the incidents, this one is saved, and its own
+        // projection writes its row: the row as the rebuild read it is always behind.
+        var saved = 0;
+        _beforeEachCommand.Run = async command =>
+        {
+            if (command.CommandText.Contains("FROM \"Incidents\"") && command.CommandText.Contains("\"Description\""))
+                await SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, $"Edit {++saved}"));
+        };
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
+        _beforeEachCommand.Run = null;
+
+        Assert.Contains(nameof(IncidentReadModel), failure.Message);
+        Assert.True(saved > 3, "the incident was saved at every look");
+        Assert.Equal($"Edit {saved}", await IncidentReadModelDescriptionAsync(incident.Id));
+        Assert.Equal(vehicles, await ReadAsync(db => db.VehicleReadModels.CountAsync()));
     }
 
     [Theory, MemberData(nameof(Databases))]
@@ -2233,7 +2313,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
         await RedeliverAsync<MugshotCreatedDomainEvent>(photo.Id, nth: 0);
         Assert.Equal((true, true, true, true, true), await RowsAsync());
 
-        // Nor does this jurisdiction's rebuild touch them: it clears, and removes the rows of links gone, in its own.
+        // Nor does this jurisdiction's rebuild touch them: it removes the rows of links gone in its own alone.
         await RebuildAsync();
         Assert.Equal((true, true, true, true, true), await RowsAsync());
 
