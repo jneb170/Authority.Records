@@ -401,8 +401,8 @@ When the API adds an expected version for saves, the conductor says so and it is
 
 ### Arrestee snapshot
 
-The snapshot is shown in its own section, "Arrestee at the time of arrest". Its description says "As recorded on this
-arrest. Changes here do not change the name record." It has a link to the name record, and to the name's current
+The snapshot is shown in its own section, "Arrestee at the time of arrest". Its description says "Kept on this
+arrest, apart from the name record." It has a link to the name record, and to the name's current
 details when `nameRecordNumber` is set.
 
 - **Fields:** the contract's, grouped as the classic card groups them.
@@ -483,7 +483,7 @@ what the create could not take.
      the new or matched name as the arrestee. The full name record is completed on the Names screens later. This keeps
      the officer in one form. If the React Names track has shipped its own create dialog by then, use theirs.
 2. **Arrested at** (required), defaulting to now, with "Time unknown".
-3. **Arrest number.** Optional, "Generated when left blank", as the server does.
+3. **Arrest number.** Optional; the empty box says "Blank for the next number", as the server does.
 4. **Arrest type.** Where the agency's setting requires it, the field warns and the arrest is created without it (see
    [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 5. **Primary incident** and **other incidents**, by search.

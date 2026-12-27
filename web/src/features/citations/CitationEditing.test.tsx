@@ -1355,6 +1355,15 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
       'Recorded in EST. A changed time is entered on this agency’s clock.',
     );
+    // The name beside the time agrees with the note: 9:00 EST is never shown as 9:00 CST.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^EST /);
+  });
+
+  it('shows the issue time under the zone it was recorded in', async () => {
+    record = { ...base, issuedAtZone: 'EST' } as Citation;
+    mount();
+    await modify();
+    expect(dateTimeParts('Issue date and time').time).toHaveAccessibleDescription(/^EST .*Recorded in EST\./);
   });
 
   it('enters a changed court appearance as typed, on the agency’s clock', async () => {

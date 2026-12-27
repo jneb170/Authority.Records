@@ -386,9 +386,8 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - **Which note goes where.** `description` stays visible for what the user must see while entering: an error or a load
   failure, a refusal or what the user's role cannot do, a warning or caution (legal, privacy, the audit trail, a record
   that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or
-  count, the time zone a time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
-  explains what a field is for or how it is used is `help`. A note that held both was split (a zone kept visible, the
-  explanation moved; "Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
+  count, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
+  explains what a field is for or how it is used is `help`. A note that held both was split ("Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
   editable (a search box, a dialog, the agency setup): the name pickers ("Doe or Doe, J"), the location, incident,
   business and picklist searches, the charge picker ("Words, a statute or a code"), the time zone id, the agency name.
   On a record form, which is also its read view, an example stays in the help, so an empty read-only box shows no
@@ -415,11 +414,16 @@ reader finds the record's facts without reading the prompts round them.
   (`components/Value.tsx`), which marks a stand-in ("Not recorded", "—", "[Withheld]", `isStandIn`'s list) so the
   app's word for "nothing here" or "not shown to you" never looks like something a person entered; `<StandIn>` does
   the same outside a list. "None" and "Unknown" are not in the list, because an officer can choose them: the screen
-  marks them where it writes them for an empty value (`<Dd standIn>`).
+  marks them where it writes them for an empty value (`<Dd standIn>`), as it does a sentence of its own (a refusal, a
+  "Withheld: …" with its reason). A rule or a law stated in full reads as plain text at full strength.
+- **A muted class on a value** loses to the value look only through its own `dd.` rule: `dd.mono:not([data-stand-in])`
+  in the four sheets whose monospace is muted for lists, so a plate, VIN or serial number reads as an entry.
+- **A time still on another zone's clock** (the agency's zone changed since) shows the zone it was recorded in, beside
+  the time and in a note, until it is changed (`DateTimeField`'s `recordedIn`, `otherZoneLabel`).
 - **Notes** were cut to what must stay in sight (errors, warnings, legal cautions, state) in a few words; the rest
   moved behind the (i) or into a placeholder ("Blank for the next number"). A record's page title no longer shows a
   loading message as its headline.
-- Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, the vocabulary, the marking), `tokens.test.ts`,
+- Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, no muted class on a value, the vocabulary, the marking), `tokens.test.ts`,
   `DateTimeField.test.tsx`, `zonedTime.test.ts`.
 
 ## Server data and record locks

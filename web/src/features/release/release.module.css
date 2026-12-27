@@ -436,10 +436,6 @@
   margin: 0;
 }
 
-.preview dt {
-  font-weight: 600;
-}
-
 .preview dd {
   margin: 0;
   overflow-wrap: anywhere;

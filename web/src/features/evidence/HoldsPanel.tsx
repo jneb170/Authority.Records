@@ -452,9 +452,14 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
       <div className={`${styles.fact} ${styles.factWide}`}>
         <dt>Kept until</dt>
         <Dd>
-          {retention.eligibleOn
-            ? `${formatDate(retention.eligibleOn)}, if nothing holds it then`
-            : 'No day can be given: something that keeps it has not ended, it goes only on sign-offs, or a related report decides it whose day is not known or not shown to you.'}
+          {retention.eligibleOn ? (
+            `${formatDate(retention.eligibleOn)}, if nothing holds it then`
+          ) : (
+            <span className={styles.ruleText}>
+              No day can be given: something that keeps it has not ended, it goes only on sign-offs, or a related report
+              decides it whose day is not known or not shown to you.
+            </span>
+          )}
         </Dd>
       </div>
       {reviewOn && (
@@ -467,7 +472,9 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
         <div className={`${styles.fact} ${styles.factWide}`}>
           <dt>The agency’s rules</dt>
           {retention.rules.map((rule) => (
-            <Dd key={rule}>{retentionRuleText(rule)}</Dd>
+            <Dd key={rule} className={styles.ruleText}>
+              {retentionRuleText(rule)}
+            </Dd>
           ))}
         </div>
       )}
@@ -475,7 +482,9 @@ export function RetentionFacts({ retention, reviewOn }: { retention: Retention; 
         <div className={`${styles.fact} ${styles.factWide}`}>
           <dt>The law</dt>
           {retention.law.map((law) => (
-            <Dd key={law}>{law}</Dd>
+            <Dd key={law} className={styles.ruleText}>
+              {law}
+            </Dd>
           ))}
         </div>
       )}

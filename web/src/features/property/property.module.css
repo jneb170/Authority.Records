@@ -5,6 +5,11 @@
   color: var(--color-text-muted);
 }
 
+/* In a fact list a plate, VIN, serial or license number is an entry, so it takes the value look (global.css). */
+dd.mono:not([data-stand-in]) {
+  color: var(--color-value);
+}
+
 .recordNumber {
   font-family: var(--record-number-font);
   font-weight: 600;

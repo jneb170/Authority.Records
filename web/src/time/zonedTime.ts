@@ -119,7 +119,8 @@ export function zoneAbbreviation(instant: number, timeZone: string): string {
  */
 export function zoneAbbreviationFor(local: string, timeZone: string, now: number = Date.now()): string {
   const read = resolveLocal(local, timeZone) ?? resolveLocal(`${local.slice(0, 10)}T12:00`, timeZone);
-  if (!read) return zoneAbbreviation(now, timeZone);
+  // A year half typed (0002, 0202) is no date to name a zone by: old years have offsets ("GMT-5:50:36"), not names.
+  if (!read || Number(local.slice(0, 4)) < 1970) return zoneAbbreviation(now, timeZone);
   if (read.kind === 'exact') return zoneAbbreviation(read.instant, timeZone);
   if (read.kind === 'nonexistent') return zoneAbbreviation(read.shifted.instant, timeZone);
   return `${zoneAbbreviation(read.earlier.instant, timeZone)}/${zoneAbbreviation(read.later.instant, timeZone)}`;
@@ -156,3 +157,18 @@ export function formatInstantRange(from: number, to: number, timeZone: string, t
   const end = `${time(to)} ${zoneName(to)}`;
   return endDate ? `${startDate}, ${start} to ${endDate}, ${end}` : `${startDate}, ${start} to ${end}`;
 }
+
+/**
+ * The zone a stored time carries ("EST") when it is not one of `timeZone`'s own short names: the record was entered on
+ * another zone's clock. Undefined when it is this zone's, or none is stored.
+ */
+export function otherZoneLabel(stored: string | null | undefined, timeZone: string): string | undefined {
+  if (!stored || stored === timeZone) return undefined;
+  const year = new Date().getUTCFullYear();
+  const own = [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map((t) => zoneAbbreviation(t, timeZone));
+  return own.includes(stored) ? undefined : stored;
+}
+
+/** The note under a time that is still on another zone's clock. */
+export const recordedInAnotherZone = (zone: string) =>
+  `Recorded in ${zone}. A changed time is entered on this agency’s clock.`;

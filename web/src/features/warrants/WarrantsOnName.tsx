@@ -13,7 +13,7 @@ import { warrantsOnNameQuery, type WarrantOnName } from './api';
 import { bondText, cautionText, levelLabel } from './labels';
 import { WarrantStatusBadge } from './WarrantBadges';
 import styles from './warrants.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 /**
  * What every surface says when no active warrant is shown (D21): the same sentence whatever is hidden, so it never
@@ -186,7 +186,7 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
         <div>
           <dt>Bond</dt>
           <Dd>
-            {bondText(w.bond) || 'Not stated on the warrant'}
+            {bondText(w.bond) || <StandIn>Not stated on the warrant</StandIn>}
             {w.bond?.note && ` (${w.bond.note})`}
           </Dd>
         </div>

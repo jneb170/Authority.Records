@@ -60,7 +60,7 @@ import {
 } from './labels';
 import { AnswerReclassification, ReclassifyForm } from './Reclassification';
 import styles from './evidence.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -455,12 +455,12 @@ function WhatItIs({ item, when }: { item: EvidenceItem; when: (utc: string) => s
         {copy.size && <Fact label="Size">{copy.size}</Fact>}
         {copy.victimVehicleWithheld && (
           <Fact label="Serial as marked" wide>
-            Withheld. {vehicleWithheldHint}
+            <StandIn>Withheld. {vehicleWithheldHint}</StandIn>
           </Fact>
         )}
         {copy.vehicleDetailsWithheld && (
           <Fact label="Vehicle details" wide>
-            Withheld: your role cannot read vehicle records.
+            <StandIn>Withheld: your role cannot read vehicle records.</StandIn>
           </Fact>
         )}
         <Fact label="Category">{labels.category(item.categoryCode)}</Fact>

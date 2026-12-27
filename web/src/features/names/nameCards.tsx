@@ -351,7 +351,12 @@ function Address({ id }: { id: string }) {
         {isProblem(error, ProblemCodes.notFound) ? 'Address not found' : 'You cannot open this address'}
       </span>
     );
-  if (!data) return <span aria-busy="true">Loading…</span>;
+  if (!data)
+    return (
+      <span aria-busy="true" className={styles.empty}>
+        Loading…
+      </span>
+    );
   return (
     <span className={styles.address}>
       <span>

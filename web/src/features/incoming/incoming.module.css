@@ -267,6 +267,7 @@
 .earlier {
   display: block;
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -300,11 +301,6 @@
 
 .proposed dd {
   margin: 0;
-  font-weight: 600;
-}
-
-.proposed .earlier {
-  font-weight: 400;
 }
 
 .maybe {

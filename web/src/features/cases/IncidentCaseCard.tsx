@@ -16,7 +16,7 @@ import { solvabilityFactors } from './caseCodes';
 import { CaseStatusBadge } from './CaseStatusBadge';
 import { formatAgencyDate, formatInstantDate } from './caseTime';
 import styles from './IncidentCaseCard.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 export interface IncidentCaseCardProps {
   incident: { id: string; recordNumber: number; status: string };
@@ -104,7 +104,7 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
           </Dd>
           <dt>Investigator</dt>
           <Dd>
-            {s.primaryInvestigatorName ?? 'Unassigned'}
+            {s.primaryInvestigatorName ?? <StandIn>Unassigned</StandIn>}
             {s.assignedUnitName ? <span className={styles.muted}> · {s.assignedUnitName}</span> : null}
           </Dd>
           <dt>Next due</dt>

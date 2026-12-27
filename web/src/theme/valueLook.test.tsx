@@ -24,6 +24,28 @@ describe('a fact list', () => {
     expect(screens.filter((f) => /<dd[\s>]/.test(read(f)))).toEqual([]);
   });
 
+  it('lets no class used on a value turn an entry quiet (a plate or VIN in a muted monospace)', () => {
+    // The classes a screen gives what it says itself; any other muted class on a value needs its `dd.` override.
+    const appsOwn = new Set(['empty', 'muted', 'note', 'undecidedText']);
+    const quiet: string[] = [];
+    let used = 0;
+    for (const f of screens) {
+      const text = read(f);
+      const sheet = /import styles from '([^']+\.module\.css)'/.exec(text)?.[1];
+      if (!sheet) continue;
+      const css = withoutComments(read(join(f, '..', sheet)));
+      for (const [tag] of text.matchAll(/<Dd\b[^>]*className=\{[^}]*\}/g))
+        for (const [, name = ''] of tag.matchAll(/styles\.(\w+)/g)) {
+          used += 1;
+          const muted = new RegExp(`(^|\\n)\\.${name} \\{[^}]*color: var\\(--color-text-muted\\)`).test(css);
+          if (muted && !appsOwn.has(name) && !css.includes(`dd.${name}:not([data-stand-in])`))
+            quiet.push(`${f}: ${name}`);
+        }
+    }
+    expect(used).toBeGreaterThan(10);
+    expect(quiet).toEqual([]);
+  });
+
   it('gives the value the value look and the label the quiet one, for every screen at once', () => {
     const css = withoutComments(read('theme/global.css'));
     expect(css).toMatch(/\ndd \{[^}]*color: var\(--color-value\);[^}]*font-weight: var\(--value-weight\);/);
@@ -47,7 +69,16 @@ describe('a field', () => {
 
 describe('the app’s stand-in words', () => {
   it('knows its own words and nothing an officer may also choose or type', () => {
-    for (const word of ['—', 'Not recorded', 'Not set', 'Not answered', 'Name withheld', '[Withheld]', ' Not given '])
+    for (const word of [
+      '—',
+      'Not recorded',
+      'Not set',
+      'Not answered',
+      'Name withheld',
+      '[Withheld]',
+      ' Not given ',
+      'Not shown to you.',
+    ])
       expect(isStandIn(word), word).toBe(true);
     for (const word of ['None', 'Unknown', 'No', 'Reyes', '', 'Not recorded by the officer', undefined, 28])
       expect(isStandIn(word), String(word)).toBe(false);
@@ -102,5 +133,27 @@ describe('the app’s stand-in words', () => {
     rerender(<SelectField label="Status" options={options} selectedKey="Closed" />);
     expect(screen.getByRole('button', { name: /Status/ })).toHaveTextContent('Closed');
     expect(screen.getByRole('button', { name: /Status/ }).querySelector('.standIn')).toBeNull();
+    // An item an agency named as the empty option is, chosen: an entry.
+    const scars = [
+      { id: '', label: 'None' },
+      { id: 'a1', label: 'None' },
+    ];
+    rerender(<SelectField label="Status" options={scars} selectedKey="a1" />);
+    expect(screen.getByRole('button', { name: /Status/ }).querySelector('.standIn')).toBeNull();
+    rerender(<SelectField label="Status" options={scars} selectedKey="" />);
+    expect(shown('None')).toBe(true);
+  });
+
+  it('does the same in the box of a long list', () => {
+    const makes = [
+      { id: '', label: 'Any' },
+      ...Array.from({ length: 300 }, (_, i) => ({ id: `M${i}`, label: `Make ${i}` })),
+    ];
+    const { rerender } = render(<SelectField label="Make" options={makes} selectedKey="" />);
+    expect(screen.getByRole('combobox', { name: /Make/ })).toHaveValue('Any');
+    expect(screen.getByRole('combobox', { name: /Make/ })).toHaveAttribute('data-stand-in');
+    rerender(<SelectField label="Make" options={makes} selectedKey="M7" />);
+    expect(screen.getByRole('combobox', { name: /Make/ })).toHaveValue('Make 7');
+    expect(screen.getByRole('combobox', { name: /Make/ })).not.toHaveAttribute('data-stand-in');
   });
 });

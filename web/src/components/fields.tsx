@@ -134,6 +134,8 @@ export interface TextFieldProps extends FieldChrome {
   spellCheck?: boolean;
   maxLength?: number;
   mono?: boolean;
+  /** What a read-only field shows is the app's, not an entry ("None" for an empty picklist): see `StandIn`. */
+  standIn?: boolean;
   multiline?: boolean;
   rows?: number;
   name?: string;
@@ -154,6 +156,7 @@ export function TextField({
   className,
   type = 'text',
   mono,
+  standIn,
   multiline,
   rows = 4,
   placeholder,
@@ -171,7 +174,7 @@ export function TextField({
   // Not an entry (fields.module.css): what a read-only field says where it holds nothing ("Not answered", "—"), and
   // the browser's own "mm/dd/yyyy" in an empty date.
   const quiet = {
-    'data-stand-in': props.isReadOnly && isStandIn(props.value) ? true : undefined,
+    'data-stand-in': props.isReadOnly && (standIn || isStandIn(props.value)) ? true : undefined,
     'data-empty': type === 'date' && props.value === '' ? true : undefined,
   };
   return (
@@ -256,7 +259,6 @@ export function SelectField({
         id={id}
       />
     );
-  const noValueLabel = options.find((o) => o.id === '')?.label;
   return (
     <Select
       {...props}
@@ -275,12 +277,8 @@ export function SelectField({
         {/* "Not set" chosen is still the app's word for nothing chosen, as the prompt is; so is the option that holds
             no value ("Any status", "No unit"), whatever a screen calls it. */}
         <SelectValue>
-          {({ defaultChildren, selectedText }) =>
-            isStandIn(selectedText) || (selectedText !== null && selectedText === noValueLabel) ? (
-              <StandIn>{defaultChildren}</StandIn>
-            ) : (
-              defaultChildren
-            )
+          {({ defaultChildren, selectedText, state }) =>
+            isStandIn(selectedText) || state.selectedKey === '' ? <StandIn>{defaultChildren}</StandIn> : defaultChildren
           }
         </SelectValue>
         <ChevronDown aria-hidden="true" className={styles.chevron} />
@@ -423,6 +421,8 @@ function LongSelectField({
           ref={box}
           id={id}
           className={`${styles.control} ${styles.comboInput}`}
+          // The empty option's name ("Not set", "Any") in the box is the app's word, as in the short list.
+          data-stand-in={query === null && current === '' ? true : undefined}
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}

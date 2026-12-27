@@ -35,6 +35,11 @@ export interface DateTimeFieldProps {
    * it, and neither is there until it is known.
    */
   timeZone: string | undefined;
+  /**
+   * The short name of the zone a stored time was recorded in ("EST"), shown in place of `timeZone`'s own while the value
+   * is still the stored one. A changed time is on `timeZone`'s clock again.
+   */
+  recordedIn?: { value: string; zone: string } | undefined;
   isReadOnly?: boolean;
   isDisabled?: boolean;
   /** Offer Now. False for a time that is never now (a court date). */
@@ -55,6 +60,7 @@ export function DateTimeField({
   onChange,
   onBlur,
   timeZone,
+  recordedIn,
   isReadOnly,
   isDisabled,
   showNow = true,
@@ -195,7 +201,7 @@ export function DateTimeField({
         </AriaTextField>
         {timeZone && (
           <span id={zoneId} className={styles.zone}>
-            {zoneAbbreviationFor(value, timeZone)}
+            {recordedIn && recordedIn.value === value ? recordedIn.zone : zoneAbbreviationFor(value, timeZone)}
           </span>
         )}
         {showNow && editable && timeZone && (

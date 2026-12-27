@@ -16,7 +16,7 @@ import { isOpenStatus } from './caseCodes';
 import type { StepContext } from './CaseSteps';
 import { SolvabilityEditor, StrikeAction, TaskActions, useDoneMessage } from './CaseWorkItems';
 import styles from './caseScreen.module.css';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 export interface SectionProps {
   detail: CaseDetail;
@@ -83,7 +83,11 @@ export function SummaryCard({
           <span className={styles.muted}>{ageText(s.daysInStatus)} in this status</span>
         </Fact>
         <Fact label="Primary investigator">
-          <span className={styles.strong}>{s.primaryInvestigatorName ?? 'Unassigned'}</span>
+          {s.primaryInvestigatorName ? (
+            <span className={styles.strong}>{s.primaryInvestigatorName}</span>
+          ) : (
+            <StandIn>Unassigned</StandIn>
+          )}
           {s.assignedAtUtc && <span className={styles.muted}>since {day(settings, s.assignedAtUtc)}</span>}
         </Fact>
         <Fact label="Unit">{s.assignedUnitName ?? '—'}</Fact>

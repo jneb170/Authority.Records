@@ -15,7 +15,7 @@ import { formatCalendarDate } from '../people';
 import type { NibrsAdministrative, NibrsCodeLists } from './api';
 import { CodeSelect, SaveProblem } from './NibrsFields';
 import styles from './nibrs.module.css';
-import { Dd } from '../../../components/Value';
+import { Dd, StandIn } from '../../../components/Value';
 
 export interface AdministrativePanelProps {
   admin: NibrsAdministrative;
@@ -128,11 +128,11 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
             {admin.ori ? (
               <span className={styles.mono}>{admin.ori}</span>
             ) : canConfigure ? (
-              <>
+              <StandIn>
                 Not set. Set the agency's ORI in <a href="/admin/configurations">Configuration</a>.
-              </>
+              </StandIn>
             ) : (
-              'Not set. Ask an administrator to set the agency’s ORI.'
+              <StandIn>Not set. Ask an administrator to set the agency’s ORI.</StandIn>
             )}
           </Dd>
         </div>
@@ -148,7 +148,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
             {admin.clearedByArrest && <span>By arrest: an arrestee is reported on this incident. </span>}
             {admin.exceptionalClearance
               ? `Exceptionally (DE 4): ${admin.exceptionalClearanceLabel ?? admin.exceptionalClearance}, on ${formatCalendarDate(admin.exceptionalClearanceDate) ?? '—'} (DE 5).`
-              : !admin.clearedByArrest && 'Not cleared.'}
+              : !admin.clearedByArrest && <StandIn>Not cleared.</StandIn>}
           </Dd>
         </div>
       </dl>

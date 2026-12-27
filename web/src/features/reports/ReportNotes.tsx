@@ -22,7 +22,7 @@ export function ReportNotes({
         {notes.map((n) => (
           <div key={n.measure} className={styles.noteItem}>
             <dt>{measures.find((m) => m.key === n.measure)?.title ?? n.measure}</dt>
-            <Dd>{n.text}</Dd>
+            <Dd standIn>{n.text}</Dd>
           </div>
         ))}
       </dl>

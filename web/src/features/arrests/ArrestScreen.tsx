@@ -43,7 +43,7 @@ import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
-import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { formatInstant, otherZoneLabel, recordedInAnotherZone, resolveLocal, utcInstant } from '../../time/zonedTime';
 import {
   ArrestPicklists,
   arrestByNumberQuery,
@@ -120,7 +120,7 @@ import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -840,6 +840,8 @@ function ArrestEditor({
 
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const arrestedAtText = formatWallClock(arrest.arrestedAt, arrest.arrestedAtZone, clock, arrest.arrestedAtTimeUnknown);
+  // The time was recorded in another zone than the agency's now: the field says which, until it is changed.
+  const otherZone = arrest.arrestedAtTimeUnknown ? undefined : otherZoneLabel(arrest.arrestedAtZone, zone);
   const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   // An untouched time is kept as stored, so the choice is asked only for a typed time or one stored with its choice.
   const askChoice =
@@ -1107,7 +1109,7 @@ function ArrestEditor({
                   isReadOnly={!changeable}
                   maxLength={50}
                   mono
-                  help={editing ? 'A cleared number is not generated again.' : undefined}
+                  description={editing ? 'A cleared number is not generated again.' : undefined}
                 />
                 {editing ? (
                   <FormDateTimeField
@@ -1117,10 +1119,11 @@ function ArrestEditor({
                     label="Arrested at"
                     timeZone={zone}
                     isRequired={!arrest.arrestedAtTimeUnknown}
+                    recordedIn={otherZone ? { value: baseline.arrestedAt, zone: otherZone } : undefined}
                     description={
                       arrest.arrestedAtTimeUnknown
                         ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time.`
-                        : undefined
+                        : otherZone && recordedInAnotherZone(otherZone)
                     }
                   />
                 ) : (
@@ -1193,7 +1196,7 @@ function ArrestEditor({
                           {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
                         </Link>
                       ) : (
-                        'None'
+                        <StandIn>None</StandIn>
                       )}
                     </Dd>
                   </>

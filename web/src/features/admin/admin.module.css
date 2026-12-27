@@ -119,10 +119,6 @@
   margin: 0;
 }
 
-.facts dt {
-  font-weight: 600;
-}
-
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;

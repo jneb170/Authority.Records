@@ -5,6 +5,7 @@ import {
   resolveLocal,
   toLocalInput,
   toOffsetIso,
+  otherZoneLabel,
   zoneAbbreviation,
   zoneAbbreviationFor,
 } from './zonedTime';
@@ -108,5 +109,18 @@ describe('zoneAbbreviationFor', () => {
     expect(zoneAbbreviationFor('2026-07-04T14', chicago, now)).toBe('CDT');
     expect(zoneAbbreviationFor('', chicago, now)).toBe('CST');
     expect(zoneAbbreviationFor('T1430', chicago, now)).toBe('CST');
+  });
+
+  it('keeps to a name while a year is being typed, never an old offset', () => {
+    for (const year of ['0002', '0020', '0202', '1890'])
+      expect(zoneAbbreviationFor(`${year}-07-04T`, chicago, now), year).toBe('CST');
+  });
+});
+
+describe('otherZoneLabel', () => {
+  it('names a stored zone only when it is not one of the agency’s own', () => {
+    expect(otherZoneLabel('EST', chicago)).toBe('EST');
+    for (const own of ['CST', 'CDT', chicago, '', null, undefined])
+      expect(otherZoneLabel(own, chicago), String(own)).toBeUndefined();
   });
 });

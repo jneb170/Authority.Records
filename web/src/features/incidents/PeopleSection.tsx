@@ -77,7 +77,7 @@ import {
   type UnidentifiedValues,
 } from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
-import { Dd } from '../../components/Value';
+import { Dd, StandIn } from '../../components/Value';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -413,7 +413,7 @@ function PersonCard({
             </>
           ) : (
             <Fact label="Copied" wide>
-              No copy: the person was put on the report before reports kept one.
+              <StandIn>No copy: the person was put on the report before reports kept one.</StandIn>
             </Fact>
           )}
         </dl>

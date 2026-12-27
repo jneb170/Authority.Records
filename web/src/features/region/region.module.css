@@ -74,10 +74,6 @@
   margin: 0;
 }
 
-.facts dt {
-  font-weight: 600;
-}
-
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
@@ -91,10 +87,6 @@
 
 .agencies dl {
   margin: var(--space-2) 0 0;
-}
-
-.agencies dt {
-  font-weight: 600;
 }
 
 .agencies dd {

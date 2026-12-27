@@ -12,7 +12,7 @@ import { outputLabels } from './DefinitionForm';
 import { canonicalValue, chargeFields, fieldOf, peopleFields, periodColumns, type Definition } from './definition';
 import { noPerson, type Option, type PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
-import { Dd } from '../../../components/Value';
+import { Dd, StandIn } from '../../../components/Value';
 
 /** "arrest-charges" → "Arrest charges". */
 export const keyWords = (key: string) => {
@@ -91,16 +91,18 @@ export function DefinitionSummary({
           <>
             <div>
               <dt>Rows</dt>
-              <Dd>{d.rows.length > 0 ? d.rows.map(label).join(', then ') : 'One row of totals'}</Dd>
+              <Dd>{d.rows.length > 0 ? d.rows.map(label).join(', then ') : <StandIn>One row of totals</StandIn>}</Dd>
             </div>
             <div>
               <dt>Columns</dt>
               <Dd>
-                {d.columns === periodColumns
-                  ? `The period, by ${groupingLabels[d.grouping ?? 'Month'].toLowerCase()}`
-                  : d.columns
-                    ? label(d.columns)
-                    : 'None'}
+                {d.columns === periodColumns ? (
+                  `The period, by ${groupingLabels[d.grouping ?? 'Month'].toLowerCase()}`
+                ) : d.columns ? (
+                  label(d.columns)
+                ) : (
+                  <StandIn>None</StandIn>
+                )}
               </Dd>
             </div>
             <div>
@@ -119,7 +121,7 @@ export function DefinitionSummary({
           <dt>Filters</dt>
           <Dd>
             {d.filters.length === 0 ? (
-              'None'
+              <StandIn>None</StandIn>
             ) : (
               <ul className={styles.summaryList}>
                 {d.filters.map((f) => (

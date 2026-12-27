@@ -17,6 +17,7 @@ function Harness({
   isReadOnly?: boolean;
   isDisabled?: boolean;
   showNow?: boolean;
+  recordedIn?: { value: string; zone: string };
   timeZone?: string;
 }) {
   const [value, setValue] = useState(initial);
@@ -168,6 +169,16 @@ describe('DateTimeField', () => {
     // Read only, the zone still stands beside the time.
     rerender(<Harness key="read" initial="2026-12-25T22:16" isReadOnly />);
     expect(screen.getByText('CST')).toBeVisible();
+  });
+
+  it('names the zone a stored time was recorded in until the time is changed', async () => {
+    render(<Harness initial="2026-12-25T09:00" recordedIn={{ value: '2026-12-25T09:00', zone: 'EST' }} />);
+    expect(screen.getByText('EST')).toBeVisible();
+    expect(time()).toHaveAccessibleDescription(/^EST /);
+    await userEvent.clear(time());
+    await userEvent.type(time(), '1000');
+    expect(screen.getByText('CST')).toBeVisible();
+    expect(screen.queryByText('EST')).toBeNull();
   });
 
   it('names no zone before the zone is known', () => {

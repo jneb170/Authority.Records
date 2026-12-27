@@ -31,10 +31,14 @@ const appWords = new Set([
   '[Withheld]',
   'No reason given',
   'Loading…',
+  'Could not load this value',
+  'Unknown value',
+  'The plate the report names',
 ]);
 
-/** Whether a shown value is the app's own stand-in for one ("Not recorded"), not something entered. */
-export const isStandIn = (value: unknown): boolean => typeof value === 'string' && appWords.has(value.trim());
+/** Whether a shown value, with or without a full stop, is the app's own stand-in for one ("Not recorded"), not something entered. */
+export const isStandIn = (value: unknown): boolean =>
+  typeof value === 'string' && appWords.has(value.trim().replace(/\.$/, ''));
 
 /** The app's words where a value would stand: quiet, never in the value look. */
 export function StandIn({ children, className }: { children: ReactNode; className?: string | undefined }) {
@@ -51,7 +55,7 @@ export interface DdProps extends ComponentProps<'dd'> {
 
 /**
  * A fact's value: a <dd>, which takes the value look from the global styles, marked as the app's words when it holds
- * one of its stand-ins. Every fact list uses it instead of a bare <dd> (theme/valueLook.test.ts).
+ * one of its stand-ins. Every fact list uses it instead of a bare <dd> (theme/valueLook.test.tsx).
  */
 export function Dd({ standIn, children, ...rest }: DdProps) {
   return (
