@@ -745,7 +745,7 @@ internal static partial class DemoDataset
     [
         new("burglary", "26-004512", "CFS-26-018834",
             "Burglary of a business: rear door forced overnight at Cottonbell Pharmacy; register drawer and OTC merchandise taken.",
-            "pharmacy", Days(6) + Hours(3), [BurglaryOfBuilding],
+            "pharmacy", DemoBurglary.OccurredAgo, [BurglaryOfBuilding],
             "On the listed date at approximately 0640 hrs, I (Ofc. J. Ramirez #214) responded to Cottonbell Pharmacy, 2300 E Wrenfield Blvd, regarding a burglary discovered at opening. " +
             "Store manager Sofia Alvarez met me at the front entrance and advised the rear service door had been forced open overnight.\n\n" +
             "I observed pry marks on the door frame consistent with a flat-bladed tool. The cash register drawer (approx. $240) and several boxes of OTC medication were missing. " +
@@ -873,7 +873,7 @@ internal static partial class DemoDataset
 
     private static readonly ArrestSeed[] ArrestSeeds =
     [
-        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(2) + Hours(2), [BurglaryOfBuilding],
+        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", DemoBurglary.ArrestedAgo, [BurglaryOfBuilding],
             "The lab matched the latent prints from the pharmacy's register to Marcus Carter, and a magistrate signed a warrant for his arrest. " +
             "Served the warrant at the arrestee's residence, Quarry Bend Apartments, 1045 Marlow Pl #208. Marcus Carter answered the door and was taken into custody without incident. " +
             "A black duffel bag matching the one in the store footage was in plain view in the living room and was seized as evidence.",

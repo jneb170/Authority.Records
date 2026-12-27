@@ -76,15 +76,18 @@ internal static class DemoWarrants
                     owner: WarrantStateFileOwner.NotEntered, notEntered: "Class C fine-only warrant kept in the local file"));
             await TryAsync(logger, "the served burglary warrant", async () =>
             {
-                var w = await WarrantAsync(TexasWarrantTypes.ArrestWarrant, ("Carter", "Marcus"), "W-26-00871", "Demo County District Court, Division 2",
-                    WarrantLevel.Felony, "Burglary of a building", "2299", 3, cautions: [], bond: 20_000m, extradition: ExtraditionLimit.Full);
+                var subjectId = await NameAsync("Carter", "Marcus");
                 var arrest = await db.Arrests.AsNoTracking()
-                    .Where(a => a.AgencyId == agencyId && a.NameId == w.SubjectNameId && a.IsFinalized)
+                    .Where(a => a.AgencyId == agencyId && a.NameId == subjectId && a.IsFinalized)
                     .OrderByDescending(a => a.ArrestedAt)
                     .Select(a => new { a.Id, a.ArrestedAtUtc })
                     .FirstOrDefaultAsync();
-                // Served when the arrest was made, which is after the warrant was signed (a database kept from before has an older arrest).
-                var servedAt = arrest?.ArrestedAtUtc is { } arrested && arrested > DaysAgoUtc(2, 0) ? arrested : DaysAgoUtc(2, 14);
+                // Signed the day before the arrest, and served by it.
+                var servedAt = arrest?.ArrestedAtUtc ?? DaysAgoUtc(2, 14);
+                var issued = DemoBurglary.LocalDate(DemoBurglary.WarrantSignedUtc(servedAt));
+                var w = await WarrantAsync(TexasWarrantTypes.ArrestWarrant, ("Carter", "Marcus"), "W-26-00871", "Demo County District Court, Division 2",
+                    WarrantLevel.Felony, "Burglary of a building", "2299", _today.DayNumber - issued.DayNumber, cautions: [], bond: 20_000m,
+                    extradition: ExtraditionLimit.Full);
                 w.RecordService(arrest is { Id: var id }
                     ? new(WarrantServiceMethod.Arrested, servedAt, ArrestId: id, ByText: DemoOfficers.WarrantServedBy, Place: "Quarry Bend Apartments")
                     : new(WarrantServiceMethod.ServedInCustody, servedAt, ByText: DemoOfficers.WarrantServedBy, Note: "Served at the county jail."),

@@ -196,8 +196,37 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         ];
         Assert.Equal(steps.Order(), steps);
         Assert.Equal(arrest.ArrestedAtUtc, Assert.Single(warrant.Services).ServedAtUtc);
-        Assert.InRange(warrant.IssuedOn, DateOnly.FromDateTime(burglary.CreatedAt), DateOnly.FromDateTime(arrest.ArrestedAt));
+        // The warrant, the custody record and the case's log say the same of when it was signed.
+        var custody = await db.ArrestCustodies.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.ArrestId == arrest.Id);
+        Assert.Equal(DemoBurglary.WarrantSignedUtc(arrest.ArrestedAtUtc.Value), custody.ProbableCauseAtUtc);
+        Assert.Equal(custody.ProbableCauseAtUtc, log.Single(a => a.TypeCode == "ArrestWarrant").PerformedOnUtc);
+        Assert.Equal(DemoBurglary.LocalDate(custody.ProbableCauseAtUtc!.Value), warrant.IssuedOn);
         Assert.True(caseRecord.StatusChangedAtUtc > arrest.ArrestedAtUtc);
+    }
+
+    /// <summary>
+    /// The story's times at every half hour the demo may be seeded at, in winter and in summer: reported at 0640, the case assigned within
+    /// seven hours, then the prints, the warrant, the arrest and the magistrate, who sees him within the two days a felony allows.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-01-14T00:00:00Z")]
+    [InlineData("2026-07-15T00:00:00Z")]
+    public void The_burglarys_times_are_in_order_at_every_hour_of_seeding(string firstUtc)
+    {
+        var first = DateTime.Parse(firstUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+        for (var half = 0; half < 48; half++)
+        {
+            var now = first.AddMinutes(30 * half);
+            var assigned = DemoBurglary.LocalDate(now - DemoBurglary.OccurredAgo).ToDateTime(new TimeOnly(13, 40));
+            var arrested = now - DemoBurglary.ArrestedAgo;
+            DateTime[] steps =
+            [
+                TimeZoneInfo.ConvertTimeToUtc(assigned, DemoBurglary.Zone), DemoBurglary.LabMatchUtc(arrested), DemoBurglary.WarrantSignedUtc(arrested),
+                arrested, DemoBurglary.SeenByMagistrateUtc(arrested), now,
+            ];
+            Assert.Equal(steps.Order(), steps);
+            Assert.True(steps[4] - arrested < TimeSpan.FromHours(48), $"Seeded at {now:u}, he waited {steps[4] - arrested}.");
+        }
     }
 
     /// <summary>The possible duplicate names queue has its pair at once, found by the scan the seed asks for.</summary>

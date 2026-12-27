@@ -66,10 +66,10 @@ internal static class DemoCases
 
     /// <summary>
     /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
-    /// between the assignment (0) and now, or the suspension for a suspended case (1); <paramref name="DaysAgo"/> gives the day instead.
+    /// between the assignment (0) and now, or the suspension for a suspended case (1); <paramref name="FromArrest"/> gives the time instead, from the arrest's.
     /// </summary>
     /// <param name="Task">When set, the work was first assigned as a task with these instructions, and this entry completed it.</param>
-    private sealed record Work(string Type, double At, string Summary, string? Task = null, int? DaysAgo = null);
+    private sealed record Work(string Type, double At, string Summary, string? Task = null, Func<DateTime, DateTime>? FromArrest = null);
 
     /// <summary>
     /// An open task on the case, assigned <paramref name="AssignedDaysAgo"/> days ago by the case's
@@ -97,9 +97,8 @@ internal static class DemoCases
                 new("VictimContact", 0.05, "Met the store manager and confirmed the loss: register drawer (about $240) and several boxes of OTC medication."),
                 new("VideoReview", 0.2, "Reviewed the full exterior footage: one male, dark hooded sweatshirt, in at 02:47 and out at 02:58 with a black duffel bag. No vehicle in frame."),
                 new("LabSubmission", 0.4, "Lab result on the register latents: match to Marcus Carter.",
-                    Task: "Follow up with the lab on the latents lifted from the register."),
-                // The day the warrant says (DemoWarrants), before the arrest two days ago.
-                new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate.", DaysAgo: 3),
+                    Task: "Follow up with the lab on the latents lifted from the register.", FromArrest: DemoBurglary.LabMatchUtc),
+                new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate.", FromArrest: DemoBurglary.WarrantSignedUtc),
                 new("ProsecutorConference", 0.9, "Walked the ADA through the prints and the video; charging decision expected next week."),
             ],
             [
@@ -222,7 +221,7 @@ internal static class DemoCases
                 ("VictimImpact", CaseFilings.ChecklistPending, "Restitution figure requested from the store"),
                 ("OffenseForms", CaseFilings.ChecklistNotApplicable, null),
             ],
-            LoggedAfterFiling: new("VictimContact", 0, "Store manager emailed the written loss statement: $240 cash and $150 of medication, for restitution.")),
+            LoggedAfterFiling: new("VictimContact", 0, "Store manager called with the loss: $240 cash and $150 of medication. The written statement is to follow.")),
         new("26-004530", Who.Persons, "CountyAttorney", CaseFilings.OnBond, CaseFilings.Accepted, 1.6, 1.5, CaseFilings.HandDelivery,
             [
                 ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),
@@ -596,11 +595,14 @@ internal static class DemoCases
         if (end <= start)
             end = now;
 
+        var arrestedAt = await db.Arrests.AsNoTracking().Where(a => a.PrimaryIncidentId == caseRecord.IncidentId)
+            .OrderBy(a => a.RecordNumber).Select(a => a.ArrestedAtUtc).FirstOrDefaultAsync();
         DateTime? previous = null;
         foreach (var (work, index) in story.Activities!.Select((w, i) => (w, i)))
         {
-            var scripted = work.DaysAgo is { } days ? now.AddDays(-days) : start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At));
-            var at = DuringTheDay(scripted, index, start, end, previous);
+            var at = arrestedAt is { } arrested && work.FromArrest?.Invoke(arrested) is { } told && told > (previous ?? start) && told < end
+                ? told
+                : DuringTheDay(start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At)), index, start, end, previous);
             previous = at;
             // Logged shortly after it was done, as an investigator would.
             if (work.Task is { } instructions && CaseStatuses.IsOpen(caseRecord.Status))

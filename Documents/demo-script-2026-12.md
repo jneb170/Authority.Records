@@ -80,8 +80,8 @@ Q&A cheat sheet (six likely questions):
 
 ### 3. Names (3 min)
 1. Names → **Carter, Marcus James** (`10000`). Show the **Photos** card: two pictures, the primary one large,
-   each marked "DEMO - NOT A PHOTO". Show the **Protection orders** card: order #50003, terminated, with the line
-   to confirm in TCIC or NCIC before acting.
+   each marked "DEMO - NOT A PHOTO". (**Kim, Jason** (`10011`) has the **Protection orders** card with a terminated order, #50003,
+   and the line to confirm in TCIC or NCIC before acting.)
    *Why:* one master index serves every record.
 2. Back on the **Names** list. Five rows carry an **ACTIVE WARRANT** marker beside the last name: Morales `10012`,
    Foster `10010`, Simmons `10009`, Doyle `10008` and Nguyen `10002`; Kim `10011` reads **RESTRICTED WARRANT ON
