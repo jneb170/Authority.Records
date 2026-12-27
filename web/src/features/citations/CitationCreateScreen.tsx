@@ -39,6 +39,8 @@ import { IncidentSearch } from '../arrests/IncidentLinks';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
 import { useAnnouncement } from '../arrests/useAnnouncement';
+import { recentTitle } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import type { IncidentRef, StagedCharge } from './citationLinks';
 import { CitationPicklists, citationKeys, postCitation } from './api';
 import {
@@ -126,12 +128,30 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const [incidents, setIncidents] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
   const [announcement, say] = useAnnouncement();
-  const chooseDefendant = (n: { id: string; label: string }) => {
+  const setDefendantTo = (n: { id: string; label: string } | undefined) => {
     setDefendant(n);
     setNameTyped('');
-    setValue('defendantNameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    setValue('defendantNameId', n?.id ?? '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  };
+  const noteUsed = useNoteUsed();
+  const chooseDefendant = (n: { id: string; label: string }) => {
+    noteUsed('Name', n.id);
+    setDefendantTo(n);
     say(`${n.label} is the defendant.`);
   };
+  const recentDefendant = useRecordField<HTMLElement>({
+    kind: 'person',
+    label: 'Defendant',
+    hint: 'Drop here to make this person the defendant.',
+    enabled: can.names,
+    named: true,
+    value: defendant?.id,
+    take: (record) => {
+      const label = recentTitle(record);
+      setDefendantTo({ id: record.recordId, label });
+      return { text: `${label} is the defendant.`, undo: () => setDefendantTo(defendant) };
+    },
+  });
 
   // From an incident: read for its record number, which the create takes (incident.read).
   const fromIncident = useQuery({
@@ -444,7 +464,11 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           </div>
         </section>
 
-        <section className={styles.card} aria-labelledby={`${formId}-sec-defendant`}>
+        <section
+          {...recentDefendant.fieldProps}
+          className={`${styles.card} ${recentDefendant.fieldProps.className}`}
+          aria-labelledby={`${formId}-sec-defendant`}
+        >
           <h2 id={`${formId}-sec-defendant`} className={styles.cardTitle}>
             Defendant
           </h2>
@@ -468,6 +492,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               </span>
             </p>
           )}
+          {recentDefendant.taken}
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'defendantNameId')}
@@ -502,6 +527,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               }}
             />
           )}
+          {recentDefendant.note}
         </section>
 
         {can.locations && (
@@ -518,6 +544,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               canReadPicklists={hasPermission(user, Permissions.picklistRead)}
               agencyState={settings.state}
               error={formState.errors.locationId?.message}
+              takesRecent
             />
           </section>
         )}

@@ -18,6 +18,8 @@ import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { recentTitle } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 
 export interface ArresteePickerProps {
   current: { id: string | null | undefined; label: string | null | undefined; recordNumber: number | null | undefined };
@@ -43,8 +45,31 @@ const searchId = arresteeSearchId;
 export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onActivity }: ArresteePickerProps) {
   const [announcement, say] = useAnnouncement();
   const currentLabel = current.label ?? 'No name linked';
+  /** What came of a choice, in words. One that asks first is said by its dialog. */
+  const choose = (name: { id: string; label: string }) => {
+    const outcome = onChoose(name);
+    if (outcome === 'asking') return undefined;
+    // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say "already linked".
+    return outcome === 'same'
+      ? { staged: false, text: `${name.label} is already the arrestee.` }
+      : { staged: true, text: `${name.label} will be the arrestee on save.` };
+  };
+  const noteUsed = useNoteUsed();
+  const recent = useRecordField({
+    kind: 'person',
+    label: 'Arrestee',
+    hint: 'Drop here to make this person the arrestee.',
+    enabled: editing,
+    value: staged?.id,
+    take: (record) => {
+      onActivity?.();
+      const said = choose({ id: record.recordId, label: recentTitle(record) });
+      // "Already the arrestee" changed nothing that Undo could bring back.
+      return said && { text: said.text, ...(said.staged && { undo: onUndo, hasOwnUndo: true }) };
+    },
+  });
   return (
-    <div className={styles.arrestee}>
+    <div {...recent.fieldProps} className={`${styles.arrestee} ${recent.fieldProps.className}`}>
       <p className={styles.linkRow}>
         {staged ? (
           <>
@@ -82,14 +107,13 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
         <NameSearch
           onActivity={onActivity}
           onChoose={(n) => {
-            const outcome = onChoose(n);
-            // Choosing the current arrestee changes nothing (and drops a staged change): said, as the incidents say
-            // "already linked". A choice that asks first is said by its dialog.
-            if (outcome === 'same') say(`${n.label} is already the arrestee.`);
-            else if (outcome === 'staged') say(`${n.label} will be the arrestee on save.`);
+            noteUsed('Name', n.id);
+            const said = choose(n);
+            if (said) say(said.text);
           }}
         />
       )}
+      {recent.note}
       <p role="status" className="sr-only">
         {announcement}
       </p>

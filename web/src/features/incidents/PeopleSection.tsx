@@ -7,7 +7,7 @@
 // Each change is saved at once and takes no lock on the report (the involvement commands take none, as for property);
 // what is offered is decided by peopleRules (people.ts), which follows the server, and a refusal is shown as it comes.
 import { PseudonymNote, textWithheldHint } from '../../components/PseudonymNote';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Trash2, UserPlus } from 'lucide-react';
@@ -33,6 +33,9 @@ import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { picklistOptions } from '../arrests/PicklistField';
 import { NamePicklists } from '../names/api';
+import type { RecentRecord } from '../recent/api';
+import { recentTitle } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { incidentKeys, type Incident } from './api';
 import {
   ageText,
@@ -104,7 +107,16 @@ export interface PeopleSectionProps {
    * was typed when the layout changes.
    */
   rows?: boolean | undefined;
+  /** Opens with this person in the Add form: dropped on the folded part from the Recent panel, or put there with "Use". */
+  startWith?: RecentRecord | undefined;
 }
+
+/** Whom the Add form has: a person chosen, or somebody not identified who is described there. */
+interface AddChoice {
+  chosen?: { id: string; label: string } | undefined;
+  unknown: boolean;
+}
+const nobody: AddChoice = { unknown: false };
 
 type Done = { kind: 'success' | 'info' | 'warning'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
@@ -124,6 +136,8 @@ function refusalText(err: unknown): string | undefined {
   return problem.detail;
 }
 
+const addFormId = 'add-person';
+
 /** The row's save refused after an unidentified person was added: why, if the server said, and what was typed. */
 type DetailsNotSaved = { reason: string | undefined; typed: string };
 
@@ -138,6 +152,7 @@ export function PeopleSection({
   onEditDraft,
   startAdding = false,
   rows = false,
+  startWith,
 }: PeopleSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
@@ -175,6 +190,40 @@ export function PeopleSection({
     return () => onEditDraft?.(false);
   }, [rowsChanged, onEditDraft]);
   if (adding && !rules.canAdd && !addHasInput) setAdding(false);
+  // Whom the Add form has is kept here, so that a person from the Recent panel (roadmap 5.1) can be put in it, open or not.
+  const [choice, setChoice] = useState(nobody);
+  // Whether nobody else can take that person's place now: they are being added, or their name record was just created.
+  const [choiceFixed, setChoiceFixed] = useState(false);
+  const noteUsed = useNoteUsed();
+  const choose = (person: { id: string; label: string }) => {
+    noteUsed('Name', person.id);
+    setChoice({ chosen: person, unknown: false });
+  };
+  const recent = useRecordField({
+    kind: 'person',
+    label: 'People',
+    hint: 'Drop here to add this person to the report.',
+    // Never by who is on the report: the server says so when the person is added, as after a search.
+    enabled: rules.canAdd && (adding || !rows) && !choiceFixed,
+    value: choice.chosen?.id,
+    take: (record) => {
+      const label = recentTitle(record);
+      onActivity?.();
+      setDone(undefined);
+      setAdding(true);
+      setChoice({ chosen: { id: record.recordId, label }, unknown: false });
+      return {
+        text: `${label} chosen. Choose the role, then Add to the report.`,
+        undo: () => {
+          setChoice(choice);
+          if (!adding) setAdding(false);
+        },
+        next: () => document.getElementById(fieldId(addFormId, 'roleId')),
+      };
+    },
+  });
+  const startWithPerson = useEffectEvent(() => startWith && recent.put(startWith));
+  useEffect(() => startWithPerson(), []);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
   const reread = async (): Promise<ReportPersons | undefined> => {
@@ -196,7 +245,7 @@ export function PeopleSection({
   const arrestees = data?.arrestees ?? [];
   const arresteesId = useId();
   return (
-    <div className={styles.stack}>
+    <div {...recent.fieldProps} className={`${styles.stack} ${recent.fieldProps.className}`}>
       {error ? <ProblemMessage error={error} action="Could not load the people on this report" /> : null}
       {rules.reason && <p className={styles.muted}>{rules.reason}</p>}
       {done && (
@@ -255,6 +304,11 @@ export function PeopleSection({
         (adding ? (
           <AddPersonForm
             canAdd={rules.canAdd}
+            choice={choice}
+            onChoose={choose}
+            onUnknown={(unknown) => setChoice((c) => ({ ...c, unknown }))}
+            onFixed={setChoiceFixed}
+            chosenNote={recent.taken}
             onHasInput={setAddHasInput}
             incidentId={incident.id}
             user={user}
@@ -262,6 +316,7 @@ export function PeopleSection({
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
+              setChoice(nobody);
               // Back to Add once it is rendered; to the section heading only where the rules no longer offer Add.
               focusWhenPresent(() => addButton.current ?? (rules.canAdd ? null : document.getElementById(headingId)));
             }}
@@ -270,6 +325,7 @@ export function PeopleSection({
               const entry = fresh?.people.find((p) => p.involvementId === involvementId);
               const as = entry ? ` as ${roleText(entry)}` : '';
               setAdding(false);
+              setChoice(nobody);
               setDone(
                 linkedToExisting
                   ? {
@@ -301,6 +357,7 @@ export function PeopleSection({
             </Button>
           </div>
         ))}
+      {recent.note}
     </div>
   );
 }
@@ -800,6 +857,11 @@ function PersonRowForm({
  */
 function AddPersonForm({
   canAdd,
+  choice: { chosen, unknown },
+  onChoose,
+  onUnknown,
+  onFixed,
+  chosenNote,
   onHasInput,
   incidentId,
   user,
@@ -810,6 +872,14 @@ function AddPersonForm({
 }: {
   /** False when the rules no longer offer Add: the form stays only to keep what was typed, and says so. */
   canAdd: boolean;
+  /** Whom the form has. The section's, so that a person can be put in it from the Recent panel. */
+  choice: AddChoice;
+  onChoose: (person: { id: string; label: string }) => void;
+  onUnknown: (unknown: boolean) => void;
+  /** Whether nobody else can take the person's place: they are being added, or their own name record was just created. */
+  onFixed: (isFixed: boolean) => void;
+  /** What the section says of a person who came from the Recent panel. */
+  chosenNote: React.ReactNode;
   onHasInput: (hasInput: boolean) => void;
   incidentId: string;
   user: CurrentUser;
@@ -824,18 +894,16 @@ function AddPersonForm({
     detailsNotSaved?: DetailsNotSaved,
   ) => Promise<void>;
 }) {
-  const formId = 'add-person';
+  const formId = addFormId;
   const queryClient = useQueryClient();
   const roles = useQuery(picklistQuery(personRolePicklist));
   // Someone not identified is a new name record, so only a user who may create one is offered it.
   const mayDescribe = hasPermission(user, Permissions.nameWrite);
-  const [unknown, setUnknown] = useState(false);
   const [described, setDescribed] = useState<UnidentifiedValues>(emptyUnidentified);
   // The unidentified person's name record once created: a later press (after the report refused the add) puts this one
   // on the report rather than creating another, and how they looked is no longer changed here.
   const created = useRef<{ id: string; recordNumber: number }>(undefined);
   const [createdNumber, setCreatedNumber] = useState<number>();
-  const [chosen, setChosen] = useState<{ id: string; label: string }>();
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
   // Ticked, the box counts as input; unticked, what was described is hidden and sends nothing, so it does not count.
@@ -852,14 +920,17 @@ function AddPersonForm({
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const isFixed = sending || createdNumber !== undefined;
+  useEffect(() => {
+    onFixed(isFixed);
+    return () => onFixed(false);
+  }, [isFixed, onFixed]);
   const section = useRef<HTMLElement>(null);
   const searchId = fieldId(formId, 'nameId');
   useEffect(() => document.getElementById(searchId)?.focus(), [searchId]);
 
-  const choose = (name: { id: string; label: string }) => {
-    setChosen(name);
-    setIssues((i) => ({ ...i, nameId: undefined }));
-  };
+  // Whoever is chosen, here or from the Recent panel, answers "choose the person".
+  const nameIssue = chosen ? undefined : issues.nameId;
   const describe = (field: UnidentifiedField) => (value: string) => {
     onActivity?.();
     setDescribed((v) => ({ ...v, [field]: value }));
@@ -1011,7 +1082,7 @@ function AddPersonForm({
             isReadOnly={createdNumber !== undefined || sending}
             onChange={(selected) => {
               onActivity?.();
-              setUnknown(selected);
+              onUnknown(selected);
               setIssues({});
               setDescribedIssues({});
             }}
@@ -1039,13 +1110,14 @@ function AddPersonForm({
                 Person: <strong>{chosen.label}</strong>
               </p>
             )}
+            {chosenNote}
             <NameSearch
               id={searchId}
               label={chosen ? 'Choose another person' : 'Person (required)'}
-              fieldError={issues.nameId}
+              fieldError={nameIssue}
               onActivity={onActivity}
               onTyped={setTyped}
-              onChoose={choose}
+              onChoose={({ id, label }) => onChoose({ id, label })}
             />
             {/* A person not in the index: added there and then, search first (NewNameDialog), and chosen. */}
             {mayDescribe && (
@@ -1078,7 +1150,7 @@ function AddPersonForm({
           }}
           onChosen={(n) => {
             setCreating(false);
-            choose(n);
+            onChoose({ id: n.id, label: n.label });
             focusAfterDialog(() => document.getElementById(fieldId(formId, 'roleId')));
           }}
         />

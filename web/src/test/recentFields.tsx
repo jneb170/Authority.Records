@@ -1,0 +1,46 @@
+// A form with the Recent panel's registry of fields around it (features/recent/recordFields.tsx) and no panel: a test gives a
+// field a record as the panel's "Use" and a drop do, and asks which fields the form offers.
+import type { ReactNode } from 'react';
+import { act } from '@testing-library/react';
+import type { RecentRecord } from '../features/recent/api';
+import {
+  RecordFieldsContext,
+  UsedRecordLine,
+  createRecordFields,
+  type RecordKind,
+} from '../features/recent/recordFields';
+
+export const recentRecord = (recordType: string, recordId: string, identifier: string, more?: Partial<RecentRecord>) =>
+  ({
+    recordType,
+    recordId,
+    identifier,
+    recordNumber: 10001,
+    detail: null,
+    nameType: recordType === 'Name' ? 'Person' : null,
+    dateOfBirth: null,
+    status: null,
+    pinned: false,
+    lastAtUtc: null,
+    ...more,
+  }) satisfies RecentRecord;
+
+export function recentForm() {
+  const fields = createRecordFields();
+  return {
+    around: (form: ReactNode) => (
+      <RecordFieldsContext value={fields}>
+        {form}
+        <UsedRecordLine />
+      </RecordFieldsContext>
+    ),
+    /** The names of the fields that take a record of the kind, as the "Use" menu lists them. */
+    offers: (kind: RecordKind) => fields.fieldsFor(kind).map(({ label }) => label),
+    /** Puts the record in the field of that name. */
+    use: (record: RecentRecord, label: string) => {
+      const field = fields.get().fields.find((f) => f.label === label);
+      if (!field) throw new Error(`No field takes a record as "${label}".`);
+      act(() => fields.put(field.id, record));
+    },
+  };
+}

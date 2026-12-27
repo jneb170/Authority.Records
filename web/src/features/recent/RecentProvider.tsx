@@ -1,7 +1,8 @@
 // Whether the Recent panel is open (roadmap 5.1), for the header's button, the panel, and any screen that opens it. Kept in
-// memory only: a page load starts with it shut. It is the shell's, so it stays open from page to page. The forms' fields that
-// take a record will be told here too when records can be dragged onto them.
+// memory only: a page load starts with it shut. It is the shell's, so it stays open from page to page. The fields of the form
+// on the page that take a record from the panel are kept here too (recordFields.tsx).
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { RecordFieldsContext, createRecordFields } from './recordFields';
 
 export interface RecentPanelState {
   isOpen: boolean;
@@ -15,10 +16,16 @@ export const recentPanelId = 'recent-panel';
 
 const RecentContext = createContext<RecentPanelState | null>(null);
 
-export function RecentProvider({ children }: { children: ReactNode }) {
+/** `hasPanel`: whether this user has the list at all (`AppShell` says). Without it no form's field waits for a record from it. */
+export function RecentProvider({ hasPanel = true, children }: { hasPanel?: boolean; children: ReactNode }) {
   const [isOpen, setOpen] = useState(false);
   const state = useMemo(() => ({ isOpen, open: () => setOpen(true), close: () => setOpen(false) }), [isOpen]);
-  return <RecentContext value={state}>{children}</RecentContext>;
+  const [fields] = useState(createRecordFields);
+  return (
+    <RecentContext value={state}>
+      <RecordFieldsContext value={hasPanel ? fields : null}>{children}</RecordFieldsContext>
+    </RecentContext>
+  );
 }
 
 /** The Recent panel's state, or null outside the shell. Whether the user may have the list is `AppShell`'s to say (`recent`). */

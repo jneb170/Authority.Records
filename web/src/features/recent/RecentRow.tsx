@@ -1,5 +1,5 @@
 // One record on a recent list (roadmap 5.1): its icon, what it is called, what tells it apart and when, as one link to its page.
-// The root is a plain container that takes any property of a div, with the link inside it and room at its end, so that what
+// The root is a plain container that takes any property of a div, with the link inside it and room at both ends, so that what
 // makes a row draggable goes on the root without touching the link.
 import type { ComponentProps, ReactNode } from 'react';
 import { Briefcase, Car, FileText, Gavel, MapPin, Package, ScrollText, Ticket, User } from 'lucide-react';
@@ -26,14 +26,24 @@ export interface RecentRowProps extends Omit<ComponentProps<'div'>, 'children'> 
   /** When the user last had it, in words; empty for a pinned record not opened lately. */
   when: string;
   onOpen?: () => void;
+  /** A control for the record before the link: what a row is dragged by with the keyboard. */
+  start?: ReactNode;
   /** A control for the record, at the row's end, outside the link. */
   end?: ReactNode;
 }
 
-export function RecentRow({ item, when, onOpen, end, className, ...root }: RecentRowProps) {
+export function RecentRow({ item, when, onOpen, start, end, className, ...root }: RecentRowProps) {
   return (
     <div {...root} className={[styles.row, className].filter(Boolean).join(' ')}>
-      <Link to={recordRoute(item)} className={styles.link} onClick={onOpen} data-recent-link="">
+      {start}
+      <Link
+        to={recordRoute(item)}
+        className={styles.link}
+        onClick={onOpen}
+        data-recent-link=""
+        // A browser drags a link by itself, with its address and its words in the drag: here the row is what is dragged.
+        {...(root.draggable && { draggable: false })}
+      >
         {icons[item.recordType]}
         <span className={styles.text}>
           <span className={styles.name}>{recentTitle(item)}</span>

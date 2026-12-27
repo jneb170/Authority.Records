@@ -108,6 +108,9 @@ public sealed class RecentRecordsTests : MasterIndexHarness
         Assert.DoesNotContain("1HGCM82633A004352", items[0].ToString());
         Assert.Equal(("Lone Star Pawn", null, NameTypes.Business), (items[2].Identifier, items[2].Detail, items[2].NameType));
         Assert.Equal(("Carter, Marcus", "born 04/02/1985", NameTypes.Person), (items[3].Identifier, items[3].Detail, items[3].NameType));
+        // The date itself too, for a form that is given the person; nothing else on the list has one.
+        Assert.Equal(new DateTime(1985, 4, 2), items[3].DateOfBirth);
+        Assert.All(items.Where(i => i.RecordId != items[3].RecordId), i => Assert.Null(i.DateOfBirth));
         Assert.Equal(("26-000512", null, "Open"), (items[4].Identifier, items[4].Detail, items[4].Status));
         Assert.Equal([person], items.Where(i => i.Pinned).Select(i => i.RecordId));
         Assert.Equal(Start.AddMinutes(1), items[4].LastAtUtc);

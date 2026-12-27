@@ -44,6 +44,12 @@
   box-shadow: var(--shadow-popover);
 }
 
+/* A row is on its way to the form underneath. */
+.over[data-dragging] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
 .sheetOverlay {
   position: fixed;
   inset: 0;
@@ -69,7 +75,8 @@
 
 /* An icon alone, over the button's own padding whatever order the stylesheets load in. */
 .head button,
-.row .remove {
+.row .remove,
+.row .grip {
   padding: 0;
 }
 
@@ -218,11 +225,94 @@
   font-size: var(--font-size-100);
 }
 
+/* What a row is dragged by (PanelRow.tsx). The mouse passes through the grip to the row, which can be dragged anywhere, so that a
+   browser that does not drag by a button (Firefox) does here too. The other rows keep the room, so the icons stand in line. */
+.draggable {
+  cursor: grab;
+}
+
+.draggable .link {
+  padding-left: 0;
+}
+
+.row .grip {
+  flex: none;
+  min-width: calc(var(--space-4) + var(--space-3));
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.withGrips .row:not(.draggable) .link {
+  padding-left: calc(var(--space-4) + var(--space-3));
+}
+
+.row[data-dragging] {
+  opacity: 0.55;
+}
+
+.row .use {
+  flex: none;
+  min-height: calc(var(--touch-target) - var(--space-2));
+  margin: var(--space-1) var(--space-3) var(--space-1) 0;
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-200);
+}
+
+.row:has(.use) .link {
+  padding-right: var(--space-2);
+}
+
+.useMenu {
+  min-width: 12rem;
+  max-width: min(20rem, calc(100vw - var(--space-4)));
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+
+.useMenu [role='menu'] {
+  outline: none;
+}
+
+.useItem {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  outline: none;
+}
+
+.useItem[data-focused] {
+  background: var(--color-accent-subtle);
+}
+
+@media (forced-colors: active) {
+  .useItem[data-focused] {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+}
+
+/* The button that takes the record off, at the end of the link's own room, before "Use". */
+.removeAnchor {
+  position: relative;
+  align-self: stretch;
+  width: 0;
+}
+
 /* In the place of the time while a mouse points at the row (RecentPanel.tsx, PanelRow), or the button itself has the keyboard.
    Until then it takes no press: a finger there is on the row. On a device that has only touch the list is cleared as a whole. */
 .remove {
   position: absolute;
+  top: 50%;
   right: var(--space-1);
+  translate: 0 -50%;
   opacity: 0;
   pointer-events: none;
 }

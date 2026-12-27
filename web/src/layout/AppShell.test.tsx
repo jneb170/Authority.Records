@@ -342,6 +342,7 @@ describe('command palette', () => {
       identifier,
       detail: null,
       nameType: null,
+      dateOfBirth: null,
       status: 'Open',
       pinned: false,
       lastAtUtc: '2026-12-27T06:00:00Z',

@@ -8,6 +8,8 @@ import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
 import { NewLocationDialog } from '../features/locations/NewLocationDialog';
+import { recentTitle } from '../features/recent/recentList';
+import { useNoteUsed, useRecordField } from '../features/recent/recordFields';
 import { useDebounced } from './useDebounced';
 import styles from './pickers.module.css';
 
@@ -36,6 +38,11 @@ export interface LocationPickerProps {
   initialText?: string | undefined;
   /** Marked required (the box, while none is chosen), as the other fields mark it; the form still checks it. */
   isRequired?: boolean | undefined;
+  /**
+   * Whether a place can be dragged here from the Recent panel, or put here with its "Use" (roadmap 5.1), while the picker
+   * is on the page: on a form that is being edited, not in a dialog, which the panel stands behind.
+   */
+  takesRecent?: boolean | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
@@ -63,6 +70,7 @@ function LocationSearch({
   label = 'Location',
   initialText = '',
   isRequired,
+  takesRecent = false,
 }: LocationPickerProps) {
   const [text, setText] = useState(initialText);
   const [creating, setCreating] = useState(false);
@@ -72,9 +80,32 @@ function LocationSearch({
   const results =
     term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data?.items ?? []) : [];
 
+  const noteUsed = useNoteUsed();
+  /** Chosen in the search, or just created. */
+  const choose = (locationId: string) => {
+    if (takesRecent) noteUsed('Location', locationId);
+    onChange(locationId);
+    setText('');
+  };
+  const recent = useRecordField({
+    kind: 'place',
+    label,
+    hint: `Drop here to make this the ${label.toLowerCase()}.`,
+    enabled: takesRecent,
+    value,
+    take: (record) => {
+      setText('');
+      const place = recentTitle(record);
+      if (value === record.recordId) return { text: `${label} is already ${place}.` };
+      onChange(record.recordId);
+      return { text: `${label} set to ${place}.`, undo: () => onChange(value) };
+    },
+  });
+
   return (
-    <div className={styles.picker}>
+    <div {...recent.fieldProps} className={`${styles.picker} ${recent.fieldProps.className}`}>
       <ChosenLocation id={value} onClear={() => onChange(null)} label={label} />
+      {recent.taken}
       <SearchComboBox<Location>
         id={id}
         label={value ? `Change the ${label.toLowerCase()}` : label}
@@ -97,10 +128,7 @@ function LocationSearch({
             </span>
           </span>
         )}
-        onChoose={(l) => {
-          onChange(l.id);
-          setText('');
-        }}
+        onChoose={(l) => choose(l.id)}
         action={
           canCreate && term.length >= 2
             ? { label: `New location from “${text.trim()}”…`, onAction: () => setCreating(true) }
@@ -115,11 +143,11 @@ function LocationSearch({
           onCancel={() => setCreating(false)}
           onChosen={(locationId) => {
             setCreating(false);
-            setText('');
-            onChange(locationId);
+            choose(locationId);
           }}
         />
       )}
+      {recent.note}
     </div>
   );
 }

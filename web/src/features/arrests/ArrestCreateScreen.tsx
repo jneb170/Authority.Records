@@ -82,6 +82,8 @@ import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { StopQuestion } from '../field-contacts/StopQuestion';
+import { recentTitle } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -178,13 +180,32 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Another number for each arrest entered here, so the next one's charges start with an empty form.
   const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
-  const chooseArrestee = (n: ChosenName) => {
+  const setArresteeTo = (n: ChosenName | undefined) => {
     setArrestee(n);
     // The search's words are not kept for a later "New name…" once someone is chosen.
     setNameTyped('');
-    setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    setValue('nameId', n?.id ?? '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  };
+  const noteUsed = useNoteUsed();
+  const chooseArrestee = (n: ChosenName) => {
+    noteUsed('Name', n.id);
+    setArresteeTo(n);
     say(`${n.label} is the arrestee.`);
   };
+  const recentArrestee = useRecordField<HTMLElement>({
+    kind: 'person',
+    label: 'Arrestee',
+    hint: 'Drop here to make this person the arrestee.',
+    enabled: can.names,
+    named: true,
+    value: arrestee?.id,
+    take: (record) => {
+      const label = recentTitle(record);
+      // With the date of birth, as from the search: the custody answers below are a juvenile's or an adult's by it.
+      setArresteeTo({ id: record.recordId, label, dateOfBirth: record.dateOfBirth });
+      return { text: `${label} is the arrestee.`, undo: () => setArresteeTo(arrestee) };
+    },
+  });
   // A voided or archived incident cannot have an arrest linked (incident.link.voided, incident.link.archived): it is
   // not made the primary, and the section says why, before anything is filled in.
   const fromIncidentStatus = fromIncident.data?.status;
@@ -482,7 +503,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       </p>
 
       <Form id={formId} label="New arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
-        <section className={styles.card} aria-labelledby={`${formId}-sec-arrestee`}>
+        <section
+          {...recentArrestee.fieldProps}
+          className={`${styles.card} ${recentArrestee.fieldProps.className}`}
+          aria-labelledby={`${formId}-sec-arrestee`}
+        >
           <h2 id={`${formId}-sec-arrestee`} className={styles.cardTitle}>
             Arrestee
           </h2>
@@ -492,6 +517,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               <span className={styles.tag}>Details are copied from the name record when the arrest is created</span>
             </p>
           )}
+          {recentArrestee.taken}
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'nameId')}
@@ -522,6 +548,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               }}
             />
           )}
+          {recentArrestee.note}
         </section>
 
         {/* The arrestee's active warrants in this agency's file, once chosen (roadmap 1.16, D29); nothing for a role
@@ -606,6 +633,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               canReadPicklists={hasPermission(user, Permissions.picklistRead)}
               agencyState={settings.state}
               error={formState.errors.locationId?.message}
+              takesRecent
             />
           )}
         </section>

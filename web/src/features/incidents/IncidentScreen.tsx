@@ -79,6 +79,7 @@ import { incidentPropertyRules } from '../property/incidentRules';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { vehicleReportRules } from '../vehicles/reportRules';
 import { showsSupplementReview, SupplementReviewPanel } from '../cases/SupplementReview';
+import type { RecentRecord } from '../recent/api';
 import { addLinkedRecord, IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
 import { incidentNibrsQuery } from './nibrs/api';
@@ -589,8 +590,11 @@ function IncidentEditor({
   const offersModify = canEdit && !editing && !lock.takenOver;
   const amending = { amendmentOpen: true, canModify: true };
   const approvedChange = { amendmentOpen, canModify: canEdit };
-  const startAdding = (key: PartKey) => {
+  // A person or a vehicle from the Recent panel (roadmap 5.1) that a folded part opens with.
+  const [startWith, setStartWith] = useState<RecentRecord>();
+  const startAdding = (key: PartKey, record?: RecentRecord) => {
     folding.open(key, { adding: true });
+    setStartWith(record);
     // The other parts' Add forms take the focus as they open.
     if (key === 'description') focusWhenPresent(() => document.getElementById(fieldId(formId, 'description')));
     if (key === 'narratives') focusWhenPresent(() => document.getElementById('new-narrative-title'));
@@ -651,6 +655,16 @@ function IncidentEditor({
       case 'citations':
         return listed(addLinkedRecord(incident, user, key));
     }
+  };
+  /** What a folded part takes from the Recent panel: what its open part takes, while the report is being edited. */
+  const takesFromRecent = (key: PartKey): EmptyPart['takes'] => {
+    const kind = key === 'people' ? 'person' : key === 'vehicles' ? 'vehicle' : undefined;
+    if (!kind || reading) return undefined;
+    const canAdd =
+      key === 'people'
+        ? peopleRules(incident, user, approvedChange).canAdd
+        : vehicleReportRules(incident, user, approvedChange).canLink;
+    return canAdd ? { kind, take: (record) => startAdding(key, record) } : undefined;
   };
   const missingNote = canEdit
     ? `Needed before you ${readinessStep(incident, gates, editing)}.`
@@ -865,6 +879,7 @@ function IncidentEditor({
                 canReadPicklists={hasPermission(user, Permissions.picklistRead)}
                 agencyState={settings.state}
                 error={formState.errors.locationId?.message}
+                takesRecent
               />
             ) : (
               <LocationText id={location.value} />
@@ -1100,6 +1115,7 @@ function IncidentEditor({
               headingId="sec-vehicles"
               approval={approvedChange}
               startAdding={folding.adding === 'vehicles'}
+              startWith={folding.adding === 'vehicles' ? startWith : undefined}
               rows={reading}
             />
           </section>
@@ -1129,6 +1145,7 @@ function IncidentEditor({
               onDraft={setPersonDraft}
               onEditDraft={setPersonEditDraft}
               startAdding={folding.adding === 'people'}
+              startWith={folding.adding === 'people' ? startWith : undefined}
               rows={reading}
             />
           </section>
@@ -1206,6 +1223,7 @@ function IncidentEditor({
             label,
             add: addTo(key),
             onOpen: () => folding.open(key),
+            takes: takesFromRecent(key),
           }))}
       />
     ),

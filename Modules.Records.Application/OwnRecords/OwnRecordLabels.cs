@@ -76,6 +76,7 @@ internal static class OwnRecordLabels
                     {
                         Detail = () => r.DateOfBirth is { } born ? "born " + born.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) : null,
                         NameType = r.NameType,
+                        DateOfBirth = r.DateOfBirth,
                     };
                 break;
             case PinnedRecordTypes.Location:
@@ -194,6 +195,9 @@ internal static class OwnRecordLabels
 
         /// <summary>For a name record, whether it is a person or a business (<see cref="NameTypes"/>).</summary>
         public string? NameType { get; init; }
+
+        /// <summary>For a name record, the date <see cref="Detail"/> says in words, for a form that asks a child's answers of whom it is given.</summary>
+        public DateTime? DateOfBirth { get; init; }
     }
 
     private static string NumberOr(string? number, long recordNumber) =>

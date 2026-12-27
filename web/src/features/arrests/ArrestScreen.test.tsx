@@ -10,6 +10,7 @@ import { addCharge } from './chargeLines';
 import { ApiProblem } from '../../api/problems';
 import { markArrestDeleted, type Arrest } from './api';
 import { dateTimeParts, dateTimeValue, setDateTime } from '../../test/dateTime';
+import { recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -372,13 +373,15 @@ const base: Arrest = {
 const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement;
 
 let client: QueryClient;
+let recent: ReturnType<typeof recentForm>;
 
 function mount(setup?: (c: QueryClient) => void, modify?: boolean) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setup?.(client);
+  recent = recentForm();
   return render(
     <QueryClientProvider client={client}>
-      <ArrestScreen id={id} modify={modify} />
+      {recent.around(<ArrestScreen id={id} modify={modify} />)}
     </QueryClientProvider>,
   );
 }
@@ -1141,6 +1144,49 @@ describe('the arrest record', () => {
     // Undone, the details come back as they were recorded: the edit was discarded.
     await userEvent.click(screen.getByRole('button', { name: 'Undo the change of arrestee' }));
     expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
+  });
+
+  it('changes the arrestee to a person from the Recent panel, as the search does (roadmap 5.1)', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
+    // The field's own Undo stands: no second one beside it.
+    expect(screen.getByRole('button', { name: 'Undo the change of arrestee' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
+  });
+
+  it('asks before a person from the Recent panel discards snapshot edits, and says who is the arrestee already', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', base.nameId ?? '', 'Doe, John'), 'Arrestee');
+    // Read out, and shown beside the field, which looks as it did.
+    await waitFor(() => expect(screen.getAllByText('Doe, John is already the arrestee.')).toHaveLength(2));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    await screen.findByRole('alertdialog', { name: 'Change the arrestee?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('Plano');
+    expect(screen.queryByText(/Will be copied from/)).toBeNull();
+  });
+
+  it('takes a person or a place from the Recent panel only while it is edited', async () => {
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    mount();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Modify/ }).then((modify) => {
+        expect([recent.offers('person'), recent.offers('place')]).toEqual([[], []]);
+        return modify;
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    expect([recent.offers('person'), recent.offers('place')]).toEqual([['Arrestee'], ['Location']]);
   });
 
   it('shows a refusal for an incident under review on the incidents, keeping what was staged', async () => {

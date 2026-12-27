@@ -374,6 +374,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
                 canReadPicklists={hasPermission(user, Permissions.picklistRead)}
                 agencyState={settings.state}
                 error={formState.errors.locationId?.message}
+                takesRecent
               />
             </div>
           </section>
