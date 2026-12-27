@@ -65,6 +65,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext>(sp => new ActorUserContext(sp.GetRequiredService<Actor>()));
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IMugshotStorageService, NoStoredFiles>(); // a release copy's builder reads the agency's logo
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));

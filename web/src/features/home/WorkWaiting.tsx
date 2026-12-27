@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { BriefcaseBusiness, CircleCheck } from 'lucide-react';
 import { Link } from 'react-aria-components';
+import { useAgencySettings } from '../../api/agency';
 import { incomingCountsQuery } from '../../api/incoming';
 import { Permissions } from '../../auth/permissions';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -27,6 +28,8 @@ import {
   nibrsRejectedQuery,
   nibrsToFixQuery,
   openReleaseRequestsQuery,
+  reportsForRecordsQuery,
+  sentBackByRecordsQuery,
 } from './workQueries';
 import styles from './home.module.css';
 
@@ -71,6 +74,18 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
   const duplicates = useQuery({ ...duplicateNamesQuery, enabled: can(Permissions.nameMerge) });
   const release = useQuery({ ...openReleaseRequestsQuery, enabled: can(Permissions.releaseRead) });
   const fieldContacts = useQuery({ ...fieldContactsToReviewQuery, enabled: can(Permissions.fieldContactReview) });
+  // Records' check after approval (post-MVP item 14): asked only while the agency has it on. Off means off.
+  const { data: settings } = useAgencySettings();
+  const recordsReview = incidents && settings?.recordsReviewOn === true;
+  const recordsToCheck = useQuery({
+    ...reportsForRecordsQuery,
+    enabled: recordsReview && can(Permissions.incidentRecordsCheck),
+  });
+  // A report sent back waits for somebody who may change it or answer.
+  const recordsSentBack = useQuery({
+    ...sentBackByRecordsQuery,
+    enabled: recordsReview && can(Permissions.incidentWrite),
+  });
   // A call that needs a report waits for somebody who may write one. The agency's are asked for only when the person
   // has none of their own, so someone new still sees what is owed.
   const reportWriter = can(Permissions.callRead) && can(Permissions.incidentWrite);
@@ -97,6 +112,8 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     duplicates,
     release,
     fieldContacts,
+    recordsToCheck,
+    recordsSentBack,
     myCalls,
     agencyCalls,
   ];
@@ -115,6 +132,8 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     duplicates.error ??
     release.error ??
     fieldContacts.error ??
+    recordsToCheck.error ??
+    recordsSentBack.error ??
     myCalls.error ??
     agencyCalls.error;
 
@@ -137,6 +156,8 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
       duplicates: duplicates.data,
       release: release.data,
       fieldContacts: fieldContacts.data,
+      recordsToCheck: recordsToCheck.data,
+      recordsSentBack: recordsSentBack.data,
       myCalls: myCalls.data,
       agencyCalls: agencyCalls.data,
     },

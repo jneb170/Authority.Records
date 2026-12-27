@@ -1,0 +1,57 @@
+/* Records' list of approved reports to check (RecordsCheckScreen.tsx). */
+.note {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-weight: 400;
+  font-size: var(--font-size-200);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(9rem, 16rem));
+  align-items: end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  text-align: start;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-weight: 400;
+  font-size: var(--font-size-200);
+}
+
+.words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.when {
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

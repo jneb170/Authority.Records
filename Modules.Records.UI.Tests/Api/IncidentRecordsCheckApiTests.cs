@@ -49,7 +49,8 @@ public sealed class IncidentRecordsCheckApiTests(ApiTestHost host) : IClassFixtu
     {
         var agency = Guid.NewGuid();
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.RecordsReviewFrom, "2020-01-01");
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(officerAccount);
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var id = await ApprovedAsync(officer, supervisor);
@@ -59,6 +60,13 @@ public sealed class IncidentRecordsCheckApiTests(ApiTestHost host) : IClassFixtu
         var row = Assert.Single(list.GetProperty("items").EnumerateArray());
         Assert.Equal((id, "New"), (row.GetProperty("incidentId").GetGuid(), row.GetProperty("dueReason").GetString()));
         Assert.Equal((1, 0), (list.GetProperty("toCheckCount").GetInt32(), list.GetProperty("withOfficerCount").GetInt32()));
+        // The officers the list can be narrowed to: the report's officer, by name; and the list narrowed to somebody else.
+        var named = Assert.Single(list.GetProperty("officers").EnumerateArray());
+        Assert.Equal((officerAccount.UserId, officerAccount.DisplayName), (named.GetProperty("userId").GetGuid(), named.GetProperty("name").GetString()));
+        Assert.Single((await JsonAsync(await clerk.GetAsync($"{Checks}?officerUserId={officerAccount.UserId}"))).GetProperty("items").EnumerateArray());
+        var others = await JsonAsync(await clerk.GetAsync($"{Checks}?officerUserId={Guid.NewGuid()}"));
+        Assert.Equal((0, 0), (others.GetProperty("totalCount").GetInt32(), others.GetProperty("toCheckCount").GetInt32()));
+        Assert.Single(others.GetProperty("officers").EnumerateArray());
 
         // The officer and the supervisor hold no Records' check: no list, no step. They read where the report stands.
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync(Checks)).StatusCode);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -8,10 +9,13 @@ using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -79,6 +83,67 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, description)));
         if (release)
             await Send(new ReleaseIncidentLockCommand(incident.Id));
+    }
+
+    // ---- Nothing waits for the check, and nothing made from the report carries it ----
+
+    [Fact]
+    public async Task The_release_page_carries_the_mark_and_the_copy_and_the_NIBRS_reading_are_the_same_with_and_without_a_check()
+    {
+        await RecordsCheckOnAsync();
+        var incident = await ApprovedAsync();
+        // A records clerk prepares the copy and reads the NIBRS section, as Records does.
+        async Task<(ReleaseCopyDto Copy, string Nibrs)> ReadAsync(Guid copyId)
+        {
+            ActAsClerk();
+            return ((await Send(new GetReleaseCopyQuery(copyId)))!, JsonSerializer.Serialize(await Send(new GetIncidentNibrsQuery(incident.Id))));
+        }
+        ActAsClerk();
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incident.Id]));
+        var copy = await Send(new CreateReleaseCopyCommand(request.Id, incident.Id, ReleaseCopies.Report));
+
+        var (due, nibrsDue) = await ReadAsync(copy);
+        Assert.Equal((RecordsCheckStates.Due, (DateTime?)null), (due.RecordsCheckState, due.RecordsSentBackAtUtc));
+
+        await SendBackAsync(incident.Id);
+        var (sentBack, _) = await ReadAsync(copy);
+        Assert.Equal(RecordsCheckStates.WithOfficer, sentBack.RecordsCheckState);
+        Assert.NotNull(sentBack.RecordsSentBackAtUtc);
+
+        await CheckAsync(incident.Id);
+        var (done, nibrsDone) = await ReadAsync(copy);
+        Assert.Null(done.RecordsCheckState);
+        Assert.Null(done.RecordsSentBackAtUtc);
+
+        // Nothing but the mark differs: the copy's content and version, and the report's NIBRS reading, are as they were.
+        Assert.Equal(due.Version, done.Version);
+        Assert.Equal(JsonSerializer.Serialize(due.Sections), JsonSerializer.Serialize(done.Sections));
+        Assert.Equal((due.Undecided, due.Refusal), (done.Undecided, done.Refusal));
+        Assert.Equal(nibrsDue, nibrsDone);
+
+        // Off means off: no mark for a report that would be due.
+        var other = await ApprovedAsync();
+        ActAsClerk();
+        var otherRequest = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The other report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [other.Id]));
+        var otherCopy = await Send(new CreateReleaseCopyCommand(otherRequest.Id, other.Id, ReleaseCopies.Report));
+        Assert.Equal(RecordsCheckStates.Due, (await Send(new GetReleaseCopyQuery(otherCopy)))!.RecordsCheckState);
+        await SetAsync(ConfigurationKeys.RecordsReviewFrom, ConfigurationKeys.DefaultRecordsReviewFrom);
+        ActAsClerk();
+        Assert.Null((await Send(new GetReleaseCopyQuery(otherCopy)))!.RecordsCheckState);
+    }
+
+    /// <summary>No file is stored in these tests: the release copy's builder asks for the agency's logo and finds none.</summary>
+    private sealed class NoStoredFiles : IMugshotStorageService
+    {
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken) =>
+            Task.FromResult(new MugshotStorageSaveResult($"{jurisdictionId:N}/{mugshotId:N}", content.LongLength));
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) => Task.FromResult<Stream?>(null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private static async Task<string> RefusedAsync(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;

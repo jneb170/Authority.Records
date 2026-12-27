@@ -44767,6 +44767,12 @@
             },
             "type": "array"
           },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckOfficerDto"
+            },
+            "type": "array"
+          },
           "on": {
             "type": "boolean"
           },
@@ -44798,7 +44804,8 @@
           "pageSize",
           "on",
           "toCheckCount",
-          "withOfficerCount"
+          "withOfficerCount",
+          "officers"
         ],
         "type": "object"
       },
@@ -44932,6 +44939,22 @@
           "lastAtUtc",
           "lastNote",
           "cannotCheckReason"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckOfficerDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
         ],
         "type": "object"
       },
@@ -45650,6 +45673,19 @@
           "recordNumber": {
             "format": "int64",
             "type": "integer"
+          },
+          "recordsCheckState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordsSentBackAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "refusal": {
             "type": [

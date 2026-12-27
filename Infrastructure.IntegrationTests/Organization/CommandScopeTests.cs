@@ -427,7 +427,9 @@ public sealed class CommandScopeTests : OrganizationHarness
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CheckIncidentForRecordsCommand(layout.ByA2, DateTime.UtcNow)));
         // By unit, and by officer.
         Assert.Equal(layout.ByA3, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(UnitId: layout.Vice))).Items).IncidentId);
-        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(OfficerUserId: OfficerA))).Items).IncidentId);
+        var byOfficer = await Send(new GetReportsForRecordsCheckQuery(OfficerUserId: OfficerA));
+        Assert.Equal(layout.ByA, Assert.Single(byOfficer.Items).IncidentId);
+        Assert.Equal((1, 1, 0), (byOfficer.TotalCount, byOfficer.ToCheckCount, byOfficer.WithOfficerCount));
         Assert.Empty((await Send(new GetReportsForRecordsCheckQuery(ApprovedDaysAgo: 30))).Items);
 
         // Records' check held for the clerk's units only: a clerk in North lists and checks the North report alone.

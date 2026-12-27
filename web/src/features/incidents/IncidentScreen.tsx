@@ -95,6 +95,7 @@ import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
+import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
@@ -1326,6 +1327,8 @@ function IncidentEditor({
             {!reviewBelow && reviewSlot}
             {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
             <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
+            {/* Records' check after approval (post-MVP item 14), where the agency has it on: the plain mark and its steps. */}
+            <RecordsCheck incident={incident} zone={zone} clock={clock} editing={lock.mode !== 'view' || unsaved} />
 
             <LockBanner
               form={formId}

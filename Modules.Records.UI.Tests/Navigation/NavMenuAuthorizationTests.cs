@@ -109,8 +109,10 @@ public sealed class NavMenuAuthorizationTests
     {
         var held = RolePermissions.For(role);
 
-        Assert.Equal(entries, HostMenu.Sections.SelectMany(s => s.Entries).Count(e =>
-            e.Everyone || (e.AnyOf.Any(held.Contains) && (e.AndAnyOf is null || e.AndAnyOf.Any(held.Contains)))));
+        // An entry that waits for something the agency switches on (Records' check of approved reports) is not counted:
+        // it is off by default, and in the demo.
+        Assert.Equal(entries, HostMenu.Sections.SelectMany(s => s.Entries).Count(e => e.WhenOn is null &&
+            (e.Everyone || (e.AnyOf.Any(held.Contains) && (e.AndAnyOf is null || e.AndAnyOf.Any(held.Contains))))));
     }
 
     [Fact]

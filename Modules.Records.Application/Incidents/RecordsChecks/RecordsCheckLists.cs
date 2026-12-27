@@ -71,6 +71,10 @@ public sealed record RecordsCheckListItemDto(
 /// <param name="On">The agency has Records check approved reports. False: the list is empty and the counts are 0.</param>
 /// <param name="ToCheckCount">Reports to check that the reader may see, under the same filters.</param>
 /// <param name="WithOfficerCount">Reports with the officer that the reader may see, under the same filters.</param>
+/// <param name="Officers">
+/// The officers of the reports in this list under its other filters, by name, for the list's officer filter: each is
+/// the officer of a report the list shows the reader. Empty in the officer's own list.
+/// </param>
 public sealed record RecordsCheckListDto(
     IReadOnlyList<RecordsCheckListItemDto> Items,
     int TotalCount,
@@ -78,10 +82,14 @@ public sealed record RecordsCheckListDto(
     int PageSize,
     bool On,
     int ToCheckCount,
-    int WithOfficerCount)
+    int WithOfficerCount,
+    IReadOnlyList<RecordsCheckOfficerDto> Officers)
 {
-    public static RecordsCheckListDto Off(int pageSize) => new([], 0, 1, pageSize, false, 0, 0);
+    public static RecordsCheckListDto Off(int pageSize) => new([], 0, 1, pageSize, false, 0, 0, []);
 }
+
+/// <summary>An officer the list can be narrowed to.</summary>
+public sealed record RecordsCheckOfficerDto(Guid UserId, string Name);
 
 /// <summary>
 /// Records' two lists (decision 9): approved reports to check, oldest approval first, and those sent back that are with
@@ -141,12 +149,6 @@ public sealed class GetReportsForRecordsCheckHandler(
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId);
         if (request.UnitId is { } unit)
             reachable = reachable.Where(i => i.OwningUnitId == unit);
-        if (request.OfficerUserId is { } officer)
-        {
-            reachable = reachable.Where(i => i.CreatedBy == officer || db.OfficersOfRecord.Any(o =>
-                o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == i.Id
-                && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == officer));
-        }
         if (request.ApprovedDaysAgo is { } days and > 0)
         {
             var before = terms.UtcNow.AddDays(-days);
@@ -154,15 +156,43 @@ public sealed class GetReportsForRecordsCheckHandler(
         }
 
         var covered = RecordsCheckDue.Covered(reachable, fromUtc);
-        var toCheck = RecordsCheckDue.Due(db, covered, terms);
-        var withOfficer = RecordsCheckDue.WithOfficer(db, covered);
-        var listed = request.List == RecordsCheckLists.WithOfficer ? withOfficer : toCheck;
+        var listed = request.List == RecordsCheckLists.WithOfficer
+            ? RecordsCheckDue.WithOfficer(db, covered)
+            : RecordsCheckDue.Due(db, covered, terms);
 
         // The list is worked out, never stored, so the costly part is deciding which reports stand in it. That is asked
         // once, for the ids in the list's order: the count is their number, and the page's reports are then read by id,
         // where reading them through the list's own filter would work the list out again for every part of a report.
-        var ids = await listed.OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber).Select(i => i.Id).ToListAsync(cancellationToken);
-        var otherCount = await (request.List == RecordsCheckLists.WithOfficer ? toCheck : withOfficer).CountAsync(cancellationToken);
+        // It is asked without the officer filter, so the same answer also says which officers the list can be narrowed to.
+        var rows = await listed.OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber)
+            .Select(i => new { i.Id, i.CreatedBy }).ToListAsync(cancellationToken);
+        var allIds = rows.Select(r => r.Id).ToList();
+        var reporting = await RecordsCheckListItems.ReportingOfficersAsync(db, allIds, cancellationToken);
+        var officerIds = rows.Select(r => RecordsCheckListItems.OfficerOf(reporting, r.Id, r.CreatedBy)).OfType<Guid>().Distinct().ToList();
+        var officerNames = officerIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await users.GetNamesInJurisdictionAsync(officerIds, jurisdictionId, cancellationToken);
+        var officers = officerIds.Where(officerNames.ContainsKey)
+            .Select(id => new RecordsCheckOfficerDto(id, officerNames[id]))
+            .OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.UserId).ToList();
+
+        // Only reports this person made or is the reporting officer of.
+        var ids = request.OfficerUserId is { } officer
+            ? rows.Where(r => r.CreatedBy == officer || (reporting.TryGetValue(r.Id, out var named) && named.Contains(officer)))
+                .Select(r => r.Id).ToList()
+            : allIds;
+
+        // The other list's count, under the same filters.
+        var others = covered;
+        if (request.OfficerUserId is { } of)
+        {
+            others = others.Where(i => i.CreatedBy == of || db.OfficersOfRecord.Any(o =>
+                o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == i.Id
+                && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == of));
+        }
+        var otherCount = await (request.List == RecordsCheckLists.WithOfficer
+            ? RecordsCheckDue.Due(db, others, terms)
+            : RecordsCheckDue.WithOfficer(db, others)).CountAsync(cancellationToken);
         var (incidents, total, page) = await RecordsCheckListItems.PageAsync(db, ids, request.PageNumber, request.PageSize, cancellationToken);
 
         var reasons = await RecordsCheckDue.CannotCheckReasonsAsync(db, agencyId, incidents, modificationContext.UserId, cancellationToken);
@@ -173,7 +203,8 @@ public sealed class GetReportsForRecordsCheckHandler(
         return new RecordsCheckListDto(
             items, total, page, request.PageSize, On: true,
             ToCheckCount: request.List == RecordsCheckLists.ToCheck ? total : otherCount,
-            WithOfficerCount: request.List == RecordsCheckLists.WithOfficer ? total : otherCount);
+            WithOfficerCount: request.List == RecordsCheckLists.WithOfficer ? total : otherCount,
+            officers);
     }
 }
 
@@ -245,13 +276,33 @@ public sealed class GetReportsSentBackByRecordsToMeHandler(
         var items = await RecordsCheckListItems.BuildAsync(
             db, users, currentUser, jurisdictionId, incidents,
             dueReasons: false, withNotes: true, new Dictionary<Guid, string>(), cancellationToken);
-        return new RecordsCheckListDto(items, total, page, request.PageSize, On: true, ToCheckCount: 0, WithOfficerCount: total);
+        return new RecordsCheckListDto(items, total, page, request.PageSize, On: true, ToCheckCount: 0, WithOfficerCount: total, Officers: []);
     }
 }
 
 /// <summary>Builds the rows of a list from the incidents on its page.</summary>
 internal static class RecordsCheckListItems
 {
+    /// <summary>The users named as reporting officer on each of the reports, in a fixed order.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> ReportingOfficersAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<Guid>>();
+        return (await db.OfficersOfRecord.AsNoTracking()
+                .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && incidentIds.Contains(o.OwnerId)
+                            && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
+                .Select(o => new { o.OwnerId, UserId = o.UserId!.Value })
+                .ToListAsync(cancellationToken))
+            .GroupBy(o => o.OwnerId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)[.. g.Select(o => o.UserId).Order()]);
+    }
+
+    /// <summary>The officer a list names for a report: its reporting officer, else whoever made it.</summary>
+    public static Guid? OfficerOf(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> reporting, Guid incidentId, Guid createdBy) =>
+        reporting.TryGetValue(incidentId, out var officers) ? officers[0]
+        : createdBy == Guid.Empty ? null : createdBy;
+
     /// <summary>
     /// One page of the reports whose <paramref name="ids"/> a list holds, in that order, read by id. As
     /// <c>ListPaging</c>: a page past the last reads the last page.
@@ -295,16 +346,8 @@ internal static class RecordsCheckListItems
             g => g.Key,
             g => g.OrderBy(c => c.AtUtc).ThenBy(c => c.Outcome == RecordsCheckOutcomes.Answered ? 1 : 0).Last());
 
-        var reportingOfficers = (await db.OfficersOfRecord.AsNoTracking()
-                .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && ids.Contains(o.OwnerId)
-                            && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
-                .Select(o => new { o.OwnerId, UserId = o.UserId!.Value })
-                .ToListAsync(cancellationToken))
-            .GroupBy(o => o.OwnerId)
-            .ToDictionary(g => g.Key, g => g.Select(o => o.UserId).Order().First());
-        Guid? OfficerOf(Incident i) =>
-            reportingOfficers.TryGetValue(i.Id, out var officer) ? officer
-            : i.CreatedBy == Guid.Empty ? null : i.CreatedBy;
+        var reportingOfficers = await ReportingOfficersAsync(db, ids, cancellationToken);
+        Guid? OfficerOf(Incident i) => RecordsCheckListItems.OfficerOf(reportingOfficers, i.Id, i.CreatedBy);
 
         var unitIds = incidents.Select(i => i.OwningUnitId).OfType<Guid>().Distinct().ToList();
         var units = unitIds.Count == 0

@@ -1,0 +1,221 @@
+// Records' check after approval (post-MVP item 14) as the incident page shows it: nothing while the agency has it off or
+// the report is not covered; the plain mark; what is new since Records last looked; and the steps the read allows, each
+// sent to its own route with the read's basis unchanged. The reads and the API are replaced.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { Incident } from '../api';
+import { incidentSections } from '../incidentSections';
+import { RecordsCheck, standingText } from './RecordsCheck';
+import { recordsCheckMark, type RecordsCheck as Check } from './recordsCheckApi';
+
+let check: Check;
+let on = true;
+const asked = vi.fn();
+const post = vi.fn();
+
+vi.mock('../../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { recordsReviewOn: on, timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' } }),
+}));
+vi.mock('./recordsCheckApi', async (original) => ({
+  ...(await original<typeof import('./recordsCheckApi')>()),
+  recordsCheckQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'records-check'],
+    queryFn: () => {
+      asked(id);
+      return Promise.resolve(check);
+    },
+  }),
+}));
+vi.mock('../../../api/client', async (original) => ({
+  ...(await original<typeof import('../../../api/client')>()),
+  api: { POST: (...a: unknown[]) => post(...a) },
+  unwrap: async (f: () => Promise<unknown>) => {
+    await f();
+    return undefined;
+  },
+}));
+
+const incident = { id: 'inc-1', isDeleted: false, status: 'Open' } as Incident;
+const basis = '2027-01-02T15:04:05.1234567Z';
+const entry = (over: Record<string, unknown>) => ({
+  id: 'step-1',
+  outcome: 'SentBack',
+  outcomeLabel: 'Sent back',
+  answer: null,
+  answerLabel: null,
+  byUserId: 'clerk',
+  byName: 'Rita Records',
+  atUtc: '2027-01-03T18:00:00Z',
+  note: 'The victim’s date of birth is missing.',
+  noteHidden: false,
+  ...over,
+});
+const checkWith = (over: Record<string, unknown>, actions: Record<string, unknown> = {}) =>
+  ({
+    incidentId: 'inc-1',
+    on: true,
+    state: 'Due',
+    basisUtc: basis,
+    beingChanged: false,
+    last: null,
+    newSinceLast: [],
+    history: [],
+    actions: {
+      canCheck: false,
+      cannotCheckReason: null,
+      canSendBack: false,
+      cannotSendBackReason: null,
+      canAnswer: false,
+      cannotAnswerReason: null,
+      howToCorrect: null,
+      ...actions,
+    },
+    ...over,
+  }) as unknown as Check;
+
+function show(editing = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <RecordsCheck incident={incident} zone="America/Chicago" clock="24h" editing={editing} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  on = true;
+  asked.mockReset();
+  post.mockReset().mockResolvedValue({});
+});
+
+describe('the plain mark', () => {
+  it('says not yet checked, sent back with its date, and nothing for a report checked or not covered', () => {
+    expect(recordsCheckMark('Due', undefined)).toBe('Not yet checked by Records');
+    expect(recordsCheckMark('WithOfficer', 'Jan 3, 2027')).toBe('Sent back Jan 3, 2027, with the officer');
+    expect(recordsCheckMark('Checked', undefined)).toBeUndefined();
+    expect(recordsCheckMark('NotCovered', undefined)).toBeUndefined();
+    expect(recordsCheckMark(null, undefined)).toBeUndefined();
+  });
+
+  it('names who checked a report and when', () => {
+    const checked = checkWith({ state: 'Checked', last: entry({ outcome: 'Checked', outcomeLabel: 'Checked', note: null }) });
+    expect(standingText(checked, () => 'Jan 3, 2027')).toBe('Checked Jan 3, 2027 by Rita Records');
+  });
+
+  it('is a section the page’s Sections menu knows', () => {
+    expect(incidentSections.some((s) => s.id === 'incident-records-check-heading')).toBe(true);
+  });
+});
+
+describe('off means off', () => {
+  it('asks nothing and shows nothing while the agency has the check off', async () => {
+    on = false;
+    check = checkWith({}, { canCheck: true });
+    const { container } = show();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows nothing on a report the check does not cover', async () => {
+    check = checkWith({ state: 'NotCovered', basisUtc: null });
+    const { container } = show();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toHaveBeenCalledWith('inc-1');
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('Records', () => {
+  it('checks the report with the basis the page read, unchanged', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    show();
+    expect(await screen.findByRole('heading', { name: 'Records check: Not yet checked by Records' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Records checked' }));
+    expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/check', {
+      params: { path: { id: 'inc-1' } },
+      body: { basisUtc: basis },
+    });
+    expect(await screen.findByText(/Marked as checked by Records/)).toBeInTheDocument();
+  });
+
+  it('sends it back only with a note', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back for a correction…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText('Say what the officer should correct.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText(/What to correct/), 'Add the victim’s date of birth.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/send-back', {
+      params: { path: { id: 'inc-1' } },
+      body: { basisUtc: basis, note: 'Add the victim’s date of birth.' },
+    });
+    expect(await screen.findByText(/^Sent back\. The report stays approved/)).toBeInTheDocument();
+  });
+
+  it('is told why somebody else checks a report they wrote, and is offered no step', async () => {
+    check = checkWith({}, { cannotCheckReason: 'You wrote this report, so somebody else checks it for Records.' });
+    show();
+    expect(await screen.findByText('You wrote this report, so somebody else checks it for Records.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Records checked' })).not.toBeInTheDocument();
+  });
+
+  it('sees what is new since it last looked, and the officer’s answer', async () => {
+    check = checkWith({
+      last: entry({ outcome: 'Answered', outcomeLabel: 'Answered', answer: 'Fixed', answerLabel: 'Fixed', byName: 'Officer Diaz', note: 'Added it.' }),
+      newSinceLast: [{ kind: 'Amended', atUtc: '2027-01-04T15:00:00Z', byUserId: 'o', byName: 'Officer Diaz', reason: 'Date of birth added' }],
+    });
+    show();
+    expect(await screen.findByText(/Officer Diaz answered on/)).toBeInTheDocument();
+    expect(screen.getByText('Added it.')).toBeInTheDocument();
+    expect(screen.getByText(/Changed after approval by Officer Diaz/)).toBeInTheDocument();
+    expect(screen.getByText('Date of birth added')).toBeInTheDocument();
+  });
+
+  it('is offered no step while the report is being edited on this page', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    show(true);
+    expect(await screen.findByRole('heading', { name: /Records check/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Records checked' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the officer of a report sent back', () => {
+  const sentBack = () =>
+    checkWith(
+      { state: 'WithOfficer', last: entry({}), history: [entry({})] },
+      { canAnswer: true, howToCorrect: 'Modify the report and say why, or write a supplement; either returns it to Records.' },
+    );
+
+  it('reads Records’ note and how such a report is corrected', async () => {
+    check = sentBack();
+    show();
+    expect(
+      await screen.findByRole('heading', { name: 'Records check: Sent back Jan 3, 2027, with the officer' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('The victim’s date of birth is missing.').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Modify the report and say why, or write a supplement/)).toBeInTheDocument();
+  });
+
+  it('answers “Fixed” with a few words', async () => {
+    check = sentBack();
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Fixed…' }));
+    await userEvent.type(await screen.findByLabelText(/A few words for Records/), 'Corrected in a supplement.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/answer', {
+      params: { path: { id: 'inc-1' } },
+      body: { answer: 'Fixed', note: 'Corrected in a supplement.' },
+    });
+  });
+
+  it('says a note is kept from a reader who neither checks nor answers', async () => {
+    check = checkWith({ state: 'WithOfficer', last: entry({ note: null, noteHidden: true }) });
+    show();
+    expect(await screen.findByText(/The note is shown to Records and to the report’s officer/)).toBeInTheDocument();
+  });
+});
