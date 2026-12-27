@@ -31,7 +31,11 @@ const hostEntry = (entry: NavEntry) => ({
 });
 
 it("writes the host's menu from this one", async () => {
-  const menu = navigation.map((section) => ({ title: section.title, entries: section.entries.map(hostEntry) }));
+  const menu = navigation.map((section) => ({
+    title: section.title,
+    group: section.group,
+    entries: section.entries.map(hostEntry),
+  }));
   await expect(`${JSON.stringify(menu, null, 2)}\n`).toMatchFileSnapshot(resolve(host, 'Shared/menu.json'));
 });
 

@@ -30,11 +30,11 @@ test('the navigation is a modal drawer on a narrow screen (D12)', async ({ page,
   const menu = page.getByRole('button', { name: 'Menu' });
   await expect(page.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
 
-  // Opening it puts the focus on its first link; the page behind is inert; Escape closes it and focus is back on Menu.
+  // Opening it puts the focus on its first control, the heading that folds the first group; the page behind is inert; Escape closes it and focus is back on Menu.
   await menu.click();
   const drawer = page.getByRole('dialog', { name: 'Menu' });
   const nav = drawer.getByRole('navigation', { name: 'Primary' });
-  await expect(nav.getByRole('link').first()).toBeFocused();
+  await expect(nav.getByRole('button').first()).toBeFocused();
   expect(await page.locator('#main-content').evaluate((main) => main.closest('[inert]') !== null)).toBe(true);
   // It covers the header: the Menu button is under it, and the drawer's own button closes it.
   await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeVisible();
