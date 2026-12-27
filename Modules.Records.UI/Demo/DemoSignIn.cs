@@ -1,3 +1,5 @@
+using Modules.Records.UI.Api;
+using Modules.Records.UI.Pages.Account;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Demo;
@@ -14,4 +16,13 @@ public static class DemoSignIn
     /// </summary>
     public static LogonNotice Notice(SignInSecurityOptions security, IConfiguration configuration) =>
         LogonNotice.Compose(security.LogonNotice, IsOffered(configuration));
+
+    /// <summary>
+    /// Who the demo's own pages say built it, from the <c>About</c> settings: null where the demo is not offered, the project
+    /// panel is hidden or nobody is configured.
+    /// </summary>
+    public static DemoBuiltByResponse? BuiltBy(IConfiguration configuration) =>
+        IsOffered(configuration) && LoginModel.AboutPanel.FromConfiguration(configuration) is { Enabled: true, NamesAnyone: true } about
+            ? new DemoBuiltByResponse(about.AuthorName, about.LinkedInUrl, about.WebsiteUrl)
+            : null;
 }
