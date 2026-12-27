@@ -14,6 +14,8 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  /* A link drawn as a button. */
+  text-decoration: none;
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast);
@@ -50,7 +52,8 @@
   color: var(--color-text);
 }
 
-.secondary[data-hovered] {
+.secondary[data-hovered],
+a.secondary:hover {
   background: var(--color-surface-sunken);
 }
 

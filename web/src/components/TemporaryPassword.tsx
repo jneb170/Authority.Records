@@ -1,6 +1,7 @@
 // A temporary password, shown this once (roadmap 1.5, D14; CJIS IA-5 e): on the Users page, and when an agency's setup made
 // its first administrator (1.5 PR 9). Nothing keeps it: whoever shows it holds it in the screen's state alone.
 import { useState } from 'react';
+import { useShownOnce } from '../auth/activeAgency';
 import { Button } from './Button';
 import styles from './TemporaryPassword.module.css';
 
@@ -20,6 +21,8 @@ export function TemporaryPassword({
   /** Forgets it, where the page stays on screen afterwards. */
   onDone?: () => void;
 }) {
+  // Another agency's tab or a switch of agency must not take it away unasked.
+  useShownOnce();
   const [copied, setCopied] = useState<string>();
   const copy = async () => {
     try {

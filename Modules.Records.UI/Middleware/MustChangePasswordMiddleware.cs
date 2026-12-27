@@ -17,9 +17,10 @@ namespace Modules.Records.UI.Middleware;
 /// <remarks>
 /// The reason comes from the cookie's claim, which the claims factory writes from the account at each sign-in and each
 /// re-check of the security stamp (every minute), and which the cookie issued again after the new password no longer
-/// carries. Every change that sets a reason on an existing account (a password or second-factor reset) rotates the stamp,
-/// which ends the account's open sessions at their next re-check, within a minute: a session never gets the claim's
-/// confinement late, it ends instead. Demo
+/// carries. An administrator's change that sets a reason on an existing account (a password or second-factor reset) rotates
+/// the stamp, which ends the account's open sessions at their next re-check, within a minute. A sign-in that finds the
+/// password listed or too old (<see cref="PasswordRecheck"/>) does not: that session starts confined, and any other the
+/// account has open is confined at its next re-check, until the new password ends it. Demo
 /// accounts are exempt while <c>Demo:Enabled</c> (D16). Runs after authentication and <c>SessionStateMiddleware</c>, before
 /// authorization.
 /// </remarks>

@@ -521,6 +521,23 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.False(await store.ClearActiveAgencyAsync(sessionId, "nobody", Guid.NewGuid()));
     }
 
+    /// <summary>
+    /// Test arrangement only: makes the account's sign-in <paramref name="ago"/> ago, its latest activity left as it is: a session in
+    /// use whose password was given that long ago. Then drops this process's copy, so the next request reads the row.
+    /// </summary>
+    public async Task AgeSignInAsync(TestAccount account, TimeSpan ago)
+    {
+        var session = (await SessionsOfAsync(account.UserId)).Single(s => s.EndedUtc is null);
+        using (var scope = Services.CreateScope())
+        {
+            var at = DateTime.UtcNow - ago;
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>().UserSessions
+                .Where(s => s.Id == session.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, at).SetProperty(x => x.LastAuthenticatedUtc, at)));
+        }
+        await ForgetCachedSessionAsync(session.Id);
+    }
+
     /// <summary>Test check only: every audit row about <paramref name="userId"/>'s doings, any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsOfAsync(Guid userId)
     {
@@ -549,7 +566,15 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
-    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync() =>
+        RowsAsync(a => a.Category == AuditCategories.Authentication);
+
+    /// <summary>Test check only: the rows of changes to a user's account (roadmap 1.4), whoever made them, oldest first.</summary>
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AccountRowsAboutAsync(Guid userId) =>
+        RowsAsync(a => a.Category == AuditCategories.Account && a.AggregateId == userId);
+
+    private async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> RowsAsync(
+        System.Linq.Expressions.Expression<Func<Modules.Records.Application.ReadModels.AuditLogReadModel, bool>> which)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -560,7 +585,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new NoDispatch());
         return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
-                .Where(a => a.Category == AuditCategories.Authentication).OrderBy(a => a.OccurredOnUtc));
+                .Where(which).OrderBy(a => a.OccurredOnUtc));
     }
 
     /// <summary>

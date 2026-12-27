@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Identity;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Services;
@@ -21,6 +23,11 @@ namespace Modules.Records.UI.Services;
 /// here too, so a circuit left open on a locked session does not outlive the hour; the session itself stays locked, not
 /// ended, and a page load goes to the unlock page. A locked session younger than that keeps its circuit, which gets nothing:
 /// the gate refuses its requests and calls (and the classic page has left for <c>/account/unlock</c> at the lock).
+/// </para>
+/// <para>
+/// A user who must set a new password first (roadmap 1.5, D14) opens no circuit (<c>MustChangePasswordMiddleware</c>), and one
+/// that was open when another sign-in found it out ends here: that sign-in leaves the security stamp as it is. The page then
+/// goes to the sign-in page, and the browser's session to <c>/account/set-password</c>.
 /// </para>
 /// </remarks>
 public sealed class RevalidatingIdentityAuthenticationStateProvider(
@@ -69,7 +76,7 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
         var user = await signInManager.ValidateSecurityStampAsync(authenticationState.User);
         if (user is not null && await signInManager.CanSignInAsync(user))
-            return true;
+            return !await MustSetPasswordAsync(scope.ServiceProvider, signInManager, user);
 
         // The circuit becomes anonymous. A stamp that no longer matches may be only this circuit's: its user is the one from
         // the request that opened it, and the browser's cookie may have been issued again since, with the same session id
@@ -80,5 +87,16 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         if (account is null || !await signInManager.CanSignInAsync(account))
             await sessions.RevokeAsync(authenticationState.User, "CircuitRevalidation");
         return false;
+    }
+
+    /// <summary>As <c>MustChangePasswordMiddleware</c> decides for a request: by the account's reason, a demo account's aside (D16).</summary>
+    private static async Task<bool> MustSetPasswordAsync(
+        IServiceProvider services, SignInManager<ApplicationUser> signInManager, ApplicationUser user)
+    {
+        if (string.IsNullOrEmpty(user.PasswordChangeRequired))
+            return false;
+        var configuration = services.GetRequiredService<IConfiguration>();
+        return PasswordChangeReasons.Applying(await signInManager.CreateUserPrincipalAsync(user), DemoSignIn.IsOffered(configuration),
+            DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey])) is not null;
     }
 }

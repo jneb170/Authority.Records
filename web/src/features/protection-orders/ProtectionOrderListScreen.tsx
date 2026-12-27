@@ -87,6 +87,7 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
     },
     {
       id: 'status',
+      wraps: true,
       header: 'Status',
       width: 9,
       phone: 'badge',

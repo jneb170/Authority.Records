@@ -1260,8 +1260,8 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// Whole minutes since a session's sign-in or latest password check within which an administrator's change (a privileged
-    /// function) goes ahead without asking for the password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11 and
-    /// AC-6(1)): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
+    /// function), or anybody's replacement of their own authenticator app or recovery codes, goes ahead without asking for the
+    /// password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11, AC-6(1) and IA-5 n): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
     /// <see cref="MaxPrivilegedReauthenticationMinutes"/>, default <see cref="DefaultPrivilegedReauthenticationMinutes"/>. A
     /// session takes the strictest value among every agency its account belongs to (D8).
     /// </summary>
@@ -1298,6 +1298,25 @@ public static class ConfigurationKeys
     /// agency's choice.
     /// </summary>
     public const int MaxPasswordLength = 256;
+
+    /// <summary>
+    /// The most days a password may be used before a sign-in asks for a new one (roadmap 1.5 PR 6b, D14; CJIS Security Policy
+    /// IA-5 f): <see cref="MinPasswordMaxAgeDays"/> to <see cref="MaxPasswordMaxAgeDays"/>, default
+    /// <see cref="DefaultPasswordMaxAgeDays"/>. As <see cref="PasswordMinimumLength"/>, the account's primary agency's value
+    /// applies; an account in no agency (Super) gets the default.
+    /// </summary>
+    public const string PasswordMaxAgeDays = "PasswordMaxAgeDays";
+
+    /// <summary>The owner's choice of 6 December 2026 (spec 1.5, "Owner decisions", 4), and the longest.</summary>
+    public const int DefaultPasswordMaxAgeDays = 365;
+
+    public const int MinPasswordMaxAgeDays = 30;
+
+    /// <summary>
+    /// IA-5 f, read as a yearly change of passwords too, until the policy's own text or the state's CJIS office says otherwise.
+    /// No agency may set more.
+    /// </summary>
+    public const int MaxPasswordMaxAgeDays = 365;
 
     /// <summary>
     /// The version of the banned password list bundled with the application (its download date), shown on the settings

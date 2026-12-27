@@ -21,6 +21,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import buttons from '../../components/Button.module.css';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { citationAttachmentOwner } from './citationAttachments';
 import { citationNibrsOwner } from './citationNibrs';
@@ -321,7 +322,7 @@ function CitationRecord({
               printSizes.map(({ size, label }) => (
                 <a
                   key={size}
-                  className={styles.secondaryLink}
+                  className={`${buttons.button} ${buttons.secondary}`}
                   href={`/citations/${citation.recordNumber}/texas-pdf?size=${size}`}
                   target="_blank"
                   rel="noopener noreferrer"

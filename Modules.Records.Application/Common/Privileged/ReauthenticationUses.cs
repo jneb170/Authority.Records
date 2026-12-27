@@ -33,6 +33,13 @@ public sealed class ReauthenticationUses
         }
     }
 
+    /// <summary>Whether the check a session made at <paramref name="authenticatedUtc"/> is spent. Spends nothing.</summary>
+    public bool IsSpent(string sessionId, DateTime authenticatedUtc)
+    {
+        lock (_gate)
+            return _spent.TryGetValue(sessionId, out var spent) && spent >= authenticatedUtc;
+    }
+
     /// <summary>Gives back a check whose change was refused, unless a later one has been spent since.</summary>
     public void GiveBack(string sessionId, DateTime authenticatedUtc)
     {

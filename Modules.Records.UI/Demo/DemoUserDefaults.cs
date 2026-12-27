@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
@@ -38,7 +40,7 @@ public static class DemoUserDefaults
     /// (<see cref="AdminPasswordConfigKey"/>); when unset, the account gets a
     /// random password nobody knows and can only be used after a reset.
     /// </summary>
-    public const string AdminEmail = "admin@demo.authorityrecords.dev";
+    public const string AdminEmail = DemoUserMatching.DemoAdministratorEmail;
 
     /// <summary>Config key (env var <c>Demo__AdminPassword</c>) holding the demo admin password.</summary>
     public const string AdminPasswordConfigKey = "Demo:AdminPassword";

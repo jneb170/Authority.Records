@@ -177,6 +177,62 @@ public sealed class ReauthenticationBehaviorTests
         Assert.False(await GoesAheadAsync(new Change()));
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(14, false)]
+    [InlineData(15, true)]
+    [InlineData(240, true)]
+    public async Task A_page_can_ask_whether_the_password_is_needed_before_it_offers_a_change(int minutesSincePassword, bool needed)
+    {
+        _clock.Now = SignedIn.AddMinutes(minutesSincePassword);
+
+        Assert.Equal(needed, await IsPasswordNeededAsync());
+        Assert.Equal(!needed, await GoesAheadAsync(new Change()));
+    }
+
+    [Fact]
+    public async Task At_zero_asking_whether_the_password_is_needed_spends_nothing_and_sees_what_is_spent()
+    {
+        _session.Window = TimeSpan.Zero;
+        // Straight after signing in: the sign-in does not count.
+        Assert.True(await IsPasswordNeededAsync());
+
+        _clock.Now = SignedIn.AddMinutes(5);
+        _session.LastAuthenticated = _clock.Now;
+        Assert.False(await IsPasswordNeededAsync());
+        Assert.False(await IsPasswordNeededAsync());
+        Assert.True(await GoesAheadAsync(new Change()));
+        Assert.True(await IsPasswordNeededAsync());
+
+        _clock.Now = SignedIn.AddMinutes(6);
+        _session.LastAuthenticated = _clock.Now;
+        Assert.False(await IsPasswordNeededAsync());
+        _clock.Now = _clock.Now.AddMinutes(ConfigurationKeys.MaxPrivilegedReauthenticationMinutes);
+        Assert.True(await IsPasswordNeededAsync());
+    }
+
+    [Theory]
+    [InlineData(SessionGateStatus.NoSession, false)]
+    [InlineData(SessionGateStatus.Locked, true)]
+    [InlineData(SessionGateStatus.Ended, true)]
+    public async Task The_password_is_needed_in_a_locked_or_ended_session_and_not_where_there_is_none(SessionGateStatus status, bool needed)
+    {
+        _session.Status = status;
+
+        Assert.Equal(needed, await IsPasswordNeededAsync());
+    }
+
+    [Fact]
+    public async Task The_password_is_needed_in_a_session_that_does_not_say_when_it_was_given_or_how_long_it_holds()
+    {
+        _session.SaysWhen = false;
+        Assert.True(await IsPasswordNeededAsync());
+
+        _session.SaysWhen = true;
+        _session.Window = null;
+        Assert.True(await IsPasswordNeededAsync());
+    }
+
     [Fact]
     public async Task What_a_privileged_function_calls_on_its_way_is_part_of_it()
     {
@@ -259,6 +315,8 @@ public sealed class ReauthenticationBehaviorTests
         // Not a permission refusal, which pages catch and word as one.
         Assert.IsNotAssignableFrom<UnauthorizedAccessException>(refusal);
     }
+
+    private Task<bool> IsPasswordNeededAsync() => new PrivilegedFunctionCheck(_session, _uses, _clock).IsPasswordNeededAsync();
 
     private async Task<bool> GoesAheadAsync<TRequest>(TRequest request, ICurrentUserContext? user = null) where TRequest : notnull
     {

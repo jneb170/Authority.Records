@@ -122,6 +122,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A status badge is one line by itself (nowrap): where it may wrap, or shares a card's first line, its words do. */
+.wrapper[data-layout='table'] .wraps span,
+.wrapper[data-layout='cards'] .phone-badge span {
+  white-space: normal;
+}
+
 .wrapper[data-layout='table'] .wraps button {
   white-space: normal;
   text-align: start;
@@ -220,7 +226,8 @@
 
 .wrapper[data-layout='cards'] .tr {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The title keeps room for a name however long the badges are: they take what is left and wrap inside it. */
+  grid-template-columns: minmax(min(9rem, 50%), 1fr) auto;
   gap: var(--space-1) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: var(--border-width) solid var(--color-border);
@@ -257,6 +264,8 @@
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
+  justify-content: flex-end;
+  text-align: right;
 }
 
 .wrapper[data-layout='cards'] .phone-hidden {
@@ -277,6 +286,14 @@
 .wrapper[data-layout='cards'] .cellValue {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Each badge or flag is one piece: they go one under another before the words of any of them break. */
+.wrapper[data-layout='cards'] .phone-badge .cellValue {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-1);
 }
 
 /* From 30 rem of its own width a card sets its detail lines in two columns. */

@@ -905,8 +905,10 @@ in the image, `Shared.Infrastructure/Identity/BannedPasswords/` (`passwords.txt.
 4. Run `PasswordLiteralsTests` (a test or default password the new list refuses is replaced, as PR 6a did) and the
    identity tests, then merge; the next deploy ships it.
 
-The list applies to passwords set from then on: a change, a reset or a new account. Passwords already set are compared
-again at their next sign-in once roadmap 1.5 PR 6b ships (D14's `Listed`); until then a refresh does not reach them.
+The list applies to passwords set from then on, and to those already set at each account's next sign-in (roadmap 1.5 PR
+6b-2): a password now on it still signs in, with the second factor, but its session does nothing until a new one is set on
+`/account/set-password`. Nobody is signed out by the deploy. How many it reached is in the audit log: `AccountChanged` rows
+whose message ends in "(Listed)."
 
 ### Give an installation a region administrator
 
@@ -988,6 +990,14 @@ password again and hands the new one over in person. Five wrong current password
 sign-in. The bootstrapped Super's configured password is temporary as well: if its 7 days pass before anyone signs in,
 start the app again with the same `Bootstrap__*` lines in `app.env`, which gives it 7 more days (the log says so), then
 sign in and set the Super's own.
+
+### A user is asked for a new password at sign-in
+
+Since roadmap 1.5 PR 6b-2 a sign-in asks for a new password, once the code was right, when the one used is on the banned
+list or in use longer than the agency's `PasswordMaxAgeDays` ("Longest password age", 365 days by default and at most). The
+user sets it on the page they land on; an administrator need not do anything, and a reset only makes them do it twice. On
+the React sign-in screen they are sent to the older sign-in page for it, which takes the next authenticator code, not the
+one just used. The account's `AccountChanged` row says which of the two it was (`Listed` or `Expired`).
 
 ### The only administrator is locked out
 
