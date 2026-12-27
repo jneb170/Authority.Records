@@ -28,7 +28,10 @@ for (const width of [320, 390, 430])
       // A record's row is a link; the row that says "Loading…" is not.
       const titles = page.locator('[data-layout="cards"] [role="row"][data-href] [role="rowheader"]');
       await expect(titles.first()).toBeVisible();
-      if (list === 'arrests') await expect(page.getByText('Tracking number missing').first()).toBeVisible();
+      if (list === 'arrests') // In a row, since a filter has the same words.
+        await expect(
+          page.locator('[data-layout="cards"] [role="row"][data-href]').getByText('Tracking number missing').first(),
+        ).toBeVisible();
       const widths = await titles.evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width));
       expect(Math.min(...widths), `${list} at ${width} px`).toBeGreaterThanOrEqual(LEAST_TITLE_PX);
     }
