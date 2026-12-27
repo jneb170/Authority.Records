@@ -13,10 +13,11 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-function renderAbout(builtBy?: SignInOptions['builtBy']) {
+function renderAbout(builtBy?: SignInOptions['builtBy'], demoRoles: SignInOptions['demoRoles'] = []) {
   const client = new QueryClient();
   client.setQueryData(signInOptionsQuery.queryKey, {
     demoSignIn: true,
+    demoRoles,
     notice: 'Notice',
     noticeVersion: '1',
     noticeAcknowledgement: 'sign-in',
@@ -45,6 +46,17 @@ describe('the About this demo page', () => {
     expect(container).not.toHaveTextContent(/night/i);
     expect(screen.queryByText(/Built by/)).not.toBeInTheDocument();
     expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/sign-in']);
+  });
+
+  it('tells of the choice of role only where the server offers one', () => {
+    const { container, unmount } = renderAbout();
+    expect(container).toHaveTextContent('Press Explore the live demo on the sign-in page.');
+    expect(container).not.toHaveTextContent('Switch role');
+    unmount();
+
+    renderAbout(undefined, [{ key: 'patrol', name: 'Patrol officer', description: 'Writes reports.' }]);
+    expect(document.body).toHaveTextContent('Choose your role on the sign-in page and press Explore the live demo.');
+    expect(document.body).toHaveTextContent('Switch role');
   });
 
   it('names who built it, with their links, where the server does', async () => {
