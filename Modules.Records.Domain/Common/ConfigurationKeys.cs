@@ -1121,17 +1121,6 @@ public static class ConfigurationKeys
     public const int MinWorkNoticeDays = 1;
     public const int MaxWorkNoticeDays = 90;
 
-    /// <summary>
-    /// How many days an open to-do stays on a user's own list (roadmap 4.4) before it is deleted, up to
-    /// <see cref="MaxOwnToDoDays"/>; 0 gives the agency no to-do lists, and deletes those there are. A line that was ticked off
-    /// goes within a day whatever this says, so an agency that has to keep what its officers wrote (a lawsuit, a records request) sets it
-    /// higher and has them leave those lines open.
-    /// </summary>
-    public const string OwnToDoDays = "OwnToDoDays";
-
-    public const int DefaultOwnToDoDays = 90;
-    public const int MaxOwnToDoDays = 365;
-
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 

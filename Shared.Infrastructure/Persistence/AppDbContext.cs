@@ -246,7 +246,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
     public DbSet<RecentRecord> RecentRecords => Set<RecentRecord>();
     public DbSet<WorkNotice> WorkNotices => Set<WorkNotice>();
-    public DbSet<OwnToDo> OwnToDos => Set<OwnToDo>();
 
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
@@ -1866,14 +1865,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<RecentRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
-        // What the home page tells each user, and their own to-dos (roadmap 4.4): the same.
+        // What the home page tells each user (roadmap 4.4): the same.
         modelBuilder.Entity<WorkNotice>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<WorkNotice>()
-            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
-        modelBuilder.Entity<OwnToDo>()
-            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<OwnToDo>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.

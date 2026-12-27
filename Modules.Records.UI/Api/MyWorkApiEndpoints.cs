@@ -5,7 +5,6 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Configurations.Mine;
-using Modules.Records.Application.OwnToDos;
 using Modules.Records.Application.Pins;
 using Modules.Records.Application.RecentRecords;
 using Modules.Records.Application.WorkNotices;
@@ -150,28 +149,6 @@ public static class MyWorkApiEndpoints
             .WithSummary("Clear your notifications")
             .WithDescription("Needs records.read. In this agency only. upTo is the happenedAtUtc of the newest one you have seen: later ones stay.");
 
-        // The user's own to-dos (roadmap 4.4): text they typed for themselves, which no request gives to anyone else.
-        me.MapGet("/to-dos", (ISender sender, CancellationToken ct) => sender.Send(new GetMyToDosQuery(), ct))
-            .Produces<MyToDosDto>()
-            .WithSummary("Your to-dos")
-            .WithDescription("Needs records.read. The open ones in this agency, the latest first. Nobody else can read them, and they are part of no record. "
-                + "An open one is deleted after keptDays days. offered is false where the agency keeps no such lists, and on a demo account that several "
-                + "visitors share.");
-
-        me.MapPost("/to-dos", (AddToDoRequest body, ISender sender, CancellationToken ct) => sender.Send(new AddToDoCommand(body.Text), ct))
-            .Produces<ToDoDto>()
-            .WithSummary("Add a to-do")
-            .WithDescription($"Needs records.read. At most {OwnToDo.TextMaxLength} characters, and {OwnToDo.MaxOpen} open ones; 422 beyond that, or where offered is false.");
-
-        me.MapPut("/to-dos/{id:guid}", async (Guid id, TickToDoRequest body, ISender sender, CancellationToken ct) =>
-            {
-                await sender.Send(new TickToDoCommand(id, body.Done), ct);
-                return TypedResults.NoContent();
-            })
-            .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Tick a to-do off, or take the tick back")
-            .WithDescription("Needs records.read. One ticked off leaves the list and is deleted within about a day; until then done=false brings it back.");
-
         // What the user chose for themselves on every device (roadmap 3.11, D25 to D29). Whose comes from the session only. Any
         // signed-in user, one who works in no agency included.
         me.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetMySettingsQuery(), ct))
@@ -208,12 +185,6 @@ public static class MyWorkApiEndpoints
 
 /// <summary>What you did with the record: opened its page, or put it into a form.</summary>
 public sealed record NoteRecentRecordRequest([property: JsonRequired] RecentRecordAct Act);
-
-/// <summary>What to do, in your own words.</summary>
-public sealed record AddToDoRequest([property: JsonRequired] string Text);
-
-/// <summary>Whether it is done.</summary>
-public sealed record TickToDoRequest([property: JsonRequired] bool Done);
 
 /// <summary>The settings to change, by key; those left out stay as they are.</summary>
 public sealed record SetMySettingsRequest(IReadOnlyList<MySettingChange> Settings)
