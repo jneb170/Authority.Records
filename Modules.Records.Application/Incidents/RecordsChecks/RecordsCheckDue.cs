@@ -146,12 +146,16 @@ public static class RecordsCheckDue
             c.Outcome == RecordsCheckOutcomes.SentBack
             && !db.IncidentRecordsChecks.Any(a => a.IncidentId == c.IncidentId && a.Id != c.Id && a.AtUtc >= c.AtUtc));
 
-    /// <summary>The covered reports that are with the officer.</summary>
-    public static IQueryable<Incident> WithOfficer(IApplicationDbContext db, IQueryable<Incident> covered)
-    {
-        var waiting = WaitingRows(db);
-        return covered.Where(i => waiting.Any(c => c.IncidentId == i.Id && c.BasisUtc >= i.ApprovedAtUtc));
-    }
+    /// <summary>
+    /// The covered reports that are with the officer. A report has at most one waiting row (its latest), so the join
+    /// lists each report once; written as a join, not as "a report with such a row", so the database starts from the few
+    /// waiting rows instead of reading every report.
+    /// </summary>
+    public static IQueryable<Incident> WithOfficer(IApplicationDbContext db, IQueryable<Incident> covered) =>
+        from c in WaitingRows(db)
+        join i in covered on c.IncidentId equals i.Id
+        where c.BasisUtc >= i.ApprovedAtUtc
+        select i;
 
     /// <summary>
     /// One report as the check reads it now: the same rule as the queries above, worked out from the report's own rows.

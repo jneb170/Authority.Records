@@ -158,10 +158,12 @@ public sealed class GetReportsForRecordsCheckHandler(
         var withOfficer = RecordsCheckDue.WithOfficer(db, covered);
         var listed = request.List == RecordsCheckLists.WithOfficer ? withOfficer : toCheck;
 
-        var (incidents, total, page) = await listed
-            .OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber)
-            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
+        // The list is worked out, never stored, so the costly part is deciding which reports stand in it. That is asked
+        // once, for the ids in the list's order: the count is their number, and the page's reports are then read by id,
+        // where reading them through the list's own filter would work the list out again for every part of a report.
+        var ids = await listed.OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber).Select(i => i.Id).ToListAsync(cancellationToken);
         var otherCount = await (request.List == RecordsCheckLists.WithOfficer ? toCheck : withOfficer).CountAsync(cancellationToken);
+        var (incidents, total, page) = await RecordsCheckListItems.PageAsync(db, ids, request.PageNumber, request.PageSize, cancellationToken);
 
         var reasons = await RecordsCheckDue.CannotCheckReasonsAsync(db, agencyId, incidents, modificationContext.UserId, cancellationToken);
         var items = await RecordsCheckListItems.BuildAsync(
@@ -218,15 +220,18 @@ public sealed class GetReportsSentBackByRecordsToMeHandler(
                         || db.OfficersOfRecord.Any(o =>
                             o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == i.Id
                             && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == me));
-        var candidates = await RecordsCheckDue.WithOfficer(db, RecordsCheckDue.Covered(mine, fromUtc))
-            .OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber)
+        var candidateIds = await RecordsCheckDue.WithOfficer(db, RecordsCheckDue.Covered(mine, fromUtc))
+            .OrderBy(i => i.ApprovedAtUtc).ThenBy(i => i.RecordNumber).Select(i => i.Id)
             .ToListAsync(cancellationToken);
 
-        // A person's own reports with Records waiting are few, so the rest is done in memory, as the review queues do.
+        // A person's own reports with Records waiting are few, so which approved version is the latest is read in memory, as
+        // the review queues do.
+        var (candidates, _, _) = await RecordsCheckListItems.PageAsync(db, candidateIds, 1, Math.Max(1, candidateIds.Count), cancellationToken);
         var reporting = candidates.Count == 0
             ? []
             : (await db.OfficersOfRecord.AsNoTracking()
-                .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == me)
+                .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && candidateIds.Contains(o.OwnerId)
+                            && o.Role == OfficerOfRecordRoles.Reporting && o.UserId == me)
                 .Select(o => o.OwnerId).ToListAsync(cancellationToken)).ToHashSet();
         var ordered = candidates
             .Where(i => i.CreatedBy == me || reporting.Contains(i.Id) || RecordsCheckDue.ApprovedSubmitter(i) == me)
@@ -247,6 +252,26 @@ public sealed class GetReportsSentBackByRecordsToMeHandler(
 /// <summary>Builds the rows of a list from the incidents on its page.</summary>
 internal static class RecordsCheckListItems
 {
+    /// <summary>
+    /// One page of the reports whose <paramref name="ids"/> a list holds, in that order, read by id. As
+    /// <c>ListPaging</c>: a page past the last reads the last page.
+    /// </summary>
+    public static async Task<(IReadOnlyList<Incident> Incidents, int Total, int Page)> PageAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> ids, int pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var total = ids.Count;
+        var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
+        var page = Math.Clamp(pageNumber, 1, lastPage);
+        var pageIds = ids.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        if (pageIds.Count == 0)
+            return ([], total, page);
+
+        // The tenant, agency and soft-delete filters still apply; what the reader may see was decided with the ids.
+        var incidents = await db.Incidents.AsNoTracking().Where(i => pageIds.Contains(i.Id)).ToListAsync(cancellationToken);
+        var position = pageIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+        return ([.. incidents.OrderBy(i => position[i.Id])], total, page);
+    }
+
     public static async Task<IReadOnlyList<RecordsCheckListItemDto>> BuildAsync(
         IApplicationDbContext db,
         IUserLookupService users,
