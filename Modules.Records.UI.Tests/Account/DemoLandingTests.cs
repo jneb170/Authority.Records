@@ -81,7 +81,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Contains("href=\"/app/about\"", html);
     }
 
-    /// <summary>With nobody named, no empty line and no link out of the site: the code is not public.</summary>
+    /// <summary>With nobody named, no empty line and no link out of the site.</summary>
     [Fact]
     public async Task The_page_names_nobody_and_links_to_no_repository_when_nothing_is_configured()
     {
@@ -112,12 +112,17 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         }
     }
 
-    /// <summary>The sign-in card is far below the picture, so a refused sign-in opens the page on it; a first visit opens at the top.</summary>
+    /// <summary>
+    /// The sign-in card is far below the picture, and a phone does not scroll to a focused field, so after a refused sign-in the card
+    /// comes first, with the reason; on a first visit it comes last.
+    /// </summary>
     [Fact]
-    public async Task A_refused_sign_in_opens_the_page_on_the_card()
+    public async Task A_refused_sign_in_puts_the_card_and_the_reason_first()
     {
         using var client = host.NewClient();
-        Assert.DoesNotContain("autofocus", await client.Http.GetStringAsync("/account/login"));
+        var first = await client.Http.GetStringAsync("/account/login");
+        Assert.DoesNotContain("autofocus", first);
+        Assert.True(first.IndexOf("id=\"about-more-title\"", StringComparison.Ordinal) < first.IndexOf("id=\"Input_Email\"", StringComparison.Ordinal));
 
         var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
             ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"));
@@ -126,8 +131,24 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var html = await response.Content.ReadAsStringAsync();
         Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*autofocus", html);
         // The reason stands before the field that takes the focus, so the field names it for a screen reader.
-        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*aria-describedby=\"sign-in-message ", html);
-        Assert.Contains(LoginModel.FailedSignInMessage, MessageBox().Match(html).Value);
+        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*aria-describedby=\"sign-in-message\"", html);
+        var message = MessageBox().Match(html);
+        Assert.Contains(LoginModel.FailedSignInMessage, message.Value);
+        Assert.InRange(message.Index, html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal), html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(html, "id=\"Input_Email\""));
+    }
+
+    /// <summary>With nothing to say but beside the fields, the email field names its own message, not a box that is not there.</summary>
+    [Fact]
+    public async Task An_empty_sign_in_form_names_the_message_beside_the_field()
+    {
+        using var client = host.NewClient();
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", ""), ("Input.Password", ""));
+
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Matches("<input(?=[^>]*id=\"Input_Email\")[^>]*aria-describedby=\"Input_Email_error\"", html);
+        Assert.Matches("<span[^>]*id=\"Input_Email_error\"[^>]*>[^<]+</span>", html);
     }
 
     /// <summary>The notice is to be read first, so its message stands above it at the top of the page, which does not open on the card.</summary>

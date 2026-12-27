@@ -35,6 +35,27 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             memberships.GetValueOrDefault(user.Id) ?? [], assignments[user.Id]);
     }
 
+    public async Task<IReadOnlyList<UserRoleAccount>> FindManyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+            return [];
+
+        await using var lease = AccountsContextLease.Create(scopes);
+        var ids = userIds.Select(id => id.ToString("D")).Distinct().ToList();
+        var users = await lease.Context.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.JurisdictionId, u.AgencyId, u.IsActive })
+            .ToListAsync(cancellationToken);
+
+        var roles = await RolesOfAsync(lease.Context, ids, cancellationToken);
+        var memberships = await MembershipsOfAsync(lease.Context, ids, cancellationToken);
+        var assignments = await AssignmentsOfAsync(lease.Context, ids, cancellationToken);
+        return users
+            .Select(u => Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id),
+                memberships.GetValueOrDefault(u.Id) ?? [], assignments[u.Id]))
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty)
