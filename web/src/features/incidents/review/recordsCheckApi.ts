@@ -31,7 +31,7 @@ export const recordsCheckKeys = {
   /** Both lists and the officer's own: a step on any report can move it between them. */
   all: ['incidents', 'records-check'] as const,
   list: (params: RecordsCheckListParams) => ['incidents', 'records-check', 'list', params] as const,
-  /** Under the report's own key: whatever reads the report again (a save, a supplement) reads its check again too. */
+  /** Under the report's own key: whatever reads the report again reads its check again too. Its narratives name it (incidentNarratives.ts). */
   one: (id: string) => [...incidentKeys.detail(id), 'records-check'] as const,
 };
 

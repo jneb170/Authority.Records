@@ -30,6 +30,7 @@ import {
   type RecordsCheckAnswer,
   type RecordsCheckChange,
   type RecordsCheckEntry,
+  type RecordsCheckReading,
 } from './recordsCheckApi';
 import styles from '../incidents.module.css';
 
@@ -88,6 +89,9 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
+  // What the page showed when a dialog was opened, which is what the user decides on: the check is read again behind an
+  // open dialog (on focus), and a step sent with that newer reading would pass over what they never saw.
+  const shown = useRef<RecordsCheckReading>({ basisUtc: null, latestStepId: null });
   // Words typed for a step the server refused because something newer stands: read that first, then send them again.
   const [kept, setKept] = useState<{ sendBack?: string; answer?: string }>({});
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -118,14 +122,18 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
    * already checked) is shown and the report read again, so the page follows the server. Throws only what a dialog keeps
    * for another try: a validation error, or a failure to get an answer.
    */
-  const run = async (step: Step, note?: string, keepFailures = false): Promise<boolean> => {
+  const run = async (
+    step: Step,
+    reading: RecordsCheckReading,
+    note?: string,
+    keepFailures = false,
+  ): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);
     try {
-      const reading = { basisUtc: check.basisUtc ?? null, latestStepId: check.last?.id ?? null };
       const updated =
         step === 'check'
           ? await recordsCheckSteps.check(incident.id, reading)
@@ -154,9 +162,15 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
     }
   };
 
+  const reading: RecordsCheckReading = { basisUtc: check.basisUtc ?? null, latestStepId: check.last?.id ?? null };
+  const ask = (step: Exclude<Step, 'check'>) => {
+    shown.current = reading;
+    setAsking(step);
+  };
+
   /** Sends a step with its words, then closes the dialog: done, or refused in a way that ends the step (the box says why). */
   const send = async (step: Exclude<Step, 'check'>, note: string) => {
-    const sent = await run(step, note, true);
+    const sent = await run(step, shown.current, note, true);
     setKept((k) => ({ ...k, [step === 'sendBack' ? 'sendBack' : 'answer']: sent ? undefined : note }));
     setAsking(undefined);
   };
@@ -241,21 +255,21 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
       {covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
         <div role="group" aria-label="Records check actions" className={styles.lifecycleActions}>
           {a.canCheck && (
-            <Button variant="primary" isPending={busy} onPress={() => void run('check')}>
+            <Button variant="primary" isPending={busy} onPress={() => void run('check', reading)}>
               Records checked
             </Button>
           )}
           {a.canSendBack && (
-            <Button variant="secondary" isDisabled={busy} onPress={() => setAsking('sendBack')}>
+            <Button variant="secondary" isDisabled={busy} onPress={() => ask('sendBack')}>
               Send back for a correction…
             </Button>
           )}
           {a.canAnswer && (
             <>
-              <Button variant="primary" isDisabled={busy} onPress={() => setAsking('Fixed')}>
+              <Button variant="primary" isDisabled={busy} onPress={() => ask('Fixed')}>
                 Fixed…
               </Button>
-              <Button variant="secondary" isDisabled={busy} onPress={() => setAsking('NothingToChange')}>
+              <Button variant="secondary" isDisabled={busy} onPress={() => ask('NothingToChange')}>
                 Nothing to change…
               </Button>
             </>

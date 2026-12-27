@@ -3,7 +3,7 @@
 // sent to its own route with what the page read (the basis and the latest step) unchanged. The reads and the API are
 // replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../../api/problems';
@@ -14,6 +14,7 @@ import { recordsCheckMark, type RecordsCheck as Check } from './recordsCheckApi'
 
 let check: Check;
 let on = true;
+let client: QueryClient;
 const asked = vi.fn();
 const post = vi.fn();
 
@@ -79,7 +80,7 @@ const checkWith = (over: Record<string, unknown>, actions: Record<string, unknow
   }) as unknown as Check;
 
 function show(editing = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <RecordsCheck incident={incident} zone="America/Chicago" clock="24h" editing={editing} />
@@ -163,6 +164,27 @@ describe('Records', () => {
       body: { basisUtc: basis, latestStepId: null, note: 'Add the victim’s date of birth.' },
     });
     expect(await screen.findByText(/^Sent back\. The report stays approved/)).toBeInTheDocument();
+  });
+
+  it('sends what the page showed when the dialog was opened, not what was read again behind it', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back for a correction…' }));
+    await userEvent.type(await screen.findByLabelText(/What to correct/), 'Add the plate.');
+    // Read again behind the dialog, as on coming back to the window: a colleague checked it, and a supplement was added.
+    check = checkWith(
+      { basisUtc: '2027-01-05T09:00:00Z', last: entry({ id: 'step-2', outcome: 'Checked', note: null }) },
+      { canCheck: true, canSendBack: true },
+    );
+    asked.mockReset();
+    await act(() => client.invalidateQueries());
+    expect(asked).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    // The server refuses it as changed: the clerk never saw either.
+    expect(post).toHaveBeenCalledWith('/api/v1/incidents/{id}/records-check/send-back', {
+      params: { path: { id: 'inc-1' } },
+      body: { basisUtc: basis, latestStepId: null, note: 'Add the plate.' },
+    });
   });
 
   it('is told why somebody else checks a report they wrote, and is offered no step', async () => {

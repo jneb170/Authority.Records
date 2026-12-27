@@ -152,7 +152,7 @@ export const clerkGuide: Guide = {
       ],
       notes: [
         'Nothing waits for the check. State reporting and release copies go on, with the mark **Not yet checked by Records**.',
-        'Somebody else checks a report you wrote or approved.',
+        'Unless your agency allows people to approve their own reports, somebody else checks a report you wrote or approved.',
       ],
     },
     {
