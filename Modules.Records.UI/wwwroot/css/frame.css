@@ -130,7 +130,7 @@
     padding: 0 var(--space-3) var(--space-4);
 }
 
-.menu-section + .menu-section {
+.menu-group + .menu-section {
     margin-top: var(--space-5);
 }
 
