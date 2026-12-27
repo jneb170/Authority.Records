@@ -165,6 +165,9 @@ public sealed class DemoVisitorAccounts(
         }
     }
 
+    /// <summary>Whether the demo account still is the supervisor it is seeded as, by the roles its visitors would copy.</summary>
+    public Task<bool> IsSupervisorAsync(ApplicationUser template) => userManager.IsInRoleAsync(template, DemoUserDefaults.Role);
+
     /// <summary>
     /// The product's roles an account for <paramref name="role"/> gets: its own one, or the demo account's, never platform-wide
     /// rights.

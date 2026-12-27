@@ -104,10 +104,10 @@ public sealed class DemoEntry(
     /// </summary>
     public async Task<DemoEntryResult> ChangeRoleAsync(ClaimsPrincipal caller, string? roleKey, CancellationToken cancellationToken)
     {
-        // Not the claims alone: the stay is read from the account as it is stored now.
+        // Not the claims alone: the stay is read from the account, and the visit's start from the session, as they are stored now.
         var account = choice.CurrentOf(caller) is null ? null : await userManager.GetUserAsync(caller);
-        var session = caller.FindFirstValue(AuditClaims.SessionId) is { } id ? await sessions.FindAsync(id, cancellationToken) : null;
-        if (account is null || session is null || !await MaySignInAsync(account))
+        var session = caller.FindFirstValue(AuditClaims.SessionId) is { } id ? await sessions.ReadAsync(id, cancellationToken) : null;
+        if (account is null || session is null or { Ended: true } || !await MaySignInAsync(account))
             return Refused(DemoEntryOutcome.NotOffered, "Change of role refused: the account is not a demo visitor's, or this server offers no choice of role.");
         if (string.IsNullOrEmpty(roleKey) || Offered(roleKey) is not { } role)
             return Refused(DemoEntryOutcome.UnknownRole, "Change of role refused: the demo does not offer the role asked for.", account);
@@ -174,7 +174,7 @@ public sealed class DemoEntry(
             return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account does not exist."));
         if (!await signInManager.CanSignInAsync(account))
             return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account may not sign in (deactivated).", account));
-        if (role.ProductRole is not null && !await userManager.IsInRoleAsync(account, DemoUserDefaults.Role))
+        if (role.ProductRole is not null && !await visitors.IsSupervisorAsync(account))
             return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account is not a supervisor, so no other role is offered.", account));
         return (account, null);
     }
