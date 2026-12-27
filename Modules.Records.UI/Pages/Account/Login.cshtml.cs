@@ -48,6 +48,13 @@ public class LoginModel : PageModel
         "stays locked until an administrator unlocks it.";
 
     /// <summary>
+    /// Shown after a right code when the account's password, sign-in or access changed since the password step (roadmap 1.5 PR 6b):
+    /// the account may have another password now.
+    /// </summary>
+    public const string AccountChangedMessage =
+        "Your account changed while you were signing in. Sign in again with your current password.";
+
+    /// <summary>
     /// A temporary password whose 7 days have passed (roadmap 1.5, D14). Shown only once the password was right, so it tells
     /// a guesser nothing a wrong password would not.
     /// </summary>
@@ -104,7 +111,7 @@ public class LoginModel : PageModel
     {
         ReturnUrl = returnUrl;
 
-        // Set by LoginMfa when second-factor failures lock the account.
+        // Set by LoginMfa when second-factor failures lock the account or it changed since the password step.
         if (TempData["LoginError"] is string error)
             ModelState.AddModelError(string.Empty, error);
     }

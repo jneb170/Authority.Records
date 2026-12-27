@@ -235,6 +235,30 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.DoesNotContain(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.SessionRevoked);
     }
 
+    [Fact]
+    public async Task An_open_circuit_ends_when_another_sign_in_finds_that_its_user_must_set_a_new_password()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var sessionId = await OpenSessionOfAsync(officer);
+        var principal = await PrincipalOfAsync(officer, sessionId);
+        var provider = Provider();
+        Assert.True(await ValidateAsync(provider, principal));
+        using (var scope = host.Services.CreateScope())
+        {
+            // As a sign-in elsewhere saves it (roadmap 1.5, D14): the security stamp stays.
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(officer.UserId.ToString()))!;
+            user.PasswordChangeRequired = PasswordChangeReasons.Listed;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
+
+        Assert.False(await ValidateAsync(provider, principal));
+
+        // The session stays: its own requests are confined to the new password, not signed out.
+        Assert.Null(RowOf(sessionId).EndedUtc);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -273,6 +297,8 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
             Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>();
         Assert.Equal(SessionCookies.Application, cookies.Get(IdentityConstants.ApplicationScheme).Cookie.Name);
         Assert.Equal(SessionCookies.TwoFactorUserId, cookies.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Name);
+        // The code must follow the password within minutes, however often its page is loaded.
+        Assert.False(cookies.Get(IdentityConstants.TwoFactorUserIdScheme).SlidingExpiration);
         Assert.Equal(SessionCookies.TwoFactorRememberMe, cookies.Get(IdentityConstants.TwoFactorRememberMeScheme).Cookie.Name);
         Assert.Equal(SessionCookies.External, cookies.Get(IdentityConstants.ExternalScheme).Cookie.Name);
         Assert.Equal(SessionCookies.Antiforgery, host.Services.GetRequiredService<

@@ -83,6 +83,13 @@ public sealed class AuditingUserManager(
             await entry.ReloadAsync(CancellationToken);
     }
 
+    /// <summary>One of the account's Identity tokens as the database has it now, whatever this unit of work read before.</summary>
+    internal Task<string?> StoredTokenAsync(ApplicationUser user, string loginProvider, string name) =>
+        services.GetRequiredService<AuthDbContext>().UserTokens.AsNoTracking()
+            .Where(t => t.UserId == user.Id && t.LoginProvider == loginProvider && t.Name == name)
+            .Select(t => t.Value)
+            .SingleOrDefaultAsync(CancellationToken);
+
     /// <summary>
     /// A new authenticator key's codes were never used, so the last step used goes with the key it was a code of (roadmap 1.5
     /// PR 5a, <see cref="RecordsAuthenticatorTokenProvider"/>): the new app's first code works at once, and an administrator's
