@@ -50,10 +50,6 @@ public static partial class IncidentNumFormatter
         return null;
     }
 
-    /// <summary>Returns a sample value using today's date and sequence 1. Useful for config previews.</summary>
-    public static string Preview(string template)
-    {
-        var now = DateTime.UtcNow;
-        return Format(template, now.Year, now.Month, now.Day, 1);
-    }
+    /// <summary>A sample with sequence 1, for the settings page. <paramref name="today"/> is the agency's own date, as in the numbers it gives.</summary>
+    public static string Preview(string template, DateTime today) => Format(template, today.Year, today.Month, today.Day, 1);
 }

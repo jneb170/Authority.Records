@@ -2,6 +2,7 @@
 // The server is the authority (SetUpAgencyValidator and the settings catalog's checks for the chosen state); each
 // rule here names what it mirrors.
 import { z } from 'zod';
+import { toLocalInput } from '../../time/zonedTime';
 import { limits, looksLikeEmail } from '../users/userForm';
 import type { SetUpAgencyRequest, SetupDefaults, SetupField, SetupRegionValue } from './api';
 
@@ -229,15 +230,14 @@ export function serverFieldFor(defaults: SetupDefaults): (serverKey: string) => 
   return (serverKey) => map[serverKey];
 }
 
-/** The first number a format writes on a day: as IncidentNumFormatter.Format with sequence 1, on the UTC date. */
-export function previewNumber(template: string, now: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const year = now.getUTCFullYear();
+/** The first number a format writes now: as IncidentNumFormatter.Format with sequence 1, on the date in the agency's zone (UTC while no known one is chosen). */
+export function previewNumber(template: string, now: Date, zone: string): string {
+  const [year = '', month = '', day = ''] = toLocalInput(now.getTime(), isKnownZone(zone) ? zone : 'UTC').slice(0, 10).split('-');
   return template
-    .replace(/yyyy/g, String(year).padStart(4, '0'))
-    .replace(/yy/g, pad(year % 100))
-    .replace(/mm/g, pad(now.getUTCMonth() + 1))
-    .replace(/dd/g, pad(now.getUTCDate()))
+    .replace(/yyyy/g, year)
+    .replace(/yy/g, year.slice(-2))
+    .replace(/mm/g, month)
+    .replace(/dd/g, day)
     .replace(/x+/gi, (run) => '1'.padStart(run.length, '0'));
 }
 

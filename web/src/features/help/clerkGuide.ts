@@ -152,6 +152,20 @@ export const clerkGuide: Guide = {
       ],
     },
     {
+      id: 'separate-duplicate-numbers',
+      title: 'Separate two records with one number',
+      intro: 'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
+      steps: [
+        'Choose **Duplicate numbers** in the menu, and open the records that share a number.',
+        'Decide which one keeps it, for example the one whose number is on paper.',
+        'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify**, type another number, then choose **Save**.',
+      ],
+      notes: [
+        'The number leaves the list once only one record has it.',
+        'A closed arrest or citation, or a voided or archived report, can’t be changed. Give the other record the new number.',
+      ],
+    },
+    {
       id: 'send-the-monthly-nibrs-file',
       title: 'Send the monthly NIBRS file',
       steps: [
