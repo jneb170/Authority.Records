@@ -36,9 +36,30 @@
   padding-left: var(--space-4);
 }
 
+/* What the figures are of, on one line where there is room. */
+.figureNotes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+/* The tiles and where it happened: side by side where both have room, the tiles two abreast; else one above the other,
+   the tiles as many abreast as fit. With no count by area the tiles take the row. */
+.figuresRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
 .tiles {
+  flex: 2 1 24rem;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -48,8 +69,8 @@
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3) var(--space-1);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -57,6 +78,7 @@
 }
 
 .tileTitle {
+  min-width: 0;
   margin: 0;
   font-size: var(--font-size-300);
   font-weight: 600;
@@ -105,12 +127,26 @@
   color: var(--color-text-muted);
 }
 
+/* The tile's name, with the link to the report that counts it at the name's right. */
+.tileHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.howCounted {
+  margin-top: auto;
+}
+
 .tileLink {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  flex: none;
   min-height: var(--touch-target);
-  margin-top: auto;
+  margin-block: calc(var(--space-3) * -1);
+  font-size: var(--font-size-200);
   font-weight: 600;
 }
 
@@ -188,4 +224,227 @@
 .mono {
   font-family: var(--font-mono);
   font-size: var(--font-size-200);
+}
+
+/* On a phone the tiles stand two abreast, so the ten of them take five rows, and the report's link is its arrow alone
+   (its name is the link's label). */
+@media (max-width: 40rem) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .tileLinkText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tileLink {
+    min-width: var(--touch-target);
+    justify-content: flex-end;
+  }
+}
+
+/* The charts (the reports' own figures, which bring their frame; here they are laid side by side and wrap by their
+   own width, so a panel beside the page stacks them). */
+.charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: stretch;
+  margin: 0 0 var(--space-3);
+}
+
+.charts > figure {
+  flex: 2 1 18rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.charts > figure:first-child {
+  flex: 3 1 26rem;
+}
+
+.chartsEven > figure,
+.chartsEven > figure:first-child {
+  flex: 1 1 20rem;
+}
+
+.chartHeading {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-400);
+}
+
+.chartNotes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.chartNotes a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+.chartLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+/* Where it happened: the drawing of the areas with their counts, and the same counts as bars. */
+.where {
+  flex: 3 1 30rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.where .sectionHeader {
+  align-items: flex-start;
+  margin-bottom: var(--space-2);
+}
+
+.where .note {
+  margin: 0;
+}
+
+.whereCharts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: stretch;
+  margin: 0 0 var(--space-2);
+}
+
+.whereCharts > figure {
+  flex: 2 1 18rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.whereDrawing {
+  /* The drawing's sheet is no taller than this beside the tiles (geofile.module.css reads it). */
+  --drawing-max-height: 19rem;
+  flex: 3 1 24rem;
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+/* The activity map on the agency's own boundaries. */
+.beatMap {
+  margin: 0 0 var(--space-3);
+}
+
+.beatMap .note {
+  margin: var(--space-2) 0 0;
+}
+
+/* A mark's target is a thumb's size; what is seen of it is the smaller badge inside. */
+.mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.mark:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(var(--focus-ring-offset) * -1);
+  border-radius: 50%;
+}
+
+/* One record: an outlined badge with its type's letter. Several: a filled one with their count. */
+.markOne,
+.markMany {
+  display: grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 var(--space-1);
+  border: 2px solid var(--color-accent-text);
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--color-surface);
+  font-size: var(--font-size-200);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.markOne {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.markMany {
+  background: var(--color-accent-text);
+  color: var(--color-surface);
+}
+
+.mark[aria-pressed='true'] .markOne,
+.mark[aria-pressed='true'] .markMany {
+  border-color: var(--color-text);
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-text);
+}
+
+.mark:hover .markOne,
+.mark:hover .markMany {
+  border-color: var(--color-text);
+}
+
+/* A hot-spot square: one hue, darker for more; its count is written where it has room, and always in the list. */
+.square {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: var(--border-width) solid var(--color-accent-text);
+}
+
+.squareShade {
+  position: absolute;
+  inset: 0;
+  background: var(--color-accent-text);
+}
+
+.squareFigure {
+  position: relative;
+  padding: 0 calc(var(--space-1) / 2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-100, 0.75rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+@media (forced-colors: active) {
+  .markOne,
+  .markMany {
+    border-color: CanvasText;
+  }
+
+  .squareShade {
+    display: none;
+  }
 }
