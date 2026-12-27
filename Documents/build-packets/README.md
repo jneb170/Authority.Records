@@ -106,7 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it.
-Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet.
+Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet. Item 11 is built, which deleted its packet and wrote `Documents/specs/charge-search.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -513,7 +513,8 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 
 ### Post-MVP items 11, 12, 14 and 17
 
-Not core items. No specification yet: the first PR of each item writes a short one from its packet. Rulings:
+Not core items. No specification yet, but for item 11, which is built ([charge-search](../specs/charge-search.md); its packet is gone):
+the first PR of each other item writes a short one from its packet. Rulings:
 [charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
 [records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
 The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17. 12 PR 3 is
@@ -521,7 +522,6 @@ Opus work, after them.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [post-mvp-11-pr1](post-mvp-11-pr1.md) | find a charge by what officers type: shorthand, statute, value, the agency's own order | M | Fable `high` |  | nothing unmerged |
 | [post-mvp-12-pr1](post-mvp-12-pr1.md) | the kind of a narrative, and who wrote it | S to M | Fable `high` |  | nothing unmerged |
 | [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
 | [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
