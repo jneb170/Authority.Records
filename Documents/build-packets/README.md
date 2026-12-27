@@ -110,6 +110,10 @@ Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
+Three more, `3.10-pr2` (PR 2a, number books on the server), `3.10-pr3` (their screens) and `3.10-pr4` (the trial of opening
+and unlocking with no connection), were written at `b50ba45c` (27 December 2026) with the offline mode specification
+(`Documents/specs/3.10-offline-mode.md`). 3.10 is a tier 3 item, so they are not in the count above. The packets for its PR 5a
+onward are written once PR 4's results are in.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
