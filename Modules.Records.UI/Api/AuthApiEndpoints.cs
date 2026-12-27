@@ -149,13 +149,8 @@ public static class AuthApiEndpoints
     private static IResult GetOptions(IConfiguration configuration, IOptions<SignInSecurityOptions> security)
     {
         var notice = Demo.DemoSignIn.Notice(security.Value, configuration);
-        var demoOffered = Demo.DemoSignIn.IsOffered(configuration);
-        var about = Pages.Account.LoginModel.AboutPanel.FromConfiguration(configuration);
-        return TypedResults.Ok(new SignInOptionsResponse(demoOffered, notice.Text, notice.Version,
-            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn,
-            demoOffered && about is { Enabled: true, NamesAnyone: true }
-                ? new DemoBuiltByResponse(about.AuthorName, about.LinkedInUrl, about.WebsiteUrl)
-                : null));
+        return TypedResults.Ok(new SignInOptionsResponse(Demo.DemoSignIn.IsOffered(configuration), notice.Text, notice.Version,
+            notice.NeedsTick ? SignInOptionsResponse.ByCheckbox : SignInOptionsResponse.BySigningIn, Demo.DemoSignIn.BuiltBy(configuration)));
     }
 
     private static async Task<IResult> SignInAsync(
