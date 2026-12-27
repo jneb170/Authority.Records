@@ -35,7 +35,7 @@ Browser ──(React app and /api/v1)──▶ Modules.Records.UI
 - **Domain-driven design.** Aggregates (`Incident`, `Arrest`, `Citation`, `Name`, `Location`) are created through factories and protect their own invariants: lifecycle transitions, lock ownership, soft delete and optimistic concurrency. They raise domain events for every change.
 - **CQRS with MediatR.** Every use case is a `record` request with a co-located handler and FluentValidation validator. Cross-cutting concerns such as validation and abuse limits are pipeline behaviors.
 - **Transactional outbox and read models.** `SaveChangesAsync` writes domain events to an outbox in the same transaction and dispatches them in-process, so projections update immediately. Background services retry failures and can rebuild projections from scratch.
-- **One pipeline.** The React front end (`web/`) works through the authenticated HTTP API under `/api/v1`, whose endpoints send MediatR requests, so permissions, validation and lifecycle rules apply in one place. Each handler gets its own transient `DbContext`.
+- **One pipeline.** The React front end (`web/`) works through the authenticated HTTP API under `/api/v1`, whose endpoints send MediatR requests, so permissions, validation and lifecycle rules apply in one place; a few administration pages that are not yet ported send those requests in-process. Each handler gets its own transient `DbContext`.
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) is the map of the components; it names the file under `Documents/architecture/` (or the skill reference) that holds each area's detail.
 
