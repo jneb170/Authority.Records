@@ -6,6 +6,45 @@
   gap: var(--space-4);
   min-width: 0;
 }
+/* The part's own line (NibrsPart.tsx): the heading, what the check says and, while the part is closed, the report's
+   status wrap among themselves; the button keeps the end of the first line, as on a row that opens (OpeningRow). */
+.partHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.partWords {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  min-height: var(--control-height);
+}
+.partWords > .partTitle {
+  margin: 0;
+}
+.partHead + .stack:not(:empty) {
+  margin-top: var(--space-3);
+}
+.partStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+/* A sentence that stays in view under the closed line. */
+.partNote {
+  margin: 0;
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
 .block {
   display: flex;
   flex-direction: column;

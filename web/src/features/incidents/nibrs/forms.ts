@@ -548,9 +548,17 @@ export function ageHint(lists: NibrsCodeLists, victim: boolean): string {
 /** The section's state in a few words, never in colour alone. */
 export function checkSummary(nibrs: IncidentNibrs): string {
   if (nibrs.offenses.length === 0) return 'No Group A offense';
+  return foundSummary(nibrs) ?? 'Passes the NIBRS check';
+}
+
+/**
+ * How much the check found, errors before warnings; undefined for nothing. It can find something with no Group A offense
+ * too: a standalone Texas Segment 9 is checked without one, and `checkSummary` does not say so.
+ */
+export function foundSummary(nibrs: IncidentNibrs): string | undefined {
   const errors = nibrs.errorCount ?? 0;
   const warnings = nibrs.warningCount ?? 0;
   if (errors > 0) return `${errors} to fix`;
   if (warnings > 0) return `${warnings} to check`;
-  return 'Passes the NIBRS check';
+  return undefined;
 }

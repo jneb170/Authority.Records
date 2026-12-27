@@ -1193,17 +1193,16 @@ function IncidentEditor({
     nibrs: (
       <>
         {/* NIBRS (web-incidents PR 6): the segments change while the report is edited, each saved by itself under the
-            report's lock; the exceptional clearance takes none. A deleted report has no NIBRS view. */}
+            report's lock; the exceptional clearance takes none. While the report is read it is one line that opens
+            (roadmap 4.13, D5). A deleted report has no NIBRS view. */}
         {!incident.isDeleted && (
           <section className={styles.card} aria-labelledby="sec-nibrs">
-            <h2 id="sec-nibrs" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-              NIBRS
-            </h2>
             <NibrsSection
               incident={incident}
               user={user}
               settings={settings}
               editing={editing}
+              reading={reading}
               canChange={editability.sections.nibrs && !lock.takenOver}
               headingId="sec-nibrs"
               onActivity={() => lock.noteActivity()}

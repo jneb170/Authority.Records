@@ -14,6 +14,14 @@ import styles from './nibrs.module.css';
 
 type LastSubmission = NonNullable<NonNullable<IncidentNibrs['reportStatus']>['lastSubmission']>;
 
+/** The state had something to say about the report, beyond taking it: it sent it back, or it took it with warnings. */
+export const stateAnsweredWith = (last: LastSubmission) =>
+  last.outcome === 'Rejected' ||
+  last.outcome === 'AcceptedWithWarnings' ||
+  last.rejectedAfterAcceptance ||
+  last.results.length > 0 ||
+  last.resultsWithheld.length > 0;
+
 export function LastSubmissionBlock({ last }: { last: LastSubmission }) {
   const month = monthName(last.reportingYear, last.reportingMonth);
   return (
