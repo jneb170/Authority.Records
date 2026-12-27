@@ -27,7 +27,7 @@ export const pictures = {
   reportDesk: {
     src: reportDesk,
     ...desk,
-    alt: 'Burglary report 26-004512 on a computer: the side menu, the report’s number and status, who, what, when and where, and the supervisor’s approval.',
+    alt: 'Burglary report 26-004512 on a computer: the side menu, the report’s number and status, who, what, when and where, the supervisor’s approval, and the officer’s narrative.',
   },
   reportPhone: {
     src: reportPhone,
