@@ -53,22 +53,30 @@ export const refusalLabels: Record<Refusal, string> = {
 };
 
 /**
- * Why no draft was started by itself, in an agency that has them started (D17): short, for a row of the queue. The server sends
- * `NotMade` for `OfficerCannotStart` too, so that it hints at neither a colleague's access nor a report the reader may not see.
+ * Why it was not answered by itself, in an agency that has drafts started from calls or on a connection that accepts by itself (D17):
+ * short, for a row of the queue. The server sends `NotMade` for `OfficerCannotStart` too, so that it hints at neither a colleague's
+ * access nor a report the reader may not see.
  */
-export const noDraftLabels: Record<NoDraft, string> = {
+const noDraftLabels: Record<NoDraft, string> = {
   OfficerNotMatched: 'No draft started: no officer we know',
   OfficerCannotStart: 'No draft started',
   ReportMayExist: 'No draft started: a report may exist',
   CallTooOld: 'No draft started: an old call',
   NotMade: 'No draft started',
+  PlaceToChoose: 'Not changed: choose the place',
+  ReportLocked: 'Not changed: report was being edited',
+  ReportInReview: 'Not changed: report was in review',
+  ReportApproved: 'Not changed: report was approved',
+  ReportFinished: 'Not changed: report is closed',
+  ReportDiffers: 'Not changed: report says something else',
+  ValueNotValid: 'Not changed: a value is not valid',
 };
 
 const notMade =
   'No draft could be started for the first officer dispatch lists. They may not be active here, may not write reports or may not see this kind of call, or something else got in the way. Accept it to start the draft yourself, then name its reporting officer.';
 
 /** The same in a sentence that says what to do about it, for the open one. */
-export const noDraftReasons: Record<NoDraft, string> = {
+const noDraftReasons: Record<NoDraft, string> = {
   OfficerNotMatched:
     'Dispatch names no officer who is matched to a person here. Accept it to start the draft yourself, then name its reporting officer.',
   OfficerCannotStart: notMade,
@@ -76,7 +84,37 @@ export const noDraftReasons: Record<NoDraft, string> = {
     'A report has this call’s number, or the call’s report was deleted or voided. Check before you start another.',
   CallTooOld: 'The call is older than your agency has drafts started for.',
   NotMade: notMade,
+  PlaceToChoose: 'Dispatch corrected the address, and a person always chooses the place. Choose it below, then accept.',
+  ReportLocked: 'Someone was editing the report when this came. Accept it once they are done.',
+  ReportInReview: 'The report was waiting for a supervisor’s review when this came.',
+  ReportApproved: 'The report was approved before this came, so a person decides whether it still changes.',
+  ReportFinished: 'The report was closed before this came, so a person decides whether it still changes.',
+  ReportDiffers: 'The report no longer says what dispatch said before. Compare the two, then accept or reject it.',
+  ValueNotValid: 'The report cannot hold one of the values, such as a time in the future. Check it before you accept.',
 };
+
+type Left = Pick<SuggestionItem, 'kind' | 'noDraft'>;
+
+/** Why the engine left this one to a person: for its row, and in full for the open one. Undefined where it was not asked. */
+export function leftLabel({ kind, noDraft }: Left): string | undefined {
+  if (!noDraft) return undefined;
+  return kind === 'ReportChange' && noDraft === 'NotMade' ? 'Not changed automatically' : noDraftLabels[noDraft];
+}
+
+export function leftReason({ kind, noDraft }: Left): { title: string; text: string } | undefined {
+  if (!noDraft) return undefined;
+  if (kind === 'NewReport') return { title: 'No draft was started automatically', text: noDraftReasons[noDraft] };
+  return {
+    title: 'The report was not changed automatically',
+    text: noDraft === 'NotMade' ? 'Something got in the way. Accept or reject it yourself.' : noDraftReasons[noDraft],
+  };
+}
+
+/** Accepted by the engine and not by a person (D17): a draft it started for an officer, or a change it made to a report. */
+export const isAutomatic = (s: Pick<SuggestionItem, 'status' | 'answeredBy' | 'draftedFor' | 'kind'>) =>
+  (s.status === 'Accepted' || s.status === 'Undone') &&
+  !s.answeredBy &&
+  (s.kind === 'ReportChange' || Boolean(s.draftedFor));
 
 /** The suggestion's own field names (CallForServiceMessage). */
 export const fieldNames = {

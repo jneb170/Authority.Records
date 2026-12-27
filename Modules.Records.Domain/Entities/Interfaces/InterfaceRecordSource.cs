@@ -26,7 +26,8 @@ public sealed record InterfaceFieldChange(InterfaceReportField Field, string? Be
 /// Which message a report, or a change to one, came from (roadmap 1G.0, D15): the connection and the message, beside the person
 /// who accepted it, written in the same save as the report's own change. The report's history shows it. It is not part of what
 /// the report says: it is only ever saved with a change to the report, so the review freeze refuses or allows the two together.
-/// An engine worker writes one only with the draft it makes for an officer (D17, D24).
+/// An engine worker writes one only with the draft it makes for an officer, or the change it makes on a connection that accepts by itself
+/// (D17, D24).
 /// </summary>
 /// <remarks>
 /// For a change it keeps what the fields held before and what the accept wrote, which is what undoing it puts back, and only
@@ -52,7 +53,9 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
     /// <summary>What a change wrote, as JSON (<see cref="Changes"/>); empty for a report it made.</summary>
     public string ChangesJson { get; private set; } = "[]";
 
-    /// <summary>Who accepted it; <see cref="Guid.Empty"/> when the engine made the draft and nobody did (<see cref="DraftedForUserId"/>).</summary>
+    /// <summary>
+    /// Who accepted it; <see cref="Guid.Empty"/> when nobody did, and the engine made the draft (<see cref="DraftedForUserId"/>) or the change.
+    /// </summary>
     public Guid AcceptedByUserId { get; private set; }
     public DateTime AcceptedUtc { get; private set; }
     public Guid? UndoneByUserId { get; private set; }
@@ -71,7 +74,7 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
     {
         ArgumentNullException.ThrowIfNull(suggestion);
         if (suggestion is not { Status: InterfaceSuggestionStatus.Accepted, RecordType: { } type, RecordId: { } recordId, AnsweredUtc: { } at }
-            || (suggestion.AnsweredByUserId is null && suggestion.DraftedForUserId is null))
+            || (suggestion is { Kind: InterfaceSuggestionKind.NewReport, AnsweredByUserId: null, DraftedForUserId: null }))
             throw new ArgumentException("A record comes from an accepted suggestion.", nameof(suggestion));
         var made = suggestion.Kind == InterfaceSuggestionKind.NewReport;
         var by = suggestion.AnsweredByUserId ?? Guid.Empty;

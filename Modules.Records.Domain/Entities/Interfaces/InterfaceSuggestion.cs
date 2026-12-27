@@ -90,8 +90,9 @@ public enum InterfaceSuggestionRefusal
 }
 
 /// <summary>
-/// Why the engine made no draft of a call that needs a report, though the agency has drafts made (<c>InterfaceCallDrafts</c>): the
-/// suggestion waits for a person. A fixed list, stored by name; a new name is appended.
+/// Why the engine did not answer a suggestion it was asked to (D17): it made no draft of a call that needs a report, though the agency has drafts
+/// made (<c>InterfaceCallDrafts</c>) or the connection accepts by itself (<see cref="InterfaceConnection.AcceptsAutomatically"/>), or did not make
+/// the change to a report. The suggestion waits for a person. A fixed list, stored by name; a new name is appended.
 /// </summary>
 public enum InterfaceNoDraftReason
 {
@@ -109,6 +110,27 @@ public enum InterfaceNoDraftReason
 
     /// <summary>An error on our side, tried more than once.</summary>
     NotMade,
+
+    /// <summary>For a change, dispatch corrected the address: a person chooses the place of the location index (D14).</summary>
+    PlaceToChoose,
+
+    /// <summary>For a change, someone was editing the report.</summary>
+    ReportLocked,
+
+    /// <summary>For a change, the report was waiting for its supervisor's review.</summary>
+    ReportInReview,
+
+    /// <summary>For a change, the report is approved, or was: what a supervisor approved changes only by a person's hand.</summary>
+    ReportApproved,
+
+    /// <summary>For a change, the report is closed or archived.</summary>
+    ReportFinished,
+
+    /// <summary>For a change, the report no longer says what it took from the call: someone has written something else.</summary>
+    ReportDiffers,
+
+    /// <summary>For a change, the report cannot hold what dispatch says (a time to come, or before the event began).</summary>
+    ValueNotValid,
 }
 
 /// <summary>
@@ -122,8 +144,9 @@ public sealed record InterfaceProposedValue(string Field, string? Value, string?
 /// <summary>
 /// A suggestion (roadmap 1G.0 PR 5b, D13 to D17; <c>Documents/specs/1G.0-interface-engine.md</c>, "As built: PR 5b"): what a
 /// message proposes for the agency's own records, and nothing else until a person accepts it as themselves. Made by the inbound
-/// worker in the message's own save; it changes no record. One for a new report is answered by the engine itself in an agency that
-/// has draft reports made from its calls (<see cref="AcceptAsDraft"/>, D17).
+/// worker in the message's own save; it changes no record. The engine itself answers one for a new report in an agency that has draft
+/// reports made from its calls (<see cref="AcceptAsDraft"/>), and either kind on a connection that accepts by itself
+/// (<see cref="AcceptAsChange"/>), where it can do so cleanly (D17).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -146,7 +169,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public const int RecordTypeMaxLength = 32;
     public const int NoDraftReasonMaxLength = 24;
 
-    /// <summary>How often the engine tries to make a draft before it leaves the suggestion to a person.</summary>
+    /// <summary>How often the engine tries to make a draft, or a change, before it leaves the suggestion to a person.</summary>
     public const int MaxDraftTries = 3;
 
     /// <summary>
@@ -204,8 +227,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public DateTime? ClaimedUtc { get; private set; }
 
     /// <summary>
-    /// Who accepted or rejected it, and when; null for one withdrawn. Nobody accepted one the engine made a draft of
-    /// (<see cref="DraftedForUserId"/>).
+    /// Who accepted or rejected it, and when; null for one withdrawn. Nobody accepted one the engine answered itself: it made a draft
+    /// (<see cref="DraftedForUserId"/>) or changed the report.
     /// </summary>
     public Guid? AnsweredByUserId { get; private set; }
     public DateTime? AnsweredUtc { get; private set; }
@@ -220,13 +243,13 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public Guid? LastRefusedByUserId { get; private set; }
     public DateTime? LastRefusedUtc { get; private set; }
 
-    /// <summary>When the engine is to make a draft of it, or try again (D17); null when it is not to.</summary>
+    /// <summary>When the engine is to make the draft or the change of it, or try again (D17); null when it is not to.</summary>
     public DateTime? DraftDueUtc { get; private set; }
 
     /// <summary>How many times the engine has begun to, since it was last asked.</summary>
     public int DraftTries { get; private set; }
 
-    /// <summary>Why it made none and left this to a person.</summary>
+    /// <summary>Why it did not, and left this to a person.</summary>
     public InterfaceNoDraftReason? NoDraftReason { get; private set; }
 
     /// <summary>The officer whose draft the engine made of it, their report from the start; null when a person accepted it.</summary>
@@ -318,15 +341,14 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     }
 
     /// <summary>
-    /// The engine is to make a draft of it (D17): asked by each applied message of the call that says a report is needed, in an agency
-    /// that has drafts made, so one left to a person is looked at again once dispatch says something new. Nothing changes while a person's
-    /// accept of it runs, which a write here would end: that accept answers it, and if it is refused, what was asked before still stands.
+    /// The engine is to answer it itself (D17), with a draft or by changing the report: asked by each applied message of the call that proposes it,
+    /// in an agency that has drafts made or on a connection that accepts by itself, so one left to a person is looked at again once dispatch
+    /// says something new. Nothing changes while a person's accept of it runs, which a write here would end: that accept answers it, and if it
+    /// is refused, what was asked before still stands.
     /// </summary>
-    public void AskForDraft(DateTime nowUtc)
+    public void AskEngine(DateTime nowUtc)
     {
         EnsureOpen();
-        if (Kind != InterfaceSuggestionKind.NewReport)
-            throw new InvalidOperationException("Only a new report is made as a draft.");
         if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
             return;
         DraftDueUtc = nowUtc;
@@ -334,7 +356,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         NoDraftReason = null;
     }
 
-    /// <summary>True when the engine may make a draft of it now: it is to, and no person's accept of it is running.</summary>
+    /// <summary>True when the engine may answer it now: it is to, and no person's accept of it is running.</summary>
     public bool DraftIsDue(DateTime nowUtc) =>
         DraftDueUtc is { } due && due <= nowUtc
         && (Status == InterfaceSuggestionStatus.Waiting
@@ -344,13 +366,13 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     private bool ClaimIsOver(DateTime nowUtc) => ClaimedUtc is { } since && nowUtc - since >= AcceptTimeout;
 
     /// <summary>
-    /// A try to make a draft begins: counted and saved before anything else, so of two workers one goes on, and a try that never
+    /// A try to make the draft or the change begins: counted and saved before anything else, so of two workers one goes on, and a try that never
     /// ends is made again after <see cref="DraftTryWait"/>. False, and left to a person, once <see cref="MaxDraftTries"/> have.
     /// </summary>
     public bool BeginDraftTry(DateTime nowUtc)
     {
         if (!DraftIsDue(nowUtc))
-            throw new InvalidOperationException("No draft of this suggestion is due.");
+            throw new InvalidOperationException("The engine is not to answer this suggestion now.");
         if (DraftTries >= MaxDraftTries)
         {
             LeaveToPerson(InterfaceNoDraftReason.NotMade);
@@ -362,8 +384,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     }
 
     /// <summary>
-    /// The engine makes no draft of it. With a <paramref name="reason"/> the queue says why; without one there is nothing to say, since
-    /// the call has its report, or the agency has no drafts made any more.
+    /// The engine does not answer it. With a <paramref name="reason"/> the queue says why; without one there is nothing to say, since
+    /// the call has its report, or the engine is not to answer any more.
     /// </summary>
     public void LeaveToPerson(InterfaceNoDraftReason? reason)
     {
@@ -379,13 +401,27 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public void AcceptAsDraft(Guid incidentId, Guid officerUserId, DateTime nowUtc)
     {
         EnsureOpen();
-        if (Kind != InterfaceSuggestionKind.NewReport || DraftDueUtc is null || DraftTries == 0)
+        if (Kind != InterfaceSuggestionKind.NewReport || !TryHasBegun)
             throw new InvalidOperationException("The engine makes a draft of a new report it was asked for, in a try that began.");
         if (incidentId == Guid.Empty || officerUserId == Guid.Empty)
             throw new ArgumentException("A draft is a report, and an officer's.");
         SetAccepted(incidentId, null, nowUtc);
         DraftedForUserId = officerUserId;
     }
+
+    /// <summary>
+    /// Accepted by the engine, in the save that makes the change to its report (D17): nobody accepted it. Only in a try that began
+    /// (<see cref="BeginDraftTry"/>).
+    /// </summary>
+    public void AcceptAsChange(DateTime nowUtc)
+    {
+        EnsureOpen();
+        if (Kind != InterfaceSuggestionKind.ReportChange || !TryHasBegun)
+            throw new InvalidOperationException("The engine makes a change to a report it was asked for, in a try that began.");
+        SetAccepted(RecordId!.Value, null, nowUtc);
+    }
+
+    private bool TryHasBegun => DraftDueUtc is not null && DraftTries > 0;
 
     /// <summary>
     /// An accept begins (D15): marked first and saved, so of two at once one goes on. Refused when it was answered, and while

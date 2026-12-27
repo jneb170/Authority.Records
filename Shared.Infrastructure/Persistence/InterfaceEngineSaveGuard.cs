@@ -11,8 +11,9 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation, a field contact or a case, but the one draft
-/// report it starts for an officer where the agency has chosen that (D17). Run first in every
+/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation, a field contact or a case, but for the agency's
+/// own choices (D17): the one draft report it starts for an officer, and dispatch's correction of a report on a connection that accepts by
+/// itself. Run first in every
 /// save of <see cref="AppDbContext"/>; inside an <see cref="InterfaceEngineWork"/> scope a tracked change to one of those
 /// records or to any row that is part of one fails the whole save. Such a save has no user, so the lock and the review
 /// freeze would let it through and the change would carry nobody's name.
@@ -32,9 +33,11 @@ namespace Shared.Infrastructure.Persistence;
 /// tracker: no engine code uses it on those tables.
 /// </para>
 /// <para>
-/// The one exception (D17): while <see cref="InterfaceEngineWork.DraftId"/> names a report, a save may add that report, as a draft, with its
-/// reporting officer, its link to the call and where it came from, all by nobody, and the read models' copies of it
-/// (<see cref="IsPartOfTheDraft"/>). A change to it, and any other row of a record, is refused as ever.
+/// The two exceptions (D17), one report at a time. While <see cref="InterfaceEngineWork.DraftId"/> names a report, a save may add that report, as
+/// a draft, with its reporting officer, its link to the call and where it came from, all by nobody (<see cref="IsPartOfTheDraft"/>). While
+/// <see cref="InterfaceEngineWork.ChangedId"/> names one, a save may change what that report took from its call, on a report that is not
+/// finished, waiting for review or approved, and say where that came from, by nobody (<see cref="IsPartOfTheChange"/>). With each go the
+/// read models' copies of that report. Any other row of a record is refused as ever.
 /// </para>
 /// </remarks>
 internal static class InterfaceEngineSaveGuard
@@ -89,14 +92,14 @@ internal static class InterfaceEngineSaveGuard
 
         var refused = tracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .Where(e => IsRecordContent(e.Metadata) && !IsPartOfTheDraft(e, InterfaceEngineWork.DraftId))
+            .Where(e => IsRecordContent(e.Metadata) && !IsPartOfTheDraft(e, InterfaceEngineWork.DraftId) && !IsPartOfTheChange(e, InterfaceEngineWork.ChangedId))
             .Select(e => e.Metadata.ClrType.Name)
             .Distinct()
             .ToList();
         if (refused.Count > 0)
             throw new InvalidOperationException(
                 "An interface engine worker may not save an incident, arrest, citation, field contact or case, or a part of one (roadmap 1G.0, D24): "
-                + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts, or a draft made for an officer (D17).");
+                + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts, or as a draft or a correction the agency has chosen to have made (D17).");
     }
 
     /// <summary>Whether <paramref name="entry"/> is what making the draft <paramref name="draftId"/> adds, and nothing more (D17).</summary>
@@ -104,9 +107,8 @@ internal static class InterfaceEngineSaveGuard
     {
         if (draftId is not { } id)
             return false;
-        // The projections of the draft, written while its save's events are delivered.
-        if (entry.Metadata.GetTableName() is { } table && CopiesOfIncidents.Contains(table))
-            return entry.State != EntityState.Deleted && entry.Property("IncidentId").CurrentValue is Guid of && of == id;
+        if (entry.State != EntityState.Deleted && IsCopyOf(entry, id))
+            return true;
         return entry.State == EntityState.Added && entry.Entity switch
         {
             Incident report => report.Id == id && report.Status == RecordStatus.Draft,
@@ -117,8 +119,52 @@ internal static class InterfaceEngineSaveGuard
         };
     }
 
-    /// <summary>The statistics' copies of a report, which name it by its id.</summary>
-    private static readonly IReadOnlySet<string> CopiesOfIncidents = new HashSet<string>(StringComparer.Ordinal) { "IncidentFacts" };
+    /// <summary>Whether <paramref name="entry"/> is what dispatch's correction of the report <paramref name="changedId"/> writes, and nothing more (D17).</summary>
+    private static bool IsPartOfTheChange(EntityEntry entry, Guid? changedId)
+    {
+        if (changedId is not { } id)
+            return false;
+        return IsCopyOf(entry, id) || entry.Entity switch
+        {
+            Incident report => report.Id == id && entry.State == EntityState.Modified && MayBeCorrected(entry)
+                               && entry.Properties.Where(p => p.IsModified).All(p => CorrectedColumns.Contains(p.Metadata.Name)),
+            InterfaceRecordSource source => entry.State == EntityState.Added && source.RecordId == id && !source.MadeRecord
+                                            && source.AcceptedByUserId == Guid.Empty,
+            _ => false,
+        };
+    }
+
+    /// <summary>As the report was read: a draft or an open one, not deleted, waiting for review or ever approved.</summary>
+    private static bool MayBeCorrected(EntityEntry report) =>
+        Was<RecordStatus>(report, nameof(Incident.Status)) is RecordStatus.Draft or RecordStatus.Open
+        && !Was<bool>(report, nameof(Incident.IsDeleted))
+        && Was<string>(report, nameof(Incident.ReviewStatus)) is not (ReviewStatuses.Pending or ReviewStatuses.Approved)
+        && Was<DateTime?>(report, nameof(Incident.ApprovedAtUtc)) is null;
+
+    private static T? Was<T>(EntityEntry entry, string property) => (T?)entry.Property(property).OriginalValue;
+
+    /// <summary>What a report takes from its call (but its place, which a person chooses: D14), the offsets kept beside its times, and what each save moves.</summary>
+    private static readonly IReadOnlySet<string> CorrectedColumns = new HashSet<string>(StringComparer.Ordinal)
+    {
+        nameof(Incident.CFSNum), nameof(Incident.ReportedOnUtc), nameof(Incident.ReportedOnOffsetMinutes),
+        nameof(Incident.TimeZoneId), nameof(Incident.OccurredOnOffsetMinutes), nameof(Incident.OccurredToOffsetMinutes),
+        nameof(Incident.Version), nameof(Incident.RowVersion), nameof(Incident.ContentVersion),
+    };
+
+    /// <summary>
+    /// Whether <paramref name="entry"/> is a read model's copy of the report, written while its save's events are delivered. Bringing the copies of
+    /// a report that stood already up to date can take one off.
+    /// </summary>
+    private static bool IsCopyOf(EntityEntry entry, Guid reportId) =>
+        entry.Metadata.GetTableName() is { } table && CopiesOfIncidents.TryGetValue(table, out var column)
+        && entry.Property(column).CurrentValue is Guid of && of == reportId;
+
+    /// <summary>The statistics' copies of a report, and its case's row in the case queues, by the column that names the report.</summary>
+    private static readonly IReadOnlyDictionary<string, string> CopiesOfIncidents = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["IncidentFacts"] = "IncidentId", ["OffenseFacts"] = "IncidentId", ["VictimFacts"] = "IncidentId", ["ClearanceFacts"] = "IncidentId",
+        ["ReportFactAreas"] = "RecordId", ["CaseReadModels"] = "IncidentId",
+    };
 
     /// <summary>Whether a row of <paramref name="type"/> is one of <see cref="Records"/> or part of one.</summary>
     internal static bool IsRecordContent(IEntityType type) => Decided.GetOrAdd(type, t => Decide(t, []));

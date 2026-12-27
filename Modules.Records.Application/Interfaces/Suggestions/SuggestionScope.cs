@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -57,6 +58,25 @@ internal sealed record SuggestionStep(Guid SuggestionId, bool Undo = false);
 internal sealed record SuggestedFieldsOfReport(string CallNumber, DateTime? ReportedOnUtc, Guid? LocationId)
 {
     public static SuggestedFieldsOfReport Of(Incident incident) => new(incident.CFSNum, incident.ReportedOnUtc, incident.LocationId);
+
+    /// <summary>
+    /// Whether the report says what dispatch said in <paramref name="field"/> (<see cref="CallForServiceMessage"/>): a number whatever its letters'
+    /// case, a time to the minute. False for a field a report holds in another form (the address), and for one dispatch said nothing in.
+    /// </summary>
+    public bool Says(string field, string? value) => value is not null && field switch
+    {
+        CallForServiceMessage.CallNumber => string.Equals(CallNumber.Trim(), value, StringComparison.OrdinalIgnoreCase),
+        CallForServiceMessage.ReceivedAt => ReportedOnUtc is { } at && SuggestedValues.ToTheMinute(at) == SuggestedValues.Minute(value),
+        _ => false,
+    };
+
+    /// <summary>These, with a call number or a time received as <paramref name="value"/> proposes it.</summary>
+    public SuggestedFieldsOfReport With(InterfaceProposedValue value) => (value.Field, value.Value) switch
+    {
+        (CallForServiceMessage.CallNumber, { } number) => this with { CallNumber = number },
+        (CallForServiceMessage.ReceivedAt, { } at) => this with { ReportedOnUtc = SuggestedValues.Minute(at) },
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value.Field, "Not a value the engine writes on a report."),
+    };
 
     /// <summary>What <paramref name="after"/> holds that this does not.</summary>
     public IReadOnlyList<InterfaceFieldChange> ChangesTo(SuggestedFieldsOfReport after) =>

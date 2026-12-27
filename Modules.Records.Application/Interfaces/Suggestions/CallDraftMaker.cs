@@ -17,22 +17,10 @@ using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Interfaces.Suggestions;
 
-/// <summary>What became of one try to make a draft.</summary>
-public enum CallDraftResult
-{
-    /// <summary>Nothing was due any more: a person answered it, dispatch took it back, or another worker has it.</summary>
-    NotDue = 0,
-
-    /// <summary>The draft was made.</summary>
-    Made,
-
-    /// <summary>None was made: the suggestion waits for a person, or needs nobody.</summary>
-    LeftToPerson,
-}
-
 /// <summary>
 /// Makes the draft report of a call dispatch marks "report needed", in an agency that has chosen that (roadmap 1G.0, D17,
-/// <c>InterfaceCallDrafts</c>; off by default): it answers the call's waiting suggestion itself, so whatever it does not make waits in the
+/// <c>InterfaceCallDrafts</c>) or on a connection that accepts by itself (<see cref="InterfaceConnection.AcceptsAutomatically"/>), both off by
+/// default: it answers the call's waiting suggestion itself, so whatever it does not make waits in the
 /// review queue as it would without the choice. The officer still finishes the report and a supervisor still approves it.
 /// </summary>
 /// <remarks>
@@ -60,36 +48,31 @@ public sealed class CallDraftMaker(
 
     /// <summary>Makes the draft <paramref name="suggestionId"/> is due, or says on it why there is none.</summary>
     /// <exception cref="DbUpdateConcurrencyException">Someone answered the suggestion, or dispatch sent the call again, meanwhile.</exception>
-    public async Task<CallDraftResult> MakeAsync(
+    public async Task<EngineAnswerResult> MakeAsync(
         IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        var suggestion = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
-            .SingleOrDefaultAsync(s => s.Id == suggestionId && s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId, cancellationToken);
-        if (suggestion is null || !suggestion.DraftIsDue(Now))
-            return CallDraftResult.NotDue;
-        var trying = suggestion.BeginDraftTry(Now);
-        await db.SaveChangesAsync(cancellationToken);
-        if (!trying)
-            return CallDraftResult.LeftToPerson;
+        var (suggestion, ended) = await EngineAnswer.BeginAsync(db, suggestionId, jurisdictionId, agencyId, Now, cancellationToken);
+        if (suggestion is null)
+            return ended;
 
         var call = await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .SingleAsync(c => c.Id == suggestion.CallId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var choices = InterfaceSettings.From(settings);
         // Switched off since it was asked for: nothing to say, the queue is where such a call waits.
-        if (!choices.CallDrafts)
-            return await LeaveAsync(db, suggestion, null, cancellationToken);
+        if (!choices.CallDrafts && !await EngineAnswer.IsAutomaticAsync(db, suggestion, cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
         var (settled, reason) = await NoDraftAsync(db, call, choices, cancellationToken);
         if (settled || reason is not null)
-            return await LeaveAsync(db, suggestion, reason, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, reason, cancellationToken);
 
         // The officer's own access, as when they start the report themselves.
         if (call.OfficerUserId is not { } officerId || officerId == Guid.Empty)
-            return await LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerNotMatched, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerNotMatched, cancellationToken);
         var officer = await officers.MayWriteReportsAsync(db, jurisdictionId, agencyId, officerId, cancellationToken);
         var access = await userAccess.ForAsync(agencyId, officerId, cancellationToken);
         if (officer is null || !access.CanReadIncidents || !await access.SeesUnlinkedCallAsync(db, call, cancellationToken))
-            return await LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerCannotStart, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerCannotStart, cancellationToken);
 
         var number = await IncidentNumbers.TakeNextAsync(db, jurisdictionId, agencyId, Now, cancellationToken);
         var incident = incidents.Create(new CreateIncidentRequest
@@ -110,18 +93,10 @@ public sealed class CallDraftMaker(
         db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, []));
         using (InterfaceEngineWork.AllowDraft(incident.Id))
             await db.SaveChangesAsync(cancellationToken);
-        return CallDraftResult.Made;
+        return EngineAnswerResult.Made;
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
-
-    private static async Task<CallDraftResult> LeaveAsync(
-        IApplicationDbContext db, InterfaceSuggestion suggestion, InterfaceNoDraftReason? reason, CancellationToken cancellationToken)
-    {
-        suggestion.LeaveToPerson(reason);
-        await db.SaveChangesAsync(cancellationToken);
-        return CallDraftResult.LeftToPerson;
-    }
 
     /// <summary>
     /// Whether the call has its report already, or why the engine makes none whoever the officer is. Every report counts, whoever may see it:

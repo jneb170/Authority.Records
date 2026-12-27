@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -58,6 +59,31 @@ public sealed class PostgresSuggestionTests : SuggestionHarness
         Assert.Equal(numbers, reports.Select(r => r.CFSNum).Order());
         Assert.Equal(numbers.Length, reports.Select(r => r.IncidentNum).Distinct().Count());
         Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Accepted, (Guid?)Officer), (s.Status, s.DraftedForUserId)));
+        Assert.DoesNotContain(Logs.Lines, l => l.StartsWith("[Error]", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task Two_workers_at_once_write_each_correction_once_on_postgres()
+    {
+        var connection = await DispatchAsync();
+        AsAdmin();
+        await Send(new SetAutomaticAcceptanceCommand(connection.Id, true, (await Send(new GetInterfaceConnectionQuery(connection.Id))).Version));
+        var numbers = Enumerable.Range(1, 6).Select(n => $"26-{n:D4}").ToArray();
+        await ImportAsync(connection, [.. numbers.Select(n => new Row(n) { Seq = "1" })]);
+        foreach (var number in numbers)
+            await StartAsync(Officer, number);
+        AsAdmin();
+        await ImportAsync(connection, [.. numbers.Select(n => new Row(n) { Seq = "2", Received = "12/20/2026 13:45" })]);
+
+        await MakeDraftsAsync(workers: 3).WaitAsync(TimeSpan.FromMinutes(2));
+        // One that lost to another worker's try is made on the pass after its wait.
+        Time.Advance(InterfaceSuggestion.DraftTryWait);
+        await MakeDraftsAsync();
+
+        Assert.All(await ReportsAsync(), r => Assert.Equal(new DateTime(2026, 12, 20, 19, 45, 0), r.ReportedOnUtc));
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Accepted, (Guid?)null), (s.Status, s.AnsweredByUserId)));
+        await using var db = CreateDb();
+        Assert.Equal(numbers.Length, await db.InterfaceRecordSources.CountAsync());
         Assert.DoesNotContain(Logs.Lines, l => l.StartsWith("[Error]", StringComparison.Ordinal));
     }
 
