@@ -255,11 +255,14 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'picklist item dialog' },
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'picklist change dialog' },
     // The Charges screen (classic retirement B5b): the catalog as the visitor (a Supervisor) browses it, and as the demo
-    // admin keeps it, with the add dialog and the DPS import panel.
+    // admin keeps it, with the add dialog, the DPS import panel, and how officers find a charge (post-MVP item 11) with the
+    // dialog that adds a shorthand.
     { route: '/app/admin/charges' },
     { route: '/app/admin/charges', admin: true, as: 'charges as admin' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Add charge")'], waitFor: '[role="dialog"]', as: 'charge dialog' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Import DPS files")'], waitFor: 'text=Import the Texas DPS files', as: 'charge DPS imports' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")'], waitFor: 'h3:has-text("Shorthand")', as: 'charge shorthand and order' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")', 'button:has-text("Add shorthand")'], waitFor: '[role="dialog"]', as: 'charge shorthand dialog' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },

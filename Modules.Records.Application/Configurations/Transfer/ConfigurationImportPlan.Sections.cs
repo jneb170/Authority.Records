@@ -1,3 +1,4 @@
+using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -34,7 +35,20 @@ internal sealed record ConfigurationPlan(
     IAgencyRolePermissions RolesAfter,
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
-    IReadOnlyList<PicklistRequiredChange> PicklistRequired);
+    IReadOnlyList<PicklistRequiredChange> PicklistRequired,
+    ChargeSearchChanges? ChargeSearch = null);
+
+/// <summary>What an import does to the agency's shorthand and the charges it moved up (post-MVP item 11).</summary>
+/// <param name="Set">The lines the import adds or changes, by their words.</param>
+/// <param name="RemoveShorthands">The keys of the agency's lines the file leaves out.</param>
+/// <param name="MovedUp">The charges moved up after the import, first place first; null when their list stays as it is.</param>
+internal sealed record ChargeSearchChanges(
+    IReadOnlyList<(string Words, IReadOnlyList<ChargeTarget> Finds, bool Enabled)> Set,
+    IReadOnlyList<string> RemoveShorthands,
+    IReadOnlyList<ExportedMovedUpCharge>? MovedUp)
+{
+    public bool Any => Set.Count > 0 || RemoveShorthands.Count > 0 || MovedUp is not null;
+}
 
 internal static partial class ConfigurationImportPlan
 {
@@ -450,5 +464,102 @@ internal static partial class ConfigurationImportPlan
             ActiveRoles(agencyId).Prepend(RoleNames.Super).Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 
         public void Invalidate(Guid agencyId) { }
+    }
+
+    /// <summary>
+    /// The agency's shorthand and the charges it moved up (post-MVP item 11), under the rules of the Charges page, for the state
+    /// the agency will be in. The file holds the whole list: a line with the same words is changed, a new one added, and one of
+    /// the agency's the file leaves out removed, which puts a supplied shorthand back as supplied. A line that means nothing in
+    /// this state (a state code where the state publishes no list, a supplied shorthand switched off that this state does not
+    /// have) is skipped and the agency's own line for those words, if any, stays. The charges moved up are taken in the file's
+    /// order; a charge is told by the state's code or by its statute and name, so the file needs no catalog row to exist here.
+    /// </summary>
+    private static (List<ImportRow> Rows, ChargeSearchChanges Changes) PlanChargeSearch(
+        ExportedChargeSearch file, ConfigurationTarget target, StateProfile state)
+    {
+        var rows = new List<ImportRow>();
+        var set = new List<(string Words, IReadOnlyList<ChargeTarget> Finds, bool Enabled)>();
+        var remove = new List<string>();
+        static string Shown(IEnumerable<string> finds, bool enabled)
+        {
+            var text = string.Join(", ", finds);
+            return enabled ? text : text.Length == 0 ? "Off" : $"Off ({text})";
+        }
+        ImportRow Line(string words, ImportRowKind kind, string? current, string? incoming, string? reason = null) =>
+            new(ConfigurationSections.ChargeSearch, $"shorthand: {ChargeShorthand.Normalize(words)}", $"Shorthand \u201c{words.Trim()}\u201d", kind, current, incoming, reason);
+
+        var inFile = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in file.Shorthands ?? [])
+        {
+            var key = ChargeShorthand.Normalize(line.Words);
+            inFile.Add(key);
+            var stored = target.Shorthands.FirstOrDefault(e => e.Key == key);
+            var current = stored is null ? null : Shown(stored.FindList.Select(t => t.ToString()), stored.IsEnabled);
+            var typed = (line.Finds ?? []).Select(f => f.Trim()).ToList();
+            var incoming = Shown(typed, line.Enabled);
+
+            if (ChargeShorthandRules.Problem(typed, line.Enabled) is { } problem)
+            {
+                rows.Add(Line(line.Words, ImportRowKind.Refused, current, incoming, problem));
+                continue;
+            }
+            var targets = typed.Select(f => ChargeTarget.TryParse(f, out var t) ? t : default).Distinct().ToList();
+            if (targets.Any(t => t.IsStateCode) && !state.HasDpsOffenseCodeList)
+            {
+                rows.Add(Line(line.Words, ImportRowKind.Skipped, current, incoming,
+                    $"It names a charge by a state code, and {state.Name} publishes no list of offense codes here: left as it is."));
+                continue;
+            }
+            if (!line.Enabled && targets.Count == 0 && state.ChargeSearch.Find(key) is null)
+            {
+                rows.Add(Line(line.Words, ImportRowKind.Skipped, current, incoming,
+                    $"It only switches off a supplied shorthand, and {state.Name} has none for these words: left as it is."));
+                continue;
+            }
+
+            var same = stored is not null && stored.IsEnabled == line.Enabled && stored.FindList.SequenceEqual(targets);
+            rows.Add(Line(line.Words, stored is null ? ImportRowKind.Add : same ? ImportRowKind.Unchanged : ImportRowKind.Change, current,
+                Shown(targets.Select(t => t.ToString()), line.Enabled)));
+            if (!same)
+                set.Add((line.Words.Trim(), targets, line.Enabled));
+        }
+        foreach (var stored in target.Shorthands.Where(e => !inFile.Contains(e.Key)))
+        {
+            rows.Add(Line(stored.Words, ImportRowKind.ResetToDefault, Shown(stored.FindList.Select(t => t.ToString()), stored.IsEnabled), null,
+                state.ChargeSearch.Find(stored.Key) is null
+                    ? "Not in the file: the agency's line is removed."
+                    : "Not in the file: the agency's line is removed, and the supplied shorthand is as supplied again."));
+            remove.Add(stored.Key);
+        }
+
+        var charges = new List<ExportedMovedUpCharge>();
+        foreach (var charge in file.MovedUp ?? [])
+        {
+            // Told by a state code where the state publishes none: no charge here could ever be it.
+            if (!string.IsNullOrWhiteSpace(charge.StateCode) && !state.HasDpsOffenseCodeList)
+                rows.Add(new(ConfigurationSections.ChargeSearch, $"moved up: {charge.Key}", $"Moved up: {charge.OffenseName.Trim()}", ImportRowKind.Skipped,
+                    null, null, $"It is named by a state code, and {state.Name} publishes no list of offense codes here: left out."));
+            else
+                charges.Add(charge);
+        }
+        var movedChanged = false;
+        for (var i = 0; i < charges.Count; i++)
+        {
+            var charge = charges[i];
+            var stored = target.MovedUp.FirstOrDefault(e => e.Key == charge.Key);
+            var kind = stored is null ? ImportRowKind.Add : stored.Place == i + 1 ? ImportRowKind.Unchanged : ImportRowKind.Change;
+            movedChanged |= kind != ImportRowKind.Unchanged;
+            rows.Add(new(ConfigurationSections.ChargeSearch, $"moved up: {charge.Key}", $"Moved up: {charge.OffenseName.Trim()}", kind,
+                stored is null ? null : $"Place {stored.Place}", $"Place {i + 1}", null));
+        }
+        var keys = charges.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var stored in target.MovedUp.Where(e => !keys.Contains(e.Key)))
+        {
+            movedChanged = true;
+            rows.Add(new(ConfigurationSections.ChargeSearch, $"moved up: {stored.Key}", $"Moved up: {stored.OffenseName}", ImportRowKind.ResetToDefault,
+                $"Place {stored.Place}", null, "Not in the file: no longer moved up."));
+        }
+
+        return (rows, new ChargeSearchChanges(set, remove, movedChanged ? charges : null));
     }
 }
