@@ -325,7 +325,7 @@ export interface AgencySetting {
 }
 
 /** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
-async function antiforgery(page: Page): Promise<Record<string, string>> {
+export async function antiforgery(page: Page): Promise<Record<string, string>> {
   const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
@@ -512,6 +512,43 @@ export async function createIncident(
     token,
     createAnswer,
   };
+}
+
+/**
+ * A draft of the test's own with everything submitting needs (a location, when it occurred, a narrative), written by
+ * `page`'s visitor over the API. Not a seeded draft: another spec or the crawl may hold a seeded report's lock (a
+ * release on closing the page can be lost on a busy runner), and a test that left a submission behind would block the
+ * next run.
+ */
+export async function createReadyDraft(page: Page): Promise<string> {
+  const headers = await antiforgery(page);
+  const send = async (method: 'post' | 'put' | 'delete', url: string, data?: object) => {
+    const response = await page.request[method](url, { headers, data });
+    expect(response.ok(), `${method.toUpperCase()} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
+    return response;
+  };
+  const created = (await (
+    await send('post', '/api/v1/incidents', { description: `Review e2e ${Date.now()}` })
+  ).json()) as { id: string; version: string; details: { incidentNum: string } };
+  const location = (await (
+    await send('post', '/api/v1/locations', { streetAddress: `${Date.now()} Review Way`, city: 'Plano' })
+  ).json()) as { id: string };
+  await send('post', `/api/v1/incidents/${created.id}/lock`);
+  await send('put', `/api/v1/incidents/${created.id}`, {
+    incidentNum: created.details.incidentNum,
+    expectedVersion: created.version,
+    description: 'Damage to a parked car, reported by its owner.',
+    locationId: location.id,
+    occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  });
+  await send('post', `/api/v1/incidents/${created.id}/narratives`, { title: 'Initial', content: 'Officer arrived.' });
+  await send('delete', `/api/v1/incidents/${created.id}/lock`);
+  return created.id;
+}
+
+/** One step of an incident's supervisor review, over the API as `page`'s user. */
+export async function reviewStep(page: Page, id: string, step: 'submit' | 'withdraw' | 'approve', body: object) {
+  return page.request.post(`/api/v1/incidents/${id}/review/${step}`, { headers: await antiforgery(page), data: body });
 }
 
 /**
