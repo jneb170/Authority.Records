@@ -24,4 +24,5 @@ public interface IAccountLockouts
 }
 
 /// <summary>A locked account, as a Super user is shown it: who it is, and nothing of what it holds.</summary>
-public sealed record LockedOutAccount(Guid UserId, string Name, string Email);
+/// <param name="TemporaryPasswordExpired">Its password is a temporary one whose days have passed: once unlocked it still cannot sign in.</param>
+public sealed record LockedOutAccount(Guid UserId, string Name, string Email, bool TemporaryPasswordExpired);

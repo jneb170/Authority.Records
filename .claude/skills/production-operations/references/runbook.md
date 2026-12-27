@@ -1011,8 +1011,10 @@ list shows only while an administrator there is locked out.
 3. They sign in with the same password and authenticator as before. The agency's audit log says "Account unlocked." with the
    Super user's name.
 
-A phone whose clock is wrong locks the account again: have its clock set automatically first, or use a recovery code. Still
-give each agency a second administrator, so that nobody waits for a Super user.
+A phone whose clock is wrong locks the account again: have its clock set automatically first, or use a recovery code. Where the
+list says that their temporary password has run out, unlocking does not let them in: only another administrator can reset it, and
+no screen or step on the server does that for an only administrator yet. So give each agency a second administrator, who can do
+both.
 
 **When there is no button, use the server.** That is so for a Super user's own account; for an administrator whose list line
 says that another administrator can unlock them, when that one can't be reached; and when no Super user can sign in. Be as sure

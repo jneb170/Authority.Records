@@ -260,7 +260,7 @@ internal sealed class UserAdministrationFakes
         public Task<IReadOnlyList<LockedOutAccount>> GetLockedOutAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<LockedOutAccount>>(jurisdictionId != Jurisdiction
                 ? []
-                : [.. Locked.Order().Select(id => new LockedOutAccount(id, $"Person {id:N}", $"{id:N}@agency.example"))]);
+                : [.. Locked.Order().Select(id => new LockedOutAccount(id, $"Person {id:N}", $"{id:N}@agency.example", Expired.Contains(id)))]);
 
         public Task<bool> IsLockedOutAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(Locked.Contains(userId));
 

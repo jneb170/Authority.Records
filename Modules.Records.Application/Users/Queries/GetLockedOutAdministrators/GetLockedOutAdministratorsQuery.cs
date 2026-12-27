@@ -6,14 +6,16 @@ using Modules.Records.Application.Abstractions.Audit;
 namespace Modules.Records.Application.Users.Queries.GetLockedOutAdministrators;
 
 /// <summary>
-/// An administrator who is locked out, as a Super user is shown them: who they are and the names of their agencies, and nothing of
-/// any agency's records.
+/// An administrator who is locked out, as a Super user is shown them: who they are, the names of their agencies and whether
+/// their temporary password ran out, and nothing of any agency's records.
 /// </summary>
 /// <param name="Agencies">The agencies they belong to, by name; none for a jurisdiction administrator who has set none up.</param>
 /// <param name="HasHomeAgency">False for a jurisdiction administrator.</param>
 /// <param name="CanUnlock">False when another administrator can unlock them, so a Super user may not.</param>
+/// <param name="TemporaryPasswordExpired">Unlocking alone does not let them sign in: their temporary password has run out.</param>
 public sealed record LockedOutAdministratorDto(
-    Guid UserId, string Name, string Email, IReadOnlyList<string> Agencies, bool HasHomeAgency, bool CanUnlock) : IAuditSubject
+    Guid UserId, string Name, string Email, IReadOnlyList<string> Agencies, bool HasHomeAgency, bool CanUnlock,
+    bool TemporaryPasswordExpired) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, UserId);
 }
@@ -54,7 +56,8 @@ public sealed class GetLockedOutAdministratorsHandler(
                     names.Add(agency.Name);
             }
             listed.Add(new LockedOutAdministratorDto(locked.UserId, locked.Name, locked.Email,
-                [.. names.Order(StringComparer.OrdinalIgnoreCase)], account.HomeAgencyId != Guid.Empty, answer == SuperUnlock.Allowed));
+                [.. names.Order(StringComparer.OrdinalIgnoreCase)], account.HomeAgencyId != Guid.Empty, answer == SuperUnlock.Allowed,
+                locked.TemporaryPasswordExpired));
         }
         return listed;
     }

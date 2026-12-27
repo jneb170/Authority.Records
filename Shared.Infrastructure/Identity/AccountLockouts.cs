@@ -22,7 +22,7 @@ public sealed class AccountLockouts(IServiceScopeFactory scopes) : IAccountLocko
             .ToListAsync(cancellationToken);
         return users
             .Where(u => IsLocked(u, now) && Guid.TryParse(u.Id, out _))
-            .Select(u => new LockedOutAccount(Guid.Parse(u.Id), u.FullName, u.Email ?? ""))
+            .Select(u => new LockedOutAccount(Guid.Parse(u.Id), u.FullName, u.Email ?? "", TemporaryPasswords.HasExpired(u, now.UtcDateTime)))
             .ToList();
     }
 

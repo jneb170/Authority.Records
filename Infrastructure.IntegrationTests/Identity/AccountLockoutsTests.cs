@@ -41,7 +41,11 @@ public sealed class AccountLockoutsTests : IDisposable
     [Fact]
     public async Task The_locked_are_the_active_accounts_of_the_jurisdiction_whose_lockout_has_not_ended_by_name()
     {
-        var walsh = await CreateAsync("Pat", "Walsh", u => u.LockoutEnd = LongFromNow);
+        var walsh = await CreateAsync("Pat", "Walsh", u =>
+        {
+            u.LockoutEnd = LongFromNow;
+            TemporaryPasswords.Mark(u, DateTime.UtcNow - TemporaryPasswords.Lifetime);
+        });
         var adams = await CreateAsync("Lee", "Adams", u => u.LockoutEnd = LongFromNow);
         var free = await CreateAsync("Sam", "Free");
         var over = await CreateAsync("Kim", "Over", u => u.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(-1));
@@ -51,8 +55,9 @@ public sealed class AccountLockoutsTests : IDisposable
 
         var locked = await Lockouts().GetLockedOutAsync(Jurisdiction);
 
-        Assert.Equal([(adams, "Lee Adams", "lee.adams@example.com"), (walsh, "Pat Walsh", "pat.walsh@example.com")],
-            locked.Select(a => (a.UserId, a.Name, a.Email)));
+        Assert.Equal(
+            [new LockedOutAccount(adams, "Lee Adams", "lee.adams@example.com", false), new LockedOutAccount(walsh, "Pat Walsh", "pat.walsh@example.com", true)],
+            locked);
         foreach (var (id, isLocked) in new[] { (walsh, true), (elsewhere, true), (free, false), (over, false), (exempt, false), (left, false), (Guid.NewGuid(), false) })
             Assert.Equal(isLocked, await Lockouts().IsLockedOutAsync(id));
     }

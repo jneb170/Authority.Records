@@ -76,6 +76,11 @@ public sealed class LockedOutAdministratorTests
         Assert.Equal(["North Agency"], listed.Agencies);
         await AssertUnlocks();
         Assert.Empty(_f.Roles.RoleWrites);
+
+        // It is said of one whom the unlock alone does not let in.
+        Assert.False(listed.TemporaryPasswordExpired);
+        _f.SignIns.Expired.Add(Avery);
+        Assert.True(Assert.Single(await List()).TemporaryPasswordExpired);
     }
 
     [Fact]
@@ -126,6 +131,11 @@ public sealed class LockedOutAdministratorTests
         _f.Roles.Accounts[Blake] = desk with { Assignments = [new(North, Desk, today, today)] };
         await AssertAnotherCan();
         _f.Roles.Accounts[Blake] = desk with { Assignments = [new(North, Desk, today.AddDays(1), null)] };
+        await AssertUnlocks();
+
+        // Not a colleague there who manages users only in another agency.
+        _f.Permissions.Set(South, Desk, Permissions.AdminUsers, Permissions.ConfigRead);
+        _f.Roles.Accounts[Blake] = _f.Account(Blake, [], [North, South]) with { Assignments = [new(South, Desk, today, null)] };
         await AssertUnlocks();
     }
 

@@ -64,9 +64,26 @@ public sealed class JurisdictionAdminsPageTests : IDisposable
         page.Find("button[aria-label='Unlock Dana Rivera']").Click();
         Press(page, "Confirm");
         Assert.Equal([sender.People[0].UserId], sender.Unlocked);
-        Assert.StartsWith("Dana Rivera is unlocked and can sign in again,", page.Find(".alert-success").TextContent, StringComparison.Ordinal);
+        Assert.StartsWith("Dana Rivera is unlocked and can sign in again,", page.Find(".alert-success[role=status]").TextContent, StringComparison.Ordinal);
         // Read again: the server says who is still locked out.
         Assert.Equal(2, sender.Asked.Count);
+    }
+
+    [Fact]
+    public void One_whose_temporary_password_ran_out_is_not_said_to_be_able_to_sign_in()
+    {
+        var sender = new LockedOut();
+        sender.People.AddRange([Locked("Dana Rivera", canUnlock: true, expired: true), Locked("Kim Ortiz", canUnlock: true)]);
+        var (page, _) = Show(sender, Agency);
+
+        var rows = page.FindAll("#jurisdiction-admins-locked li").Select(r => r.TextContent).ToList();
+        Assert.Contains("Their temporary password has run out, so unlocking alone does not let them sign in.", rows[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("run out", rows[1], StringComparison.Ordinal);
+
+        page.Find("button[aria-label='Unlock Dana Rivera']").Click();
+        Press(page, "Confirm");
+        Assert.Equal("Dana Rivera is unlocked, but can't sign in until their temporary password, which has run out, is reset.",
+            page.Find(".alert-success").TextContent);
     }
 
     [Fact]
@@ -80,7 +97,7 @@ public sealed class JurisdictionAdminsPageTests : IDisposable
         sender.People.Clear();
         Press(page, "Confirm");
 
-        Assert.Equal(UnlockLockedOutAdministratorHandler.NotLocked, page.Find(".alert-danger").TextContent);
+        Assert.Equal(UnlockLockedOutAdministratorHandler.NotLocked, page.Find(".alert-danger[role=alert]").TextContent);
         Assert.Empty(page.FindAll(".alert-success"));
         Assert.Empty(page.FindAll("#jurisdiction-admins-locked"));
     }
@@ -108,8 +125,8 @@ public sealed class JurisdictionAdminsPageTests : IDisposable
     private static void Press(IRenderedComponent<JurisdictionAdmins> page, string button) =>
         page.FindAll("button").Single(b => b.TextContent == button).Click();
 
-    internal static LockedOutAdministratorDto Locked(string name, bool canUnlock, bool home = true) =>
-        new(Guid.NewGuid(), name, $"{name.Replace(' ', '.').ToLowerInvariant()}@agency.example", ["Central Police", "North Police"], home, canUnlock);
+    internal static LockedOutAdministratorDto Locked(string name, bool canUnlock, bool home = true, bool expired = false) =>
+        new(Guid.NewGuid(), name, $"{name.Replace(' ', '.').ToLowerInvariant()}@agency.example", ["Central Police", "North Police"], home, canUnlock, expired);
 
     /// <summary>The server, as the page asks who is locked out and unlocks one.</summary>
     internal sealed class LockedOut : ISender

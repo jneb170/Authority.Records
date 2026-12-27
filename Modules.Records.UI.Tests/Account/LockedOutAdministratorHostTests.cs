@@ -74,6 +74,9 @@ public sealed class LockedOutAdministratorHostTests(ApiTestHost host) : IClassFi
         var change = Assert.Single(rows, r => r.Message == "Account unlocked.");
         Assert.Equal((AuditCategories.Account, administrator.UserId, ApiTestHost.JurisdictionId, agency),
             (change.Category, change.AggregateId, change.JurisdictionId, change.AgencyId));
+        // The request itself stands in the Super user's own log, naming the person too.
+        var asked = Assert.Single(rows, r => r.RequestName == nameof(UnlockLockedOutAdministratorCommand));
+        Assert.Equal((AuditOutcomes.Succeeded, administrator.UserId), (asked.Outcome, asked.AggregateId));
         // The first look showed them.
         var look = rows.First(r => r.RequestName == nameof(GetLockedOutAdministratorsQuery));
         Assert.Contains(administrator.UserId,

@@ -28,14 +28,14 @@
 
 @if (_error is not null)
 {
-    <div class="alert alert-danger">@_error</div>
+    <div class="alert alert-danger" role="alert">@_error</div>
 }
 
 <PasswordNeeded @ref="_password" />
 
 @if (_successMessage is not null)
 {
-    <div class="alert alert-success">@_successMessage</div>
+    <div class="alert alert-success" role="status">@_successMessage</div>
 }
 
 @if (_showCreateForm)
@@ -71,7 +71,7 @@
 
 @if (_lockedError is not null)
 {
-    <div class="alert alert-warning">@_lockedError</div>
+    <div class="alert alert-warning" role="alert">@_lockedError</div>
 }
 else if (_locked.Count > 0)
 {
@@ -88,6 +88,10 @@ else if (_locked.Count > 0)
                         <div class="fw-semibold">@u.Name</div>
                         <div class="text-break">@u.Email</div>
                         <div class="text-muted">@(u.HasHomeAgency ? string.Join(", ", u.Agencies) : "Whole jurisdiction")</div>
+                        @if (u.TemporaryPasswordExpired)
+                        {
+                            <div>Their temporary password has run out, so unlocking alone does not let them sign in.</div>
+                        }
                     </div>
                     @if (u.CanUnlock)
                     {
@@ -230,7 +234,9 @@ else
         try
         {
             await Sender.Send(new UnlockLockedOutAdministratorCommand(target.UserId));
-            _successMessage = $"{target.Name} is unlocked and can sign in again, with the same password and two-step sign-in as before.";
+            _successMessage = target.TemporaryPasswordExpired
+                ? $"{target.Name} is unlocked, but can't sign in until their temporary password, which has run out, is reset."
+                : $"{target.Name} is unlocked and can sign in again, with the same password and two-step sign-in as before.";
         }
         catch (Exception ex) when (ex is not ReauthenticationRequiredException)
         {
