@@ -163,17 +163,19 @@ export function BeatMap({ areas, markers, label, onSelect, heat }: BeatMapProps)
             : marksOf(markers, project, markPx * perPx).map((mark) => {
                 const [only] = mark.points;
                 const single = mark.points.length === 1 && only ? only : undefined;
+                // Named by its records, so the mark stays the one chosen only while it holds the same ones.
+                const id = mark.points.map((p) => `${p.recordType}:${p.recordId}`).join('|');
                 return (
                   <button
                     key={mark.key}
                     type="button"
                     className={styles.mark}
                     aria-label={markName(mark.points)}
-                    aria-pressed={chosen === mark.key}
+                    aria-pressed={chosen === id}
                     title={markName(mark.points)}
                     style={{ left: percent(mark.x, sheet.width), top: percent(mark.y, sheet.height) }}
                     onClick={() => {
-                      setChosen(mark.key);
+                      setChosen(id);
                       onSelect(mark.points);
                     }}
                   >
