@@ -812,7 +812,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.Equal(reader.Agency == AgencyA && access.CanReadCitations && reader.User == UserA, citations.Contains(agency.CitationId));
         }
 
-        // The read models emptied, as the maintenance rebuild empties them: the counts do not move (D10).
+        // The read models emptied: the counts do not move (D10).
         ActAs(UserA, AgencyA);
         ActWith(Supervisor);
         List<Guid> before;

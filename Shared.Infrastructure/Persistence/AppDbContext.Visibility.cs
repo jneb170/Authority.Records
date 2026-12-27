@@ -255,7 +255,7 @@ public partial class AppDbContext
 
     /// <summary>
     /// True when the restricted record's owning unit, looked up in its type's read model, is within the user's unit subtree,
-    /// or it has none (D9). A record with no read-model row (a deleted arrest or citation, or any during a rebuild) is within
+    /// or it has none (D9). A record with no read-model row (a deleted arrest or citation) is within
     /// nothing: only an agency-wide grant then qualifies for it (fails closed).
     /// </summary>
     private Expression<Func<RestrictedRecord, bool>> WithinUnitsTemplate => r =>

@@ -23,7 +23,7 @@ public sealed class FieldContactReadModelConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.StopReason).HasMaxLength(FieldContactStopData.CodeMaxLength);
         builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired();
 
-        // The rebuild clears and refills a jurisdiction's rows.
+        // The rebuild reads a jurisdiction's rows.
         builder.HasIndex(x => x.JurisdictionId);
         // The list, newest first, and its lookup by number.
         builder.HasIndex(x => new { x.AgencyId, x.ContactedAtUtc });

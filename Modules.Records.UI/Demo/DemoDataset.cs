@@ -89,7 +89,7 @@ internal static partial class DemoDataset
         ILogger logger,
         bool withHistory = false)
     {
-        await ActAsAsync(sp, actor);
+        await DemoSeederSignIn.SignInAsync(sp, actor);
 
         var db = sp.GetRequiredService<AppDbContext>();
 
@@ -976,6 +976,11 @@ internal static partial class DemoDataset
         /// <summary>The scopes signed in as the officers, by key, each made when its officer first writes; ended by <see cref="SignOutAsync"/>.</summary>
         private readonly Dictionary<string, AsyncServiceScope> _signedIn = new(StringComparer.Ordinal);
 
+        /// <summary>How often the officers' sign-ins are renewed, for a run while the app is open to everyone; null for one before that.</summary>
+        public TimeSpan? RenewSignIn { get; init; }
+
+        private readonly List<DemoSeederSignIn> _renewed = [];
+
         // The seeded weeks, then the year of history (DemoDataset.History.cs) after them, so the weeks keep their record numbers.
         private readonly List<PersonSeed> _people = [.. People];
         private readonly List<IncidentSeed> _incidentSeeds = [.. IncidentSeeds];
@@ -1042,12 +1047,20 @@ internal static partial class DemoDataset
             if (officerKey is null || !_officers.ContainsKey(officerKey))
                 return _sender;
             if (!_signedIn.TryGetValue(officerKey, out var scope))
+            {
                 _signedIn[officerKey] = scope = await DemoOfficers.SignedInAsync(sp, DemoOfficers.All.Single(o => o.Key == officerKey).Email);
+                if (RenewSignIn is { } every)
+                    _renewed.Add(await DemoSeederSignIn.KeepAsync(scope.ServiceProvider, logger, every));
+            }
             return scope.ServiceProvider.GetRequiredService<ISender>();
         }
 
-        private async Task SignOutAsync()
+        /// <summary>Ends the officers' scopes; again when there are none left does nothing.</summary>
+        public async Task SignOutAsync()
         {
+            foreach (var signedIn in _renewed)
+                await signedIn.DisposeAsync();
+            _renewed.Clear();
             foreach (var scope in _signedIn.Values)
                 await scope.DisposeAsync();
             _signedIn.Clear();
