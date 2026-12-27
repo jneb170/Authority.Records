@@ -83,7 +83,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
     {
       id: 'recordNumber',
       header: 'Record #',
-      width: 6.5,
+      width: 6,
       sortKey: WarrantSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
@@ -109,8 +109,9 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
     { id: 'subject', header: 'Subject', width: 9, cell: (w) => subjectText(w) },
     {
       id: 'cautions',
+      wraps: true,
       header: 'Cautions',
-      width: 7,
+      width: 8,
       cell: (w) =>
         w.cautions.length > 0 ? <CautionBadges cautions={w.cautions} /> : <span className={styles.muted}>None</span>,
     },
@@ -124,15 +125,16 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
     {
       id: 'status',
       header: 'Status',
-      width: 6,
+      width: 5.5,
       phone: 'badge',
       cell: (w) => <WarrantStatusBadge status={w.status} />,
     },
     {
       // Its own column, so on a phone the flags are a labelled line rather than crowding the record number.
       id: 'attention',
+      wraps: true,
       header: 'Needs',
-      width: 7,
+      width: 8,
       cell: (w) =>
         w.attention.length > 0 ? (
           <AttentionBadges codes={w.attention} />
