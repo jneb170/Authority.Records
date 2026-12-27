@@ -111,7 +111,7 @@ public sealed class RebuildReadModelsHandler
         }, row => row.Id, jid, cancellationToken);
 
         // ── 2. Name match keys (search before create) ────────────────────────
-        var (names, nameMatchKeysRebuilt) = await RebuildMatchKeysAsync(jid, cancellationToken);
+        var (settledNames, nameMatchKeysRebuilt) = await RebuildMatchKeysAsync(jid, cancellationToken);
         // (A name saved since it was read here is settled at the end of the rebuild, step 13.)
         // Keys may have been written just now (new kinds of key included after an upgrade), and a scan running meanwhile
         // read them part-written, so the next duplicate scan looks at every name.
@@ -297,15 +297,13 @@ public sealed class RebuildReadModelsHandler
             .Select(FieldContactReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
 
         // ── 13. The match keys of names saved while the rebuild ran ──────────
-        // Unlike a row, a set of keys is not told by one key: a projection that wrote a name's keys between step 2's
-        // read of the keys and its save, for a name renamed meanwhile, did not collide with the
-        // rebuild's (the two sets share no surname form), and both were left. That projection found the name unmoved
-        // and stopped, so the rebuild looks again itself: the keys of every name saved since it read them are written
-        // from the name as it stands now. A save that commits after this finds one set and replaces it whole. Last,
-        // so that a name that cannot be settled fails the rebuild with every type's rows in place, and only after
-        // every other name has had its turn: one name that is being saved over and over does not leave the names
-        // after it with two sets.
-        var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
+        // Unlike a row, a set of keys is not told by one key: a projection that wrote a name's keys between step 2's read
+        // of the keys and its save, for a name renamed meanwhile, did not collide with the rebuild's (the two sets share
+        // no surname form), and both were left. That projection found the name unmoved and stopped, so the rebuild looks
+        // again itself: the keys of every name saved since it read them, or whose save failed there, are written from the
+        // name as it stands now. A save that commits after this finds one set and replaces it whole. Last, so that a name
+        // that cannot be settled fails the rebuild with every type's rows in place, and only after every other name has
+        // had its turn: one name that is being saved over and over does not leave the names after it with two sets.
         var revisionsNow = await _db.Names
             .Where(n => n.JurisdictionId == jid)
             .OrderBy(n => n.Id)
@@ -315,7 +313,7 @@ public sealed class RebuildReadModelsHandler
         List<Exception>? unsettled = null;
         foreach (var now in revisionsNow)
         {
-            if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
+            if (settledNames.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
                 continue;
             try
             {
@@ -391,8 +389,16 @@ public sealed class RebuildReadModelsHandler
             .ToListAsync(cancellationToken))
         .ToDictionary(i => i.Id, i => (i.RecordNumber, i.IncidentNum));
 
+    /// <summary>
+    /// How many rows one save of the rebuild writes, each time it writes a type's rows. A save fails as a whole when one of
+    /// its rows was written by a projection meanwhile, and holds its rows until it commits, so it must not be the whole
+    /// type: after an upgrade that changed what a row says that is every row. What failed is written again in smaller saves,
+    /// in the end one row each, so that a record that is being saved keeps no other record's row waiting.
+    /// </summary>
+    private static readonly int[] RowsPerSave = [500, 50, 1];
+
     /// <summary>How many times the rebuild writes a type's rows before it gives up on them.</summary>
-    private const int MaxAttempts = 3;
+    private static readonly int MaxAttempts = RowsPerSave.Length;
 
     /// <summary>
     /// Writes a name's match keys from the name as it stands, and does not leave before a sync of them has finished
@@ -428,17 +434,17 @@ public sealed class RebuildReadModelsHandler
     }
 
     /// <summary>
-    /// Brings a type's rows to what the records make of them: adds a row that is missing, writes the columns of one that
-    /// differs, removes one that has no record (any more), and leaves every other row alone. All of it is one save, so a
-    /// reader finds a record's row before, during and after it.
+    /// Brings a type's rows to what the records make of them: removes a row that has no record (any more), adds one that is
+    /// missing, writes the columns of one that differs, and leaves every other row alone. No row is taken away to be put
+    /// back, so a reader finds a record's row before, during and after it.
     /// <para>
     /// The projections keep running while the rebuild does. The rows are read before the records, so a row that differs is
     /// behind its record or wrong, never ahead of it. What a projection writes after that read is told in one of two ways.
     /// Either the save fails (it adds a row that is there now, or changes one that is gone or has another content version),
-    /// nothing of it is written, and the rebuild looks again. Or the save writes over the projection's newer row, and then
-    /// nothing else would put it right, since that projection has stopped. So the rebuild does what a projection does
-    /// (<see cref="RecordReadModelSync"/>): it looks again at every row it wrote, and is done when it finds nothing more to
-    /// write. A record saved after that last look is its own projection's to follow.
+    /// and nothing of that save is written. Or the save writes over the projection's newer row, and then nothing else would
+    /// put it right, since that projection has stopped. So the rebuild does what a projection does
+    /// (<see cref="RecordReadModelSync"/>): it looks again at every row it wrote or failed to write, and is done when it
+    /// finds nothing more to write. A record saved after that last look is its own projection's to follow.
     /// </para>
     /// </summary>
     /// <param name="rebuild">Reads the records and makes every row of the type, tracked by nothing.</param>
@@ -447,117 +453,160 @@ public sealed class RebuildReadModelsHandler
         DbSet<TRow> rows, Func<Task<List<TRow>>> rebuild, Func<TRow, Guid> idOf, Guid jurisdictionId, CancellationToken cancellationToken)
         where TRow : class
     {
-        HashSet<Guid>? toCheck = null; // Every row, the first time; then the ones the last save wrote or failed to.
+        HashSet<Guid>? toCheck = null; // Every row, the first time; then the ones the last look wrote or failed to.
+        DbUpdateException? lastFailure = null;
         for (var attempt = 1; ; attempt++)
         {
-            // Tracked, so that a save writes only the columns that differ.
-            var present = await InJurisdiction(rows, jurisdictionId).ToDictionaryAsync(idOf, cancellationToken);
+            // Not tracked: a save goes through everything the context tracks, so it tracks the rows it writes and no others.
+            var present = await InJurisdiction(rows, jurisdictionId).AsNoTracking().ToDictionaryAsync(idOf, cancellationToken);
             var rebuilt = await rebuild();
 
             var written = new HashSet<Guid>();
+            var staged = 0;
+
+            // A row without a record: it was read before the records were, so its record is not a newer one. These go first,
+            // since one may hold what must be unique of a row to add (a case's incident).
+            var recordIds = rebuilt.Select(idOf).ToHashSet();
+            foreach (var (id, row) in present)
+            {
+                if (recordIds.Contains(id) || toCheck?.Contains(id) == false)
+                    continue;
+                rows.Remove(row);
+                await StagedAsync(id);
+            }
+
             foreach (var row in rebuilt)
             {
                 var id = idOf(row);
-                var isThere = present.Remove(id, out var current);
                 if (toCheck?.Contains(id) == false)
                     continue;
-                if (!isThere)
+                if (!present.TryGetValue(id, out var current))
+                {
                     rows.Add(row);
-                else if (!_db.CopyValues(target: current!, source: row))
-                    continue;
-                written.Add(id);
+                }
+                else
+                {
+                    // Tracked as it was read, so that the save writes only the columns that differ.
+                    rows.Attach(current);
+                    if (!_db.CopyValues(target: current, source: row))
+                    {
+                        _db.Detach(current);
+                        continue;
+                    }
+                }
+                await StagedAsync(id);
             }
-            // What is left in present has no record: it was read before the records were, so its record is not a newer one.
-            foreach (var (id, row) in present)
-            {
-                if (toCheck?.Contains(id) == false)
-                    continue;
-                rows.Remove(row);
-                written.Add(id);
-            }
+            await SaveStagedAsync();
 
-            if (written.Count > 0 && attempt > MaxAttempts)
-                throw new InvalidOperationException(
-                    $"The read models could not be rebuilt: {written.Count} row(s) of {typeof(TRow).Name} were still behind their records " +
-                    $"after {MaxAttempts} attempts to write them. Run the rebuild again.");
-            try
-            {
-                if (written.Count > 0)
-                    await _db.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException) when (attempt < MaxAttempts)
-            {
-                // Nothing of this save was written. The rows that needed no writing are right all the same, so only the others
-                // are looked at again: a busy agency's saves elsewhere in the table do not use up the attempts.
-                toCheck = written;
-                continue;
-            }
-            finally
-            {
-                // The next look reads the rows afresh, and the next type's save has only its own to go through.
-                _db.DetachAllTracked();
-            }
             if (written.Count == 0)
                 return rebuilt.Count;
             toCheck = written;
+
+            async Task StagedAsync(Guid id)
+            {
+                if (attempt > MaxAttempts)
+                    throw new InvalidOperationException(
+                        $"The read models could not be rebuilt: rows of {typeof(TRow).Name} were still behind their records after " +
+                        $"{MaxAttempts} attempts to write them. Run the rebuild again.", lastFailure);
+                written.Add(id);
+                if (++staged >= RowsPerSave[attempt - 1])
+                    await SaveStagedAsync();
+            }
+
+            async Task SaveStagedAsync()
+            {
+                if (staged == 0)
+                    return;
+                try
+                {
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException ex)
+                {
+                    // Nothing of this save was written. Its rows are looked at again with the ones that were.
+                    lastFailure = ex;
+                }
+                finally
+                {
+                    _db.DetachAllTracked();
+                    staged = 0;
+                }
+            }
         }
     }
 
     /// <summary>
     /// The same for the names' match keys. A name's keys are one set, which its projection writes whole
     /// (<see cref="NameMatchKeyReadModelSync"/>): a set that differs from the name's is replaced, and the sets of the other
-    /// names are left alone. The second look at a name that was saved meanwhile is the rebuild's last step.
+    /// names are left alone. There is one look here: the rebuild's last step looks again at each name that was saved since
+    /// its keys were made, and at each whose keys a failed save left unwritten.
     /// </summary>
-    /// <returns>The names as the keys were made from them, and how many keys they make.</returns>
-    private async Task<(IReadOnlyList<Name> Names, int Keys)> RebuildMatchKeysAsync(Guid jid, CancellationToken cancellationToken)
+    /// <returns>
+    /// The revision each name had when its keys were made from it, for the names whose keys are those now, and how many keys
+    /// the names make.
+    /// </returns>
+    private async Task<(IReadOnlyDictionary<Guid, RecordRevision> Settled, int Keys)> RebuildMatchKeysAsync(
+        Guid jid, CancellationToken cancellationToken)
     {
         var types = await NameMatchKeyLoader.TypesAsync(_db, jid, cancellationToken);
-        HashSet<Guid>? toCheck = null; // Every name, the first time; then the ones whose keys the last save failed to write.
-        for (var attempt = 1; ; attempt++)
-        {
-            // The keys before the names, as in RebuildRowsAsync.
-            var present = (await InJurisdiction(_db.NameMatchKeyReadModels, jid).ToListAsync(cancellationToken)).ToLookup(k => k.NameId);
-            var names = await _db.Names
-                .AsNoTracking()
-                .Where(n => n.JurisdictionId == jid)
-                .WithMatchDetail()
-                .ToListAsync(cancellationToken);
-            var rebuilt = names.Where(n => !n.IsRetired).ToDictionary(n => n.Id, n => NameMatchKeyReadModel.KeysFor(n, types));
+        // The keys before the names, and not tracked, as in RebuildRowsAsync.
+        var present = (await InJurisdiction(_db.NameMatchKeyReadModels, jid).AsNoTracking().ToListAsync(cancellationToken))
+            .ToLookup(k => k.NameId);
+        var names = await _db.Names
+            .AsNoTracking()
+            .Where(n => n.JurisdictionId == jid)
+            .WithMatchDetail()
+            .ToListAsync(cancellationToken);
+        var settled = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
+        var rebuilt = names.Where(n => !n.IsRetired).ToDictionary(n => n.Id, n => NameMatchKeyReadModel.KeysFor(n, types));
 
-            var written = new HashSet<Guid>();
-            foreach (var nameId in rebuilt.Keys.Union(present.Select(set => set.Key)))
-            {
-                if (toCheck?.Contains(nameId) == false)
-                    continue;
-                // A name that is deleted, merged away or gone has no keys.
-                var keys = rebuilt.GetValueOrDefault(nameId, []);
-                if (NameMatchKeyReadModelSync.SameKeys([.. present[nameId]], keys))
-                    continue;
-                _db.NameMatchKeyReadModels.RemoveRange(present[nameId]);
-                _db.NameMatchKeyReadModels.AddRange(keys);
-                written.Add(nameId);
-            }
+        var staged = new List<Guid>();
+        var stagedKeys = 0;
+        foreach (var nameId in rebuilt.Keys.Union(present.Select(set => set.Key)))
+        {
+            // A name that is deleted, merged away or gone has no keys.
+            var keys = rebuilt.GetValueOrDefault(nameId, []);
+            List<NameMatchKeyReadModel> old = [.. present[nameId]];
+            if (NameMatchKeyReadModelSync.SameKeys(old, keys))
+                continue;
+            _db.NameMatchKeyReadModels.RemoveRange(old);
+            _db.NameMatchKeyReadModels.AddRange(keys);
+            staged.Add(nameId);
+            stagedKeys += old.Count + keys.Count;
+            if (stagedKeys >= RowsPerSave[0])
+                await SaveStagedAsync();
+        }
+        await SaveStagedAsync();
+
+        // A name deleted or merged away since it was read above may be among those just given keys, and its own
+        // projection, which ran before that, found none to remove. (InJurisdiction switches the filters off for the
+        // whole query, so the names' own is spelled out.)
+        await InJurisdiction(_db.NameMatchKeyReadModels, jid)
+            .Where(k => !_db.Names.Any(n => n.Id == k.NameId && !n.IsDeleted && n.MergedIntoNameId == null))
+            .ExecuteDeleteAsync(cancellationToken);
+        return (settled, rebuilt.Values.Sum(keys => keys.Count));
+
+        async Task SaveStagedAsync()
+        {
+            if (staged.Count == 0)
+                return;
             try
             {
                 await _db.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException) when (attempt < MaxAttempts)
+            catch (DbUpdateException)
             {
-                toCheck = written;
-                continue;
+                // A projection wrote one of these names' keys meanwhile, and nothing of this save was written: the last
+                // step writes each name's.
+                foreach (var nameId in staged)
+                    settled.Remove(nameId);
             }
             finally
             {
                 _db.DetachAllTracked();
+                staged.Clear();
+                stagedKeys = 0;
             }
-
-            // A name deleted or merged away since it was read above may be among those just given keys, and its own
-            // projection, which ran before that, found none to remove. (InJurisdiction switches the filters off for the
-            // whole query, so the names' own is spelled out.)
-            await InJurisdiction(_db.NameMatchKeyReadModels, jid)
-                .Where(k => !_db.Names.Any(n => n.Id == k.NameId && !n.IsDeleted && n.MergedIntoNameId == null))
-                .ExecuteDeleteAsync(cancellationToken);
-            return (names, rebuilt.Values.Sum(keys => keys.Count));
         }
     }
 

@@ -31,7 +31,9 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         one by one, outside a transaction, so every record of the jurisdiction answered "not found" until its row was
         back: for a second or two at the first signed-in request after each start, and longer the more records there
         are. `RebuildReadModelsHandler.RebuildRowsAsync` now reads a type's rows, then its records, writes only the
-        rows that are missing, wrong or left without a record, and looks again at the ones it wrote. This replaces
+        rows that are missing, wrong or left without a record, and looks again at the ones it wrote. It saves 500
+        rows at a time, and what a projection's own write made fail again in smaller saves, in the end one row each: a
+        single save of a type would be stopped by any edit of any of its records. This replaces
         `AddRebuiltRowsAsync` and the removals after each type described in the next point; their tests still hold,
         for a database whose rows were lost.
   - [x] The rebuild settles a row a projection added after the rebuild cleared it (`AddRebuiltRowsAsync`). Every event,

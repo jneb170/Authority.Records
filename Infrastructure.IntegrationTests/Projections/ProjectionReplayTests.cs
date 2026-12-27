@@ -484,19 +484,66 @@ public sealed partial class ProjectionReplayTests : IDisposable
         Assert.True(_beforeReadModelWrite.Fired, "the incident was saved while the rebuild wrote its row");
         Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
 
-        // An involvement's row carries no revision that would refuse the older write, so the rebuild has to look again.
+        // An involvement's row carries no revision that would refuse the older write: the rebuild writes the date it read
+        // over the newer one, and has to look again.
+        var older = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Unspecified);
         var newer = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Unspecified);
-        await SaveAsync(db => db.InvolvementReadModels.ExecuteUpdateAsync(set => set.SetProperty(r => r.OwnerType, "?")));
+        await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).ChangeInvolvedOn(older, _userId));
+        await SaveAsync(db => db.InvolvementReadModels.ExecuteUpdateAsync(set => set.SetProperty(r => r.InvolvedOn, (DateTime?)null)));
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<InvolvementReadModel>().Any(e => e.State == EntityState.Modified),
             () => SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).ChangeInvolvedOn(newer, _userId)));
         await RebuildAsync();
         Assert.True(_beforeReadModelWrite.Fired, "the involvement was saved while the rebuild wrote its row");
-        Assert.Equal((InvolvementOwnerTypes.Incident, newer), await ReadAsync(async db =>
+        Assert.Equal(newer, await ReadAsync(db => db.InvolvementReadModels.Where(r => r.Id == involvement.Id).Select(r => r.InvolvedOn).SingleAsync()));
+    }
+
+    /// <summary>
+    /// After an upgrade that changed what a row says every row is wrong, and officers go on saving: a save of the rebuild that
+    /// one of them stops is written again without holding up the other records' rows, or the types after them.
+    /// </summary>
+    [Theory, MemberData(nameof(Databases))]
+    public async Task Records_edited_during_each_save_of_the_rebuild_do_not_end_it(string database)
+    {
+        Start(database);
+        var names = Enumerable.Range(0, 6).Select(i => NewName($"Before {(char)('A' + i)}")).ToList();
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        await SaveAsync(db => { db.Names.AddRange(names); db.Vehicles.Add(vehicle); });
+        await using (var db = NewContext())
         {
-            var row = await db.InvolvementReadModels.SingleAsync(r => r.Id == involvement.Id);
-            return (row.OwnerType, row.InvolvedOn!.Value);
-        }));
+            await db.NameReadModels.ExecuteUpdateAsync(set => set.SetProperty(r => r.LastOrBusinessName, "?"));
+            await db.VehicleReadModels.ExecuteDeleteAsync();
+        }
+
+        // Each time the rebuild is about to write name rows, one of those names is renamed: its own projection writes its row first.
+        var renamed = new List<Guid>();
+        var next = Guid.Empty;
+        ArmNextRename();
+        await RebuildAsync();
+
+        Assert.Equal(3, renamed.Distinct().Count());
+        var (records, rows) = await ReadAsync(async db => (
+            await db.Names.OrderBy(n => n.Id).Select(n => n.LastOrBusinessName).ToListAsync(),
+            await db.NameReadModels.OrderBy(r => r.Id).Select(r => r.LastOrBusinessName).ToListAsync()));
+        Assert.Equal(3, records.Count(n => n.StartsWith("After", StringComparison.Ordinal)));
+        Assert.Equal(records, rows);
+        Assert.True(await ReadAsync(db => db.VehicleReadModels.AnyAsync(r => r.Id == vehicle.Id)));
+
+        void ArmNextRename() => _beforeReadModelWrite.Arm(
+            context =>
+            {
+                next = context.ChangeTracker.Entries<NameReadModel>()
+                    .Where(e => e.State == EntityState.Modified && !renamed.Contains(e.Entity.Id)).Select(e => e.Entity.Id).LastOrDefault();
+                return next != Guid.Empty;
+            },
+            async () =>
+            {
+                var id = next;
+                renamed.Add(id);
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == id), $"After {(char)('A' + renamed.Count)}"));
+                if (renamed.Count < 3)
+                    ArmNextRename();
+            });
     }
 
     [Theory, MemberData(nameof(Databases))]
