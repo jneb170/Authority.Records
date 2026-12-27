@@ -7,6 +7,7 @@
   - [Tell users before a release](#tell-users-before-a-release)
 - [Verify a deploy](#verify-a-deploy)
 - [Roll back](#roll-back)
+- [The demo's maps](#the-demos-maps)
 - [Migrations](#migrations)
 - [Back up](#back-up)
 - [Restore](#restore)
@@ -268,6 +269,18 @@ Two consequences when changing the seeder or a migration: whatever a fresh datab
 needs must come from migrations or the seeder, because the reset tests the first-start
 path every night; and a visitor's session survives the reset while the records they
 created do not.
+
+## The demo's maps
+
+Set `Demo__GoogleMapsApiKey='<key>'` in `app.env` and deploy (or reset): each start writes it to the demo region, on a kept
+database too, and Analytics, the location screens and Beats and districts show Google's maps. Unset, nothing is written: a
+key already stored stays until the next reset empties it.
+
+Every map page sends the key to the browser, so what protects it is its restrictions. In Google Cloud (Keys & Credentials),
+limit it to **Websites** `https://<the site's host>/*` and to the **Maps JavaScript API** and **Geocoding API** (address
+search and picking a point on the map use the second), with both APIs enabled and billing on; a daily quota caps what a
+misused key could cost. A key Google refuses shows a message on the map screens and does not fail the deploy's visitor
+check. Never put the key in the repository, a workflow or a ticket.
 
 ## Migrations
 
