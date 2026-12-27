@@ -138,7 +138,11 @@ officers' reports, and Lt. Robin Castellano #52 the ones the sergeant wrote or h
 served warrant is linked to arrest `10000`. Every arrest has a custody record: `10000`'s limits were met, `10001`'s clocks run, the juvenile's is past
 (`Modules.Records.UI/Demo/DemoDataset.Custody.cs`).
 **The whole story in one report** is burglary `10000` (`26-004512`): report, approval, arrest `10000` on warrant W-26-00871, the duffel bag
-in evidence, and the case filed with the prosecutor. **Places are made up** (`Demo/DemoPlaces.cs`, with the former names a kept database holds).
+in evidence, and the case filed with the prosecutor. **The guided tour** (`web/src/features/tour/`, demo visitors only: "Start here" on
+Home) walks that story in eight stops, opening the records by number `10000` and outlining the headings `incident-review-heading`,
+`activity-title`, `evidence-chain-title` and `filing-title`; its first stop is `/app/incoming`. Whoever changes the burglary's story, one of
+those headings or a visitor's permissions updates `web/src/features/tour/stops.ts` (`npx playwright test demo-tour --trace off` walks it; the
+place is kept in the browser, key `authority.demoTour`, so a script's second visitor in the same browser context resumes the first's tour). **Places are made up** (`Demo/DemoPlaces.cs`, with the former names a kept database holds).
 **Possible duplicate names** has one pair (`Demo/DemoDuplicateNames.cs`): Eleanor and Elenor Whitaker.
 
 **Field contacts** (`Demo/DemoFieldContacts.cs`, roadmap 1.17): `70000` a consensual encounter, `70001` a detention of two that

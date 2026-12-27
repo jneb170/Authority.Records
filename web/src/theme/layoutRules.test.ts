@@ -43,7 +43,9 @@ describe('document order is the order on screen (R7)', () => {
 });
 
 describe('online only (R8)', () => {
+  // The sixth is the demo's guided tour: the stop a visitor is at, by name, and never a record (features/tour).
   const storageFiles = [
+    'features/tour/tourProgress.ts',
     'layout/maintenanceNotice.ts',
     'layout/menuFolds.ts',
     'layout/releaseNotes.ts',
@@ -51,7 +53,7 @@ describe('online only (R8)', () => {
     'theme/preferences.ts',
   ];
 
-  it('uses browser storage only in the five files that use it today', () => {
+  it('uses browser storage only in the six files that use it today', () => {
     const using = sources.filter((f) => /\b(localStorage|sessionStorage|indexedDB)\b/.test(read(f))).sort();
     expect(using).toEqual(storageFiles);
   });
