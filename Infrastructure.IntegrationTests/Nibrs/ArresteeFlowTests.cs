@@ -545,7 +545,10 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
         var first = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-009", open: true);
-        var second = await ArrestAsync(await CreateNameAsync("Evans", "Tom", Dob), "ar-26-009", open: true);
+        var second = await ArrestAsync(await CreateNameAsync("Evans", "Tom", Dob), "AR-26-010", open: true);
+        // From before the list of numbers in use, which refuses it since (roadmap 3.10).
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == second).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, "ar-26-009"));
         foreach (var id in new[] { first, second })
         {
             await Send(new AcquireArrestLockCommand(id));

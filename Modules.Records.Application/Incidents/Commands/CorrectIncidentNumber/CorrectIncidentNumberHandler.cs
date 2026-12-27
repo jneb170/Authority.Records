@@ -4,9 +4,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
-using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 
@@ -44,36 +45,12 @@ public sealed class CorrectIncidentNumberHandler(
         }
 
         incident.CorrectIncidentNumber(request.IncidentNumber, request.Reason, modificationContext, lockTimeout);
-        if (await NumberTakenAsync(incident, cancellationToken))
-            throw Taken(incident.IncidentNum);
+        // Another incident of the agency has it, deleted ones and those the user may not open included, in any letter case and whatever blanks are around it, as
+        // NIBRS reports it (data element 2). One taken between this and the save is refused by the save, in the same words.
+        if (await RecordNumbers.TakenAsync(
+                dbContext, incident.JurisdictionId, incident.AgencyId, InvolvementOwnerTypes.Incident, incident.IncidentNum, incident.Id, cancellationToken))
+            throw RecordNumberTaken.Refusal(InvolvementOwnerTypes.Incident, incident.IncidentNum);
 
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
-        {
-            // Another incident took the number between the check and the save: the unique index refused it.
-            if (await NumberTakenAsync(incident, cancellationToken))
-                throw Taken(incident.IncidentNum);
-            throw;
-        }
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
-
-    /// <summary>
-    /// Whether another incident of the agency has the number, deleted ones and those the user may not open included (the
-    /// unique index counts them), in any letter case and with blanks around a stored number ignored, as NIBRS reports it
-    /// (data element 2 goes out trimmed and in capitals, so " 26-1" and "26-1" would be one number at the state): a read
-    /// to decide (<c>ReadToDecide</c>), so the answer says only that the number is in use, never which report has it.
-    /// </summary>
-    private Task<bool> NumberTakenAsync(Incident incident, CancellationToken cancellationToken)
-    {
-        // The corrected number is already trimmed and in capitals (IncidentNumberCorrectionRules.Normalize).
-        var number = incident.IncidentNum.ToLower();
-        return dbContext.Incidents.AsNoTracking().ReadToDecide(dbContext.Access)
-            .AnyAsync(i => i.Id != incident.Id && i.IncidentNum.Trim().ToLower() == number, cancellationToken);
-    }
-
-    private static DomainException Taken(string number) =>
-        new("incident.number.taken", $"Another incident in your agency already has the number {number}.");
 }

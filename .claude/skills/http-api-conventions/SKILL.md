@@ -34,6 +34,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)
 - persons on an incident
 - a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
+- the numbers that two records share (3.10 PR 1: `/record-numbers/duplicates`)
 - protection orders
 - warrants
 - field contacts (1.17 PRs 4a, 4b, 4c, 5, 6a and 6b: `/field-contacts` with `search`, `export`, `by-number`, `review-queue`, `retention-queue`, `disposals` and a disposal's `confirm` and `withdraw`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `stop-data`, `holds`, `restore` and lock; the stop a record came from at `/citations|arrests/{id}/stop-contact`; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`, and those on a name, vehicle or location at `/names|vehicles|locations/{id}/field-contacts`)

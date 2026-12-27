@@ -814,6 +814,8 @@ describe('NarrativesSection read like a report (roadmap 4.13, D4)', () => {
   it('asks before Cancel discards a supplement that holds text, and keeps the text when the answer is no', async () => {
     show(undefined, supplements, { foldAddLabel: 'Write a supplement' });
     await userEvent.click(await screen.findByRole('button', { name: 'Write a supplement' }));
+    // The form takes the focus to its title a moment after it opens; typed before that, the text would go there.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveFocus());
     const text = screen.getByRole('textbox', { name: /^Narrative/ });
     await userEvent.type(text, 'Half typed');
 

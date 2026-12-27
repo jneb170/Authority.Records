@@ -179,7 +179,82 @@ CLASS_SECONDS: dict[str, int] = {
 }
 
 
+# The UI tests have a table of their own, measured the same way (names without their namespace; every class of
+# 20 seconds or more, 27 Dec 2026). Their durations leave out what a class does before its first test, starting a
+# host of its own in about half of them, so every class also weighs a fixed cost. A class with no row is mostly
+# quick theory cases, hence the small figure per test.
+UI_NAMESPACE = "Modules.Records.UI.Tests."
+UI_SECONDS_PER_CLASS = 20
+UI_SECONDS_PER_TEST = 0.1
+UI_CLASS_SECONDS: dict[str, int] = {
+    "Demo.DemoSeederPasswordTests": 311,
+    "Postgres.PostgresQuerySweepTests": 138,
+    "Demo.DemoMapsTests": 80,
+    "Api.ArrestApiTests": 74,
+    "Api.NibrsApiTests": 72,
+    "Api.CaseApiTests": 47,
+    "Api.NibrsSubmissionApiTests": 47,
+    "Health.ReadinessEndpointTests": 45,
+    "Api.LockTakeoverApiTests": 43,
+    "Api.CitationApiTests": 42,
+    "Api.EvidenceDispositionApiTests": 42,
+    "Api.MyWorkApiTests": 42,
+    "Api.ClassicRedirectTests": 41,
+    "Api.ActiveAgencyApiTests": 37,
+    "Api.FieldContactApiTests": 37,
+    "Api.RecordActionsApiTests": 37,
+    "Api.ReleaseApiTests": 37,
+    "Api.IncidentReviewApiTests": 36,
+    "Api.RecordVersionApiTests": 36,
+    "Api.NameProfileApiTests": 35,
+    "Api.VehicleApiTests": 35,
+    "Api.EvidenceItemApiTests": 33,
+    "Api.OutputApiTests": 33,
+    "Api.NameApiTests": 32,
+    "Api.WarrantApiTests": 32,
+    "Api.EvidenceHoldApiTests": 31,
+    "Api.EvidenceInventoryApiTests": 31,
+    "Api.ProtectionOrderApiTests": 30,
+    "Api.MyLocksApiTests": 29,
+    "Api.SupplementReviewApiTests": 29,
+    "Api.AttachmentApiTests": 28,
+    "Api.SuggestionApiTests": 28,
+    "Demo.DemoCountyJailTests": 28,
+    "Api.IncidentReopenRequestApiTests": 27,
+    "Api.NarrativeApiTests": 27,
+    "Api.RelationshipApiTests": 27,
+    "Api.NameIndexApiTests": 26,
+    "Api.PropertyApiTests": 26,
+    "Api.FilingPacketBundleApiTests": 24,
+    "Api.IncidentAmendmentApiTests": 24,
+    "Api.ChargeAdminApiTests": 23,
+    "Api.ReportBuilderApiTests": 23,
+    "Api.ReportPersonApiTests": 23,
+    "Api.RoleApiTests": 23,
+    "Authorization.WithheldRecordPageTests": 23,
+    "Api.ReportApiTests": 22,
+    "Api.SearchInBodyApiTests": 22,
+    "Api.Systems.SystemsMessageTests": 22,
+    "Api.WorkNoticesApiTests": 22,
+    "Authorization.RefusedRecordPageTests": 22,
+    "Account.SessionLockTests": 21,
+    "Api.AreaApiTests": 21,
+    "Api.AuditSearchApiTests": 21,
+    "Api.DigitalEvidenceApiTests": 21,
+    "Api.IncidentApiTests": 21,
+    "Api.IncidentLifecycleApiTests": 21,
+    "Api.LocationApiTests": 21,
+    "Api.MugshotApiTests": 21,
+    "Api.AccessReadApiTests": 20,
+    "Api.Systems.SystemsApiTests": 20,
+    "Demo.DemoInterfacesTests": 20,
+}
+
+
 def class_weight(cls: str, count: int) -> float:
+    if cls.startswith(UI_NAMESPACE):
+        seconds = UI_CLASS_SECONDS.get(cls.removeprefix(UI_NAMESPACE), count * UI_SECONDS_PER_TEST)
+        return seconds + UI_SECONDS_PER_CLASS
     name = cls.removeprefix(NAMESPACE)
     seconds = CLASS_SECONDS.get(name)
     if seconds is None:

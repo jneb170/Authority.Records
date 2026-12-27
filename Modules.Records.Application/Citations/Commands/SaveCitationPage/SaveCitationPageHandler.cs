@@ -13,6 +13,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -120,6 +121,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var entered = !RecordTimeZone.IsSameWallClock(issueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(issueDate, entryZone, choice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
+        var numberBefore = citation.CitationNum;
         var detailsChanged = citation.UpdateDetails(
             request.Description,
             issueDate,
@@ -140,6 +142,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
         citation.EnsureVersion(addresses.Version(citation.ContentVersion, request.ExpectedVersion), "citation");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
+            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
