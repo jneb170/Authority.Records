@@ -146,7 +146,8 @@ policy.
 Visitors may open the public demo at any time, with no warning and nobody watching. So what
 the demo runs must work and look presentable, even while the product is incomplete. (Since
 29 November 2026 nobody relies on it being current at every moment, so it deploys nightly
-rather than on every merge; see `Documents/dev-efficiency-plan.md`.) This is a second rule for every item:
+rather than on every merge; see `Documents/dev-efficiency-plan.md`.)
+This is a second rule for every item:
 
 - **`master` is always demo-ready.** The demo deploys `master` nightly when it moved (or on demand).
   Unfinished features merge switched off for the demo agency (the "module switched off"
@@ -311,8 +312,8 @@ Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
 
 **Why.** Visitors open the demo without warning. Today a deploy that breaks the app
-fails the workflow but leaves the broken version running until someone notices, nothing alerts anyone when the site is down, and records created by visitors
-accumulate.
+fails the workflow but leaves the broken version running until someone notices, nothing alerts anyone when the site is down, and records created
+by visitors accumulate.
 
 **Scope.**
 - **Automatic rollback.** The deploy keeps the previous image and returns to it if the
