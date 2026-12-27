@@ -1,4 +1,12 @@
-import { currentEntryOf, isCurrentScreen, navigation, onScreen, visibleNavigation, type NavEntry } from './navigation';
+import {
+  currentEntryOf,
+  isCurrentScreen,
+  menuGroups,
+  navigation,
+  onScreen,
+  visibleNavigation,
+  type NavEntry,
+} from './navigation';
 
 describe('the lists of records', () => {
   // The server says who can open a first list by `RecordListReads` (SettingsCatalog.cs), and FirstListNavigationTests holds it to
@@ -7,17 +15,17 @@ describe('the lists of records', () => {
     const lists = navigation.flatMap((s) => s.entries).filter((e) => e.recordList);
     expect(lists.map((e) => [e.to, e.anyOf])).toEqual([
       ['/incidents', ['incident.read']],
-      ['/calls', ['call.read']],
       ['/arrests', ['arrest.read']],
       ['/citations', ['citation.read']],
+      ['/field-contacts', ['fieldcontact.read']],
+      ['/calls', ['call.read']],
       ['/names', ['name.read']],
       ['/locations', ['location.read']],
+      ['/vehicles', ['vehicle.read']],
       ['/property', ['property.read']],
       ['/evidence', ['evidence.read']],
-      ['/vehicles', ['vehicle.read']],
-      ['/protection-orders', ['protection-order.read']],
       ['/warrants', ['warrant.read']],
-      ['/field-contacts', ['fieldcontact.read']],
+      ['/protection-orders', ['protection-order.read']],
     ]);
   });
 });
@@ -40,7 +48,7 @@ describe('visibleNavigation', () => {
 
   it('shows an entry for any of its permissions and drops empty sections', () => {
     expect(labels(['incident.read'])).toEqual(['Incidents']);
-    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Operations']);
+    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Daily work']);
     expect(labels(['charge.seed'])).toEqual(['Charges']);
   });
 
@@ -78,7 +86,7 @@ describe('visibleNavigation', () => {
 
   it('shows Units, Shifts and Personnel in Administration to a holder of admin.org only (1.3R, R23)', () => {
     expect(labels(['admin.org'])).toEqual(['Units', 'Shifts', 'Personnel']);
-    expect(sections(['admin.org']).map((s) => s.title)).toEqual(['Administration']);
+    expect(sections(['admin.org']).map((s) => [s.group, s.title])).toEqual([['Administration', 'People and access']]);
     // Users, roles and restricted access open none: the structure is admin.org's alone.
     for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read', 'audit.read']) {
       for (const entry of ['Units', 'Shifts', 'Personnel']) expect(labels([other])).not.toContain(entry);
@@ -111,7 +119,7 @@ describe('visibleNavigation', () => {
 
   it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
     expect(labels(['interface.read'])).toEqual(['Interfaces']);
-    expect(sections(['interface.read']).map((s) => s.title)).toEqual(['Administration']);
+    expect(sections(['interface.read']).map((s) => [s.group, s.title])).toEqual([['Administration', 'System']]);
     for (const other of ['interface.configure', 'interface.activate', 'interface.review', 'admin.config']) {
       expect(labels([other])).not.toContain('Interfaces');
     }
@@ -121,6 +129,90 @@ describe('visibleNavigation', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
     expect(sections(['reports.public']).map((s) => s.title)).toEqual(['Reports']);
     expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
+  });
+});
+
+describe('menuGroups', () => {
+  const outline = (groups: ReturnType<typeof menuGroups>) =>
+    groups.map((g) => [g.title, g.openAtFirst, g.parts.map((p) => [p.title, p.entries.map((e) => e.label)])]);
+
+  it('puts every entry in its group, alike ones together, and folds Administration alone at first', () => {
+    expect(outline(menuGroups(navigation))).toEqual([
+      [
+        'Daily work',
+        true,
+        [
+          [
+            'Daily work',
+            ['Home', 'Search', 'Incidents', 'Arrests', 'Citations', 'Field contacts', 'Calls', 'Incoming review'],
+          ],
+        ],
+      ],
+      ['Indexes', true, [['Indexes', ['Names', 'Organizations', 'Locations', 'Vehicles', 'Property']]]],
+      ['Investigations', true, [['Investigations', ['Cases', 'Evidence', 'Warrants', 'Protection orders']]]],
+      [
+        'Records',
+        true,
+        [
+          [
+            'Records',
+            [
+              'Records requests',
+              'NIBRS work queue',
+              'NIBRS submissions',
+              'Possible duplicate names',
+              'Location review',
+            ],
+          ],
+        ],
+      ],
+      ['Reports', true, [['Reports', ['Reports', 'Analytics', 'Public outputs']]]],
+      [
+        'Administration',
+        false,
+        [
+          ['People and access', ['Users', 'Roles', 'Settings by role', 'Units', 'Shifts', 'Personnel']],
+          [
+            'Lists and templates',
+            ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames', 'Beats and districts'],
+          ],
+          [
+            'System',
+            [
+              'Agency Settings',
+              'Name index settings',
+              'Location settings',
+              'Agencies',
+              'Set up an agency',
+              'Region settings',
+              'Region picklists',
+              'Region narrative templates',
+              'Modules',
+              'Interfaces',
+              'Hotkey settings',
+              'Read model rebuild',
+              'Logs',
+            ],
+          ],
+        ],
+      ],
+      ['Personal', true, [['Personal', ['My settings', 'Help']]]],
+      ['System', true, [['System', ['Jurisdictions', 'Installation notice', 'Former administrators', 'System logs']]]],
+    ]);
+  });
+
+  it('starts Administration open for somebody with no other work in the menu', () => {
+    const open = (...permissions: string[]) =>
+      menuGroups(visibleNavigation(permissions, false)).map((g) => [g.title, g.openAtFirst]);
+    expect(open('jurisdiction.agency-setup', 'jurisdiction.settings', 'admin.org')).toEqual([
+      ['Administration', true],
+      ['Personal', true],
+    ]);
+    expect(open('evidence.read', 'admin.org')).toEqual([
+      ['Investigations', true],
+      ['Administration', false],
+      ['Personal', true],
+    ]);
   });
 });
 

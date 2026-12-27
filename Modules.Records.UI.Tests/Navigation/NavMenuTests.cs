@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Bunit;
 using Bunit.TestDoubles;
 using MediatR;
@@ -43,6 +44,9 @@ public sealed class NavMenuTests : IDisposable
     private static string[] Labels(IRenderedComponent<NavMenu> menu) =>
         [.. menu.FindAll(".menu-link > span:first-of-type").Select(e => e.TextContent)];
 
+    private static string[] Groups(IRenderedComponent<NavMenu> menu) =>
+        [.. menu.FindAll(".menu-fold > span:first-child").Select(e => e.TextContent)];
+
     [Fact]
     public void Shows_what_the_user_may_open_and_no_empty_section()
     {
@@ -52,8 +56,36 @@ public sealed class NavMenuTests : IDisposable
 
         // Cases needs incident.read too. My settings and Help are everybody's.
         Assert.Equal(["Nicknames", "Name index settings", "My settings", "Help"], Labels(menu));
-        Assert.Equal(["Administration", "Personal"], menu.FindAll("h2").Select(h => h.TextContent));
+        Assert.Equal(["Administration", "Personal"], Groups(menu));
+        Assert.Equal(["Lists and templates", "System"], menu.FindAll("h3").Select(h => h.TextContent));
         Assert.Empty(_counts.Asked);
+    }
+
+    [Fact]
+    public void Starts_Administration_folded_except_where_it_is_all_their_work()
+    {
+        bool AdministrationIsOpen() =>
+            Render().Find(".menu-fold[data-group=Administration]").GetAttribute("aria-expanded") == "true";
+
+        _auth.SetPolicies(Permissions.AdminOrg);
+        Assert.True(AdministrationIsOpen());
+        _auth.SetPolicies(Permissions.AdminOrg, Permissions.EvidenceRead);
+        Assert.False(AdministrationIsOpen());
+    }
+
+    [Fact]
+    public void Names_the_person_whose_folds_the_script_keeps_and_a_list_for_each_heading()
+    {
+        var id = Guid.NewGuid();
+        _auth.SetClaims(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
+        _auth.SetPolicies(Permissions.IncidentRead, Permissions.AdminOrg, Permissions.SuperJurisdictions);
+
+        var menu = Render();
+
+        // As the React app keeps them: `ar.menu.{userId}`, by the group's title.
+        Assert.Equal(id.ToString(), menu.Find("nav").GetAttribute("data-user"));
+        Assert.Equal(["Daily work", "Administration", "Personal", "System"], menu.FindAll(".menu-fold").Select(b => b.GetAttribute("data-group")));
+        Assert.All(menu.FindAll(".menu-fold"), b => Assert.Single(menu.FindAll($"#{b.GetAttribute("aria-controls")}")));
     }
 
     [Theory]
@@ -86,9 +118,12 @@ public sealed class NavMenuTests : IDisposable
 
         var menu = Render();
 
-        menu.WaitForAssertion(() => Assert.Equal(2, menu.FindAll(".menu-count").Count));
+        menu.WaitForAssertion(() => Assert.Equal(2, menu.FindAll(".menu-link .menu-count").Count));
         Assert.Contains("5 waiting, 2 too long", menu.Find("a[href='/app/incoming'] .menu-count").TextContent);
         Assert.Contains("1 connection needs attention", menu.Find("a[href='/app/admin/interfaces'] .menu-count").TextContent);
+        // Also beside each group's heading, where the stylesheet shows it while the group is folded.
+        Assert.Contains("5 waiting", menu.Find("[data-group='Daily work'] .menu-count").TextContent);
+        Assert.Contains("1 connection", menu.Find("[data-group=Administration] .menu-count").TextContent);
         Navigation.NavigateTo("/admin/hotkeys");
         Assert.Equal([typeof(GetSuggestionCountsQuery), typeof(GetInterfaceAlertQuery)], _counts.Asked);
     }
