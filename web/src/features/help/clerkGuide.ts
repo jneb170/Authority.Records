@@ -140,6 +140,22 @@ export const clerkGuide: Guide = {
       ],
     },
     {
+      id: 'check-approved-reports',
+      title: 'Check approved reports for Records',
+      intro: 'Only where your agency has Records check approved reports. The menu entry is not there otherwise.',
+      steps: [
+        'Choose **Reports to check** in the menu. **To check** lists approved reports, the oldest approval first.',
+        'Open a report and read it. The **Records check** box says what is new since Records last looked.',
+        'If it is right, choose **Records checked**.',
+        'If the officer must correct it, choose **Send back for a correction…** and say what to correct. The report stays approved.',
+        'A report you sent back is under **With the officer**. It returns to **To check** when it is changed or the officer answers.',
+      ],
+      notes: [
+        'Nothing waits for the check. State reporting and release copies go on, with the mark **Not yet checked by Records**.',
+        'Somebody else checks a report you wrote or approved.',
+      ],
+    },
+    {
       id: 'correct-an-incident-number',
       title: 'Correct an incident number',
       steps: [
