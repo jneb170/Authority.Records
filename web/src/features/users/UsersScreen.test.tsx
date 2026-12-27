@@ -674,6 +674,24 @@ describe('the users screen', () => {
     resetActiveAgencyForTests();
   });
 
+  it('does not start afresh while a reset is still on its way', async () => {
+    const load = vi.spyOn(appPage, 'load').mockImplementation(() => {});
+    let answer: (value: { temporaryPassword: string }) => void = () => {};
+    mock.resetPassword.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const u = userEvent.setup();
+    const { client } = show();
+    await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Reset password of Dana Rivera' }));
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset password' }));
+
+    act(() => followAgencyChange(client, '11111111-1111-4111-8111-111111111111'));
+    expect(load).not.toHaveBeenCalled();
+
+    act(() => answer({ temporaryPassword: PASSWORD }));
+    expect(await screen.findByText(PASSWORD)).toBeInTheDocument();
+    expect(load).not.toHaveBeenCalled();
+    resetActiveAgencyForTests();
+  });
+
   it('shows a refused reset as the server words it, and no password', async () => {
     const detail = "A demo account's password can't be reset while the demo is on.";
     mock.resetPassword.mockRejectedValue(refusal(403, 'DemoAccount', detail));

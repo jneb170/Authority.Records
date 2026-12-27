@@ -269,7 +269,9 @@ describe('the agency selector (D16)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const shown = render(<TemporaryPassword password="Harbor-Lantern-Quiet-42" forName="Dana Reyes" />);
     expect(agencySelect()).toBeDisabled();
-    const reason = screen.getByText('This page shows something only once. Leave it, or choose Done, to switch.');
+    const reason = screen.getByText(
+      'This page shows something only once. Finish with it, or leave the page, to switch.',
+    );
     expect(agencySelect().getAttribute('aria-describedby')).toContain(reason.id);
 
     shown.unmount();

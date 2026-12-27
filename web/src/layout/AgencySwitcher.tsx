@@ -64,7 +64,7 @@ function AgencySelect({ user }: { user: CurrentUser }) {
   const reason = editing
     ? reasons[editing]
     : holds
-      ? 'This page shows something only once. Leave it, or choose Done, to switch.'
+      ? 'This page shows something only once. Finish with it, or leave the page, to switch.'
       : undefined;
   return (
     <div className={`${frameStyles.agency} ${styles.switcher}`}>

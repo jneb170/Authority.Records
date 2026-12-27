@@ -126,8 +126,8 @@ function readAgain(queryClient: QueryClient, refusedFor: (error: unknown) => boo
 
 /** Refused before it is sent: this tab is editing, and a switch would leave that work behind (D16). */
 export class EditingInProgress extends Error {
-  constructor() {
-    super('Save or discard what you are editing before you switch agency.');
+  constructor(message = 'Save or discard what you are editing before you switch agency.') {
+    super(message);
     this.name = 'EditingInProgress';
   }
 }
@@ -139,6 +139,10 @@ export class EditingInProgress extends Error {
  */
 export async function switchAgency(queryClient: QueryClient, agencyId: string, href = startPath): Promise<void> {
   if (tabEditing()) throw new EditingInProgress();
+  // The selector is disabled meanwhile; this is for a confirmation already open when the thing arrived.
+  if (shownOnce.size > 0) {
+    throw new EditingInProgress('This page shows something only once. Finish with it before you switch agency.');
+  }
   const user = await unwrap(() => api.PUT('/api/v1/auth/active-agency', { body: { agencyId } }));
   restarting = true;
   queryClient.clear();
@@ -205,10 +209,12 @@ export function useHoldsShownOnce(): boolean {
  * For a page that shows what cannot be read again, a temporary password say, while it is mounted. It edits nothing, so a
  * session that moved to another agency needs no question; but a restart would take the only copy away unasked. The app
  * starts afresh as soon as the page is left, where the user was going. Setting up an agency moves the session by itself
- * when nobody chose an agency and the new one comes first (ActiveAgency.Resolve).
+ * when nobody chose an agency and the new one comes first (ActiveAgency.Resolve). `holding` is false while there is
+ * nothing to hold; a page passes true from the moment it asks for such a thing, so none is lost on its way.
  */
-export function useShownOnce() {
+export function useShownOnce(holding = true) {
   useEffect(() => {
+    if (!holding) return;
     const shown = {};
     shownOnce.add(shown);
     notifyShownOnce();
@@ -220,7 +226,7 @@ export function useShownOnce() {
       restartOnceLeft = undefined;
       if (!restarting) restart(queryClient, window.location.href);
     };
-  }, []);
+  }, [holding]);
 }
 
 /** Another tab moved the session back to this page's agency: the notice, if shown, has nothing left to say. */
