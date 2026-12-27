@@ -26,6 +26,7 @@ namespace Modules.Records.UI.Pages.Account;
 /// administrator's change (<see cref="PrivilegedFunctionCheck"/>, roadmap 1.5 PR 7b; CJIS IA-5 n): whoever sits down at a session
 /// left open could otherwise set up an app of their own. The password is given on <see cref="UnlockModel"/>'s page, which holds the
 /// limits on wrong tries and the lockout. Setting up the first app asks for nothing more: the sign-in that leads here gave it.
+/// Nor does finishing a replacement, which only the session it was asked for in, or a new sign-in, can do.
 /// The browser keeps no copy of the page, so its Back button does not show the recovery codes or the key again.
 /// </remarks>
 [Authorize]
@@ -90,6 +91,8 @@ public class MfaModel : PageModel
         QueryHelpers.AddQueryString(PagePath, "returnUrl", ReturnUrl ?? "/"));
 
     public int RecoveryCodesLeft { get; private set; }
+
+    /// <summary>The key to set the app up with; null when a first one could not be saved.</summary>
     public string? SharedKey { get; private set; }
     public string? QrCodeDataUri { get; private set; }
 
@@ -98,7 +101,7 @@ public class MfaModel : PageModel
 
     public string? StatusMessage { get; private set; }
 
-    /// <summary>Said once, after a change the account's store refused: what is different now, which may be nothing.</summary>
+    /// <summary>Said once, after a change that could not be saved. What the account has now is what the page shows.</summary>
     public string? NotSavedMessage { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string? returnUrl = null)
@@ -124,6 +127,8 @@ public class MfaModel : PageModel
             return Challenge();
         if (IsDemo(user) || await _userManager.GetTwoFactorEnabledAsync(user))
             return RedirectToPage(new { returnUrl = ReturnUrl });
+        if (await MustReauthenticateAsync(user) is { } redirect)
+            return redirect;
 
         if (!ModelState.IsValid)
         {
@@ -144,12 +149,16 @@ public class MfaModel : PageModel
             return Page();
         }
 
+        // The recovery codes first: they work only once two-step sign-in is on, so whatever stops this halfway, an app is never
+        // set up beside the codes of the one it replaces.
+        var codes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList();
+        if (codes is null || !(await _userManager.SetTwoFactorEnabledAsync(user, true)).Succeeded)
+            return await NotSavedAsync("setting up an authenticator app", "Your authenticator app could not be set up. Enter the next code it shows.");
+        NewRecoveryCodes = codes;
+
         // Enabling rotates the security stamp, so the current cookie would fail its next check:
         // re-issue it. The user has just proved possession of the authenticator, so the new
         // session is a multi-factor one.
-        if (!(await _userManager.SetTwoFactorEnabledAsync(user, true)).Succeeded)
-            return NotSaved(user, "Your authenticator app could not be set up just now. Enter the next code it shows.");
-        NewRecoveryCodes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList();
         await _signInManager.SignInWithClaimsAsync(user, isPersistent: false, [MfaClaim()]);
         _logger.LogInformation("User {UserId} enrolled an authenticator app.", user.Id);
 
@@ -169,15 +178,17 @@ public class MfaModel : PageModel
         if (!await _userManager.GetTwoFactorEnabledAsync(user))
             return RedirectToPage(new { returnUrl = ReturnUrl });
 
-        var made = await WithPasswordAsync("new recovery codes", async () =>
+        const string asked = "new recovery codes";
+        var saved = await WithPasswordAsync(asked, async () =>
         {
             NewRecoveryCodes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount))?.ToList();
             return NewRecoveryCodes is not null;
         });
-        if (made is null)
+        if (saved is null)
             return await RefusedAsync(user);
-        if (made is false)
-            return NotSaved(user, "New recovery codes could not be saved, so the ones you have still work. Try again.");
+        // Not which codes work: what saved the account first may have been the same change, from another tab.
+        if (saved is false)
+            return await NotSavedAsync(asked, "New recovery codes could not be saved. Generate them again, so you know which codes work.");
         _logger.LogInformation("User {UserId} generated new recovery codes.", user.Id);
 
         StatusMessage = "New recovery codes generated. The old ones no longer work.";
@@ -199,25 +210,20 @@ public class MfaModel : PageModel
 
         // Turning two-step sign-in off and issuing a new key invalidates the old app entry and the
         // recovery codes. The fresh session has no second factor, so with RequireMfa the user stays
-        // on this page until the new app is enrolled.
-        var hasNewKey = false;
-        var made = await WithPasswordAsync("a different authenticator app", async () =>
+        // on this page until the new app is enrolled. Both are one save, the key's, so neither happens without the other.
+        const string asked = "a different authenticator app";
+        var saved = await WithPasswordAsync(asked, async () =>
         {
-            if (!(await _userManager.SetTwoFactorEnabledAsync(user, false)).Succeeded)
+            user.TwoFactorEnabled = false;
+            if (!(await _userManager.ResetAuthenticatorKeyAsync(user)).Succeeded)
                 return false;
-            hasNewKey = (await _userManager.ResetAuthenticatorKeyAsync(user)).Succeeded;
-            // Not from an account whose last save was refused: this session ends within a minute, as the account's others do.
-            if (hasNewKey)
-                await _signInManager.SignInAsync(user, isPersistent: false);
+            await _signInManager.SignInAsync(user, isPersistent: false);
             return true;
         });
-        if (made is null)
+        if (saved is null)
             return await RefusedAsync(user);
-        if (made is false)
-            return NotSaved(user, "That could not be saved, so your authenticator app has not changed. Try again.");
-        if (!hasNewKey)
-            return NotSaved(user, "Two-step sign-in is off now, but a new key could not be saved: the one below is the one you had. "
-                + "Set it up, then choose a different app again.");
+        if (saved is false)
+            return await NotSavedAsync(asked, "That change could not be saved. If this page still says two-step sign-in is on, try again.");
         _logger.LogWarning("User {UserId} reset their authenticator app.", user.Id);
 
         return RedirectToPage(new { returnUrl = ReturnUrl });
@@ -237,7 +243,13 @@ public class MfaModel : PageModel
         }
         catch (Exception refusal) when (refusal is ReauthenticationRequiredException or SessionLockedException or SessionEndedException)
         {
-            await _audit.RecordAsync(AuthenticationActions.ReauthenticationRequired, AuditStep, User, $"Refused (password not confirmed): {asked}.");
+            var why = refusal switch
+            {
+                SessionLockedException => "session locked",
+                SessionEndedException => "session ended",
+                _ => "password not confirmed",
+            };
+            await _audit.RecordAsync(AuthenticationActions.ReauthenticationRequired, AuditStep, User, $"Refused ({why}): {asked}.");
             return null;
         }
     }
@@ -246,9 +258,9 @@ public class MfaModel : PageModel
     /// The account's save was refused, as when another request saved it at that moment. The page is loaded again, so it shows what
     /// is stored and not what was meant to be.
     /// </summary>
-    private RedirectToPageResult NotSaved(ApplicationUser user, string message)
+    private async Task<RedirectToPageResult> NotSavedAsync(string asked, string message)
     {
-        _logger.LogWarning("A change of user {UserId}'s two-step sign-in could not be saved.", user.Id);
+        await _audit.RecordAsync(AuthenticationActions.AuthenticatorNotChanged, AuditStep, User, $"Not saved: {asked}.");
         TempData[NotSavedKey] = message;
         return RedirectToPage(new { returnUrl = ReturnUrl });
     }
@@ -263,15 +275,22 @@ public class MfaModel : PageModel
     /// <summary>
     /// An account that already has an authenticator, in a session that never presented it (one
     /// that began before enrollment was enforced, say), must sign in again with the second factor
-    /// before it can see or change its authenticator settings (CJIS IA-5 n).
+    /// before it can see or change its authenticator settings (CJIS IA-5 n). So must a session that presented an
+    /// authenticator the account no longer has, replaced in another session or reset by an administrator: its cookie holds for
+    /// up to a minute more, in which it could otherwise read the new key and set the app up, with no password given.
     /// </summary>
     private async Task<IActionResult?> MustReauthenticateAsync(ApplicationUser user)
     {
-        if (!await _userManager.GetTwoFactorEnabledAsync(user) || SignInSecurityOptions.IsMultiFactorSession(User))
+        var enabled = await _userManager.GetTwoFactorEnabledAsync(user);
+        if (enabled == SignInSecurityOptions.IsMultiFactorSession(User) || (!enabled && IsDemo(user)))
             return null;
 
+        if (!enabled)
+            TempData["LoginError"] = "Your authenticator app is no longer set up. Sign in again to set one up.";
         // The server ends this session, not the user (roadmap 1.4).
-        using (AuditingSignInManager.EndingSession("the account's second factor was not presented in this session"))
+        using (AuditingSignInManager.EndingSession(enabled
+                   ? "the account's second factor was not presented in this session"
+                   : "the second factor this session presented is no longer the account's"))
             await _signInManager.SignOutAsync();
         return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
     }
@@ -295,7 +314,9 @@ public class MfaModel : PageModel
         var key = await _userManager.GetAuthenticatorKeyAsync(user);
         if (string.IsNullOrEmpty(key))
         {
-            await _userManager.ResetAuthenticatorKeyAsync(user);
+            // Not saved, as when another tab made the first key at that moment: the page asks to be loaded again.
+            if (!(await _userManager.ResetAuthenticatorKeyAsync(user)).Succeeded)
+                return;
             key = await _userManager.GetAuthenticatorKeyAsync(user);
 
             // ResetAuthenticatorKeyAsync rotates the security stamp; keep this session valid.

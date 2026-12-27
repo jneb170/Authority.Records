@@ -194,7 +194,8 @@ public sealed partial class SignInAuditRecorder(
             or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused
             or AuthenticationActions.PasswordChangeRequired or AuthenticationActions.NoticeNotAcknowledged
             or AuthenticationActions.ReauthenticationRequired;
-        var failed = action is AuthenticationActions.ActiveAgencyNotChanged or AuthenticationActions.ReauthenticationNotApplied;
+        var failed = action is AuthenticationActions.ActiveAgencyNotChanged or AuthenticationActions.ReauthenticationNotApplied
+            or AuthenticationActions.AuthenticatorNotChanged;
         return new AuditAccessEntry
         {
             Category = AuditCategories.Authentication,
