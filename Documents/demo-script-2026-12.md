@@ -237,8 +237,9 @@ Q&A cheat sheet (six likely questions):
 1. Citations → **New citation** (step 4's form). In the charge picker the traffic charges are there now (Ran Stop Sign, speeding and
    the other 18 Texas Transportation Code offenses) beside the Class C assault by threat and criminal mischief under $100. The seeded
    Morales stop citation carries Ran Stop Sign. *Why:* every citation needs a charge with a statute.
-2. Say what is not built: typing "TC 545.351" does not find a charge yet. The traffic rows are loaded by the demo only; a real Texas
-   agency imports its own list.
+2. Type "speeding", "TC 545.351" or "DWLI": shorthand and a statute's section find the charge (post-MVP item 11), and the charges
+   the agency uses most come first. Say what is not built: the traffic rows are loaded by the demo only; a real Texas agency adds
+   its own.
 
 ### 14. A tablet or a phone (1 min, optional)
 1. Narrow the window to about 1024 wide, then 400. The sidebar becomes a drawer under a menu button, dialogs fit the screen, and
