@@ -150,7 +150,7 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
     public bool AgreementSecurityAddendumSigned { get; private set; }
     public bool AgreementNoOtherUseOfData { get; private set; }
 
-    /// <summary>Who last changed what the connection is (its name or agreement): the person D35 keeps from putting it live.</summary>
+    /// <summary>Who last changed what the connection is (its name or agreement, or that it accepts by itself): the person D35 keeps from putting it live.</summary>
     public Guid? LastEditedByUserId { get; private set; }
 
     /// <summary>Its history, newest last. Not loaded unless asked for; a change adds to it without loading it.</summary>
@@ -434,6 +434,7 @@ public static class InterfaceConnectionChangeKinds
     public const string KeyMade = "KeyMade";
     public const string KeyStopped = "KeyStopped";
     public const string SecretStored = "SecretStored";
+    public const string AutomaticAcceptance = "AutomaticAcceptance";
     public const int MaxLength = 32;
 }
 
