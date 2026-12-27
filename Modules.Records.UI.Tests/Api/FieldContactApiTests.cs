@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -705,7 +706,8 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.BadRequest, (await second.PostAsync(confirm, new { })).StatusCode);
         Assert.Equal("concurrency", Problem.Code(await RefusedAsync(await second.PostAsync(confirm, new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.Conflict)));
 
-        Assert.Equal("Confirmed", (await JsonAsync(await second.PostAsync(confirm, version))).GetProperty("status").GetString());
+        var confirmed = await ApiTestHost.SendOnceNoRebuildRunsAsync(() => second.PostAsync(confirm, version), FieldContactDisposal.BusyCode);
+        Assert.Equal("Confirmed", (await JsonAsync(confirmed)).GetProperty("status").GetString());
         Assert.Equal("field-contact.disposal-not-open", Problem.Code(await RefusedAsync(await second.PostAsync(confirm, version), HttpStatusCode.Conflict)));
         var kept = Assert.Single((await JsonAsync(await second.GetAsync($"{Disposals}?view=Confirmed"))).GetProperty("items").EnumerateArray());
         var contact = Assert.Single(kept.GetProperty("contacts").EnumerateArray());

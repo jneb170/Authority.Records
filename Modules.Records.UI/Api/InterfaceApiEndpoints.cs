@@ -13,7 +13,7 @@ namespace Modules.Records.UI.Api;
 /// "HTTP API"): the connectors the agency may set up, its connections, one connection, its history, and the acts that make
 /// and change one. For signed-in people only: the systems' own routes (<c>/api/v1/systems</c>, with a key) are a group of
 /// their own (<see cref="Systems.SystemsApi"/>). Each endpoint sends MediatR requests and decides nothing: reading takes <c>interface.read</c>,
-/// making and changing <c>interface.configure</c>, turning on, pausing and retiring <c>interface.activate</c>, and another
+/// making and changing <c>interface.configure</c>, turning on, pausing, retiring and accepting automatically <c>interface.activate</c>, and another
 /// agency's connection is a 404.
 /// </summary>
 /// <remarks>
@@ -119,6 +119,15 @@ public static class InterfaceApiEndpoints
             .WithSummary("Retire a connection for good")
             .WithDescription("Needs interface.activate. It keeps its history; nothing about it changes again, and it is never deleted.");
 
+        connections.MapPut("/{id:guid}/automatic-acceptance", (Guid id, AutomaticAcceptanceRequest body, ISender sender, CancellationToken ct) =>
+                ChangeAsync(id, new SetAutomaticAcceptanceCommand(id, body.On, body.ExpectedVersion), sender, ct))
+            .Produces<InterfaceConnectionDto>()
+            .WithSummary("Have what a connection brings accepted automatically, or leave it to a person")
+            .WithDescription("Needs interface.activate. On: the calls the connection brings start their draft reports and correct the reports made "
+                + "from them without a person, and what cannot be done cleanly still waits in the review queue. Refused (422) for a connection "
+                + "whose messages change no record (interface.connection.nothing-to-accept), and on a live connection when the agency requires a "
+                + "second person to put a change live (interface.second-person): pause it first. Suggestions that wait already stay for a person.");
+
         // A connection's mappings, crosswalks and sample (PR 4).
         connections.MapInterfaceMappingApi();
         // The keys a connection's system calls in with (PR 3).
@@ -190,4 +199,7 @@ public static class InterfaceApiEndpoints
 
     /// <summary>The body of the status changes: the version the client loaded.</summary>
     public sealed record ConnectionVersionRequest([property: JsonRequired] long ExpectedVersion);
+
+    /// <summary>The body of <c>PUT /interfaces/connections/{id}/automatic-acceptance</c>.</summary>
+    public sealed record AutomaticAcceptanceRequest([property: JsonRequired] bool On, [property: JsonRequired] long ExpectedVersion);
 }

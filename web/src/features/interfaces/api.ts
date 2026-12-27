@@ -79,6 +79,15 @@ export const renameConnection = (id: string, name: string, expectedVersion: numb
     api.PUT('/api/v1/interfaces/connections/{id}/name', { params: { path: { id } }, body: { name, expectedVersion } }),
   );
 
+/** "Accept incoming data automatically" (D17). Takes interface.activate, as turning the connection on does. */
+export const setAutomaticAcceptance = (id: string, on: boolean, expectedVersion: number) =>
+  unwrap(() =>
+    api.PUT('/api/v1/interfaces/connections/{id}/automatic-acceptance', {
+      params: { path: { id } },
+      body: { on, expectedVersion },
+    }),
+  );
+
 export const recordAgreement = (id: string, body: AgreementRequest) =>
   unwrap(() => api.PUT('/api/v1/interfaces/connections/{id}/agreement', { params: { path: { id } }, body }));
 

@@ -1,11 +1,11 @@
 namespace Modules.Records.Domain.DomainEvents;
 
 /// <summary>
-/// A report was started or changed by a suggestion a person accepted (roadmap 1G.0, D15): ids and the names of the fields, never
-/// what they hold. <paramref name="IncidentId"/> is the report.
+/// A report was started or changed by a suggestion a person accepted (roadmap 1G.0, D15), or the engine did (D17): ids and the names of the
+/// fields, never what they hold. <paramref name="IncidentId"/> is the report.
 /// </summary>
-/// <param name="AcceptedByUserId">Who accepted it; <see cref="Guid.Empty"/> when the engine made the draft (D17).</param>
-/// <param name="DraftedForUserId">The officer the engine made the draft for; null for what a person accepted.</param>
+/// <param name="AcceptedByUserId">Who accepted it; <see cref="Guid.Empty"/> when nobody did, and the engine made the draft or the change (D17).</param>
+/// <param name="DraftedForUserId">The officer the engine made the draft for; null for what a person accepted, and for a change.</param>
 public sealed record InterfaceSuggestionAppliedDomainEvent(
     Guid SourceId,
     Guid IncidentId,

@@ -5,6 +5,7 @@
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
 // connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
 // key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way.
+// Whether what it brings is accepted without a person (D17) is a checkbox in a section of its own, off by default.
 // The rule that says what is sent (PR 14) is a page too. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +25,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import { formatDate, todayIn } from '../admin/dates';
+import { AcceptingSection } from './AcceptingSection';
 import { AgreementDialog } from './AgreementDialog';
 import { agreementLabels, hasAgreement } from './agreementForm';
 import {
@@ -35,6 +37,7 @@ import {
   interfaceKeys,
   mappingsQuery,
   renameConnection,
+  setAutomaticAcceptance,
   type Connection,
   type ConnectionActivity,
   type ConnectionChange,
@@ -129,7 +132,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
   const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
   const [editing, setEditing] = useState<{ what: 'name' | 'agreement'; version: number }>();
-  const [busy, setBusy] = useState<StatusChange>();
+  const [busy, setBusy] = useState<StatusChange | 'accepting'>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
 
@@ -162,22 +165,36 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
     start(() => setAsking({ to, version: connection.version }));
   const edit = (what: 'name' | 'agreement') => start(() => setEditing({ what, version: connection.version }));
 
-  const change = async (to: StatusChange, version: number) => {
-    setAsking(undefined);
+  const run = async (what: NonNullable<typeof busy>, send: () => Promise<Connection>, done: string, refused: string) => {
     if (busy) return;
-    setBusy(to);
+    setBusy(what);
     setNotice(undefined);
     setProblem(undefined);
     try {
-      await connectionChanged(queryClient, await changeStatus(connection.id, to, version));
-      setNotice(doneNotices[to](connection.name));
+      await connectionChanged(queryClient, await send());
+      setNotice(done);
     } catch (error) {
-      setProblem({ error, action: refusals[to] });
+      setProblem({ error, action: refused });
       readAgain();
     } finally {
       setBusy(undefined);
     }
   };
+
+  const change = async (to: StatusChange, version: number) => {
+    setAsking(undefined);
+    await run(to, () => changeStatus(connection.id, to, version), doneNotices[to](connection.name), refusals[to]);
+  };
+
+  const accept = (on: boolean, version: number) =>
+    run(
+      'accepting',
+      () => setAutomaticAcceptance(connection.id, on, version),
+      on
+        ? 'What it brings is now accepted automatically.'
+        : 'What it brings is no longer accepted automatically.',
+      on ? 'Could not accept its data automatically' : 'Could not turn automatic acceptance off',
+    );
 
   const saved = async (next: Connection, message: string) => {
     await connectionChanged(queryClient, next);
@@ -347,6 +364,15 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         />
       )}
 
+      {/* While it is on it is shown whatever this server can do with the connection, so it can always be turned off. */}
+      {!retired && (connection.canAcceptAutomatically || connection.acceptsAutomatically) && (
+        <AcceptingSection
+          connection={connection}
+          isBusy={busy !== undefined}
+          onChange={(on, version) => void accept(on, version)}
+        />
+      )}
+
       {!retired && signs(connection) && <SendingSection connection={connection} dateOf={dateOf} />}
 
       {retired && mapped && connection.connector?.messageTypes.some((t) => t.key === callForService) && (
@@ -433,8 +459,11 @@ function StatusQuestion({
               What arrives from {other} is then real, not a test.{' '}
               {connection.connector?.systemKind === 'Jail'
                 ? 'It is shown on the arrest beside the jail’s name, and changes nothing in the report.'
-                : 'Nothing it brings changes a report until a person accepts it.'}
+                : connection.acceptsAutomatically
+                  ? 'It is set to accept incoming data automatically: drafts are started and reports corrected with no one checking first.'
+                  : 'Nothing it brings changes a report until a person accepts it.'}
               {connection.connector?.systemKind === 'Dispatch' &&
+                !connection.acceptsAutomatically &&
                 ' If your agency has draft reports started from dispatch calls, they are started from its calls too.'}
             </p>
           )}

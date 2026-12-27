@@ -64,7 +64,7 @@ export const clerkGuide: Guide = {
       id: 'review-what-dispatch-sent',
       title: 'Review what dispatch sent',
       steps: [
-        'Choose **Incoming review**. Nothing from another system changes a report until a person accepts it.',
+        'Choose **Incoming review**. What another system sends waits here for a person, unless your agency has it accepted automatically.',
         'Choose an item and compare it with your records, such as the **Place**. If it says a report may cover it already, check that report before you accept.',
         'Choose **Accept and next**, **Reject…** or **Skip**.',
       ],
