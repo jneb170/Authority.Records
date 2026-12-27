@@ -426,13 +426,13 @@ internal static class DemoEvidence
         ]),
         (DuffelBag, "26-004512", "EVIDENCE", "25",
         [
-            new(EvidenceCustodyKind.Submitted, Submitter, Days(4) + Hours(22), s => Intake(s, EvidenceCategories.GeneralEvidence,
+            new(EvidenceCustodyKind.Submitted, Submitter, Days(1) + Hours(23), s => Intake(s, EvidenceCategories.GeneralEvidence,
                 new EvidenceValuesInput(1, "TaggedLooseItem"), witness: false)),
-            new(EvidenceCustodyKind.Accepted, Technician.Email, Days(4) + Hours(6), s => Act(s, EvidenceCustodyKind.Accepted) with
+            new(EvidenceCustodyKind.Accepted, Technician.Email, Days(1) + Hours(20), s => Act(s, EvidenceCustodyKind.Accepted) with
             {
                 LocationId = s.Facts.Locations["MAIN-GEN"], SealIntact = true,
             }),
-            new(EvidenceCustodyKind.Moved, Technician.Email, Days(1) + Hours(17), s => Act(s, EvidenceCustodyKind.Moved) with
+            new(EvidenceCustodyKind.Moved, Technician.Email, Hours(19), s => Act(s, EvidenceCustodyKind.Moved) with
             {
                 LocationId = s.Facts.Locations["MAIN-BULK"],
             }),

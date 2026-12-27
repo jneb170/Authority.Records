@@ -751,7 +751,7 @@ internal static partial class DemoDataset
             "I observed pry marks on the door frame consistent with a flat-bladed tool. The cash register drawer (approx. $240) and several boxes of OTC medication were missing. " +
             "Exterior camera footage shows a male in a dark hooded sweatshirt entering at 0247 hrs and leaving at 0258 hrs carrying a black duffel bag.\n\n" +
             "Latent prints were lifted from the register and submitted to the lab. A still from the footage was distributed to patrol. " +
-            "Follow-up: see linked arrest. A warrant was obtained after the lab matched the prints to Marcus Carter.",
+            "Forwarded to investigations for follow-up on the prints.",
             RecordStatus.Open,
             // Found at opening: in at 0247, out at 0258, reported at 0640 (the Records Administrator review's H2).
             Times: new(new TimeOnly(2, 47), new TimeOnly(2, 58), new TimeOnly(6, 40)),
@@ -873,8 +873,9 @@ internal static partial class DemoDataset
 
     private static readonly ArrestSeed[] ArrestSeeds =
     [
-        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(5) + Hours(2), [BurglaryOfBuilding],
-            "Served the burglary warrant at the arrestee's residence, Quarry Bend Apartments, 1045 Marlow Pl #208. Marcus Carter answered the door and was taken into custody without incident. " +
+        new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(2) + Hours(2), [BurglaryOfBuilding],
+            "The lab matched the latent prints from the pharmacy's register to Marcus Carter, and a magistrate signed a warrant for his arrest. " +
+            "Served the warrant at the arrestee's residence, Quarry Bend Apartments, 1045 Marlow Pl #208. Marcus Carter answered the door and was taken into custody without incident. " +
             "A black duffel bag matching the one in the store footage was in plain view in the living room and was seized as evidence.",
             Close: false, Finalize: true),
         new("reyes-robbery", "reyes", "robbery", "quickstop", "OnView", Hours(6), [Robbery, EvadingArrest],
@@ -921,6 +922,12 @@ internal static partial class DemoDataset
             return;
         }
         await author.Send(new SubmitIncidentForReviewCommand(incidentId));
+        await ApproveSubmittedAsync(db, incidentId, approver);
+    }
+
+    /// <summary>The second half of <see cref="ApproveAsync"/>: <paramref name="approver"/> approves the report that waits for review.</summary>
+    internal static async Task ApproveSubmittedAsync(AppDbContext db, Guid incidentId, ISender approver)
+    {
         var reviewId = await db.Incidents.AsNoTracking().Where(i => i.Id == incidentId)
             .SelectMany(i => i.Reviews).Where(r => r.Outcome == ReviewOutcomes.Pending).Select(r => r.Id).SingleAsync();
         await approver.Send(new ApproveIncidentReportCommand(incidentId, reviewId, Note: null));

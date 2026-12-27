@@ -28,8 +28,8 @@ internal static partial class DemoDataset
 
     private static readonly Dictionary<string, CustodySeed> CustodySeeds = new()
     {
-        // Held on the warrant, given nine days ago; a magistrate saw him the next morning, and no bond was posted.
-        ["carter-warrant"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.5, Magistrate: 15, ProbableCause: -94),
+        // Held on the warrant, given the day before; a magistrate saw him the next morning, and no bond was posted.
+        ["carter-warrant"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.5, Magistrate: 15, ProbableCause: -22),
         ["reyes-robbery"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1.2),
         ["doyle-assault"] = new(ArrestCustodyAnswers.Jail, CountyJail, Booked: 1, Magistrate: 14, ProbableCause: 14, Released: 19, ReleaseMethod: "SuretyBond"),
         // The laboratory has to tell marijuana from hemp before the case is filed.

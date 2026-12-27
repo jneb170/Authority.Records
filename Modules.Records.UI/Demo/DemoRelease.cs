@@ -244,6 +244,9 @@ internal static class DemoRelease
             await sender.Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, id, partner, await RoleAsync(db, agencyId, "Suspect")));
             await DemoDataset.ApproveAsync(db, id, sender, sergeant);
         }
+        // A start that stopped between the two halves left it waiting.
+        else if (incident.Status == RecordStatus.Draft)
+            await DemoDataset.ApproveSubmittedAsync(db, id, sergeant);
 
         var involvementId = await db.NameInvolvements.AsNoTracking()
             .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == id && i.RoleId == victimRole && i.UnlinkedAtUtc == null)

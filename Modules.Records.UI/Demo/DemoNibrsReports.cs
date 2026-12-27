@@ -54,7 +54,7 @@ internal static class DemoNibrsReports
     private static readonly Story[] Stories =
     [
         new("26-004102", AcceptedDaysAgo: NarcoticsAcceptedDaysAgo, ChangedAgo: null, (_, _, _, current) => Task.FromResult(AsSeeded(current))),
-        new("26-004512", AcceptedDaysAgo: 3, ChangedAgo: TimeSpan.FromDays(1), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
+        new("26-004512", AcceptedDaysAgo: 1, ChangedAgo: TimeSpan.FromHours(6), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
         new("26-004530", AcceptedDaysAgo: 2, ChangedAgo: TimeSpan.FromHours(5), (_, _, _, current) => Task.FromResult(BeforeInjuryRecorded(current))),
         new("26-004421", AcceptedDaysAgo: 7, ChangedAgo: TimeSpan.FromDays(2), (seeding, incident, context, current) => seeding.BeforeReclassifiedAsync(incident, context, current)),
     ];

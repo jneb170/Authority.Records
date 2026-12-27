@@ -180,6 +180,24 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var caseId = await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == burglary.Id).Select(c => c.Id).SingleAsync();
         var filing = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking().SingleAsync(f => f.CaseId == caseId);
         Assert.Equal(CaseFilings.Filed, filing.Status);
+
+        // In the order it happened, whenever the demo was reset: the report, the prints, the warrant, the arrest, the bag, the filing.
+        var arrest = await db.Arrests.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.PrimaryIncidentId == burglary.Id);
+        var warrant = await db.Warrants.IgnoreQueryFilters().AsNoTracking().Include(w => w.Services).SingleAsync(w => w.WarrantNumber == "W-26-00871");
+        var log = await db.CaseActivities.IgnoreQueryFilters().AsNoTracking().Where(a => a.CaseId == caseId).ToListAsync();
+        var caseRecord = await db.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId);
+        var bag = await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking().SingleAsync(e => items.Contains(e.PropertyItemId));
+        var bagTaken = await db.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == bag.Id).MinAsync(e => e.OccurredAtUtc);
+        DateTime[] steps =
+        [
+            burglary.CreatedAt, burglary.ApprovedAtUtc!.Value, caseRecord.OpenedAtUtc, caseRecord.AssignedAtUtc!.Value,
+            log.Single(a => a.TypeCode == "LabSubmission").PerformedOnUtc, log.Single(a => a.TypeCode == "ArrestWarrant").PerformedOnUtc,
+            arrest.ArrestedAtUtc!.Value, bagTaken, filing.FiledAtUtc!.Value,
+        ];
+        Assert.Equal(steps.Order(), steps);
+        Assert.Equal(arrest.ArrestedAtUtc, Assert.Single(warrant.Services).ServedAtUtc);
+        Assert.InRange(warrant.IssuedOn, DateOnly.FromDateTime(burglary.CreatedAt), DateOnly.FromDateTime(arrest.ArrestedAt));
+        Assert.True(caseRecord.StatusChangedAtUtc > arrest.ArrestedAtUtc);
     }
 
     /// <summary>The possible duplicate names queue has its pair at once, found by the scan the seed asks for.</summary>

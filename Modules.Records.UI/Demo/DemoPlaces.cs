@@ -52,6 +52,14 @@ internal static class DemoPlaces
     /// <summary>The name now, and the one a database seeded earlier may hold.</summary>
     public static string[] NamesOf(string name) => FormerNames.TryGetValue(name, out var former) ? [name, former] : [name];
 
+    /// <summary>A seeded text, as a citation's description, and the one a database seeded earlier may hold.</summary>
+    public static string[] TextsOf(string text)
+    {
+        var former = FormerNames.Aggregate(text, (t, name) => t.Replace(name.Key, name.Value, StringComparison.Ordinal))
+            .Replace("E Marlow St", "E 15th St", StringComparison.Ordinal);
+        return former == text ? [text] : [text, former];
+    }
+
     /// <summary>The calls as the jurisdiction's own places are named: with the former names and addresses while it holds those places.</summary>
     public static async Task<IReadOnlyList<DemoDispatchCalls.Call>> AsInAsync(
         AppDbContext db, Guid jurisdictionId, IReadOnlyList<DemoDispatchCalls.Call> calls, CancellationToken cancellationToken)

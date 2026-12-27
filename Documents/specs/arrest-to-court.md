@@ -278,7 +278,7 @@ type the agency made, or kept from before ("Custodial"), is not described. An ag
 with a button on the list ([after PR 4](#after-pr-4-the-default-arrest-types-an-agency-lacks)).
 
 **The demo.** Every arrest has a custody record, with times counted from the seeding (`DemoDataset.Custody.cs`). The robbery's clocks
-run. The burglary's is past: he is in jail and nobody recorded a magistrate. The history covers the other answers, all released. Its
+run. The burglary's were met: he is in jail, and a magistrate saw him the next morning. The juvenile's arrest shows a passed limit. The history covers the other answers, all released. Its
 shoplifting and disorderly conduct arrests are now "Summons or citation", and a person no jail took has no booking number.
 
 ### After PR 4: the default arrest types an agency lacks

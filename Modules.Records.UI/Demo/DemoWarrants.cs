@@ -77,15 +77,17 @@ internal static class DemoWarrants
             await TryAsync(logger, "the served burglary warrant", async () =>
             {
                 var w = await WarrantAsync(TexasWarrantTypes.ArrestWarrant, ("Carter", "Marcus"), "W-26-00871", "Demo County District Court, Division 2",
-                    WarrantLevel.Felony, "Burglary of a building", "2299", 9, cautions: [], bond: 20_000m, extradition: ExtraditionLimit.Full);
-                var arrestId = await db.Arrests.AsNoTracking()
+                    WarrantLevel.Felony, "Burglary of a building", "2299", 3, cautions: [], bond: 20_000m, extradition: ExtraditionLimit.Full);
+                var arrest = await db.Arrests.AsNoTracking()
                     .Where(a => a.AgencyId == agencyId && a.NameId == w.SubjectNameId && a.IsFinalized)
                     .OrderByDescending(a => a.ArrestedAt)
-                    .Select(a => (Guid?)a.Id)
+                    .Select(a => new { a.Id, a.ArrestedAtUtc })
                     .FirstOrDefaultAsync();
-                w.RecordService(arrestId is { } id
-                    ? new(WarrantServiceMethod.Arrested, DaysAgoUtc(5, 14), ArrestId: id, ByText: DemoOfficers.WarrantServedBy, Place: "Quarry Bend Apartments")
-                    : new(WarrantServiceMethod.ServedInCustody, DaysAgoUtc(5, 14), ByText: DemoOfficers.WarrantServedBy, Note: "Served at the county jail."),
+                // Served when the arrest was made, which is after the warrant was signed (a database kept from before has an older arrest).
+                var servedAt = arrest?.ArrestedAtUtc is { } arrested && arrested > DaysAgoUtc(2, 0) ? arrested : DaysAgoUtc(2, 14);
+                w.RecordService(arrest is { Id: var id }
+                    ? new(WarrantServiceMethod.Arrested, servedAt, ArrestId: id, ByText: DemoOfficers.WarrantServedBy, Place: "Quarry Bend Apartments")
+                    : new(WarrantServiceMethod.ServedInCustody, servedAt, ByText: DemoOfficers.WarrantServedBy, Note: "Served at the county jail."),
                     userId, DateTime.UtcNow);
                 return w;
             });

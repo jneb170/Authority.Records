@@ -229,6 +229,7 @@ internal static class DemoProperty
                 {
                     OwnerNameId = whitaker, Remarks = "The owner gave it up to be destroyed."
                 });
+            });
 
             // Not handed over, but last too, so the items before it keep their numbers: what the graffiti was painted on.
             await TryAsync(logger, "26-004590", "the painted walls", async incident =>
@@ -246,7 +247,6 @@ internal static class DemoProperty
                 {
                     Value = 350, ValueSourceId = owner, Remarks = "The parks department's estimate of the cleanup."
                 });
-            });
             });
         }
 

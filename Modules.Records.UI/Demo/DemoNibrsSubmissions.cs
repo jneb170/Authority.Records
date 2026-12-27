@@ -311,9 +311,9 @@ internal static class DemoNibrsSubmissions
         /// <summary>The open-container citation's Group B report as it stands, while it is one the state never took and the check passes.</summary>
         private async Task<Built<NibrsGroupBArrestReport>?> CitationAsync(AgencyNibrsSettings settings)
         {
-            var description = DemoDataset.CitationDescription(ContainerCitation);
+            var descriptions = DemoPlaces.TextsOf(DemoDataset.CitationDescription(ContainerCitation));
             var citationId = await db.Citations.AsNoTracking()
-                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && authors.Contains(c.CreatedBy) && c.Description == description)
+                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && authors.Contains(c.CreatedBy) && descriptions.Contains(c.Description))
                 .Select(c => (Guid?)c.Id)
                 .FirstOrDefaultAsync();
             if (citationId is not { } id)

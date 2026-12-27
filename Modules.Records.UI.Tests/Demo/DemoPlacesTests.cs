@@ -20,6 +20,11 @@ public sealed class DemoPlacesTests
     }
 
     [Fact]
+    public void A_citations_text_is_looked_for_as_a_database_kept_from_before_holds_it() =>
+        Assert.Equal("Open container of alcohol in a vehicle parked on E 15th St outside The Fillmore Pub.",
+            DemoPlaces.TextsOf(DemoDataset.CitationDescription("doyle-container"))[1]);
+
+    [Fact]
     public void A_name_that_did_not_change_is_looked_for_alone() =>
         Assert.Equal(["Prairie Creek Community Bank"], DemoPlaces.NamesOf("Prairie Creek Community Bank"));
 }
