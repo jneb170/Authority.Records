@@ -23,6 +23,9 @@ export async function openAdministration(page: Page) {
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
 }
 
+/** The two reads of the home page's numbers (features/home/numbers.ts). */
+const homeNumberReads = /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/;
+
 /**
  * Fails the test on any console error, uncaught exception or CSP violation, except the 401 the browser logs for the
  * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), the 503 of the
@@ -45,13 +48,17 @@ export function watchForErrors(
     // An incident without a case: the API's documented answer to the case card's read (404), which the browser logs.
     if (m.text().includes('status of 404') && /\/incidents\/by-number\/\d+\/case$/.test(m.location().url)) return;
     // The home page's numbers until the agency's report figures are first built, on a new database: the API's documented
-    // answer (503 report-facts-building), which the page words as "being prepared" and the browser logs.
-    if (
-      m.text().includes('status of 503') &&
-      /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/.test(m.location().url)
-    )
-      return;
+    // answer (503 report-facts-building), which the page words as "being prepared" and the browser logs. The console gives
+    // no code, so the answer itself is read below.
+    if (m.text().includes('status of 503') && homeNumberReads.test(m.location().url)) return;
     errors.push(`console: ${m.text()}`);
+  });
+  page.on('response', async (r) => {
+    if (r.status() !== 503 || !homeNumberReads.test(r.url()) || expected.includes(503)) return;
+    // Null when the page was left before the body could be read, which says nothing either way.
+    const body = await r.text().catch(() => null);
+    if (body !== null && !body.includes('"report-facts-building"'))
+      errors.push(`503 from ${r.url()}: ${body.slice(0, 200)}`);
   });
   void page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) =>

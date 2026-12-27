@@ -66,7 +66,8 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     can(Permissions.nibrsReport) &&
     [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can);
   const nibrs = useQuery({ ...nibrsToFixQuery, enabled: nibrsReader });
-  const nibrsRejected = useQuery({ ...nibrsRejectedQuery, enabled: nibrsReader });
+  const nibrsRejected = useQuery({ ...nibrsRejectedQuery('Rejected'), enabled: nibrsReader });
+  const nibrsRejectedAfter = useQuery({ ...nibrsRejectedQuery('RejectedAfterAcceptance'), enabled: nibrsReader });
   const duplicates = useQuery({ ...duplicateNamesQuery, enabled: can(Permissions.nameMerge) });
   const release = useQuery({ ...openReleaseRequestsQuery, enabled: can(Permissions.releaseRead) });
   const fieldContacts = useQuery({ ...fieldContactsToReviewQuery, enabled: can(Permissions.fieldContactReview) });
@@ -92,6 +93,7 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
     incoming,
     nibrs,
     nibrsRejected,
+    nibrsRejectedAfter,
     duplicates,
     release,
     fieldContacts,
@@ -100,12 +102,15 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
   ];
   // A read that is not asked for is neither loading nor failed.
   const loading = reads.some((r) => r.isLoading);
+  // Any read that failed: the page must not say that nothing waits when it could not look.
+  const unread = reads.some((r) => r.isError);
   // The sections further down say so themselves when their own read fails; here, only the reads this block alone makes.
   const error =
     cases.error ??
     incoming.error ??
     nibrs.error ??
     nibrsRejected.error ??
+    nibrsRejectedAfter.error ??
     duplicates.error ??
     release.error ??
     fieldContacts.error ??
@@ -127,6 +132,7 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
       incoming: incoming.data,
       nibrs: nibrs.data,
       nibrsRejected: nibrsRejected.data,
+      nibrsRejectedAfter: nibrsRejectedAfter.data,
       duplicates: duplicates.data,
       release: release.data,
       fieldContacts: fieldContacts.data,
@@ -154,13 +160,16 @@ export function WorkWaiting({ can, lead }: WorkWaitingProps) {
         <p className={styles.muted} role="status">
           Checking what is waiting…
         </p>
-      ) : (
+      ) : unread ? (
+        // A read of this block alone says so above; one shared with a section further down says so there.
         !error && (
-          <p className={styles.allClear}>
-            <CircleCheck aria-hidden="true" />
-            Nothing is waiting for you.
-          </p>
+          <p className={styles.muted}>Some of what may be waiting could not be loaded. The sections below say which.</p>
         )
+      ) : (
+        <p className={styles.allClear}>
+          <CircleCheck aria-hidden="true" />
+          Nothing is waiting for you.
+        </p>
       )}
     </section>
   );
@@ -182,7 +191,13 @@ function WorkCardItem({ card }: { card: WorkCard }) {
       <div className={styles.workBody}>
         <h3 id={id} className={styles.workTitle}>
           {/* The count is read with the title ("Reports to review, 2"); the large figure beside it is the same number. */}
-          {card.href ? <Link href={card.href}>{card.label}</Link> : card.label}
+          {card.href ? (
+            <Link className="standaloneLink" href={card.href}>
+              {card.label}
+            </Link>
+          ) : (
+            card.label
+          )}
           {card.count !== undefined && <span className="sr-only">, {card.count}</span>}
           {card.alert && <span className={styles.workAlert}>{card.alert}</span>}
         </h3>

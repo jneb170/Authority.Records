@@ -96,12 +96,12 @@ export function HomeScreen() {
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
       {/* The demo tour's "Start here" panel goes here (features/tour). */}
-      {lead === 'field' && <StartActions can={can} lead={lead} />}
+      {lead === 'field' && <StartActions can={can} />}
       <WorkWaiting can={can} lead={lead} />
       {can(Permissions.reportsRun) && (
         <AgencyNumbers can={can} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
-      {lead === 'desk' && <StartActions can={can} lead={lead} />}
+      {lead === 'desk' && <StartActions can={can} />}
       {/* The arrest queues need arrest.approve or arrest.write alone, so a reviewer or author of arrests who doesn't read
           incidents still sees them. */}
       {(can(Permissions.incidentRead) || can(Permissions.arrestApprove) || can(Permissions.arrestWrite)) && (

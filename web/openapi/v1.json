@@ -30113,11 +30113,16 @@
               "$ref": "#/components/schemas/MyWorkItemDto"
             },
             "type": "array"
+          },
+          "toFinishCount": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "drafts",
           "draftCount",
+          "toFinishCount",
           "recent"
         ],
         "type": "object"
