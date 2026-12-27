@@ -73,7 +73,8 @@ public static class CourtOrderInvolvements
     /// </summary>
     /// <param name="withArrests">
     /// The arrests of such a report too: an order for mistaken identity says who is taken off one (D17), and whether somebody is on it is what a line
-    /// would tell. A citation shows the true name on its own screens (the owner, 6 December 2026), so it is never one.
+    /// would tell. Under any order an arrest that lists such a victim itself is one (<see cref="WithheldArrestsAsync"/>). A citation shows the true
+    /// name on its own screens (the owner, 6 December 2026), so it is never one.
     /// </param>
     public static async Task<IReadOnlySet<Guid>> WithheldAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records,
@@ -83,13 +84,62 @@ public static class CourtOrderInvolvements
         var incidentsOf = byType[CourtOrders.IncidentRecord].Distinct().ToDictionary(id => id, id => new List<Guid> { id });
         foreach (var (caseId, incidentId) in await IncidentsOfAsync(db, access, byType[CourtOrders.CaseRecord].Distinct().ToList(), cancellationToken))
             incidentsOf[caseId] = [incidentId];
+        var arrestIds = byType[CourtOrders.ArrestRecord].Distinct().ToList();
         if (withArrests)
-            foreach (var (arrestId, incidents) in await PrintPseudonyms.IncidentsOfArrestsAsync(db, byType[CourtOrders.ArrestRecord], cancellationToken))
+            foreach (var (arrestId, incidents) in await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrestIds, cancellationToken))
                 incidentsOf[arrestId] = incidents;
         var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
         return incidentsOf.Where(r => !screens.For(r.Value.Cast<Guid?>()).SeesTrueName).Select(r => r.Key)
+            .Concat(withArrests ? [] : await WithheldArrestsAsync(db, user, access, arrestIds, cancellationToken))
             .Concat(await WithheldContactsAsync(db, user, access, byType[CourtOrders.FieldContactRecord].Distinct().ToList(), cancellationToken))
             .ToHashSet();
+    }
+
+    /// <summary>
+    /// Of the arrests <paramref name="arrestIds"/>, those whose own list of people shows somebody to the caller by a pseudonym: a victim of a report the
+    /// arrest is on, put on the arrest in a role of their own (the owner's yes of 24 December 2026). The search finds an arrest by anybody on it, so a
+    /// row, a line or a set-aside of it on an order about that victim says that they are on it, and the arrest's page, which names everybody else, then
+    /// says by elimination whom the pseudonym stands for. It is one whoever the order is about, the one arrested included, or the answer would tell
+    /// them apart; a line or a row is a judgement about who is on the arrest, and this caller is not shown all of them. An arrest that lists no such
+    /// person is not one, whatever report it is on: an order that is not for mistaken identity takes it as it is, and tells of the one arrested alone.
+    /// </summary>
+    /// <remarks>
+    /// The same test as the list itself (<c>GetReportPersonsHandler</c>): the entry's name record, or the name and date of birth that the arrest copied,
+    /// against the pseudonyms in force on the arrest's reports. An entry that ended is not shown there and is not asked about here.
+    /// </remarks>
+    public static async Task<IReadOnlySet<Guid>> WithheldArrestsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IReadOnlyList<Guid> arrestIds, CancellationToken cancellationToken)
+    {
+        var withheld = new HashSet<Guid>();
+        if (arrestIds.Count == 0)
+            return withheld;
+        var listed = (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                .Where(x => x.OwnerType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
+                .Select(x => new
+                {
+                    ArrestId = x.OwnerId, x.NameId,
+                    First = x.Snapshot != null ? x.Snapshot.FirstName : null,
+                    Middle = x.Snapshot != null ? x.Snapshot.MiddleName : null,
+                    Last = x.Snapshot != null ? x.Snapshot.LastOrBusinessName : null,
+                    DateOfBirth = x.Snapshot != null ? x.Snapshot.DateOfBirth : null,
+                }).ToListAsync(cancellationToken))
+            .ToLookup(x => x.ArrestId);
+        if (listed.Count == 0)
+            return withheld;
+        var incidentsOf = await PrintPseudonyms.IncidentsOfArrestsAsync(db, listed.Select(a => a.Key), cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        if (screens.IsEmpty)
+            return withheld;
+        foreach (var arrest in listed)
+        {
+            var screen = screens.For(incidentsOf[arrest.Key].Cast<Guid?>());
+            if (!screen.SeesTrueName && arrest.Any(p => screen.PersonWithoutReveal(p.NameId, PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null))
+                withheld.Add(arrest.Key);
+        }
+        return withheld;
+
+        static string? PrintedName(string? first, string? middle, string? last) =>
+            string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name ? name : null;
     }
 
     /// <summary>

@@ -412,21 +412,26 @@ internal static class CourtOrderRules
     /// beside the order's subject, or the person it names, a line says who is on the record, and the record's own page then says by elimination whom the pseudonym
     /// stands for. And those that put somebody in a wrongly named person's place whose name record the
     /// caller cannot open (D17): what the line does could not be judged. A name record that is gone hides nothing. And those on a field contact that keeps
-    /// something from the caller, under an order to seal (B4), as a set-aside of one is.
+    /// something from the caller, under an order to seal (B4), as a set-aside of one is. And those that take an arrest as it is while the arrest itself lists somebody
+    /// whose name is kept from the caller (<see cref="CourtOrderInvolvements.WithheldArrestsAsync"/>): the search finds an arrest by anybody on it.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
-        // A line that takes the arrest as it is names nobody, and tells of the one arrested, not of a victim.
-        var telling = lines.Where(l => l.PersonNameId is not null || l.RecordType != CourtOrders.ArrestRecord).ToList();
+        // A line that takes the arrest as it is names nobody, and tells of the one arrested, not of a victim on its report.
+        var all = lines.ToList();
+        var telling = all.Where(l => l.PersonNameId is not null || l.RecordType != CourtOrders.ArrestRecord).ToList();
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, user, access, telling.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
+        var asItIs = all.Except(telling).ToList();
+        var listing = await CourtOrderInvolvements.WithheldArrestsAsync(db, user, access, asItIs.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
         var substitutes = telling.Select(l => l.SubstituteNameId).OfType<Guid>().Distinct().ToList();
         var unreadable = substitutes.Except(await ReadableIdsAsync(db, access, CourtOrders.NameRecord, substitutes, cancellationToken)).ToHashSet();
         foreach (var gone in unreadable.ToList())
             if (!await RecordExistsAsync(db, CourtOrders.NameRecord, gone, cancellationToken))
                 unreadable.Remove(gone);
         return telling.Where(l => withheld.Contains(l.RecordId) || (l.SubstituteNameId is { } substitute && unreadable.Contains(substitute)))
+            .Concat(asItIs.Where(l => listing.Contains(l.RecordId)))
             .Select(l => l.Id).ToHashSet();
     }
 

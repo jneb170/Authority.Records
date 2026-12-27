@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -276,7 +277,8 @@ internal static class EvidenceHoldAccess
 /// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report"; where a
 /// court sealed one of the two, it is told as a legal hold instead, which is what the item's own report would be (roadmap 1.20). An
 /// order of the register is "legal hold" to anyone without <c>court-order.read</c>, told exactly as a placed one is to a reader who may
-/// not place holds: with no report, no date and no name. The court, the number, the words typed and who placed it are for a holder of
+/// not place holds: with no report, no date and no name. So it is to a reader of the register where the order's own page keeps the line from
+/// them for a victim's sake (roadmap 1.27; the owner's yes of 24 December 2026): the hold would name the report beside the order. The court, the number, the words typed and who placed it are for a holder of
 /// <c>evidence.hold</c> who may see the report it is on: a note can name an internal investigation, and the officer it is about can
 /// hold the item.
 /// </summary>
@@ -286,7 +288,8 @@ internal static class EvidenceHoldAccess
 /// a legal hold without any tells them an order may be behind it. Accepted (the builder's decision, 22 December 2026): they must be
 /// able to tell a hold they can lift from one they cannot.
 /// </remarks>
-internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports, IReadOnlySet<Guid> sealedReports)
+internal sealed class EvidenceHoldViews(
+    bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports, IReadOnlySet<Guid> sealedReports, IReadOnlySet<Guid> orderedUnsaid)
 {
     /// <param name="item">The item whose holds they are; null for a report's own.</param>
     public static async Task<EvidenceHoldViews> ForAsync(IApplicationDbContext db, ICurrentUserContext currentUser,
@@ -302,7 +305,24 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
         var sealedToThem = unseen.Count == 0 || !db.Access.SealedRecordsHidden || db.Access.SeesEverySeal
             ? []
             : await db.Access.RestrictedRecords!.SealsClosedTo(db.Access).Where(id => unseen.Contains(id)).ToHashSetAsync(cancellationToken);
-        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem);
+        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem,
+            await OrderedUnsaidAsync(db, currentUser, facts, cancellationToken));
+    }
+
+    /// <summary>
+    /// The reports an order of the register holds the item through, of which the order's page says nothing to the reader: a report with a victim whose
+    /// name is kept from them, its case, which holds through the report, and an arrest that lists such a victim
+    /// (<see cref="CourtOrderInvolvements.WithheldAsync"/>). Named beside the order, the hold would say that the order has a line on the report, and the report's
+    /// own page then says by elimination whom the pseudonym stands for. Whoever the order is about, as there.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> OrderedUnsaidAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, IEnumerable<EvidenceHoldFact> facts, CancellationToken cancellationToken)
+    {
+        var ordered = facts.Where(f => f is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder, SourceType: not null })
+            .Select(f => (f.SourceType!, f.SourceId!.Value)).Distinct().ToList();
+        return ordered.Count == 0 || !db.Access.CanReadCourtOrders
+            ? new HashSet<Guid>()
+            : await CourtOrderInvolvements.WithheldAsync(db, currentUser, db.Access, ordered, withArrests: false, cancellationToken);
     }
 
     /// <summary>
@@ -330,7 +350,9 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
     private EvidenceHoldDto Show(EvidenceHoldFact fact, EvidenceHoldRelease? lift)
     {
         var fromRegister = fact is { IsDerived: true, Reason: EvidenceHoldReason.CourtOrder };
-        var reason = fromRegister && !seesCourtOrders ? EvidenceHoldReason.LegalHold : fact.Reason;
+        var reason = fromRegister && (!seesCourtOrders || (fact.SourceId is { } ordered && orderedUnsaid.Contains(ordered)))
+            ? EvidenceHoldReason.LegalHold
+            : fact.Reason;
         // Named only to whoever sees a report it holds the item through: else the name would tell of a link to a report out of their sight.
         var shown = fact.SourceId is { } source && visibleReports.Contains(source) && fact.ListedOn.Any(r => visibleReports.Contains(r.OwnerId));
         var unseen = fact.SourceId is not null && !shown;
