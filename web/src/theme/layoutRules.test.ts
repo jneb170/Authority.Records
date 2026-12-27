@@ -63,22 +63,28 @@ describe('document order is the order on screen (R7)', () => {
 });
 
 describe('online only (R8)', () => {
-  // The sixth is the demo's guided tour: the stop a visitor is at, by name, and never a record (features/tour).
+  // The first is the demo's guided tour: the stop a visitor is at, by name, and never a record (features/tour). offline/trial is the
+  // offline trial (roadmap 3.10, PR 4): off unless the host turns it on, it keeps a made-up sentence, sealed, and no record.
   const storageFiles = [
     'features/tour/tourProgress.ts',
     'layout/maintenanceNotice.ts',
     'layout/menuFolds.ts',
     'layout/releaseNotes.ts',
     'main.tsx',
+    'offline/trial/trialStore.ts',
     'theme/preferences.ts',
   ];
 
-  it('uses browser storage only in the six files that use it today', () => {
+  it('uses browser storage only in the seven files that use it today', () => {
     const using = sources.filter((f) => /\b(localStorage|sessionStorage|indexedDB)\b/.test(read(f))).sort();
     expect(using).toEqual(storageFiles);
   });
 
-  it('registers no service worker and links no manifest', () => {
+  // The trial's: the one file that registers the worker, and the manifest it links while its page is open. The server serves neither
+  // the worker nor the manifest while the trial is off (ServiceWorkerApiTests). Offline mode's own files take their place in PR 5a.
+  const trialFiles = ['public/offline/manifest.webmanifest', 'src/offline/trial/device.ts'];
+
+  it('registers no service worker and links no manifest but for the offline trial', () => {
     // The app's sources, its pages, what it serves as is (public/) and its build configuration.
     const outside = [
       'index.html',
@@ -98,8 +104,14 @@ describe('online only (R8)', () => {
           /serviceWorker|rel=["']manifest["']|vite-plugin-pwa|\.webmanifest/.test(text) ||
           /manifest\.json$|\.webmanifest$|(^|\/)sw\.js$/.test(name),
       )
-      .map(([name]) => name);
-    expect(offenders).toEqual([]);
+      .map(([name]) => name.replace(/\\/g, '/'))
+      .sort();
+    expect(offenders).toEqual(trialFiles);
+  });
+
+  it('lets no other screen use the offline trial', () => {
+    const using = sources.filter((f) => !f.startsWith('offline/') && /from ['"][^'"]*\/offline\//.test(read(f)));
+    expect(using).toEqual(['router.tsx']);
   });
 });
 

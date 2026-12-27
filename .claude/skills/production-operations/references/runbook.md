@@ -8,6 +8,7 @@
 - [Verify a deploy](#verify-a-deploy)
 - [Roll back](#roll-back)
 - [The demo's maps](#the-demos-maps)
+- [The offline unlock trial](#the-offline-unlock-trial)
 - [Migrations](#migrations)
 - [Back up](#back-up)
 - [Restore](#restore)
@@ -288,6 +289,18 @@ search and picking a point on the map use the second), with both APIs enabled an
 misused key could cost. Analytics loads one map each time it is opened; the other screens wait for a button. A key Google
 refuses shows a message on the map screens (Analytics then shows its drawing) and does not fail the deploy's visitor
 check. Never put the key in the repository, a workflow or a ticket.
+
+## The offline unlock trial
+
+Off on every host unless `app.env` says otherwise (roadmap 3.10, PR 4; `Documents/offline-trial-steps.md`). It holds no record.
+
+- **Turn it on**, only when the owner asks for it: `Offline__Trial=true` in `app.env`, then a deploy or a reset (the switch is read
+  when the app starts). Check: `https://<host>/app/offline/trial.json` answers with the commit, and `/app/offline-trial` opens.
+- **Turn it off**: take the line out, then a deploy or a reset. Check: `trial.json` is a 404, and `/app/sw.js` holds
+  `registration.unregister()`. A device that has the app's worker loses it, and the files it kept, the next time it opens the
+  app with a connection. The trial's own page then still offers to take the rest off.
+- **If a kept copy of the app misbehaves** on a device, turning the switch off is the cure for every device at once; for one
+  device, clear the site's data in its browser.
 
 ## Migrations
 
