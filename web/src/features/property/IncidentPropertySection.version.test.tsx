@@ -187,3 +187,88 @@ it('names no item, serial or record of a vehicle that leads back to a protected 
   expect(screen.getByText('Withheld')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Open property item/ })).not.toBeInTheDocument();
 });
+
+describe('the property as short rows while the report is read (roadmap 4.13, D4)', () => {
+  const show = (rows: boolean) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (asRows: boolean) => (
+      <QueryClientProvider client={client}>
+        <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" rows={asRows} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(rows));
+    return { withRows: (asRows: boolean) => rerender(ui(asRows)) };
+  };
+  const rowOf = async (name: string | RegExp) => {
+    const row = (await screen.findByRole('heading', { level: 3, name })).closest('li');
+    if (!row) throw new Error('No row');
+    return row;
+  };
+
+  it('shows a closed row with the item, its role and value, and opens to what the card holds', async () => {
+    state.entries = [
+      entry({ serialNumberState: 'Known', serialNumberAsMarked: 'SN-778', remarks: 'In the glove box.' }),
+    ];
+    show(true);
+    const row = await rowOf('Item 1: Firearms');
+    expect(row).toHaveTextContent('Stolen');
+    expect(row).toHaveTextContent('SN-778');
+    expect(row).toHaveTextContent('$400');
+    expect(row.querySelectorAll('button')).toHaveLength(1);
+    expect(row).not.toHaveTextContent('Serial number');
+    expect(row).not.toHaveTextContent('In the glove box.');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open Item 1: Firearms (Stolen)' }));
+    expect(row).toHaveTextContent('Serial number');
+    expect(row).toHaveTextContent('In the glove box.');
+    expect(screen.getByRole('button', { name: /Edit the facts/ })).toBeInTheDocument();
+  });
+
+  it('leaves a serial number that is unknown, and a value that is, to the opened row', async () => {
+    state.entries = [entry({ isValueUnknown: true, value: null })];
+    show(true);
+    const row = await rowOf('Item 1: Firearms');
+    expect(row).not.toHaveTextContent('Unknown');
+  });
+
+  it('says on the closed row that an item which leads to a protected victim is withheld', async () => {
+    state.entries = [entry({ propertyItemId: null, itemWithheld: true, serialNumberAsMarked: null })];
+    show(true);
+    const row = await rowOf(/^Item 1/);
+    expect(row).toHaveTextContent(vehicleWithheldHint);
+    expect(row).toHaveTextContent('Withheld');
+    expect(row.querySelector('a')).toBeNull();
+  });
+
+  it('says on the closed row that the owner’s name is withheld, or which pseudonym to use on what leaves', async () => {
+    state.entries = [entry({ ownerNameId: null, ownerWithheld: true, ownerPseudonym: 'Jane Roe' })];
+    show(true);
+    expect(await rowOf(/^Item 1/)).toHaveTextContent('Owner: Jane Roe (pseudonym)');
+  });
+
+  it('says on the closed row which pseudonym to use for an owner whose name the reader may see', async () => {
+    state.entries = [entry({ ownerNameId: 'n1', ownerWithheld: false, ownerPseudonym: 'Jane Roe' })];
+    show(true);
+    const row = await rowOf(/^Item 1/);
+    expect(row).toHaveTextContent('Owner: pseudonym on file, use Jane Roe on anything that leaves');
+  });
+
+  it('holds a row with its facts form open, and keeps what was typed when the layout changes', async () => {
+    state.entries = [entry({ remarksWithheld: false, remarks: 'In the glove box.' })];
+    const { withRows } = show(true);
+    const row = await rowOf('Item 1: Firearms');
+    await userEvent.click(screen.getByRole('button', { name: 'Open Item 1: Firearms (Stolen)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Edit the facts/ }));
+    const remarks = await screen.findByRole('textbox', { name: /Remarks/ });
+    await userEvent.type(remarks, ' Half typed');
+    // A row with a form open offers no button to close it.
+    expect(screen.queryByRole('button', { name: /^Close Item 1/ })).not.toBeInTheDocument();
+
+    // Modify makes the entries cards; Save or Release makes them rows again.
+    withRows(false);
+    expect(screen.getByRole('textbox', { name: /Remarks/ })).toHaveValue('In the glove box. Half typed');
+    withRows(true);
+    expect(screen.getByRole('textbox', { name: /Remarks/ })).toHaveValue('In the glove box. Half typed');
+    expect(row).toBeInTheDocument();
+  });
+});

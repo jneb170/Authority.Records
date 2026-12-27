@@ -51,8 +51,9 @@ test('a report is written and saved with taps alone, through a lost connection',
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
 
+  // Read back as the report shows it while nobody edits it: text, not a field (roadmap 4.13).
   await page.goto(address);
-  await expect(description).toHaveValue(finished);
+  await expect(page.getByRole('region', { name: 'Description' })).toContainText(finished);
   await goToSection(page, 'Narratives');
   await expect(narratives).toContainText('Spoke with the caller at the door.');
   noErrors();

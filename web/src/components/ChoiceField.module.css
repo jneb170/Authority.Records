@@ -23,6 +23,11 @@
   padding-block: var(--space-2);
 }
 
+/* As a check box's (fields.module.css): Tab brings the whole answer clear of the header and of the bar at the bottom. */
+.option input {
+  scroll-margin-block: var(--touch-target);
+}
+
 .text {
   display: flex;
   flex-direction: column;

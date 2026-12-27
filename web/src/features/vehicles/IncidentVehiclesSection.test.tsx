@@ -77,6 +77,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { IncidentVehiclesSection } = await import('./IncidentVehiclesSection');
+const { vehicleWithheldHint } = await import('../../components/PseudonymNote');
 
 const settings = { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' } as AgencySettings;
 const incident = (status: string) =>
@@ -139,14 +140,16 @@ const entry = {
   incidentVersion: 'iv-1',
 } as unknown as ReportVehicle;
 
-function show(status = 'Open') {
+function show(status = 'Open', rows = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const ui = (asRows: boolean) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-vehicles">Vehicles</h2>
-      <IncidentVehiclesSection incident={incident(status)} settings={settings} headingId="sec-vehicles" />
-    </QueryClientProvider>,
+      <IncidentVehiclesSection incident={incident(status)} settings={settings} headingId="sec-vehicles" rows={asRows} />
+    </QueryClientProvider>
   );
+  const view = render(ui(rows));
+  return { ...view, withRows: (asRows: boolean) => view.rerender(ui(asRows)) };
 }
 
 describe('IncidentVehiclesSection', () => {
@@ -477,5 +480,99 @@ describe('IncidentVehiclesSection', () => {
           facts: { value: 18000, isValueUnknown: false },
         });
     });
+  });
+});
+
+describe('the vehicles as short rows while the report is read (roadmap 4.13, D4)', () => {
+  beforeEach(() => {
+    answer = { vehicles: [entry], propertyVehicles: [] };
+    user.permissions = ['vehicle.read', 'records.write', 'picklist.read', 'name.read'];
+  });
+
+  it('shows a closed row with the vehicle, its role and date, the plate and the color, and passes axe', async () => {
+    const u = userEvent.setup();
+    const { container } = show('Open', true);
+    const row = (await screen.findByRole('heading', { level: 3, name: 'Vehicle 2: 2003 Honda Accord' })).closest('li');
+    if (!row) throw new Error('No row');
+    expect(within(row).getByText('Suspect vehicle')).toBeInTheDocument();
+    expect(within(row).getByText('ABC1234 (TX)')).toBeInTheDocument();
+    expect(within(row).getByText('Blue')).toBeInTheDocument();
+    // The driver's withheld name never folds.
+    expect(within(row).getByText('Driver: Jane Roe (pseudonym)')).toHaveClass('standIn');
+    // Behind the one button: the terms and what may be done.
+    expect(within(row).getAllByRole('button')).toHaveLength(1);
+    expect(within(row).queryByText('Driver')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Front bumper')).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(within(row).getByRole('button', { name: 'Open Vehicle 2: 2003 Honda Accord (Suspect vehicle)' }));
+    expect(within(row).getByText('Jane Roe (pseudonym)')).toHaveClass('standIn');
+    expect(within(row).getByText('Front bumper')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /Edit the facts of vehicle 2/ })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('keeps every warning on the closed row: a pseudonym to use, hazardous material, an accepted VIN warning', async () => {
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          driverWithheld: false,
+          driverNameId: null,
+          driverPseudonym: null,
+          ownerNameId: 'n1',
+          ownerPseudonym: 'Jane Roe',
+          carriesHazardousMaterial: true,
+          vinWarnings: ['CheckDigit'],
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [],
+    };
+    show('Open', true);
+    const row = (await screen.findByRole('heading', { level: 3, name: /^Vehicle 2/ })).closest('li');
+    if (!row) throw new Error('No row');
+    expect(row).toHaveTextContent('Owner: pseudonym on file, use Jane Roe on anything that leaves');
+    expect(row).toHaveTextContent('Hazardous material');
+    expect(row).toHaveTextContent(/VIN check: .*Accepted by override\./);
+    expect(row).not.toHaveTextContent('Driver');
+  });
+
+  it('stays open once a dialog opened from it closes, and gives the focus back to its button', async () => {
+    const u = userEvent.setup();
+    // Opened while the vehicles were cards (Modify); the lock then lapses, and they are rows.
+    const { withRows } = show('Open', false);
+    await u.click(await screen.findByRole('button', { name: /Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    withRows(true);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Edit the facts of vehicle 2/ })).toHaveFocus());
+  });
+
+  it('says on the closed row that a protected victim’s vehicle is withheld, and never its plate', async () => {
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          vehicleWithheld: true,
+          vehicleId: null,
+          vehicleRecordNumber: 0,
+          vinState: 'Unknown',
+          vin: null,
+          plateId: null,
+          plateNumber: null,
+          plateStateCode: null,
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [],
+    };
+    show('Open', true);
+    const heading = await screen.findByRole('heading', { level: 3, name: /^Vehicle 2/ });
+    const row = heading.closest('li');
+    if (!row) throw new Error('No row');
+    expect(within(row).getByText('Withheld')).toHaveClass('standIn');
+    expect(within(row).getByText(vehicleWithheldHint)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('ABC1234');
+    // The vehicle's record is not linked from the row either.
+    expect(within(heading).queryByRole('link')).not.toBeInTheDocument();
   });
 });

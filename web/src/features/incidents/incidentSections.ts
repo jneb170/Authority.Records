@@ -20,7 +20,6 @@ export const incidentSections: readonly FormSection<keyof IncidentFormValues>[] 
   { id: 'sec-narratives', label: 'Narratives' },
   { id: 'sec-attachments', label: 'Attachments' },
   { id: 'sec-property', label: 'Property' },
-  { id: 'sec-evidence-holds', label: 'Evidence holds' },
   { id: 'sec-digital-evidence', label: 'Digital evidence' },
   { id: 'sec-vehicles', label: 'Vehicles' },
   { id: 'sec-people', label: 'People' },
@@ -30,4 +29,6 @@ export const incidentSections: readonly FormSection<keyof IncidentFormValues>[] 
   { id: 'sec-nibrs', label: 'NIBRS' },
   { id: 'sec-not-on-report', label: 'Not on this report' },
   { id: 'facts-title', label: 'Record' },
+  // In the side column, under the Record card, while the report is read and while it is edited (roadmap 4.13 PR 4).
+  { id: 'sec-evidence-holds', label: 'Evidence holds' },
 ];

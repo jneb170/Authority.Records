@@ -104,6 +104,8 @@ test('a person is added from the name index in a role, their row saved and read 
   await page.reload();
   // Each person is a list item named by its heading.
   const card = page.getByRole('listitem', { name: `${roleLabel} 1: ${chosen}` });
+  // While the report is read a person is a short row (roadmap 4.13): opened, it holds the rest and what may be done.
+  await card.getByRole('button', { name: `Open ${roleLabel} 1: ${chosen}` }).click();
   await expect(card.getByText(description)).toBeVisible();
   await expect(card).toContainText('Statement takenYes');
 
@@ -157,6 +159,8 @@ test('someone not identified is added from Add person with how they looked, an e
   await expect(card.getByText('Unidentified', { exact: true })).toBeVisible();
   await expect(card).toContainText('About 20 to 30');
   await expect(card).toContainText('Male');
+  // The closed row says who; the description is in the opened row.
+  await card.getByRole('button', { name: `Open ${roleLabel} 1: Unknown` }).click();
   await expect(card).toContainText(description);
   noErrors();
 });

@@ -63,7 +63,10 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await description.fill(words);
   await page.keyboard.press('Alt+s');
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
-  await expect(description).toHaveValue(words);
+  // Saved, the report reads as text (roadmap 4.13).
+  await expect(page.getByRole('region', { name: 'Description' })).toContainText(words);
+  // The field left the page with its form: the focus is on the part that now says what was typed in it.
+  await expect(page.getByRole('heading', { level: 2, name: 'Description' })).toBeFocused();
 
   await modifyByKey(page);
   await page.getByRole('heading', { level: 1 }).focus(); // Escape in a picker is the picker's: from outside the form
@@ -127,8 +130,8 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
     expect((await focused(page)).covered, label).toBe('');
   }
   // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
-  // lists every section where it stands. The last, the Record card, stands beside the first section at this width; the
-  // rest run down the page.
+  // lists every section where it stands. The last ones, the Record card and the evidence holds under it, are the side
+  // column, which stands beside the first section at this width; the rest run down the page.
   await button.focus();
   await page.keyboard.press('Enter');
   const now = await menu.getByRole('menuitem').allTextContents();
@@ -136,7 +139,9 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(menu).toHaveCount(0);
   expect(now).not.toContain('Not on this report');
   expect(now.toSorted()).toEqual(labels.filter((l) => l !== 'Not on this report').toSorted());
-  expect(now.at(-1)).toBe('Record');
+  const beside = now.filter((l) => l === 'Record' || l === 'Evidence holds');
+  expect(beside[0]).toBe('Record');
+  expect(now.slice(-beside.length)).toEqual(beside);
   const tops: number[] = [];
   for (const label of now)
     tops.push(
@@ -146,7 +151,9 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
         .first()
         .evaluate((h) => h.getBoundingClientRect().top + window.scrollY),
     );
-  expect(tops.slice(0, -1)).toEqual([...tops.slice(0, -1)].sort((a, b) => a - b));
+  const runDown = tops.slice(0, -beside.length);
+  expect(runDown).toEqual([...runDown].sort((a, b) => a - b));
+  expect(tops.slice(-beside.length)).toEqual([...tops.slice(-beside.length)].sort((a, b) => a - b));
 
   await page.keyboard.press('Control+K');
   await palette.fill('locations');

@@ -53,7 +53,10 @@ test('a supplement written on a closed report from the incident waits on the hom
 
   // Closed, so the report's own narratives are fixed: the card writes supplements, saved at once without the report's lock.
   const title = `Late statement ${Date.now()}`;
+  // The form takes no room until it is asked for (roadmap 4.13); asked for, the focus is in its title.
+  await page.getByRole('button', { name: 'Write a supplement' }).click();
   const write = page.getByRole('form', { name: 'Write supplement' });
+  await expect(write.getByRole('textbox', { name: /^Title/ })).toBeFocused();
   await write.getByRole('textbox', { name: /^Title/ }).fill(title);
   await write.getByRole('textbox', { name: /^Narrative/ }).fill('The neighbour saw a man ride it away at about 2 PM.');
   await write.getByRole('button', { name: 'Write supplement' }).click();
