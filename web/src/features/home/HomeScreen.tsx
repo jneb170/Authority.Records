@@ -40,6 +40,7 @@ import { MyRecentWork } from './MyRecentWork';
 import { PinnedRecords } from '../pins/PinnedRecords';
 import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
+import { TourStartPanel } from '../tour/TourStartPanel';
 import { leadOf } from './workCards';
 import { WorkWaiting } from './WorkWaiting';
 import styles from './home.module.css';
@@ -96,7 +97,8 @@ export function HomeScreen() {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* The demo tour's "Start here" panel goes here (features/tour). */}
+      {/* For a demo visitor: the guided tour. */}
+      <TourStartPanel />
       {lead === 'field' && <StartActions can={can} />}
       <WorkWaiting can={can} lead={lead} />
       {can(Permissions.reportsRun) && (

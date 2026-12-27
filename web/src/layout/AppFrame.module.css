@@ -380,6 +380,7 @@
   bottom: 0;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
@@ -392,7 +393,8 @@
 }
 
 .sections:empty,
-.actions:empty {
+.actions:empty,
+.guide:empty {
   display: none;
 }
 
@@ -401,6 +403,10 @@
 .sections {
   flex: none;
   padding-bottom: calc(var(--space-3) + var(--border-width));
+}
+
+.guide {
+  flex-basis: 100%;
 }
 
 .actions {

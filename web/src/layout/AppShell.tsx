@@ -10,6 +10,7 @@ import { Button } from '../components/Button';
 import { RecentButton } from '../features/recent/RecentButton';
 import { RecentPanel } from '../features/recent/RecentPanel';
 import { RecentProvider } from '../features/recent/RecentProvider';
+import { TourGuide } from '../features/tour/TourGuide';
 import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
 import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, frameStyles, useCloseNavDrawer } from './AppFrame';
@@ -166,6 +167,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         {/* Classic B0: the notice for an editing tab whose session moved (D17), and a link's agency (D21). */}
         <AgencyChangedNotice user={user} />
         <AgencyLinkPrompt user={user} />
+        {/* The demo's guided tour: the stop a visitor is at, at the end of the bar (features/tour). */}
+        <TourGuide user={user} />
       </AppFrame>
       {/* The password again before an administrator's change (roadmap 1.5 PR 7b), over a dialog that made it too. */}
       <ReauthenticatePrompt user={user} page={pathname} />
