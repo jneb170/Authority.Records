@@ -81,21 +81,21 @@ public sealed class DemoEntry(
         if (Offered(roleKey) is not { } role)
             return Refused(DemoEntryOutcome.UnknownRole, "Sign-in refused: the demo does not offer the role asked for.");
 
-        var (demoUser, refused) = await DemoAccountAsync(role);
-        if (demoUser is null)
-            return refused!;
+        var (demoUser, why) = await DemoAccountAsync(role);
+        if (why is not null)
+            return Refused(DemoEntryOutcome.DemoAccountUnavailable, $"Sign-in refused: {why}", demoUser);
 
         // Each visitor gets their own account copied from the demo account (agency, and its roles for a supervisor), so create
         // quotas, record locks and the audit trail are per visitor (issues #90, #92). A supervisor falls back to the shared account
         // when visitor accounts are disabled or the hourly cap is reached. The other roles never do: it would hand them another role.
         var account = visitors.Enabled
-            ? await visitors.CreateVisitorAsync(demoUser, role, DemoVisitorAccounts.NewVisit(), cancellationToken)
+            ? await visitors.CreateVisitorAsync(demoUser!, role, DemoVisitorAccounts.NewVisit(), cancellationToken)
             : null;
         if (account is null && role != DemoVisitorRoles.Supervisor)
             return NoAccount("Sign-in refused");
 
         using (AuditingSignInManager.AcknowledgingNotice(noticeVersion))
-            return await SignInAsync(account ?? demoUser, clock.GetUtcNow());
+            return await SignInAsync(account ?? demoUser!, clock.GetUtcNow());
     }
 
     /// <summary>
@@ -117,15 +117,16 @@ public sealed class DemoEntry(
         if ((stay?.Role ?? DemoVisitorRoles.Supervisor) == role)
             return new(DemoEntryOutcome.AlreadyInRole);
 
-        var (demoUser, refused) = await DemoAccountAsync(role);
-        if (demoUser is null)
-            return refused!;
+        // About the visitor who asked, not the demo account, which did nothing.
+        var (demoUser, why) = await DemoAccountAsync(role);
+        if (why is not null)
+            return Refused(DemoEntryOutcome.DemoAccountUnavailable, $"Change of role refused: {why}", account);
 
         var visit = stay?.Visit ?? DemoVisitorAccounts.NewVisit();
         var (target, usable) = await visitors.FindVisitorAsync(role, visit, cancellationToken);
         if (target is null)
         {
-            target = await visitors.CreateVisitorAsync(demoUser, role, visit, cancellationToken);
+            target = await visitors.CreateVisitorAsync(demoUser!, role, visit, cancellationToken);
             usable = target is not null;
             // None made: the limit, or another request of this stay made it first.
             if (target is null && (await visitors.FindVisitorAsync(role, visit, cancellationToken)).Account is null)
@@ -164,18 +165,18 @@ public sealed class DemoEntry(
         DemoVisitorRoles.Find(key) is { } role && (choice.IsOffered || role == DemoVisitorRoles.Default) ? role : null;
 
     /// <summary>
-    /// The account the demo button signs in to, or the refusal. A role other than its own needs it to be the supervisor it is seeded
-    /// as: an administrator who gave it less meant visitors to have less.
+    /// The account the demo button signs in to, or why nobody gets in by it now, and then the account if there is one. A role other than
+    /// its own needs it to be the supervisor it is seeded as: an administrator who gave it less meant visitors to have less.
     /// </summary>
-    private async Task<(ApplicationUser? Account, DemoEntryResult? Refused)> DemoAccountAsync(DemoVisitorRole role)
+    private async Task<(ApplicationUser? Account, string? WhyNot)> DemoAccountAsync(DemoVisitorRole role)
     {
         var account = await userManager.FindByEmailAsync(DemoEmail);
         if (account is null)
-            return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account does not exist."));
+            return (null, "the demo account does not exist.");
         if (!await signInManager.CanSignInAsync(account))
-            return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account may not sign in (deactivated).", account));
+            return (account, "the demo account may not sign in (deactivated).");
         if (role.ProductRole is not null && !await visitors.IsSupervisorAsync(account))
-            return (null, Refused(DemoEntryOutcome.DemoAccountUnavailable, "Sign-in refused: the demo account is not a supervisor, so no other role is offered.", account));
+            return (account, "the demo account is not a supervisor, so no other role is offered.");
         return (account, null);
     }
 

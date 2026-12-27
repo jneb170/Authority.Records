@@ -17,7 +17,9 @@ namespace Modules.Records.UI.Middleware;
 /// <para>
 /// Runs after authentication and before <see cref="MfaEnforcementMiddleware"/>. The cookie is deleted through the cookie
 /// handler, not <see cref="SignInManager{TUser}.SignOutAsync"/>, which would write a sign-out row for each request that
-/// sends it; <see cref="SessionValidator"/> writes the session's one end row (D21).
+/// sends it; <see cref="SessionValidator"/> writes the session's one end row (D21). It is not deleted for a session that ended because
+/// a visitor of the public demo changed role: the browser holds the new session's cookie, of the same name, by the time the answer
+/// arrives (<see cref="SessionCheck.CookieIsAnothers"/>).
 /// </para>
 /// <para>
 /// A session locked for inactivity (PR 3a, D5) is answered only <see cref="AllowedWhileLocked"/>: the session status,
@@ -69,7 +71,8 @@ public sealed class SessionStateMiddleware(RequestDelegate next)
             var check = await sessions.CheckAsync(context.User, "SessionState", context.RequestAborted);
             if (check.Session is not { } session)
             {
-                await context.SignOutAsync(IdentityConstants.ApplicationScheme);
+                if (!check.CookieIsAnothers)
+                    await context.SignOutAsync(IdentityConstants.ApplicationScheme);
                 // Setting the user also clears the authentication result the authorization middleware would otherwise reuse.
                 context.User = new ClaimsPrincipal(new ClaimsIdentity());
             }

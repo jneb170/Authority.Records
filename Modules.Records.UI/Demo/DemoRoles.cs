@@ -21,7 +21,8 @@ namespace Modules.Records.UI.Demo;
 /// </para>
 /// <para>
 /// The records clerks start on Search (roadmap 3.11 PR 11), so "Settings by role" shows a role with a value: somebody at the
-/// counter asks for a record before anything else. The visitors' role has none, so a visitor starts on the home page.
+/// counter asks for a record before anything else. A visitor who comes in as a records clerk starts there too; the other two roles
+/// have none, so those visitors start on the home page.
 /// </para>
 /// </summary>
 internal static class DemoRoles

@@ -32,7 +32,8 @@ namespace Modules.Records.UI.Api;
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
 /// <c>court-order.involvement</c>, <c>court-order.pseudonym</c>, <c>court-order.identity</c>, <c>court-order.substitute</c>, <c>court-order.rows</c>,
 /// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>, <c>court-order.case-alone</c>,
-/// <c>court-order.custodian</c>, <c>court-order.no-custodian</c>. No
+/// <c>court-order.custodian</c>, <c>court-order.no-custodian</c>, and for a visitor of the public demo, whatever they ask to change,
+/// <c>court-order.demo</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
 /// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
 /// live here, not in <c>ApiContracts.cs</c>, as the other areas added since 1.18 keep theirs, each named after the command it

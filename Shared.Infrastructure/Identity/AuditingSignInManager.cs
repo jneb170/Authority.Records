@@ -640,9 +640,10 @@ public sealed class AuditingSignInManager(
     {
         try
         {
-            if (await sessions.EndAsync(previousSession, SessionEndReasons.Replaced))
+            var changedRole = DemoRoleChange.Value is not null;
+            if (await sessions.EndAsync(previousSession, changedRole ? SessionEndReasons.DemoRoleChanged : SessionEndReasons.Replaced))
                 await audit.RecordAsync(AuthenticationActions.SessionReplaced, "SignInWithClaims", previous,
-                    DemoRoleChange.Value is not null
+                    changedRole
                         ? "Session ended: the demo visitor changed role, and a session in the other role took its place."
                         : "Session ended: a new sign-in in the same browser took its place.");
         }

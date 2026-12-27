@@ -588,6 +588,27 @@ public sealed class DemoSignInThrottleTests(DemoSignInThrottleTests.DemoHost hos
         await PressAsync(address, HttpStatusCode.Redirect);
     }
 
+    /// <summary>Each refused change of role is an audit row, so an address gets only as many as it has wrong tries.</summary>
+    [Fact]
+    public async Task Refused_changes_of_role_use_up_the_address_s_tries_and_then_write_no_more_rows()
+    {
+        var (visitor, address) = host.ClientSomewhere();
+        using var _visitor = visitor;
+        Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(visitor, "/account/login?handler=Demo")).StatusCode);
+        await visitor.RefreshAntiforgeryTokenAsync();
+        host.UseUp(address, SignInTryKind.SignIn, SignInThrottle.TriesPerAddress - 1);
+        var before = await RefusedChangesAsync();
+
+        // This host's visitors share one account, so it offers no role.
+        await Problem.ReadAsync(await ChangeAsync(), HttpStatusCode.NotFound);
+        Assert.Equal(before + 1, await RefusedChangesAsync());
+        Assert.Equal("rate-limited", Problem.Code(await Problem.ReadAsync(await ChangeAsync(), HttpStatusCode.TooManyRequests)));
+        Assert.Equal(before + 1, await RefusedChangesAsync());
+
+        Task<HttpResponseMessage> ChangeAsync() => visitor.PutAsync("/api/v1/auth/demo-role", new { role = "records" });
+        async Task<int> RefusedChangesAsync() => (await host.AuthenticationRowsAsync()).Count(r => r.EventType == DemoEntry.ChangeRoleStep);
+    }
+
     /// <summary>
     /// The start of a server whose demo was just switched off (D16). Otherwise whoever pressed the button before could give the demo
     /// account a second factor of their own and stay.

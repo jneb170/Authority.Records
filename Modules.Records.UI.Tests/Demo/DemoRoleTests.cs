@@ -178,8 +178,13 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
 
         var clerk = (await ChangeAsync(client, "records")).GetProperty("userId").GetGuid();
 
-        // No copy of the officer's cookie works any more.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await copy.GetAsync("/api/v1/auth/me")).StatusCode);
+        // No copy of the officer's cookie works any more. The refusal deletes no cookie: one that was on its way during the change is
+        // answered after it, and would delete the clerk's, which has the same name.
+        var late = await copy.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, late.StatusCode);
+        Assert.Empty(SessionCookiesSet(late));
+        Assert.Equal(SessionEndReasons.DemoRoleChanged,
+            await InAuthAsync(db => db.UserSessions.Where(s => s.UserId == officer.ToString()).OrderByDescending(s => s.SignedInUtc).Select(s => s.EndReason).FirstAsync()));
         var rows = (await host.AuthenticationRowsAsync()).Skip(before).ToList();
         Assert.Equal([(AuthenticationActions.SignIn, clerk), (AuthenticationActions.SessionReplaced, officer)],
             rows.Take(2).Select(r => (r.ActionType, r.UserId!.Value)));
@@ -197,8 +202,12 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         var arrived = DateTime.UtcNow.AddHours(-3);
         await InAuthAsync(db => db.UserSessions.Where(s => s.UserId == officer).ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, arrived)));
 
-        var clerk = (await ChangeAsync(client, "records")).GetProperty("userId").GetString();
+        await client.RefreshAntiforgeryTokenAsync();
+        var answer = await client.PutAsync(RolePath, new { role = "records" });
 
+        var clerk = (await ApiRecords.JsonAsync(answer)).GetProperty("userId").GetString();
+        var expires = Regex.Match(Assert.Single(SessionCookiesSet(answer)), "expires=([^;]+)", RegexOptions.IgnoreCase).Groups[1].Value;
+        Assert.Equal(arrived.Add(DemoUserDefaults.SessionLifetime), DateTimeOffset.Parse(expires, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime, TimeSpan.FromSeconds(2));
         var session = await InAuthAsync(db => db.UserSessions.AsNoTracking().SingleAsync(s => s.UserId == clerk));
         Assert.Equal(arrived, session.SignedInUtc, TimeSpan.FromSeconds(1));
         Assert.True(session.LastAuthenticatedUtc > arrived.AddHours(2));
@@ -326,6 +335,7 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => client.PutAsync(RolePath, new { role = "records" }))));
 
         // One changes role; another finds the account being made (409), the account made (200), or the session already left (401, 404).
+        // Whichever answer comes last, the visitor is still signed in.
         Assert.Contains(answers, a => a.StatusCode == HttpStatusCode.OK);
         Assert.All(answers, a => Assert.True((int)a.StatusCode < 500, $"{(int)a.StatusCode}"));
         var name = stay.EmailFor(DemoVisitorRoles.Records).ToUpperInvariant();
@@ -376,8 +386,14 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
             await visitor.RefreshAntiforgeryTokenAsync();
+            var rows = (await host.AuthenticationRowsAsync()).Count;
             await Problem.ReadAsync(await visitor.PutAsync(RolePath, new { role = "records" }), HttpStatusCode.Conflict);
-            Assert.Equal("patrol", (await MeAsync(visitor)).GetProperty("demoRole").GetString());
+            var me = await MeAsync(visitor);
+            Assert.Equal("patrol", me.GetProperty("demoRole").GetString());
+            // About the visitor who asked, not the demo account.
+            var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(rows));
+            Assert.Equal(("DemoRoleChange", me.GetProperty("userId").GetGuid()), (row.EventType, row.UserId!.Value));
+            Assert.StartsWith("Change of role refused: ", row.Message);
             Assert.Equal(visitors, await VisitorCountAsync());
         }
         finally
@@ -476,6 +492,10 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
 
     private Task<int> VisitorCountAsync() =>
         InAuthAsync(db => db.UserClaims.CountAsync(c => c.ClaimType == Modules.Records.Application.Common.DemoUserMatching.DemoVisitorClaimType));
+
+    /// <summary>What <paramref name="response"/> does to the browser's session cookie: nothing, a new one, or its deletion.</summary>
+    private static IEnumerable<string> SessionCookiesSet(HttpResponseMessage response) =>
+        (response.Headers.TryGetValues("Set-Cookie", out var all) ? all : []).Where(c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal));
 
     /// <summary>The session cookie <paramref name="client"/> holds, as a thief would copy it.</summary>
     private async Task<string> SessionCookieAsync(ApiClient client)
