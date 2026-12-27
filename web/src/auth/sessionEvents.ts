@@ -66,10 +66,12 @@ class SessionEvents {
   // The lock screen's way to cover the page (auth/sessionLock.ts), while the signed-in layout is on show.
   private coverPage: (() => void) | undefined;
   private leaving = false;
+  private sentToNewPassword = false;
 
   connect(handlers: SessionHandlers) {
     this.handlers = handlers;
     this.leaving = false;
+    this.sentToNewPassword = false;
     if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
       this.channel = new BroadcastChannel(channelName);
       this.channel.onmessage = (event: MessageEvent<Message>) => {
@@ -179,6 +181,11 @@ class SessionEvents {
     window.location.assign(`${unlockPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
   }
 
+  /** The page came back from the browser's back-forward cache: a password still to be set leads to its page again. */
+  pageRestored() {
+    this.sentToNewPassword = false;
+  }
+
   /**
    * The session reached its absolute limit (roadmap 1.5, D3) while the server could not say so: the page clears its
    * cache and shows sign-in, locked or not, as an ended session's 401 `unauthenticated` would.
@@ -212,6 +219,10 @@ class SessionEvents {
     } else if (problem.status === 401 && problem.code === ProblemCodes.unauthenticated && this.userId !== undefined) {
       this.signedOut('expired', false);
     } else if (problem.status === 403 && problem.code === ProblemCodes.passwordChangeRequired) {
+      // Once for each page: another sign-in of the user can find the password too old while something is being typed here, and
+      // whoever answers "Leave site?" with staying, to copy it, is not asked again at every request. Each still says why it failed.
+      if (this.sentToNewPassword) return;
+      this.sentToNewPassword = true;
       window.location.assign(`${setPasswordPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
     } else if (problem.status === 403 && problem.code === ProblemCodes.mfaRequired) {
       window.location.assign(`${enrolmentPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);

@@ -30,6 +30,8 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   const queryClient = useQueryClient();
   const target = signInTarget(returnTo);
   const [step, setStep] = useState<Step>('password');
+  // The new password was asked for after a code (a password that is too old, or on a list of leaked ones): which kind.
+  const [codeGiven, setCodeGiven] = useState<'authenticator' | 'recovery'>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -62,8 +64,10 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       if (result.status === 'signed-in') finish();
       else setStep('second-factor');
     } catch (e) {
-      if (mustSetPassword(e)) setStep('must-set-password');
-      else if (mustEnrol(e)) setStep('must-enrol');
+      if (mustSetPassword(e)) {
+        setCodeGiven(undefined);
+        setStep('must-set-password');
+      } else if (mustEnrol(e)) setStep('must-enrol');
       else {
         // The server's notice is another by now: show that one before the user signs in again.
         if (noticeChanged(e)) await readOptions();
@@ -82,8 +86,10 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       const result = await submitSecondFactor(queryClient, code, recovery);
       if (result.status === 'signed-in') finish();
     } catch (e) {
-      // The account must set a new password first (roadmap 1.5, D14): no session was made, and the code was not checked.
+      // The account must set a new password first (roadmap 1.5, D14): no session was made, and an authenticator code is used up
+      // (a recovery code is given back).
       if (mustSetPassword(e)) {
+        setCodeGiven(recovery ? 'recovery' : 'authenticator');
         setStep('must-set-password');
         return;
       }
@@ -222,8 +228,10 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
               Choose a new password
             </h1>
             <StatusMessage kind="info" title="This account needs a new password first">
-              Your administrator gave you a temporary password, or reset your two-step sign-in. Choose your own password
-              in the classic view: sign in there again, set the new password, and you will come back here.
+              Your password is temporary, too old or on a list of leaked passwords, or your two-step sign-in was reset. Choose
+              a new password in the classic view: sign in there again, set the new password, and you will come back here.
+              {codeGiven === 'authenticator' && ' Your last authentication code is used up, so wait for the next one.'}
+              {codeGiven === 'recovery' && ' Your recovery code still works, so use the same one again.'}
             </StatusMessage>
             <a className={styles.primaryLink} href={`/account/login?returnUrl=${encodeURIComponent(target)}`}>
               Set a new password

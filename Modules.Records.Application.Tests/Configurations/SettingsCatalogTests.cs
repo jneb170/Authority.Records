@@ -433,6 +433,9 @@ public sealed class SettingsCatalogTests
         // Roadmap 1.5 PR 6a: never below the CJIS 8 characters.
         { ConfigurationKeys.PasswordMinimumLength, null }, { ConfigurationKeys.PasswordMinimumLength, " 016 " },
         { ConfigurationKeys.PasswordMinimumLength, "7" }, { ConfigurationKeys.PasswordMinimumLength, "65" }, { ConfigurationKeys.PasswordMinimumLength, "x" },
+        // Roadmap 1.5 PR 6b: never past the CJIS year.
+        { ConfigurationKeys.PasswordMaxAgeDays, null }, { ConfigurationKeys.PasswordMaxAgeDays, " 090 " },
+        { ConfigurationKeys.PasswordMaxAgeDays, "29" }, { ConfigurationKeys.PasswordMaxAgeDays, "366" }, { ConfigurationKeys.PasswordMaxAgeDays, "never" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -856,6 +859,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.SessionIdleLockMinutes:
             case ConfigurationKeys.PrivilegedReauthenticationMinutes:
             case ConfigurationKeys.PasswordMinimumLength:
+            case ConfigurationKeys.PasswordMaxAgeDays:
                 // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
                 // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
                 // (AgencySessionLimitsTests, PasswordRulesTests, AgencySettingsAcrossAgenciesTests).
@@ -1182,6 +1186,25 @@ public sealed class SettingsCatalogTests
         // A value stored outside the bounds is not used: the default is.
         Assert.Equal("12", minimum.Resolve("6", StateProfile.Texas));
         Assert.Equal("16", minimum.Resolve("16", StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_longest_password_age_is_bounded_by_the_cjis_year_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 6b (D8, D9, D14; spec "Owner decisions", 4): a year is the default and the longest, 30 days the shortest.
+        var age = SettingsCatalog.Get(ConfigurationKeys.PasswordMaxAgeDays);
+        Assert.Equal(SettingAreas.SignInAndSessions, age.Area);
+        Assert.Equal((30, 365, "365"), (age.MinimumFor(StateProfile.Texas), age.Maximum, age.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, age.Permission);
+        Assert.Contains("IA-5 f", age.LegalBasis(StateProfile.Texas));
+        Assert.Null(age.Validate("30"));
+        Assert.Null(age.Validate("365"));
+        Assert.NotNull(age.Validate("29"));
+        Assert.NotNull(age.Validate("366"));
+        Assert.True(age.IsPrivileged);
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("365", age.Resolve("3650", StateProfile.Texas));
+        Assert.Equal("90", age.Resolve("90", StateProfile.Texas));
     }
 
     [Theory]

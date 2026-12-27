@@ -251,6 +251,21 @@ public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
         Assert.Equal(ConfigurationKeys.DefaultPasswordMinimumLength, await rules.PasswordMinimumLengthAsync(_sheriff));
     }
 
+    [Fact]
+    public async Task The_longest_password_age_is_the_agencys_own_whatever_its_region_and_one_out_of_bounds_is_the_default()
+    {
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.PasswordMaxAgeDays, "90"));
+        await StoreAsync(Region, _town, (ConfigurationKeys.PasswordMaxAgeDays, "3650"));
+        await StoreAsync(OtherRegion, _otherRegionsCity, (ConfigurationKeys.PasswordMaxAgeDays, "180"), (ConfigurationKeys.PasswordMinimumLength, "20"));
+        var rules = new AgencyAccountRules(_nobodySignedIn.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal(90, await rules.PasswordMaxAgeDaysAsync(_sheriff));
+        Assert.Equal((180, 20), (await rules.PasswordMaxAgeDaysAsync(_otherRegionsCity), await rules.PasswordMinimumLengthAsync(_otherRegionsCity)));
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMaxAgeDays, await rules.PasswordMaxAgeDaysAsync(_town));
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMaxAgeDays, await rules.PasswordMaxAgeDaysAsync(_neverSetUp));
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMaxAgeDays, await rules.PasswordMaxAgeDaysAsync(Guid.Empty));
+    }
+
     // ---- The lock sweep ----
 
     /// <summary>

@@ -68,13 +68,14 @@ public sealed partial class RoleMembershipCoverageTests
 
     /// <summary>
     /// The files that hold the accounts context and also write past its change tracker, with what they write. None may write an
-    /// account, its roles or its agencies so: <c>UserAgencyRoleCacheInterceptor</c> hears only of saves. The one exception is
-    /// <see cref="CodeStepWriter"/>'s column, which that cache doesn't hold.
+    /// account, its roles or its agencies so: <c>UserAgencyRoleCacheInterceptor</c> hears only of saves. The exceptions are the
+    /// columns of <see cref="SignInNoteWriters"/>, which that cache doesn't hold.
     /// </summary>
     private static readonly Dictionary<string, string> BulkWriters = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Identity/SessionStore.cs"] = "Sessions.",
         [CodeStepWriter] = "ApplicationUser.LastAuthenticatorStep and no other column (roadmap 1.5 PR 5a).",
+        [PasswordListWriter] = "ApplicationUser.PasswordListCheckedUtc and PasswordListVersion and no other column (roadmap 1.5 PR 6b).",
         ["Shared.Infrastructure/Identity/AccessChangeLock.cs"] = "Nothing: it takes advisory locks (R14).",
         ["Shared.Infrastructure/Audit/Integrity/AuditEpochService.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditChainSealer.cs"] = "Audit rows, in the records database.",
@@ -82,10 +83,14 @@ public sealed partial class RoleMembershipCoverageTests
     };
 
     /// <summary>
-    /// The one file that may write an account in bulk, and only the step of its last authenticator code: the database has to
-    /// decide which of two requests uses a code, and the column says nothing of roles, agencies or whether the account is active.
+    /// The files that may write an account in bulk, and only what a sign-in notes of itself: the step of the last authenticator
+    /// code (the database has to decide which of two requests uses a code), and when the password was last compared with the
+    /// banned list, and with which. Those columns say nothing of roles, agencies or whether the account is active.
     /// </summary>
+    private static readonly IReadOnlyList<string> SignInNoteWriters = [CodeStepWriter, PasswordListWriter];
+
     private const string CodeStepWriter = "Shared.Infrastructure/Identity/RecordsAuthenticatorTokenProvider.cs";
+    private const string PasswordListWriter = "Shared.Infrastructure/Identity/PasswordRecheck.cs";
 
     [Fact]
     public void Only_the_jurisdiction_level_checks_ask_the_sign_ins_own_roles()
@@ -130,12 +135,12 @@ public sealed partial class RoleMembershipCoverageTests
 
         // And wherever it is written: no statement runs from those tables into a bulk write.
         var offenders = writers
-            .Where(path => BulkWriteOfAccounts().IsMatch(path == CodeStepWriter ? WithoutCodeStepWrites(Code(root, path)) : Code(root, path)))
+            .Where(path => BulkWriteOfAccounts().IsMatch(SignInNoteWriters.Contains(path) ? WithoutSignInNotes(Code(root, path)) : Code(root, path)))
             .ToList();
         Assert.True(offenders.Count == 0, "These files write accounts, roles or memberships in bulk (R15): " + string.Join(", ", offenders));
 
-        // The file let through writes that one column and nothing else in bulk, in SQL or through a query kept in a variable.
-        Assert.DoesNotMatch(BulkWrite(), WithoutCodeStepWrites(Code(root, CodeStepWriter)));
+        // The files let through write those columns and nothing else in bulk, in SQL or through a query kept in a variable.
+        Assert.All(SignInNoteWriters, path => Assert.DoesNotMatch(BulkWrite(), WithoutSignInNotes(Code(root, path))));
     }
 
     [Theory]
@@ -157,20 +162,22 @@ public sealed partial class RoleMembershipCoverageTests
     {
         Assert.Matches(BulkWrite(), code);
         Assert.Matches(BulkWriteOfAccounts(), code);
-        Assert.Matches(BulkWriteOfAccounts(), WithoutCodeStepWrites(code));
+        Assert.Matches(BulkWriteOfAccounts(), WithoutSignInNotes(code));
     }
 
     [Theory]
     [InlineData("db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)step));", false)]
+    [InlineData("db.Users.ExecuteUpdateAsync(set => set\n    .SetProperty(u => u.PasswordListCheckedUtc, (DateTime?)now)\n    .SetProperty(u => u.PasswordListVersion, asked));", false)]
+    [InlineData("db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.PasswordListVersion, asked).SetProperty(u => u.AgencyId, id));", true)]
     [InlineData("db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)step).SetProperty(u => u.IsActive, true));", true)]
     [InlineData("db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.IsActive, true).SetProperty(u => u.LastAuthenticatorStep, (long?)step));", true)]
     [InlineData("var rows = db.Users.Where(u => u.Id == id); await rows.ExecuteUpdateAsync(set => set.SetProperty(u => u.IsActive, true));", true)]
     [InlineData("await db.Database.ExecuteSqlAsync($\"UPDATE auth.\\\"AspNetUsers\\\" SET \\\"IsActive\\\" = true\");", true)]
-    public void The_scan_lets_through_a_write_of_the_code_step_alone(string code, bool caught) =>
-        Assert.Equal(caught, BulkWrite().IsMatch(WithoutCodeStepWrites(code)));
+    public void The_scan_lets_through_what_a_sign_in_notes_alone(string code, bool caught) =>
+        Assert.Equal(caught, BulkWrite().IsMatch(WithoutSignInNotes(code)));
 
-    /// <summary><paramref name="code"/> without the bulk writes that set <c>LastAuthenticatorStep</c> and nothing else.</summary>
-    private static string WithoutCodeStepWrites(string code) => CodeStepWrite().Replace(code, ";");
+    /// <summary><paramref name="code"/> without the bulk writes that set the columns of <see cref="SignInNoteWriters"/> and nothing else.</summary>
+    private static string WithoutSignInNotes(string code) => SignInNote().Replace(code, ";");
 
     [GeneratedRegex(@"\bClaimTypes\.Role\b|\bRoleClaimType\b|\b(FindFirst|FindFirstValue|FindAll|HasClaim)\s*\(\s*""role""|\.RequireRole\s*\(|\bAuthorize\s*\([^)]*\bRoles\s*=|<AuthorizeView\b[^>]*\bRoles\s*=")]
     private static partial Regex RoleClaim();
@@ -190,8 +197,8 @@ public sealed partial class RoleMembershipCoverageTests
     [GeneratedRegex(@"(\.(Users|UserRoles|UserAgencies|Roles|RoleAssignments)|\bSet<(ApplicationUser|ApplicationUserAgency|RoleAssignment|Identity(User)?Role))\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]
     private static partial Regex BulkWriteOfAccounts();
 
-    [GeneratedRegex(@"\.ExecuteUpdateAsync\(set => set\.SetProperty\(u => u\.LastAuthenticatorStep, \(long\?\)\w+\)\);")]
-    private static partial Regex CodeStepWrite();
+    [GeneratedRegex(@"\.ExecuteUpdateAsync\(set => set(\s*\.SetProperty\(u => u\.(LastAuthenticatorStep|PasswordListCheckedUtc|PasswordListVersion), (\(\w+\?\))?\w+\))+\);")]
+    private static partial Regex SignInNote();
 
     [GeneratedRegex(@"\bAuthDbContext\b|\bAccountsContextLease\b")]
     private static partial Regex AccountsContext();

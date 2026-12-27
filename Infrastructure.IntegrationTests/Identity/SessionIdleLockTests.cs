@@ -924,11 +924,8 @@ public sealed class SessionIdleLockTests : IDisposable
                 ? AuthenticateResult.Success(ticket)
                 : AuthenticateResult.NoResult());
 
-        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
-        {
-            _tickets[scheme!] = new AuthenticationTicket(principal, properties, scheme!);
-            return Task.CompletedTask;
-        }
+        public async Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
+            _tickets[scheme!] = await CookieTickets.IssueAsync(context, scheme!, principal, properties);
 
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {

@@ -417,9 +417,10 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   either way.
 - **Breached-password check (optional):** `Authentication__PasswordRangeCheck=PwnedPasswords`
   also asks the Pwned Passwords range API (`api.pwnedpasswords.com`) about each new password,
-  sending only the first five hex characters of its SHA-1. Off by default: an agency turns it
-  on once its CJIS Systems Agency allows the call. If the API cannot be reached, the bundled
-  list alone decides and a warning is logged.
+  and about one in use at a sign-in every 90 days (roadmap 1.5 PR 6b-2), sending only the first
+  five hex characters of its SHA-1. Off by default: an agency turns it on once its CJIS Systems
+  Agency allows the call. If the API cannot be reached, the bundled list alone decides and a
+  warning is logged; sign-ins then ask again each time, waiting up to three seconds.
 - **The notice before sign-in:** every sign-in page shows the four statements CJIS AC-8 requires; no setting changes or
   removes them. If your CJIS Systems Agency asks for wording of its own, put it in
   `Authentication__LogonNotice__Text` in `app.env`: one line of plain text in single quotes, up to 2,000 characters, with

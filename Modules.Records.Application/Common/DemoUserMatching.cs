@@ -17,6 +17,12 @@ public static class DemoUserMatching
     /// <summary>Fallback when <see cref="LoginEmailConfigKey"/> is unset (matches the seeder default).</summary>
     public const string DefaultDemoEmail = "demo@authorityrecords.dev";
 
+    /// <summary>
+    /// The demo agency's administrator: an ordinary account, never a demo one, but while the demo runs its password follows
+    /// <c>Demo:AdminPassword</c>, so it is not asked for a new one because of its age or the banned list (roadmap 1.5, D16).
+    /// </summary>
+    public const string DemoAdministratorEmail = "admin@demo.authorityrecords.dev";
+
     /// <summary>Normalizes the configured value (or falls back to the default demo email).</summary>
     public static string ResolveDemoEmail(string? configuredValue)
         => string.IsNullOrWhiteSpace(configuredValue) ? DefaultDemoEmail : configuredValue.Trim();
@@ -57,6 +63,9 @@ public static class DemoUserMatching
     /// </summary>
     public static bool IsSharedDemoPrincipal(ClaimsPrincipal? principal, string demoEmail) =>
         IsDemoPrincipal(principal, demoEmail) && !principal!.HasClaim(c => c.Type == DemoVisitorClaimType);
+
+    /// <summary>True when <paramref name="email"/> is <see cref="DemoAdministratorEmail"/>.</summary>
+    public static bool IsDemoAdministrator(string? email) => IsDemoEmail(email, DemoAdministratorEmail);
 
     /// <summary>True when <paramref name="email"/> is the shared demo account's email.</summary>
     public static bool IsDemoEmail(string? email, string demoEmail)

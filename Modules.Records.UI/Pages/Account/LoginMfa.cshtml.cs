@@ -69,8 +69,7 @@ public class LoginMfaModel : PageModel
         // Refusals decided here are attempts all the same (roadmap 1.4): the sign-in manager never sees them.
         if (user is null)
         {
-            await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "SecondFactorPage",
-                "Sign-in refused: the second step came without the first, or after it had expired.");
+            await ((AuditingSignInManager)_signInManager).RecordNoFirstStepAsync("SecondFactorPage");
             return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
         }
 

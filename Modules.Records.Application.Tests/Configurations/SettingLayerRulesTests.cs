@@ -175,6 +175,7 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.SessionIdleLockMinutes] = (Stricter.Lower, null),
                 [ConfigurationKeys.PrivilegedReauthenticationMinutes] = (Stricter.Lower, null),
                 [ConfigurationKeys.PasswordMinimumLength] = (Stricter.Higher, null),
+                [ConfigurationKeys.PasswordMaxAgeDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceCallDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceKeyLifetimeDays] = (Stricter.Lower, null),
@@ -248,8 +249,8 @@ public sealed class SettingLayerRulesTests
                  {
                      ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.ReadModelRebuildSchedule,
                      ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.OrganizationScope, ConfigurationKeys.LockTakeoverRoles,
-                     ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.PasswordMinimumLength, ConfigurationKeys.SealedWarrantNotice,
-                     ConfigurationKeys.JuvenileRestrictionRoles,
+                     ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.PasswordMinimumLength, ConfigurationKeys.PasswordMaxAgeDays,
+                     ConfigurationKeys.SealedWarrantNotice, ConfigurationKeys.JuvenileRestrictionRoles,
                  })
         {
             var regional = SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency };

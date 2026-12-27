@@ -94,10 +94,7 @@ public sealed class OwnPasswordChange(
         if (!configuration.GetValue("Demo:Enabled", true))
             return false;
 
-        var demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
-        return DemoUserMatching.IsDemoEmail(user.Email, demoEmail)
-            || DemoUserMatching.IsDemoEmail(user.UserName, demoEmail)
-            || (await Users.GetClaimsAsync(user)).Any(c => c.Type == DemoUserMatching.DemoVisitorClaimType);
+        return await DemoAccounts.IsDemoAsync(Users, user, DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]));
     }
 
     /// <exception cref="AuditUnavailableException">

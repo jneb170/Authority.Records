@@ -664,6 +664,35 @@ public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : 
         Assert.Equal(expected, (await browser.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
+    /// <summary>
+    /// No second factor to wait for, so the API tells of a password found too old at the password itself (roadmap 1.5 PR 6b), at
+    /// the sign-in that finds it as at the next: with no session, and no try used up.
+    /// </summary>
+    [Fact]
+    public async Task A_password_alone_that_is_too_old_gets_no_session_from_the_api()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin, enrolMfa: false);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var account = (await users.FindByIdAsync(admin.UserId.ToString()))!;
+            account.PasswordChangedUtc = DateTime.UtcNow.AddDays(-366);
+            Assert.True((await users.UpdateAsync(account)).Succeeded);
+        }
+        using var client = host.ClientAt("127.0.0.1");
+        await client.RefreshAntiforgeryTokenAsync();
+
+        for (var time = 1; time <= 2; time++)
+        {
+            var refused = await client.PostPasswordAsync(admin.Email, ApiTestHost.Password);
+
+            Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));
+            Assert.False(refused.Headers.TryGetValues("Set-Cookie", out var cookies)
+                && cookies.Any(c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal)));
+        }
+        Assert.Empty(await host.SessionsOfAsync(admin.UserId));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(DemoUserDefaults.AdminEmail)] // Told of every looser setting but the demo itself.

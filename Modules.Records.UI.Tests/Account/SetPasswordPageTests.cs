@@ -1,17 +1,24 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+using Modules.Records.UI.Pages.Account;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Account;
 
 /// <summary>
-/// Roadmap 1.5 PR 6b-1 through the real host (D14, D15; CJIS IA-5 e, IA-5(1)(a)(2) and (4)): an account that must set a
-/// new password is refused by the API with 403 <c>password-change-required</c> and no session, before any second factor; the
-/// web app's sign-in gives it a session confined to <c>/account/set-password</c>, which shows the rules that apply; the new
+/// Roadmap 1.5 PR 6b through the real host (D14, D15; CJIS IA-5 e and f, IA-5(1)(a)(1), (2), (4) and (7)): an account that must
+/// set a new password is refused by the API with 403 <c>password-change-required</c> and no session, before any second factor,
+/// but for a password that is listed or too old, which is told only after a right code; the web app's sign-in gives it a session confined to <c>/account/set-password</c>, which shows the rules that apply; the new
 /// password releases the session, in the same <c>sid</c>, to enrolment and then the workspace; and the removed Blazor page's
 /// address redirects to the page.
 /// </summary>
@@ -24,6 +31,9 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
     // An enrolled account's password reset by an administrator: refused before its second factor is asked for.
     [InlineData(PasswordChangeReasons.Temporary, true)]
     [InlineData(PasswordChangeReasons.Recovery, false)]
+    // Found at an earlier sign-in, and no second factor to wait for.
+    [InlineData(PasswordChangeReasons.Listed, false)]
+    [InlineData(PasswordChangeReasons.Expired, false)]
     public async Task The_api_refuses_an_account_that_must_set_a_new_password_with_no_session(string reason, bool enrolled)
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: enrolled);
@@ -62,6 +72,166 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Empty(await host.SessionsOfAsync(officer.UserId));
         Assert.Equal(AuthenticationActions.PasswordChangeRequired,
             (await host.AuditRowsForAsync(officer.UserId)).Last(r => r.Category == AuditCategories.Authentication).ActionType);
+    }
+
+    [Theory]
+    [InlineData(PasswordChangeReasons.Listed)]
+    [InlineData(PasswordChangeReasons.Expired)]
+    public async Task The_api_tells_of_a_listed_or_old_password_only_after_a_right_code_and_gives_no_session(string reason)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var password = await PutPasswordAsync(officer, reason);
+        using var client = host.NewClient();
+        // Twice: found at this sign-in, then held by the account since the last.
+        for (var time = 1; time <= 2; time++)
+        {
+            await client.RefreshAntiforgeryTokenAsync();
+            var first = await client.PostPasswordAsync(officer.Email, password);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Equal("second-factor-required", (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+            var wrong = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "000000" });
+            Assert.Equal("sign-in-failed", Problem.Code(await Problem.ReadAsync(wrong, HttpStatusCode.Unauthorized)));
+            Assert.Equal(time == 1 ? null : reason, (await AccountAsync(officer)).PasswordChangeRequired);
+
+            var right = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = await host.NextCodeAsync(officer) });
+
+            Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(right, HttpStatusCode.Forbidden)));
+            Assert.DoesNotContain(SetCookies(right), c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal));
+            Assert.Equal(reason, (await AccountAsync(officer)).PasswordChangeRequired);
+            var row = (await host.AuditRowsForAsync(officer.UserId)).Last(r => r.Category == AuditCategories.Authentication);
+            Assert.Equal((AuthenticationActions.PasswordChangeRequired, AuditOutcomes.Denied, $"Sign-in refused: the account must set a new password first ({reason})."),
+                (row.ActionType, row.Outcome, row.Message));
+            // The second step is over: another code needs the password again.
+            Assert.Equal("Sign in again", (await Problem.ReadAsync(
+                await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = "000000" }), HttpStatusCode.Unauthorized)).GetProperty("title").GetString());
+        }
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+    }
+
+    [Fact]
+    public async Task Right_codes_answered_with_the_need_for_a_new_password_use_up_no_tries()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var password = await PutPasswordAsync(officer, PasswordChangeReasons.Expired);
+        string recovery;
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            recovery = (await users.GenerateNewTwoFactorRecoveryCodesAsync((await users.FindByIdAsync(officer.UserId.ToString()))!, 1))!.Single();
+        }
+        using var client = host.NewClient();
+
+        // The one recovery code is given back each time, and more times than the wrong tries an account has in a minute.
+        for (var time = 0; time <= SignInThrottle.TriesPerAccount; time++)
+        {
+            await client.RefreshAntiforgeryTokenAsync();
+            Assert.Equal(HttpStatusCode.OK, (await client.PostPasswordAsync(officer.Email, password)).StatusCode);
+            var told = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = recovery, useRecoveryCode = true });
+            Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(told, HttpStatusCode.Forbidden)));
+        }
+    }
+
+    [Theory]
+    [InlineData(PasswordChangeReasons.Listed, "Your password is on the list of common or leaked passwords")]
+    [InlineData(PasswordChangeReasons.Expired, "Passwords here are changed every 365 days, and yours is due.")]
+    public async Task A_web_sign_in_with_a_listed_or_old_password_leads_to_the_page_and_a_new_one_opens_the_workspace(string reason, string why)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var password = await PutPasswordAsync(officer, reason);
+        using var client = host.NewClient();
+        var first = await SignInPageAuditTests.PostFormAsync(client, "/account/login?returnUrl=%2Fapp%2Fincidents",
+            ("Input.Email", officer.Email), ("Input.Password", password));
+        Assert.Contains("/account/login-mfa", first.Headers.Location?.OriginalString ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        var code = await SignInPageAuditTests.PostFormAsync(client, "/account/login-mfa?returnUrl=%2Fapp%2Fincidents",
+            ("Input.Code", await host.NextCodeAsync(officer)));
+        Assert.Equal("/app/incidents", code.Headers.Location?.OriginalString);
+        Assert.Equal("/account/set-password?returnUrl=%2Fapp%2Fincidents", (await client.GetAsync("/app/incidents")).Headers.Location?.OriginalString);
+
+        Assert.Contains(why, await client.Http.GetStringAsync("/account/set-password"));
+        var set = await SignInPageAuditTests.PostFormAsync(client, "/account/set-password?returnUrl=%2Fapp%2Fincidents",
+            ("Input.CurrentPassword", password), ("Input.NewPassword", NewPassword), ("Input.ConfirmPassword", NewPassword));
+
+        Assert.Equal("/app/incidents", set.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        var account = await AccountAsync(officer);
+        Assert.Null(account.PasswordChangeRequired);
+        Assert.InRange(account.PasswordChangedUtc!.Value, DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task The_page_says_the_agencys_own_longest_age()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        var password = await PutPasswordAsync(officer, PasswordChangeReasons.Expired);
+        using var client = host.NewClient();
+        await SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", officer.Email), ("Input.Password", password));
+        var session = Assert.Single(await host.SessionsOfAsync(officer.UserId));
+
+        using var scope = host.Services.CreateScope();
+        var principal = await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>()
+            .CreateUserPrincipalAsync((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(officer.UserId.ToString()))!);
+        principal.Identities.First().AddClaim(new Claim(AuditClaims.SessionId, session.Id));
+        var page = ActivatorUtilities.CreateInstance<SetPasswordModel>(scope.ServiceProvider, new NinetyDays());
+        page.PageContext = new PageContext { HttpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider, User = principal } };
+
+        await page.OnGetAsync();
+
+        Assert.Equal((PasswordChangeReasons.Expired, 90), (page.Reason, page.MaxAgeDays));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_code_that_comes_after_the_account_was_reset_is_refused_and_recorded_of_the_account(bool api)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        await SignInPageAuditTests.PostFormAsync(client, "/account/login", ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        var code = await host.NextCodeAsync(officer);
+        // The page as it was open before the reset: loaded again it leads back to the password.
+        var form = await SignInPageAuditTests.FormAsync(client, "/account/login-mfa", ("Input.Code", code));
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.UpdateSecurityStampAsync((await users.FindByIdAsync(officer.UserId.ToString()))!)).Succeeded);
+        }
+
+        if (api)
+        {
+            await client.RefreshAntiforgeryTokenAsync();
+            Assert.Equal("Sign in again", (await Problem.ReadAsync(
+                await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code }), HttpStatusCode.Unauthorized)).GetProperty("title").GetString());
+        }
+        else
+        {
+            var refused = await client.Http.PostAsync("/account/login-mfa", form);
+            Assert.StartsWith("/account/login?", refused.Headers.Location?.OriginalString, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+        var row = (await host.AuditRowsForAsync(officer.UserId)).Last(r => r.Category == AuditCategories.Authentication);
+        Assert.Equal((AuthenticationActions.SecondFactorFailed, AuditOutcomes.Denied,
+                "Sign-in refused: the account's password, sign-in or access changed after the password step, which has to be done again."),
+            (row.ActionType, row.Outcome, row.Message));
+    }
+
+    [Fact]
+    public async Task The_new_password_fields_cut_nothing_and_the_server_says_when_a_password_is_too_long()
+    {
+        // IA-5(1)(a)(7): a browser holds a field to its maxlength by cutting what is pasted, without a word.
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var page = await client.Http.GetStringAsync("/account/set-password");
+        Assert.DoesNotContain("maxlength", page, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("data-password-maximum=\"256\"", page);
+
+        var tooLong = string.Concat(Enumerable.Repeat("harbor lantern ", 18))[..257];
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/account/set-password",
+            ("Input.CurrentPassword", ApiTestHost.Password), ("Input.NewPassword", tooLong), ("Input.ConfirmPassword", tooLong));
+
+        Assert.Contains("Use at most 256 characters.", await refused.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -160,6 +330,22 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Single(sessions, s => s.EndedUtc is null);
     }
 
+    /// <summary>
+    /// Gives the account a password a sign-in finds listed, or too old, and returns it: a listed one is stored without asking the
+    /// rules, which would refuse it, as one set before the list held it.
+    /// </summary>
+    private async Task<string> PutPasswordAsync(TestAccount account, string reason)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await users.FindByIdAsync(account.UserId.ToString()))!;
+        var password = reason == PasswordChangeReasons.Listed ? "Change-Me-1!" : ApiTestHost.Password;
+        user.PasswordHash = users.PasswordHasher.HashPassword(user, password);
+        user.PasswordChangedUtc = reason == PasswordChangeReasons.Expired ? DateTime.UtcNow.AddDays(-366) : DateTime.UtcNow;
+        Assert.True((await users.UpdateAsync(user)).Succeeded);
+        return password;
+    }
+
     private async Task SetReasonAsync(TestAccount account, string reason, DateTime expiresUtc)
     {
         using var scope = host.Services.CreateScope();
@@ -178,4 +364,13 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];
+
+    /// <summary>An agency whose passwords last ninety days.</summary>
+    private sealed class NinetyDays : IAccountRules
+    {
+        public Task<int> PasswordMinimumLengthAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ConfigurationKeys.DefaultPasswordMinimumLength);
+
+        public Task<int> PasswordMaxAgeDaysAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(90);
+    }
 }

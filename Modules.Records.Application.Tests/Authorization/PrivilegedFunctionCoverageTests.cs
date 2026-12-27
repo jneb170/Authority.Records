@@ -104,8 +104,8 @@ public sealed class PrivilegedFunctionCoverageTests
     {
         Assert.Equal(
             [
-                ConfigurationKeys.NondisclosureAccess, ConfigurationKeys.OrganizationScope, ConfigurationKeys.PasswordMinimumLength,
-                ConfigurationKeys.PrivilegedReauthenticationMinutes,
+                ConfigurationKeys.NondisclosureAccess, ConfigurationKeys.OrganizationScope, ConfigurationKeys.PasswordMaxAgeDays,
+                ConfigurationKeys.PasswordMinimumLength, ConfigurationKeys.PrivilegedReauthenticationMinutes,
                 ConfigurationKeys.RoleOrder, ConfigurationKeys.SessionAbsoluteLimitHours, ConfigurationKeys.SessionIdleLockMinutes,
                 ConfigurationKeys.UserAdminRestrictedMode,
             ],
