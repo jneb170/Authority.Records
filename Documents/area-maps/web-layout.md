@@ -38,8 +38,8 @@ The frame, navigation and routes, under `web/src/`:
 | `layout/CommandPalette.tsx` | 22-186 | `CommandPalette` (22), `ModalOverlay` (50), `PaletteBody` (61) | Ctrl+K and the header's "Go to…" button; a modal dialog whose overlay scrolls, full width at the top edge at 40 rem and below. Choices: `layout/paletteItems.ts` (`PaletteItem`, `byNumberTypes`, and the "Search all records" item, whose term goes in the search screen's history state with its request to run, roadmap 1.14; `PaletteSection`, a section of the open record, in the group "On this screen", 1.23 PR 6b). |
 | `layout/shortcuts.ts` | 9-72 | `ShortcutAction` (9), `matchesBinding` (12), `leftToControl` (35), `useShortcuts` (43), `showBinding` (72) | The four hotkeys (New, Modify, Save, Release) from the agency's or the user's bindings. `layout/containHotkeys.ts` (`useContainHotkeys`) keeps them out of a subform. |
 | `layout/focusHeading.ts` | 8-45 | `requestHeadingFocus` (8), `takePendingHeadingFocus` (19), `claimFocus` (30), `focusHeadingAfterNavigation` (43) | Focus goes to the page's `h1` after a navigation; a screen that focuses something itself claims it. Used by `layout/useFocusOnNavigate.ts`. |
-| `routes/base.tsx` | 14-91 | `RouterContext` (14), `rootRoute` (18), `signInRoute` (32), `aboutRoute` (47), `signedInRoute` (58) | Root, sign-in and the signed-in parent every area hangs from. |
-| `router.tsx` | 67-123 | `routeTree` (67), `incidentRoutes` (73) | One line per area; 32 areas. |
+| `routes/base.tsx` | 16-102 | `RouterContext` (16), `rootRoute` (20), `signInRoute` (34), `aboutRoute` (48), `featuresRoute` (56), `signedInRoute` (69) | Root, sign-in, the two public pages about the product (shown only where the demo is on; `features/features-page/` for `/features`) and the signed-in parent every area hangs from. |
+| `router.tsx` | 68-126 | `routeTree` (68), `incidentRoutes` (75) | One line per area; 32 areas. |
 
 Shared components, under `web/src/components/` (each with its `.module.css` beside it):
 

@@ -699,8 +699,14 @@ html, body {
         line-height: 1.4;
     }
 
+    /* Two rows on most phones: the name, then the links, lined up with it. */
     .ar-auth-bar {
         min-height: 3rem;
+        padding-top: 0.5rem;
+    }
+
+    .ar-auth-bar-links {
+        margin-left: -0.75rem;
     }
 
     .ar-auth-bar-more {
