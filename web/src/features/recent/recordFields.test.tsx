@@ -186,7 +186,7 @@ function send(kind: 'dragStart' | 'dragEnter' | 'dragOver' | 'drop' | 'dragEnd',
 }
 
 const rowOf = (record: RecentRecord) =>
-  screen.getByRole('link', { name: new RegExp(record.identifier) }).closest<HTMLElement>('li > div')!;
+  screen.getByRole('link', { name: new RegExp(record.identifier) }).closest('li > div') as HTMLElement;
 
 /** Takes hold of a row with the mouse: a frame later the form knows, as React Aria waits for the browser's picture of it. */
 async function take(record: RecentRecord) {
@@ -302,7 +302,7 @@ describe('a drag with the mouse', () => {
   it('carries which record it is and nothing it is called', async () => {
     await open(threeFields);
     const { data } = await take(carter);
-    expect(JSON.parse(data.get(recordDragType)!)).toEqual({ recordType: 'Name', recordId: 'n1' });
+    expect(JSON.parse(data.get(recordDragType) ?? '')).toEqual({ recordType: 'Name', recordId: 'n1' });
     const all = [...data].flat().join(' ');
     expect(all).not.toMatch(/Carter|Marcus|1994/);
     expect(data.has('text/plain') || data.has('text/uri-list') || data.has('text/html')).toBe(false);
@@ -424,7 +424,7 @@ describe('on a phone', () => {
     await user.click(screen.getByRole('button', { name: 'Use 2300 E 14th St' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Location: l1')).toBeInTheDocument();
-    const bar = container.querySelector<HTMLElement>('#main-actions')!;
+    const bar = container.querySelector('#main-actions') as HTMLElement;
     expect(within(bar).getByText('Location set to 2300 E 14th St.')).toBeInTheDocument();
     // Once: not beside the field as well.
     expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);

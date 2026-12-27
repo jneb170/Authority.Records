@@ -60,7 +60,7 @@ test('a person and a place are dragged from the Recent panel onto a report, save
   await form.getByRole('button', { name: 'Add to the report' }).click();
   await expect(page.getByRole('heading', { name: /^Witness 1: Carter, Marcus/ })).toBeVisible();
 
-  const place = panel.getByRole('link').filter({ hasText: 'Location' }).first();
+  const place = panel.getByRole('link').filter({ hasText: 'Place ·' }).first();
   await takeHoldOf(page, place);
   await letGoOn(page, page.getByRole('group', { name: 'Location' }));
   await expect(page.getByText(/^Location set to/).first()).toBeVisible();
@@ -82,7 +82,7 @@ test('a place let go on a person’s field changes nothing and says where it goe
   await signInAsVisitor(page);
   await page.goto('/app/arrests/new');
   const panel = await openPanel(page);
-  await takeHoldOf(page, panel.getByRole('link').filter({ hasText: 'Location' }).first());
+  await takeHoldOf(page, panel.getByRole('link').filter({ hasText: 'Place ·' }).first());
   const arrestee = page.getByRole('region', { name: /^Arrestee/ });
   await letGoOn(page, arrestee);
   await expect(arrestee).toContainText("A place can't go in Arrestee. Drop it on Location.");

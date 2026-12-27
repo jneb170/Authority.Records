@@ -28,12 +28,13 @@
   opacity: 0.55;
 }
 
-.hint {
+.field > .hint {
   position: absolute;
   top: 0;
   right: var(--space-2);
   z-index: 1;
   max-width: calc(100% - var(--space-4));
+  margin: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   background: var(--color-accent);
@@ -74,10 +75,9 @@
   background: var(--color-warning-subtle);
 }
 
-/* On a phone, in the bar at the bottom of the screen, above the lock's buttons. */
+/* On a phone, a line of its own in the bar at the bottom of the screen, above the lock's buttons. */
 .usedLine {
   display: flex;
-  order: -1;
   align-items: center;
   gap: var(--space-1);
   padding-left: var(--space-3);

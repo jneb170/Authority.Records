@@ -542,9 +542,9 @@ describe('a new arrest', () => {
       expect(screen.getByText(/Details are copied from the name record/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
       await waitFor(() => expect(posted).toHaveLength(2));
-      expect(posted[1]).toMatchObject({ nameId: created.nameId });
-      const { arrestedAt: _then, ...bySearch } = posted[0] as Record<string, unknown>;
-      expect(posted[1]).toMatchObject(bySearch);
+      // The same in all but the time, which each form starts at its own now.
+      const now = { arrestedAt: expect.any(String) as string };
+      expect(posted[1]).toEqual({ ...(posted[0] as object), ...now });
     });
 
     it('offers a juvenile’s own custody answers by the date of birth, and Undo takes the person off again', async () => {

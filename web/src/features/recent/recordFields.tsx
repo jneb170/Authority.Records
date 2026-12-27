@@ -24,7 +24,7 @@ import { useDrop } from 'react-aria-components';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/Button';
 import { afterDialog, focusAfterDialog } from '../../components/focusAfterDialog';
-import { ActionSlot } from '../../layout/actionSlot';
+import { NoticeSlot } from '../../layout/actionSlot';
 import { DRAWER_QUERY, useMediaQuery } from '../../layout/AppFrame';
 import type { PinRecordType } from '../pins/api';
 import { noteRecent, type RecentRecord } from './api';
@@ -337,7 +337,7 @@ function UnchangedNote({ fields, text }: { fields: RecordFields; text: string })
 export function UsedRecordLine() {
   const { fields, state } = useRecordFields();
   const phone = useMediaQuery(DRAWER_QUERY);
-  const slot = useContext(ActionSlot);
+  const slot = useContext(NoticeSlot);
   const { said, taken } = state;
   return (
     <>
