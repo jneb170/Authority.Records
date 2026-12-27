@@ -7,6 +7,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Postgres;
 
@@ -23,10 +24,8 @@ public sealed class PostgresRecordsCheckTests
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
             JurisdictionId = database.TenantId,
-            AgencyId       = database.AgencyId,
-            CreatedBy      = Guid.NewGuid(),
-            Details        = "Report for Records to check",
-            IncidentNumber = "26-RC-0001",
+            AgencyId = database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "26-RC0001", LocalNum = "", Description = "Test", CFSNum = "" },
         });
         await using var db = database.CreateAppContext();
         db.Incidents.Add(incident);
