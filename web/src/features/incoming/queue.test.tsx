@@ -582,6 +582,26 @@ describe('one accepted already', () => {
     expect(await screen.findByRole('alertdialog', { name: 'Undo the draft?' })).toHaveTextContent('is deleted');
   });
 
+  it('says why a report was not changed by itself, and that one was', async () => {
+    holds(aChange({}, { noDraft: 'PlaceToChoose' }));
+    const view = mount({ item: 's2' });
+    expect(await screen.findByText('Not changed: choose the place')).toBeInTheDocument();
+    expect(await screen.findByText('The report was not changed automatically')).toBeInTheDocument();
+    expect(screen.getByText(/^Dispatch corrected the address, and a person always chooses the place\./)).toBeInTheDocument();
+    view.unmount();
+
+    holds(aChange({}, { status: 'Accepted', canAnswer: false, answeredUtc: '2026-12-20T21:00:00Z' }));
+    mount({ view: 'Accepted', item: 's2' });
+    expect(
+      await screen.findByText(/^The report was changed automatically, .*15:00 CST\. Nobody accepted it\.$/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Changed automatically')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Undo the change…' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Undo the change?' })).toHaveTextContent(
+      'gets back what it held before',
+    );
+  });
+
   it('offers no undo to a role that may not delete the report it made', async () => {
     permissions = reviewer.filter((p) => p !== 'incident.delete');
     details = { s1: { ...aNewReport(), suggestion: anItem({ status: 'Accepted', canAnswer: false }) } };

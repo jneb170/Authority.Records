@@ -936,6 +936,22 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         finally { RebuildGate.Release(); }
     }
 
+    /// <summary>
+    /// The answer to what removes records for good, which is refused with <paramref name="busyCode"/> while a rebuild of the read models runs:
+    /// one of another class can, since every host in the process works in the one jurisdiction. As the refusal says, it is sent again.
+    /// </summary>
+    public static async Task<HttpResponseMessage> SendOnceNoRebuildRunsAsync(Func<Task<HttpResponseMessage>> send, string busyCode)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var response = await send();
+            if (response.StatusCode != HttpStatusCode.Conflict || attempt == 5 || Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Conflict)) != busyCode)
+                return response;
+            await Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler
+                .WhenIdleAsync(JurisdictionId).WaitAsync(TimeSpan.FromMinutes(2));
+        }
+    }
+
     private static readonly SemaphoreSlim RebuildGate = new(1, 1);
 
     private async Task RebuildCoreAsync(Guid agencyId)

@@ -171,6 +171,8 @@ export const aConnection = (change: Partial<Connection> = {}): Connection => ({
   outstandingSteps: [],
   beforeLive: [],
   secondPersonRequired: false,
+  acceptsAutomatically: false,
+  canAcceptAutomatically: false,
   version: 1,
   ...change,
 });
@@ -183,6 +185,7 @@ export const aCadConnection = (change: Partial<Connection> = {}): Connection =>
     agreementMissing: ['the other party', 'the date signed'],
     outstandingSteps: ['match the fields of Call for service'],
     beforeLive: ['match the fields of Call for service', 'record the agreement'],
+    canAcceptAutomatically: true,
     ...change,
   });
 

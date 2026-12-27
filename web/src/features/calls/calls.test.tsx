@@ -325,6 +325,13 @@ describe('dispatch on a report', () => {
     expect(card).not.toHaveTextContent('Accepted by');
   });
 
+  it('says a report was changed by itself', async () => {
+    sources = [source({ acceptedBy: null, draftedFor: null, madeReport: false, fields: ['ReportedOn'] })];
+    mount(<DispatchCard incidentId="i1" settings={settings} />);
+    expect(await screen.findByText('Example CAD changed when it was reported.')).toBeInTheDocument();
+    expect(screen.getByText(/^Changed automatically, with no one checking first, .+\.$/)).toBeInTheDocument();
+  });
+
   it('does not ask for calls on behalf of a role that may not read them', async () => {
     permissions = ['incident.read'];
     sources = [source()];
