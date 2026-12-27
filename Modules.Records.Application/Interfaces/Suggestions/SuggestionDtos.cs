@@ -31,10 +31,11 @@ public enum SuggestionQueueView
 /// <param name="Overdue">True when it has waited longer than the agency's <c>InterfaceQueueFlagMinutes</c>.</param>
 /// <param name="LastRefusal">Why the last accept of what it now proposes was refused, for who looks at it next (D15).</param>
 /// <param name="NoDraft">
-/// While it waits, why the engine made no draft of it, in an agency that has drafts made (D17). <see cref="InterfaceNoDraftReason.ReportMayExist"/>
+/// While it waits, why the engine did not answer it itself, where it was to (D17): made no draft, or did not change the report. <see cref="InterfaceNoDraftReason.ReportMayExist"/>
 /// only for a reader who can see such a report; anyone else is told no more than that none was made.
 /// </param>
-/// <param name="DraftedFor">The officer the engine made the draft for; null when a person answered it, and nobody accepted that one.</param>
+/// <param name="AnsweredBy">Who accepted or rejected it. Null on an accepted one that the engine answered itself: nobody accepted it.</param>
+/// <param name="DraftedFor">The officer the engine made the draft for; null when a person answered it, and for a change it made to a report.</param>
 public sealed record SuggestionListItemDto(
     Guid Id,
     InterfaceSuggestionKind Kind,
@@ -151,9 +152,9 @@ public sealed record SuggestedReportValues(string? CallNumber = null, DateTime? 
 /// <summary>Where a report, or a change to one, came from (D15): the connection and the message, beside who accepted it.</summary>
 /// <param name="MadeReport">True when the report was made from it; false for a change.</param>
 /// <param name="Fields">What a change wrote.</param>
-/// <param name="AcceptedBy">Who accepted it; null when the engine made the draft and nobody did (D17).</param>
+/// <param name="AcceptedBy">Who accepted it; null when nobody did, and the engine made the draft or the change (D17).</param>
 /// <param name="AcceptedUtc">When it was accepted, or the draft was made.</param>
-/// <param name="DraftedFor">The officer the engine made the draft for; null for what a person accepted.</param>
+/// <param name="DraftedFor">The officer the engine made the draft for; null for what a person accepted, and for a change.</param>
 public sealed record RecordSourceDto(
     Guid Id, bool MadeReport, IReadOnlyList<InterfaceReportField> Fields, Guid ConnectionId, string ConnectionName, Guid MessageId, Guid SuggestionId,
     string? AcceptedBy, DateTime AcceptedUtc, string? UndoneBy, DateTime? UndoneUtc, string? DraftedFor = null);

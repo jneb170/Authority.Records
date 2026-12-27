@@ -190,6 +190,33 @@ public sealed class InterfaceSuggestionTests
     }
 
     [Fact]
+    public void A_change_the_engine_makes_is_the_answer_of_nobody()
+    {
+        var suggestion = Change();
+        // Only in a try that began, and only for a change.
+        Assert.Throws<InvalidOperationException>(() => suggestion.AcceptAsChange(Now));
+        var report = NewReport();
+        report.AskEngine(Now);
+        report.BeginDraftTry(Now);
+        Assert.Throws<InvalidOperationException>(() => report.AcceptAsChange(Now));
+        InterfaceFieldChange[] written = [new(InterfaceReportField.CallNumber, "26-1", "26-2")];
+
+        suggestion.AskEngine(Now);
+        Assert.Throws<InvalidOperationException>(() => suggestion.AcceptAsChange(Now));
+        Assert.True(suggestion.BeginDraftTry(Now));
+        suggestion.AcceptAsChange(Now);
+
+        Assert.Equal((InterfaceSuggestionStatus.Accepted, (Guid?)Report, (Guid?)null, (DateTime?)Now, (Guid?)null, (DateTime?)null),
+            (suggestion.Status, suggestion.RecordId, suggestion.AnsweredByUserId, suggestion.AnsweredUtc, suggestion.DraftedForUserId, suggestion.DraftDueUtc));
+        Assert.Throws<DomainException>(() => suggestion.Claim(Reviewer, Now));
+        var source = InterfaceRecordSource.Of(suggestion, written);
+        Assert.Equal((Guid.Empty, (Guid?)null, false), (source.AcceptedByUserId, source.DraftedForUserId, source.MadeRecord));
+        // It is undone as an accept is.
+        suggestion.Undo(Other, Now);
+        Assert.Equal((InterfaceSuggestionStatus.Undone, (Guid?)Other), (suggestion.Status, suggestion.UndoneByUserId));
+    }
+
+    [Fact]
     public void A_draft_is_the_answer_of_nobody_and_belongs_to_its_officer()
     {
         var officer = Guid.NewGuid();
@@ -197,9 +224,12 @@ public sealed class InterfaceSuggestionTests
         Assert.False(suggestion.DraftIsDue(Now));
         // Only in a try that began, and only for a new report.
         Assert.Throws<InvalidOperationException>(() => suggestion.AcceptAsDraft(Report, officer, Now));
-        Assert.Throws<InvalidOperationException>(() => Change().AskForDraft(Now));
+        var change = Change();
+        change.AskEngine(Now);
+        change.BeginDraftTry(Now);
+        Assert.Throws<InvalidOperationException>(() => change.AcceptAsDraft(Report, officer, Now));
 
-        suggestion.AskForDraft(Now);
+        suggestion.AskEngine(Now);
         Assert.True(suggestion.DraftIsDue(Now));
         Assert.True(suggestion.BeginDraftTry(Now));
         Assert.Throws<ArgumentException>(() => suggestion.AcceptAsDraft(Report, Guid.Empty, Now));
@@ -221,7 +251,7 @@ public sealed class InterfaceSuggestionTests
     public void A_draft_is_tried_three_times_a_minute_apart_and_then_left_to_a_person()
     {
         var suggestion = NewReport();
-        suggestion.AskForDraft(Now);
+        suggestion.AskEngine(Now);
         var at = Now;
         for (var tries = 1; tries <= InterfaceSuggestion.MaxDraftTries; tries++)
         {
@@ -235,35 +265,55 @@ public sealed class InterfaceSuggestionTests
             (suggestion.Status, suggestion.NoDraftReason, suggestion.DraftDueUtc));
 
         // Dispatch says something new: it is tried afresh.
-        suggestion.AskForDraft(at);
+        suggestion.AskEngine(at);
         Assert.Equal((0, null, true), (suggestion.DraftTries, suggestion.NoDraftReason, suggestion.DraftIsDue(at)));
+    }
+
+    [Fact]
+    public void What_the_connected_system_says_again_is_its_word_and_not_the_files_before_it()
+    {
+        var suggestion = Change();
+        var file = suggestion.MessageId;
+        suggestion.AskEngine(Now, Message());
+        Assert.Equal(file, suggestion.MessageId);
+
+        var system = InterfaceMessage.Receive(Jurisdiction, Agency, Connection, "call-for-service", 1, false, Now, null, Digest, Guid.NewGuid(), null);
+        // Not under a person's running accept, whose save would fail on it.
+        suggestion.Claim(Reviewer, Now);
+        suggestion.AskEngine(Now, system);
+        Assert.Equal(file, suggestion.MessageId);
+        suggestion.Release(Reviewer, InterfaceSuggestionRefusal.Locked, Now);
+        suggestion.AskEngine(Now, system);
+        Assert.Equal((system.Id, 1), (suggestion.MessageId, suggestion.Revision));
+        suggestion.AskEngine(Now, Message());
+        Assert.Equal(system.Id, suggestion.MessageId);
     }
 
     [Fact]
     public void No_draft_is_due_while_a_person_accepts_it_nor_once_it_is_answered()
     {
         var suggestion = NewReport();
-        suggestion.AskForDraft(Now);
+        suggestion.AskEngine(Now);
         suggestion.Claim(Reviewer, Now);
         Assert.False(suggestion.DraftIsDue(Now));
         // An accept that never ended gives way, as it does to another person's.
         Assert.True(suggestion.DraftIsDue(Now + InterfaceSuggestion.AcceptTimeout));
 
         // Dispatch says something that changes nothing proposed: nothing is written that the running accept's save would fail on.
-        suggestion.AskForDraft(Now.AddSeconds(1));
+        suggestion.AskEngine(Now.AddSeconds(1));
         Assert.Equal((InterfaceSuggestionStatus.BeingAccepted, (DateTime?)Now), (suggestion.Status, suggestion.DraftDueUtc));
-        suggestion.AskForDraft(Now + InterfaceSuggestion.AcceptTimeout);
+        suggestion.AskEngine(Now + InterfaceSuggestion.AcceptTimeout);
         Assert.Equal(Now + InterfaceSuggestion.AcceptTimeout, suggestion.DraftDueUtc);
         suggestion.Accept(Reviewer, Report, Now);
         Assert.Equal((null, null), (suggestion.DraftDueUtc, suggestion.DraftedForUserId));
 
         var rejected = NewReport();
-        rejected.AskForDraft(Now);
+        rejected.AskEngine(Now);
         rejected.Reject(Reviewer, InterfaceSuggestionRejection.NoReportNeeded, Now);
         var withdrawn = NewReport();
-        withdrawn.AskForDraft(Now);
+        withdrawn.AskEngine(Now);
         withdrawn.Withdraw(Now);
         Assert.All([rejected, withdrawn], s => Assert.False(s.DraftIsDue(Now.AddDays(1))));
-        Assert.Throws<DomainException>(() => withdrawn.AskForDraft(Now));
+        Assert.Throws<DomainException>(() => withdrawn.AskEngine(Now));
     }
 }

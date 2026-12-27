@@ -26,6 +26,7 @@ public sealed class InterfaceConnectionConfiguration : IEntityTypeConfiguration<
             .HasMaxLength(InterfaceConnection.DestinationKindMaxLength).IsRequired();
         builder.Property(x => x.AgreementKindConfirmedBy).HasMaxLength(InterfaceConnection.ConfirmedByMaxLength);
         builder.Ignore(x => x.Agreement);
+        builder.Property(x => x.AcceptsAutomatically).HasDefaultValue(false);
 
         builder.HasMany(x => x.Changes)
                .WithOne()
