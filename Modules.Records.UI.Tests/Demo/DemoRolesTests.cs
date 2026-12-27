@@ -47,19 +47,22 @@ public sealed class DemoRolesTests(DemoDatasetSeedTests.SeededHost host) : IClas
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("reserve officer", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Roadmap 3.11 PR 11: the records clerks start on Search, the visitors' role has nothing, and a value taken away since stays away.</summary>
+    /// <summary>
+    /// Roadmap 3.11 PR 11: the dispatchers start on Search, the visitors' role has nothing, and a value taken away since stays away.
+    /// The records clerks have none: their home page holds their queues (Documents/specs/web-home.md).
+    /// </summary>
     [Fact]
-    public async Task The_records_clerks_are_given_a_starting_screen_once()
+    public async Task The_dispatchers_are_given_a_starting_screen_once()
     {
         var (jurisdictionId, agencyId) = await DemoAgencyAsync();
         Task<List<AgencyRoleSetting>> RowsAsync() => InScopeAsync(db => db.AgencyRoleSettings.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == agencyId).ToListAsync());
         var given = Assert.Single(await RowsAsync());
-        Assert.Equal((RoleNames.Records, ConfigurationKeys.StartingScreen, StartingScreens.Search, false, false),
+        Assert.Equal((RoleNames.Dispatcher, ConfigurationKeys.StartingScreen, StartingScreens.Search, false, false),
             (given.RoleName, given.Key, given.Value, given.Locked, given.IsDeleted));
 
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId));
         Assert.Equal(System.Net.HttpStatusCode.NoContent,
-            (await admin.DeleteAsync($"/api/v1/roles/{RoleNames.Records}/settings/{ConfigurationKeys.StartingScreen}")).StatusCode);
+            (await admin.DeleteAsync($"/api/v1/roles/{RoleNames.Dispatcher}/settings/{ConfigurationKeys.StartingScreen}")).StatusCode);
         await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoRolesTests)));
         Assert.True(Assert.Single(await RowsAsync()).IsDeleted);
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("starting screen", StringComparison.OrdinalIgnoreCase));

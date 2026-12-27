@@ -26,8 +26,9 @@ fictional agency, "Demo Police Department".
 ## Before you start
 
 Checklist:
-- [ ] The demo was reset last night. Home should show **Awaiting my review: 2**, and under Work waiting
-  **Awaiting approval 1**, **To screen 3**, **Unassigned 1**, **Overdue cases 1**, **To file 1**, **No recent activity 1**.
+- [ ] The demo was reset last night. Home should show, under Waiting for you, **Reports to review 2** and a
+  **Cases waiting** card with a count for each case queue (awaiting approval, to screen, unassigned, overdue, to file,
+  no recent activity), then **The agency's numbers**.
 - [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
 - [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
@@ -57,9 +58,11 @@ Q&A cheat sheet (six likely questions):
 
 ### 1. Start (1 min)
 1. Press "Explore the live demo". You land on the React home (`/app/`).
-2. Point at **Reports needing you** (two drafts waiting for review), **My recent work** ("Nothing yet": it
-   fills as you work, see step 4.4) and **Work waiting** (case counts, each a link).
-   *Why:* home shows the signed-in person's own work, not an agency-wide feed.
+2. Point at **Waiting for you** (a card for each queue that holds something: two reports waiting for review, the
+   records queues, the case queues, each a link), **The agency's numbers** (the last 28 days against last year, the
+   offenses by month and the most reported), and **My recent work** ("Nothing yet": it fills as you work, see step 4.4).
+   *Why:* home shows the signed-in person's own work first, in the order of their job, and counts only the records
+   they may open.
 
 ### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the

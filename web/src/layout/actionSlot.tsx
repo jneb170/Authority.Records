@@ -12,6 +12,9 @@ export const ActionSlot = createContext<HTMLElement | null>(null);
 /** The start of the same bar, before the actions, which `SectionNav` renders its button into (D18). Null as above. */
 export const SectionSlot = createContext<HTMLElement | null>(null);
 
+/** A line of its own at the end of the same bar, after the actions: the demo's guided tour (features/tour). Null outside the frame. */
+export const GuideSlot = createContext<HTMLElement | null>(null);
+
 /** Puts null slots around what it holds: what `StickyActions` and `SectionNav` hold there renders in place. */
 export function InPlaceActions({ children }: { children: ReactNode }) {
   return (
