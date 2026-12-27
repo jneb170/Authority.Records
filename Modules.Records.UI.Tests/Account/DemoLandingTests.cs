@@ -63,8 +63,8 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var stack = Regex.Match(html, "class=\"ar-auth-about-stack\"[^>]*>(?<body>.*?)</div>", RegexOptions.Singleline).Groups["body"].Value;
         var chips = Regex.Matches(stack, "<span>(.*?)</span>").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToArray();
         Assert.Equal(
-            [".NET 10", "ASP.NET Core", "Blazor Server", "React", "TypeScript", "HTTP API + OpenAPI", "PostgreSQL", "EF Core",
-             "CQRS + MediatR", "Domain-driven design", "Docker & Caddy on AWS Lightsail", "xUnit", "Vitest", "Playwright", "axe"],
+            ["C#", ".NET 10", "ASP.NET Core", "React", "TypeScript", "PostgreSQL", "EF Core", "REST API + OpenAPI",
+             "CQRS", "Domain-driven design", "Docker", "AWS", "GitHub Actions", "xUnit", "Playwright"],
             chips);
 
         var list = Regex.Match(html, "class=\"ar-auth-about-list\"[^>]*>(?<body>.*?)</ul>", RegexOptions.Singleline).Groups["body"].Value;
@@ -90,7 +90,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var html = await client.Http.GetStringAsync("/account/login");
 
         Assert.DoesNotContain("ar-auth-about-links", html);
-        Assert.DoesNotContain("github", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("github.com", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("href=\"http", html, StringComparison.OrdinalIgnoreCase);
     }
 
