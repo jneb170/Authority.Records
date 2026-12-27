@@ -82,6 +82,7 @@ builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorO
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
 builder.Services.AddScoped<DemoRecentRecords>();
+builder.Services.AddScoped<DemoHomeLists>();
 builder.Services.AddSingleton<DemoRoleChoice>();
 builder.Services.AddScoped<DemoEntry>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
@@ -108,10 +109,11 @@ builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicle
 // processes never move one file.
 builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
 
-// Roadmap 5.1: once a day, deletes what is past its days on the users' lists of recently opened records. Here, in the one deployed host.
-builder.Services.Configure<Shared.Infrastructure.RecentRecords.RecentRecordCleanerOptions>(
-    builder.Configuration.GetSection(Shared.Infrastructure.RecentRecords.RecentRecordCleanerOptions.SectionName));
-builder.Services.AddHostedService<Shared.Infrastructure.RecentRecords.RecentRecordCleaner>();
+// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records, notifications,
+// to-dos). Here, in the one deployed host.
+builder.Services.Configure<Shared.Infrastructure.OwnLists.OwnListCleanerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.OwnLists.OwnListCleanerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.OwnLists.OwnListCleaner>();
 
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();
