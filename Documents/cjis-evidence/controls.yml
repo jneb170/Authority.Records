@@ -353,6 +353,7 @@ controls:
     closed_by: [1.6I PR 8]
     evidence:
       - test: SignInHardeningTests.FiveWrongPasswords_LockTheAccount_UntilAnAdministratorReleasesIt
+      - test: LockedOutAdministratorHostTests.Super_unlocks_an_agencys_only_administrator_who_signs_in_as_before_and_the_log_says_who_did_it
       - test: SignInHardeningTests.LockoutLooserThanThePolicy_IsIgnored_InProduction
       - test: WebSignInThrottleTests.Wrong_passwords_sent_at_the_same_moment_lock_the_account_at_the_fifth
       - test: WebSignInThrottleTests.Wrong_codes_and_confirmations_sent_at_the_same_moment_do_too

@@ -2,13 +2,14 @@
 // answer on the made-up incident, switches it on, locks it, moves it, switches it off and deletes it, leaving the agency's fields
 // as they were. Visitors are Supervisors, who hold no admin.config.
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openAdministration, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 test('a Supervisor is not offered the page, and its address answers that there is none', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/admin/added-fields');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await openAdministration(page);
   await expect(page.getByRole('link', { name: 'Added fields' })).toHaveCount(0);
   noErrors();
 });

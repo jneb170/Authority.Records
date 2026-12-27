@@ -69,6 +69,17 @@
   font-size: var(--font-size-300);
 }
 
+/* Who built it: a line of its own, so with nobody named the page ends on the paragraph above it. */
+.builtBy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
 .primaryLink {
   display: inline-flex;
   align-items: center;

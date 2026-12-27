@@ -437,8 +437,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   curl -s https://your.domain/api/v1/auth/options | jq -j .notice > notice-$(date +%F).txt
   sha256sum notice-$(date +%F).txt | cut -c1-16    # the version, as noticeVersion in the audit log
   ```
-- **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
-  and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
+- **Who built the demo:** `About__AuthorName`, `About__LinkedInUrl` and `About__WebsiteUrl`, shown on the sign-in page and
+  on `/app/about`; with none set, no line is shown. `About__Enabled=false` hides the sign-in page's project panel
+  and that line on both pages.
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the

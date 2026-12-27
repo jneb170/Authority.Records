@@ -16,6 +16,13 @@ export async function signInAsVisitor(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }
 
+/** Opens the menu's Administration group, which starts folded: until then its links are not on the page. */
+export async function openAdministration(page: Page) {
+  const heading = page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /^Administration/ });
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+}
+
 /**
  * Fails the test on any console error, uncaught exception or CSP violation, except the 401 the browser logs for the
  * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), the 503 of the
