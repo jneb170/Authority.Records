@@ -421,7 +421,7 @@ reader finds the record's facts without reading the prompts round them.
 - **A time still on another zone's clock** (the agency's zone changed since) shows the zone it was recorded in, beside
   the time and in a note, until it is changed (`DateTimeField`'s `recordedIn`, `otherZoneLabel`).
 - **Notes** were cut to what must stay in sight (errors, warnings, legal cautions, state) in a few words; the rest
-  moved behind the (i) or into a placeholder ("Blank for the next number"). A record's page title no longer shows a
+  moved behind the (i) or into a placeholder ("Next number if blank"). A record's page title no longer shows a
   loading message as its headline.
 - Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, no muted class on a value, the vocabulary, the marking), `tokens.test.ts`,
   `DateTimeField.test.tsx`, `zonedTime.test.ts`.

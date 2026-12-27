@@ -579,7 +579,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               label="Arrest number"
               maxLength={50}
               mono
-              placeholder="Blank for the next number"
+              placeholder="Next number if blank"
             />
             {can.followUp && (
               <PicklistField

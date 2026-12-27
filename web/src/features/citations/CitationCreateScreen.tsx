@@ -396,7 +396,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               label="Citation number"
               maxLength={citationNumMaxLength}
               mono
-              placeholder="Blank for the next number"
+              placeholder="Next number if blank"
             />
             <PicklistField
               formId={formId}

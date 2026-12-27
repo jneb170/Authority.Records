@@ -93,6 +93,11 @@
   font-family: var(--font-mono);
 }
 
+/* The prompt in a monospace box is a sentence, not a code: in the text face it also fits a narrow box. */
+.mono::placeholder {
+  font-family: var(--font-body);
+}
+
 .textarea {
   padding: var(--space-2) var(--space-3);
   resize: vertical;
