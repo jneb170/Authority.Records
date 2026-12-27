@@ -90,6 +90,7 @@ public sealed class CourtOrderStoreCatalogTests
             "FieldContactPersons.Address",       // the contact's copy of the person: removed with the person
             "Incidents.IncidentNum",             // a number
             "Incidents.PreviousIncidentNum",     // the number a correction replaced
+            "RecordNumbersInUse.Number",         // the number a record has, as it is compared
             "Mugshots.PublicUrl", "Mugshots.StoragePath", // file locations: deleted with the file
             "NameDuplicateCandidates.EvidenceCodes", "NameMerges.EvidenceCodes", // codes
             "NameProposedUpdates.FieldNames",    // field names

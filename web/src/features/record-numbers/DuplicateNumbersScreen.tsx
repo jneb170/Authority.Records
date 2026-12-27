@@ -28,7 +28,7 @@ const columns: DataColumn<DuplicateNumber>[] = [
     header: 'Records that have it',
     width: 24,
     wraps: true,
-    cell: ({ recordType, records }) => (
+    cell: ({ recordType, recordCount, records }) => (
       <ul className={styles.records}>
         {records.map((r) => (
           <li key={r.id}>
@@ -38,6 +38,9 @@ const columns: DataColumn<DuplicateNumber>[] = [
             <span className={styles.about}>{[r.on && formatWallDate(r.on), statusText(r.status)].filter(Boolean).join(', ')}</span>
           </li>
         ))}
+        {recordCount > records.length && (
+          <li className={styles.about}>and {(recordCount - records.length).toLocaleString()} more, shown as these get other numbers</li>
+        )}
       </ul>
     ),
   },

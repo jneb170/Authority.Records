@@ -2,6 +2,8 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Common.Behaviors;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.RecordNumbering;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -37,6 +39,7 @@ public sealed class DuplicateNumberListTests : MasterIndexHarness
         Assert.Equal(["CT-9", "ct-9"], page.Items[2].Records.Select(r => r.Number));
         Assert.Equal("Draft", page.Items[2].Records[0].Status);
         Assert.Equal(3, page.TotalCount);
+        Assert.Equal([2, 2, 2], page.Items.Select(n => n.RecordCount));
         // A page counts numbers, and never splits one.
         var second = (await Send(new GetDuplicateNumbersQuery(2, 2))).Page;
         Assert.Equal((3, 2, citations[2]), (second.TotalCount, second.PageNumber, Assert.Single(second.Items).Records[0].Id));
@@ -78,6 +81,21 @@ public sealed class DuplicateNumberListTests : MasterIndexHarness
         Assert.Single((await Send(new GetDuplicateNumbersQuery())).Page.Items);
         ActWith(held, new Dictionary<string, PermissionScope> { [Permissions.IncidentCorrectNumber] = PermissionScope.Own });
         Assert.Empty((await Send(new GetDuplicateNumbersQuery())).Page.Items);
+    }
+
+    [Fact]
+    public async Task Of_a_number_that_very_many_have_the_first_records_are_shown_with_how_many_there_are()
+    {
+        var citations = await CitationsAsync([.. Enumerable.Repeat("NONE", GetDuplicateNumbersHandler.MostRecords + 2)]);
+        await SyncAsync();
+        ActAsClerk();
+
+        var shared = Assert.Single((await Send(new GetDuplicateNumbersQuery())).Page.Items);
+
+        Assert.Equal(citations.Length, shared.RecordCount);
+        Assert.Equal(citations.Take(GetDuplicateNumbersHandler.MostRecords), shared.Records.Select(r => r.Id));
+        // The longest page names no more records than its audit row holds.
+        Assert.True(ListPaging.MaxPageSize * GetDuplicateNumbersHandler.MostRecords <= AuditBehavior<object, object>.MaxListSubjects);
     }
 
     [Fact]

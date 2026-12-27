@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Modules.Records.Domain.Common;
 
 /// <summary>
@@ -28,4 +31,15 @@ public static class RecordNumberKey
                     key[i] = char.IsAsciiLetterLower(text[i]) ? (char)(text[i] - ('a' - 'A')) : text[i];
             });
     }
+
+    /// <summary>
+    /// Whether everything in <paramref name="number"/>, blanks around it aside, is a letter, a digit, a sign or an ordinary space. Anything else (a zero-width
+    /// or a wide space, a control character) would make another number of one that looks the same on screen and on paper.
+    /// </summary>
+    public static bool IsPlain(string? number) => (Of(number) ?? string.Empty).EnumerateRunes().All(rune => rune.Value == ' ' || Rune.GetUnicodeCategory(rune) is
+        UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter
+        or UnicodeCategory.OtherLetter or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber
+        or UnicodeCategory.ConnectorPunctuation or UnicodeCategory.DashPunctuation or UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation
+        or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation
+        or UnicodeCategory.MathSymbol or UnicodeCategory.CurrencySymbol or UnicodeCategory.ModifierSymbol or UnicodeCategory.OtherSymbol);
 }

@@ -23,6 +23,7 @@ public sealed class RecordNumberApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal((1, 1, 10), (page.GetProperty("totalCount").GetInt32(), page.GetProperty("pageNumber").GetInt32(), page.GetProperty("pageSize").GetInt32()));
         var shared = page.GetProperty("items")[0];
         Assert.Equal("Arrest", shared.GetProperty("recordType").GetString());
+        Assert.Equal(2, shared.GetProperty("recordCount").GetInt32());
         var records = shared.GetProperty("records").EnumerateArray().ToList();
         Assert.Equal([first, second], records.Select(r => r.GetProperty("id").GetGuid()));
         Assert.Equal("2026-11-20", records[1].GetProperty("on").GetString());

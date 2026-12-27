@@ -25,6 +25,7 @@ beforeEach(() => {
   items = [
     {
       recordType: 'Arrest',
+      recordCount: 2,
       records: [
         { id: 'a1', recordNumber: 20001, number: '26-A7', on: '2026-07-14', status: 'Open' },
         { id: 'a2', recordNumber: 20002, number: '26-a7', on: null, status: 'Draft' },
@@ -32,6 +33,7 @@ beforeEach(() => {
     },
     {
       recordType: 'Citation',
+      recordCount: 1202,
       records: [
         { id: 'c1', recordNumber: 30001, number: 'CT-1', on: '2026-07-15', status: 'Issued' },
         { id: 'c2', recordNumber: 30002, number: 'CT-1', on: '2026-07-16', status: 'Draft' },
@@ -62,6 +64,9 @@ it('lists each shared number with a link to every record that has it, and passes
   expect(first).toHaveTextContent('Jul 14, 2026, Open');
   expect(first.lastElementChild).toHaveTextContent(/^Arrest record 20002\s*Draft$/);
   expect(screen.getByRole('link', { name: 'Citation record 30002' })).toHaveAttribute('href', '/app/citations/c2');
+  // Only the first records of a number that very many have; the number of the rest is said.
+  expect(first).not.toHaveTextContent('more');
+  expect(screen.getByText('and 1,200 more, shown as these get other numbers')).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
 });
 

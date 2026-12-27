@@ -28,8 +28,9 @@ public sealed record DuplicateNumbersPage(PagedResult<DuplicateNumberDto> Page) 
 }
 
 /// <param name="RecordType">Incident, Arrest or Citation.</param>
-/// <param name="Records">The records that have it, the one that had it first leading.</param>
-public sealed record DuplicateNumberDto(string RecordType, IReadOnlyList<DuplicateNumberRecordDto> Records);
+/// <param name="RecordCount">How many records the reader may open have it.</param>
+/// <param name="Records">Those records, the one that had it first leading: the first <see cref="GetDuplicateNumbersHandler.MostRecords"/> of them.</param>
+public sealed record DuplicateNumberDto(string RecordType, int RecordCount, IReadOnlyList<DuplicateNumberRecordDto> Records);
 
 /// <summary>One record that shares its number. It names no person: whoever decides opens the record.</summary>
 /// <param name="Number">The number as it was typed on this record.</param>
@@ -45,6 +46,12 @@ public sealed class GetDuplicateNumbersValidator : AbstractValidator<GetDuplicat
 public sealed class GetDuplicateNumbersHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetDuplicateNumbersQuery, DuplicateNumbersPage>
 {
+    /// <summary>
+    /// How many of a number's records are shown: old data can have one word, such as NONE, as the number of thousands. The rest show as these get numbers of their
+    /// own, and the longest page still names no more records than its audit row holds (<c>AuditBehavior.MaxListSubjects</c>).
+    /// </summary>
+    public const int MostRecords = 25;
+
     public async Task<DuplicateNumbersPage> Handle(GetDuplicateNumbersQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenant.GetJurisdictionId();
@@ -69,13 +76,15 @@ public sealed class GetDuplicateNumbersHandler(IApplicationDbContext db, ITenant
         var (numbers, total, page) = await visible
             .GroupBy(n => new { n.RecordType, n.Number })
             .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
+            .Select(g => new { g.Key.RecordType, g.Key.Number, Count = g.Count() })
             .OrderBy(k => k.RecordType).ThenBy(k => k.Number)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
         var keys = numbers.Select(n => n.Number).Distinct().ToList();
-        var rows = await visible.Where(n => keys.Contains(n.Number))
-            .Select(n => new { n.RecordType, n.Number, n.RecordId, n.Occurrence }).ToListAsync(cancellationToken);
+        var rows = (await visible.Where(n => keys.Contains(n.Number))
+            .GroupBy(n => new { n.RecordType, n.Number })
+            .Select(g => g.OrderBy(n => n.Occurrence).Take(MostRecords).Select(n => new { n.RecordType, n.Number, n.RecordId, n.Occurrence }).ToList())
+            .ToListAsync(cancellationToken)).SelectMany(g => g).ToList();
         var ids = rows.Select(r => r.RecordId).ToList();
         var records = new Dictionary<Guid, DuplicateNumberRecordDto>();
         foreach (var i in await incidents.Where(i => ids.Contains(i.Id))
@@ -91,7 +100,7 @@ public sealed class GetDuplicateNumbersHandler(IApplicationDbContext db, ITenant
             records[c.Id] = new(c.Id, c.RecordNumber, c.CitationNum, DateOnly.FromDateTime(c.IssueDate), c.IsIssued ? "Issued" : "Draft");
 
         return new DuplicateNumbersPage(new PagedResult<DuplicateNumberDto>(
-            numbers.Select(n => new DuplicateNumberDto(n.RecordType,
+            numbers.Select(n => new DuplicateNumberDto(n.RecordType, n.Count,
                     rows.Where(r => r.RecordType == n.RecordType && r.Number == n.Number).OrderBy(r => r.Occurrence)
                         .Select(r => records.GetValueOrDefault(r.RecordId)).OfType<DuplicateNumberRecordDto>().ToList()))
                 .ToList(),

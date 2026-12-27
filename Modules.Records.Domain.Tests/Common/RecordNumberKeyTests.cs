@@ -21,6 +21,18 @@ public class RecordNumberKeyTests
     [InlineData(" \t\u00a0")]
     public void No_number_has_no_key(string? typed) => Assert.Null(RecordNumberKey.Of(typed));
 
+    [Theory]
+    [InlineData("26-000123", true)]
+    [InlineData("TX/26 #é_7 ", true)]
+    [InlineData(null, true)]
+    [InlineData("26-000123\u200b", false)]
+    [InlineData("\u200326-000123", false)]
+    [InlineData("26\u00a0000123", false)]
+    [InlineData("26-\t000123", false)]
+    [InlineData("26-\u202e000123", false)]
+    [InlineData("26-000123\ufe0f", false)]
+    public void A_number_with_a_character_that_does_not_show_is_not_plain(string? typed, bool plain) => Assert.Equal(plain, RecordNumberKey.IsPlain(typed));
+
     [Fact]
     public void A_row_takes_a_number_as_it_is_compared_and_asks_to_hold_it()
     {

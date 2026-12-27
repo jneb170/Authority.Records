@@ -63,6 +63,22 @@ public sealed class RecordNumberTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_number_that_only_looks_like_anothers_is_refused_and_one_a_record_already_has_is_left_alone()
+    {
+        const string alike = "26-A7\u200b";
+        await ArrestAsync("26-A7");
+        var id = await ArrestAsync("26-A8");
+
+        Assert.Contains("doesn't show", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => ArrestAsync(alike))).Errors).ErrorMessage);
+        Assert.Equal("ArrestNum", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveArrestAsync(id, alike))).Errors).PropertyName);
+        Assert.Equal("CitationNum", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => CitationAsync(alike))).Errors).PropertyName);
+
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, alike));
+        await SaveArrestAsync(id, alike);
+    }
+
+    [Fact]
     public async Task A_second_incident_with_a_number_is_refused_at_its_field()
     {
         await IncidentAsync("26-00301");

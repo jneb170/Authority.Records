@@ -67,7 +67,7 @@ public static class RecordNumbers
         && await Listed(db, jurisdictionId, agencyId, recordType).AnyAsync(n => n.Number == key && n.RecordId != exceptRecordId, cancellationToken);
 
     /// <summary>
-    /// Refuses a typed number that is in use, at the field it was typed in. Nothing is asked when the record already has it, so one that has shared its number since
+    /// Refuses a typed number that is in use, or that only looks like another one (<see cref="RecordNumberKey.IsPlain"/>), at the field it was typed in. Nothing is asked when the record already has it, so one that has shared its number since
     /// before the list was made can still be saved.
     /// </summary>
     /// <param name="stored">The number the record has now; null for a new one.</param>
@@ -76,8 +76,12 @@ public static class RecordNumbers
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, string recordType, string? number, string? stored, Guid? recordId, string property,
         CancellationToken cancellationToken)
     {
-        if (RecordNumberKey.Of(number) == RecordNumberKey.Of(stored)
-            || !await TakenAsync(db, jurisdictionId, agencyId, recordType, number, recordId, cancellationToken))
+        if (RecordNumberKey.Of(number) == RecordNumberKey.Of(stored))
+            return;
+        if (!RecordNumberKey.IsPlain(number))
+            throw new ValidationException([new ValidationFailure(property,
+                "The number has a character that can't be in a number, such as one that doesn't show. Type it again instead of pasting it.")]);
+        if (!await TakenAsync(db, jurisdictionId, agencyId, recordType, number, recordId, cancellationToken))
             return;
         throw new ValidationException([new ValidationFailure(property, RecordNumberTaken.Sentence(recordType, number!.Trim()))]);
     }
