@@ -949,6 +949,9 @@ internal static partial class DemoDataset
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.FirstOpenedAtUtc, approved));
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId && i.ApprovedAtUtc != null)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.ApprovedAtUtc, approved));
+        // What its writer was told of it (roadmap 4.4), so an officer's home page is not full of approvals from months ago.
+        await db.WorkNotices.IgnoreQueryFilters().Where(n => n.RecordId == incidentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.HappenedAtUtc, approved));
     }
 
     // ------------------------------------------------------------------

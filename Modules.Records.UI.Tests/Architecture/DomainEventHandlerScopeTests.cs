@@ -16,6 +16,7 @@ using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Organization.DomainEventHandlers;
 using Modules.Records.Application.PropertyItems.DomainEventHandlers;
 using Modules.Records.Application.Vehicles.DomainEventHandlers;
+using Modules.Records.Application.WorkNotices;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -99,6 +100,9 @@ public sealed class DomainEventHandlerScopeTests
             + "it only adds a queue row, which names the jurisdiction and no agency.",
         [typeof(Modules.Records.Application.Organization.OrganizationScopeChangedHandler)] =
             "Reads nothing: it drops the event's own agency's cached structure (by the agency the event names), whoever saved it.",
+        [typeof(WorkNoticeHandler)] =
+            "The report, arrest, field contact, case, task and officers of record past the agency filter; a supplement's link has none; "
+            + "the notices it writes and settles past it too, each in its record's own agency.",
     };
 
     private static readonly Dictionary<Type, string> AsksForDelivery = new()

@@ -13,8 +13,9 @@ public sealed class CourtOrderTextReaderTests
     [Fact]
     public void Every_kind_of_text_says_what_it_asks_of_its_reader()
     {
+        // A kind that is not listed is shown to nobody, and each user's own to-dos (roadmap 4.4) are read by nobody else.
         Assert.Equal(
-            CourtOrderStoreCatalog.All.Where(s => s.FreeText.Length > 0).Select(s => s.Table).Order(StringComparer.Ordinal),
+            CourtOrderStoreCatalog.All.Where(s => s.FreeText.Length > 0 && s.Table != "OwnToDos").Select(s => s.Table).Order(StringComparer.Ordinal),
             CourtOrderTextReading.Asks.Keys.Order(StringComparer.Ordinal));
         Assert.All(CourtOrderTextReading.Asks.Values.SelectMany(p => p), p => Assert.Contains(p, Permissions.All));
     }

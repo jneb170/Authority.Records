@@ -33,6 +33,7 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
         ("RecordAccessGrants", "RecordId"),
         ("RecordAccessListEntries", "RecordId"),
         ("JuvenileOnlyNameRecords", "RecordId"),
+        ("WorkNotices", "RecordId"),
         .. Areas,
     ];
 

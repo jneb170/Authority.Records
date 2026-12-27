@@ -1,0 +1,174 @@
+/* The reader's own two lists on home (roadmap 4.4): notifications and to-dos, small, side by side by the page's own width. */
+.lists {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+/* Until either has an answer, and where the reader has neither. */
+.lists:empty {
+  display: none;
+}
+
+.list {
+  flex: 1 1 22rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-height: var(--link-target);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-400);
+  outline: none;
+}
+
+.title:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.note,
+.help {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.help + .help {
+  margin-block-start: var(--space-2);
+}
+
+/* Small buttons of the box, over the button's own height and padding whatever order the stylesheets load in. */
+.head .action,
+.list > .more,
+.row .clear {
+  min-height: var(--link-target);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-200);
+}
+
+.head .action {
+  margin-inline-start: auto;
+}
+
+.row .clear {
+  flex: none;
+  min-width: var(--link-target);
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.rows {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--link-target);
+  color: var(--color-text-muted);
+}
+
+.icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* The whole line is the link, its time too, so it is as tall as a pointer or a finger needs; the padding alone rounds to a hair less. */
+.text {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--link-target);
+  padding-block: calc((var(--link-target) - 1.4em) / 2);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.sentence {
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.text:hover .sentence {
+  text-decoration-color: currentcolor;
+}
+
+.value {
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
+.when {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  white-space: nowrap;
+}
+
+.add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-1);
+}
+
+.addField {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The box says what it is for itself, in its placeholder; its label is read out. */
+.addField label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* One line of it is as tall as a pointer or a finger needs, through its padding; a longer one keeps its box at the first. */
+.row .toDo {
+  align-items: flex-start;
+  min-height: var(--link-target);
+  padding-block: calc((var(--link-target) - 1.4em) / 2);
+  color: var(--color-value);
+  font-size: var(--font-size-300);
+  font-weight: var(--value-weight);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Done with: the app's quiet look, and struck through for whoever does not see the difference. */
+.row .toDo[data-selected] {
+  color: var(--color-text-muted);
+  font-weight: 400;
+  text-decoration: line-through;
+}

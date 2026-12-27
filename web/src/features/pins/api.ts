@@ -47,6 +47,8 @@ const areas: Record<string, string> = {
   PropertyItem: 'property',
   Vehicle: 'vehicles',
   Warrant: 'warrants',
+  // Not pinned; a notification can lead to one (home/notices.ts).
+  FieldContact: 'field-contacts',
 };
 
 /** The record's route in this app, by its id; none for a type that has no screen. */
