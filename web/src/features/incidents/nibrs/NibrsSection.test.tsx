@@ -605,6 +605,15 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     expect(await within(card()).findByText('Deletion needed')).toBeInTheDocument();
     expect(within(card()).getByText(/Ask the state to delete it/)).toBeInTheDocument();
 
+    // Deleted at the state, and reported again since: it has to go out again.
+    view = emptyNibrs({
+      offenses: [assault()],
+      reportStatus: status({ status: 'Deleted', deletedOn: '2026-11-20' }),
+    });
+    await reread();
+    expect(await within(card()).findByText('Deleted')).toBeInTheDocument();
+    expect(within(card()).getByText(/It is reported again now: submit it/)).toBeInTheDocument();
+
     view = emptyNibrs({ offenses: [assault()], reportStatus: status() });
     await reread();
     expect(await within(card()).findByText('Not recorded as accepted by the state yet.')).toBeInTheDocument();
@@ -757,6 +766,54 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     expect(screen.queryByRole('button', { name: 'Close NIBRS' })).not.toBeInTheDocument();
   });
 
+  it('stays open over a question that waits for its answer when editing ends', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { setEditing } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Remove 13A Aggravated Assault/ }));
+    const question = await screen.findByRole('alertdialog', { name: /Remove 13A Aggravated Assault/ });
+    setEditing(false);
+    // The offense asked about is still drawn behind the question, with no button there to close the section.
+    expect(question).toBeInTheDocument();
+    expect(document.getElementById('nibrs-offenses')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /(Open|Close) NIBRS/, hidden: true })).not.toBeInTheDocument();
+    await userEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+  });
+
+  it('stays open, with nothing to close it, while a change is being sent when editing ends', async () => {
+    let finish: () => void = () => undefined;
+    calls.addUnknownOffender.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    view = emptyNibrs({ offenses: [assault()] });
+    const { setEditing } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Nothing known/ }));
+    act(() => (document.activeElement as HTMLElement).blur());
+    setEditing(false);
+    expect(screen.getByRole('heading', { name: 'Offenders' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /(Open|Close) NIBRS/ })).not.toBeInTheDocument();
+    finish();
+    await saveSaid('Recorded that nothing is known about the offenders (00).');
+    expect(screen.getByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+  });
+
+  it('stays open when editing ends over drug types picked and not saved', async () => {
+    view = emptyNibrs({
+      offenses: [
+        {
+          ...burglary({ id: 'off-4', offenseCode: '35A', offenseName: 'Drug/Narcotic Violations', propertyLoss: '1' }),
+          crimeAgainst: 'Society',
+          details: { ...burglary().details, attemptedCompleted: 'C', methodOfEntry: null, criminalActivities: ['P'] },
+        },
+      ],
+    });
+    const { setEditing, onDraft } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Drug type not seized 1/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'E = Marijuana' }));
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(true));
+    act(() => (document.activeElement as HTMLElement).blur());
+    setEditing(false);
+    expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+  });
+
   it('keeps what a change said in view when the section is closed over it', async () => {
     view = emptyNibrs({ offenses: [assault()] });
     show({ permissions: ['incident.read', 'incident.clear'] });
@@ -827,6 +884,27 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
       for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame);
       expect(field).toHaveFocus();
       field.remove();
+    });
+
+    it('does not take the focus from who has gone on to another button, but goes there from the link itself', async () => {
+      window.history.replaceState(null, '', '#sec-nibrs');
+      let answer: (v: IncidentNibrs) => void = () => undefined;
+      view = new Promise<IncidentNibrs>((resolve) => (answer = resolve)) as unknown as IncidentNibrs;
+      const { unmount } = show();
+      const other = document.body.appendChild(document.createElement('button'));
+      other.focus();
+      answer(emptyNibrs({ offenses: [assault()] }));
+      await screen.findByRole('button', { name: 'Close NIBRS' });
+      for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame);
+      expect(other).toHaveFocus();
+      unmount();
+
+      // The control that had the focus when the link was followed is what brought them here.
+      view = new Promise<IncidentNibrs>((resolve) => (answer = resolve)) as unknown as IncidentNibrs;
+      show();
+      answer(emptyNibrs({ offenses: [assault()] }));
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'NIBRS' })).toHaveFocus());
+      other.remove();
     });
 
     it.each(['sec-nibrs', ...nibrsHeadingIds])(

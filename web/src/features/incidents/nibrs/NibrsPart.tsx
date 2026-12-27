@@ -24,11 +24,15 @@ export const nibrsHeadingIds = [
   'nibrs-last-submission',
 ] as const;
 
-/** The part's heading or one inside it, when the address names it. */
+/** The part's heading or one inside it, when the address names it, and what had the focus when the link was followed. */
 const linkedHeading = (headingId: string) => {
   const id = window.location.hash.slice(1);
-  return id === headingId || id.startsWith('nibrs-') ? { id } : undefined;
+  return id === headingId || id.startsWith('nibrs-') ? { id, from: document.activeElement } : undefined;
 };
+
+/** Somebody went on to something else while the part was being read: they are typing, or on another button or link. */
+const movedOn = (from: Element | null) =>
+  isTyping() || (document.activeElement !== from && Boolean(document.activeElement?.matches('a[href], button')));
 
 /** Reports whether the control or panel `key` holds something: typed and not saved, a form, a refusal. Stable across renders. */
 export type HoldReporter = (key: string, holds: boolean) => void;
@@ -96,7 +100,7 @@ export function usePartOpening({
   useEffect(() => {
     if (!settled || !linked || followed.current === linked) return;
     followed.current = linked;
-    if (!isTyping()) goToSection(document.getElementById(linked.id) ? linked.id : headingId);
+    if (!movedOn(linked.from)) goToSection(document.getElementById(linked.id) ? linked.id : headingId);
   }, [settled, linked, headingId]);
 
   return { shown, toggles: reading && !held, setOpened, noteFocus: (inside) => setFocusInside(inside && !reading) };
