@@ -57,7 +57,7 @@ public sealed class DemoVisitorAccounts(
     TimeProvider timeProvider,
     ILogger<DemoVisitorAccounts> logger,
     DemoRecentRecords? recentRecords = null, // none where only the accounts are there (their tests)
-    DemoHomeLists? homeLists = null)
+    DemoNotices? notices = null)
 {
     private readonly DemoVisitorOptions _options = options.Value;
 
@@ -158,8 +158,8 @@ public sealed class DemoVisitorAccounts(
             await authDb.SaveChangesAsync(cancellationToken);
             if (recentRecords is not null)
                 await recentRecords.AddAsync(visitor, cancellationToken);
-            if (homeLists is not null)
-                await homeLists.AddAsync(visitor, role, cancellationToken);
+            if (notices is not null)
+                await notices.AddAsync(visitor, role, cancellationToken);
 
             return visitor;
         }

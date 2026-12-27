@@ -477,7 +477,7 @@ public static class SettingAreas
     /// <summary>Each user's own list of the records they opened lately (roadmap 5.1).</summary>
     public const string RecentRecords = "Recent records";
 
-    /// <summary>What the home page tells each user, and their own to-dos (roadmap 4.4).</summary>
+    /// <summary>What the home page tells each user (roadmap 4.4).</summary>
     public const string HomePage = "Home page";
 
     /// <summary>

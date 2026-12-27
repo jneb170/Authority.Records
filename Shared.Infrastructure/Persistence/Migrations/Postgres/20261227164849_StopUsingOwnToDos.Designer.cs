@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261227154007_RecordNumbersInUse")]
-    partial class RecordNumbersInUse
+    [Migration("20261227164849_StopUsingOwnToDos")]
+    partial class StopUsingOwnToDos
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -13839,40 +13839,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Shifts", (string)null);
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.OwnToDo", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DoneAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Text")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("JurisdictionId", "AgencyId", "CreatedAtUtc");
-
-                    b.HasIndex("UserId", "AgencyId", "CreatedAtUtc");
-
-                    b.ToTable("OwnToDos", (string)null);
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.PermissionConflict", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14919,42 +14885,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         {
                             t.HasCheckConstraint("CK_RecordAccessListEntries_UserOrUnit", "(\"UserId\" IS NULL) <> (\"UnitId\" IS NULL)");
                         });
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordNumberInUse", b =>
-                {
-                    b.Property<Guid>("RecordId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Number")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("Occurrence")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("RecordType")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.HasKey("RecordId");
-
-                    b.HasIndex("JurisdictionId", "AgencyId")
-                        .HasDatabaseName("IX_RecordNumbersInUse_Shared")
-                        .HasFilter("\"Occurrence\" > 1");
-
-                    b.HasIndex("JurisdictionId", "AgencyId", "RecordType", "Number", "Occurrence")
-                        .IsUnique()
-                        .HasDatabaseName("IX_RecordNumbersInUse_Number");
-
-                    b.ToTable("RecordNumbersInUse", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>

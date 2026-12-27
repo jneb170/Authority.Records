@@ -519,17 +519,6 @@
         ],
         "type": "object"
       },
-      "AddToDoRequest": {
-        "properties": {
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "type": "object"
-      },
       "AddedFieldCheckDto": {
         "properties": {
           "problem": {
@@ -30411,29 +30400,6 @@
         ],
         "type": "object"
       },
-      "MyToDosDto": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ToDoDto"
-            },
-            "type": "array"
-          },
-          "keptDays": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "offered": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "offered",
-          "keptDays"
-        ],
-        "type": "object"
-      },
       "MyWorkItemDto": {
         "properties": {
           "activity": {
@@ -54129,38 +54095,6 @@
           "offenderSequenceNumber",
           "codes",
           "extended"
-        ],
-        "type": "object"
-      },
-      "TickToDoRequest": {
-        "properties": {
-          "done": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "done"
-        ],
-        "type": "object"
-      },
-      "ToDoDto": {
-        "properties": {
-          "createdAtUtc": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "text",
-          "createdAtUtc"
         ],
         "type": "object"
       },
@@ -82956,91 +82890,6 @@
           }
         },
         "summary": "Change your own settings",
-        "tags": [
-          "My work"
-        ]
-      }
-    },
-    "/api/v1/me/to-dos": {
-      "get": {
-        "description": "Needs records.read. The open ones in this agency, the latest first. Nobody else can read them, and they are part of no record. An open one is deleted after keptDays days. offered is false where the agency keeps no such lists, and on a demo account that several visitors share.",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyToDosDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Your to-dos",
-        "tags": [
-          "My work"
-        ]
-      },
-      "post": {
-        "description": "Needs records.read. At most 200 characters, and 50 open ones; 422 beyond that, or where offered is false.",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddToDoRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ToDoDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Add a to-do",
-        "tags": [
-          "My work"
-        ]
-      }
-    },
-    "/api/v1/me/to-dos/{id}": {
-      "put": {
-        "description": "Needs records.read. One ticked off leaves the list and is deleted within about a day; until then done=false brings it back.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TickToDoRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          }
-        },
-        "summary": "Tick a to-do off, or take the tick back",
         "tags": [
           "My work"
         ]
