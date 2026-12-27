@@ -89,7 +89,7 @@ describe('the drawer at 52 rem and below', () => {
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('opens as a modal dialog and puts the focus on its first link', async () => {
+  it('opens as a modal dialog and puts the focus on its first control', async () => {
     stubMatchMedia(true);
     const user = userEvent.setup();
     render(<Frame />);

@@ -25,7 +25,7 @@
     function choices(user) {
         try {
             var value = JSON.parse(unstored[user] || window.localStorage.getItem('ar.menu.' + user));
-            return value && typeof value === 'object' ? value : {};
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
         } catch (e) { return {}; }
     }
 
