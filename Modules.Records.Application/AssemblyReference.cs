@@ -61,6 +61,8 @@ namespace Modules.Records.Application
             services.AddTransient<Roles.ISeparationOfDuties, Roles.SeparationOfDuties>();
             // An agency keeps an administrator on every day ahead, and the saves that could take the last one take turns (1.3R, R14).
             services.AddTransient<Roles.LastAdministratorRule>();
+            // Whom a Super user may unlock: an administrator nobody else can (roadmap 1.5).
+            services.AddTransient<Users.LockedOutAdministratorRule>();
 
             // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
             services.TryAddScoped<ISessionGate, NoSessionGate>();
@@ -117,6 +119,7 @@ namespace Modules.Records.Application
             services.TryAddScoped<IUserRoleStore, NoAccounts>();
             services.TryAddScoped<IAgencyDirectory, NoAccounts>();
             services.TryAddScoped<IUserAffiliations, NoAccounts>();
+            services.TryAddScoped<IAccountLockouts, NoAccounts>();
 
             // Nobody calls in with a key but on the UI host's systems routes, which replace this (roadmap 1G.0 PR 3, D25).
             services.TryAddScoped<Interfaces.Systems.IInterfaceCaller>(_ => Interfaces.Systems.NoInterfaceCaller.Instance);

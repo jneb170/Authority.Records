@@ -4,7 +4,7 @@ namespace Modules.Records.Application.Abstractions;
 /// The accounts of a host that has none, as most of the tests' (<see cref="NoUserAgencyRoles"/> is who holds a role there): nobody to find,
 /// no agency listed, and nothing to write to. <c>Shared.Infrastructure</c> replaces it with the accounts database's.
 /// </summary>
-internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory, IUserAffiliations
+internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory, IUserAffiliations, IAccountLockouts
 {
     public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
 
@@ -33,6 +33,14 @@ internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory, IUserAffili
         Task.FromResult<UserAffiliation?>(null);
 
     public Task SetAsync(Guid agencyId, Guid userId, UserAffiliation? affiliation, CancellationToken cancellationToken = default) => throw None();
+
+    public Task<IReadOnlyList<LockedOutAccount>> GetLockedOutAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<LockedOutAccount>>([]);
+
+    public Task<bool> IsLockedOutAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public Task<IReadOnlySet<Guid>> GetAbleToSignInAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
     private static InvalidOperationException None() => new("This host has no accounts database.");
 }

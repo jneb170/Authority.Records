@@ -89,6 +89,7 @@ using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Application.Users.Queries.GetLockedOutAdministrators;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
@@ -756,7 +757,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
         runs++;
 
-        output.WriteLine($"Audit logs and Super's list of former administrators: {runs} queries.");
+        // Which administrators are locked out (roadmap 1.5): nobody here, so the accounts are read and nothing more.
+        await SendAsync(SuperEmail, new GetLockedOutAdministratorsQuery(Guid.NewGuid()));
+        runs++;
+
+        output.WriteLine($"Audit logs and Super's lists of accounts: {runs} queries.");
     }
 
     /// <summary>

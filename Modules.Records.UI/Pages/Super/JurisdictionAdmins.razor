@@ -1,6 +1,11 @@
 @page "/super/jurisdictions/{JurisdictionId:guid}/admins"
 @attribute [Authorize(Policy = Permissions.SuperJurisdictions)]
 @using Microsoft.AspNetCore.Authorization
+@using MediatR
+@using Modules.Records.Application.Common.Exceptions
+@using Modules.Records.Application.Users.Commands.UnlockLockedOutAdministrator
+@using Modules.Records.Application.Users.Queries.GetLockedOutAdministrators
+@inject ISender Sender
 @inject IJurisdictionManagementService JurisdictionService
 @inject IUserManagementService UserService
 @inject NavigationManager Nav
@@ -64,6 +69,41 @@
     </div>
 }
 
+@if (_lockedError is not null)
+{
+    <div class="alert alert-warning">@_lockedError</div>
+}
+else if (_locked.Count > 0)
+{
+    @* The administrators of the jurisdiction and its agencies whom wrong passwords or codes locked (roadmap 1.5): Super unlocks only one
+       nobody else can. By any role that lets them manage users, so somebody here may not be in the table below. *@
+    <div class="card mb-3" id="jurisdiction-admins-locked">
+        <div class="card-header">Locked out after too many wrong passwords or codes</div>
+        @* Rows that wrap, not a table: on a phone a table puts the button past the edge of the screen. *@
+        <ul class="list-group list-group-flush">
+            @foreach (var u in _locked)
+            {
+                <li @key="u.UserId" class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <div class="fw-semibold">@u.Name</div>
+                        <div class="text-break">@u.Email</div>
+                        <div class="text-muted">@(u.HasHomeAgency ? string.Join(", ", u.Agencies) : "Whole jurisdiction")</div>
+                    </div>
+                    @if (u.CanUnlock)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" aria-label="Unlock @u.Name" disabled="@_busy"
+                                @onclick="() => _unlockTarget = u">Unlock</button>
+                    }
+                    else
+                    {
+                        <span class="text-muted">Another administrator can unlock them on the Users page.</span>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
 @if (_admins is null)
 {
     <LoadingSpinner />
@@ -108,6 +148,15 @@ else
                    OnCancel="() => _showRemoveConfirm = false" />
 }
 
+@if (_unlockTarget is not null)
+{
+    <ConfirmDialog Visible="true"
+                   Title="Unlock Account"
+                   Message="@($"Unlock {_unlockTarget.Name}? Be sure who is asking first: call them back on a number you already had. Their password and two-step sign-in stay as they are.")"
+                   OnConfirm="ConfirmUnlockAsync"
+                   OnCancel="() => _unlockTarget = null" />
+}
+
 @code {
     [Parameter] public Guid JurisdictionId { get; set; }
 
@@ -126,6 +175,11 @@ else
     private bool _showRemoveConfirm;
     private UserDto? _removeTarget;
 
+    private IReadOnlyList<LockedOutAdministratorDto> _locked = [];
+    private LockedOutAdministratorDto? _unlockTarget;
+    private string? _lockedError;
+    private bool _busy;
+
     protected override async Task OnInitializedAsync()
     {
         _jurisdiction = await JurisdictionService.GetByIdAsync(JurisdictionId);
@@ -137,6 +191,53 @@ else
         _error = null;
         var allUsers = await UserService.GetByJurisdictionAsync(JurisdictionId);
         _admins = allUsers.Where(u => u.Roles.Contains(RoleNames.Admin)).ToList();
+        // After every change too: an administrator made or taken away may be the one who could unlock another.
+        await LoadLockedAsync();
+    }
+
+    /// <summary>Who is locked out. That it could not be read is said, and the rest of the page still works.</summary>
+    private async Task LoadLockedAsync()
+    {
+        try
+        {
+            _locked = await Sender.Send(new GetLockedOutAdministratorsQuery(JurisdictionId));
+            _lockedError = null;
+        }
+        catch (Exception ex)
+        {
+            _lockedError = "Who is locked out could not be read. " + UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task ConfirmUnlockAsync()
+    {
+        if (_unlockTarget is not { } target || _busy) return;
+        _unlockTarget = null;
+        _busy = true;
+        try
+        {
+            await _password.RunAsync(() => UnlockAsync(target));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task UnlockAsync(LockedOutAdministratorDto target)
+    {
+        _error = _successMessage = null;
+        try
+        {
+            await Sender.Send(new UnlockLockedOutAdministratorCommand(target.UserId));
+            _successMessage = $"{target.Name} is unlocked and can sign in again, with the same password and two-step sign-in as before.";
+        }
+        catch (Exception ex) when (ex is not ReauthenticationRequiredException)
+        {
+            // Somebody else unlocked them meanwhile, or can now: the list is read again and says so.
+            _error = UiErrors.Describe(ex);
+        }
+        await LoadLockedAsync();
     }
 
     private void CancelCreate()
