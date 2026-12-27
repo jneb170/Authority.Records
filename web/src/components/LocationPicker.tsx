@@ -43,6 +43,8 @@ export interface LocationPickerProps {
    * is on the page: on a form that is being edited, not in a dialog, which the panel stands behind.
    */
   takesRecent?: boolean | undefined;
+  /** The location the record has as saved, where this one is staged until then: Undo of a place from the panel goes with the save. */
+  saved?: string | null | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
@@ -71,6 +73,7 @@ function LocationSearch({
   initialText = '',
   isRequired,
   takesRecent = false,
+  saved,
 }: LocationPickerProps) {
   const [text, setText] = useState(initialText);
   const [creating, setCreating] = useState(false);
@@ -93,6 +96,7 @@ function LocationSearch({
     hint: `Drop here to make this the ${label.toLowerCase()}.`,
     enabled: takesRecent,
     value,
+    saved,
     take: (record) => {
       setText('');
       const place = recentLabel(record);

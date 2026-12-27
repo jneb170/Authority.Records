@@ -559,6 +559,13 @@ describe('a new arrest', () => {
       expect(posted).toHaveLength(0);
     });
 
+    it('lets go of what was typed in the search, as a choice there does', async () => {
+      mount();
+      await userEvent.type(screen.getByRole('combobox', { name: /^Arrestee/ }), 'Do');
+      recent.use(roe(), 'Arrestee');
+      expect(screen.getByRole('combobox', { name: 'Choose another arrestee' })).toHaveValue('');
+    });
+
     it('takes the place of another person, and Undo brings them back', async () => {
       mount();
       await chooseArrestee();

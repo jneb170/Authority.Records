@@ -880,6 +880,7 @@ function IncidentEditor({
                 agencyState={settings.state}
                 error={formState.errors.locationId?.message}
                 takesRecent
+                saved={formState.defaultValues?.locationId}
               />
             ) : (
               <LocationText id={location.value} />

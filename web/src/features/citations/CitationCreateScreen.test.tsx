@@ -269,11 +269,13 @@ describe('a new citation', () => {
       ['Location'],
       [],
     ]);
+    await userEvent.type(screen.getByRole('combobox', { name: /^Defendant/ }), 'Di');
     recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
-    // The same person again changes nothing, and says so.
+    // What was typed in the search goes, as after a choice there.
+    expect(screen.getByRole('combobox', { name: 'Choose another defendant' })).toHaveValue('');
+    // The same person again changes nothing: Undo still takes them off.
     recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
-    expect(screen.getByText('Diaz, Marco is already the defendant.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     recent.use(recentRecord('Location', 'loc-1', '100 Main St'), 'Location');
     await create();
     await waitFor(() => expect(posted).toHaveLength(1));
@@ -283,6 +285,7 @@ describe('a new citation', () => {
   it('takes the defendant off again with Undo, and then asks for one as before', async () => {
     user = { ...user, permissions: [...user.permissions, 'name.read', 'name.write'] };
     mount();
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
     recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
     expect(screen.getAllByText('Diaz, Marco is the defendant.').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));

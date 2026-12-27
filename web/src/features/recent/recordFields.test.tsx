@@ -16,6 +16,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { agencySettingsQuery } from '../../api/agency';
 import { sessionQuery, type CurrentUser } from '../../auth/session';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { AppFrame } from '../../layout/AppFrame';
 import type { RecentRecord } from './api';
 import { RecentButton } from './RecentButton';
@@ -357,6 +358,14 @@ describe('the offer to undo', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
+  it('still leads back to what was there before when "Use" is pressed twice', async () => {
+    const { user } = await open(<Field kind="place" label="Location" start="l0" />);
+    await user.dblClick(screen.getByRole('button', { name: 'Use 2300 E 14th St' }));
+    expect(screen.getByText('Location: l1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Location: l0')).toBeInTheDocument();
+  });
+
   it('stays when another field takes nothing yet', async () => {
     const { user } = await open(<Staged />);
     await user.click(screen.getByRole('button', { name: 'Use Carter, Marcus' }));
@@ -526,6 +535,35 @@ describe('over the page, where there is no room beside it', () => {
     expect(screen.queryByRole('complementary', { name: 'Recent' })).toBeNull();
     await waitFor(() => expect(screen.getByTestId('Location')).toHaveFocus());
     expect(screen.getByText('Location: l1')).toBeInTheDocument();
+  });
+
+  it('gives the focus back to the button that opens it when the question the form asks first is cancelled', async () => {
+    windowOf(64);
+    function AsksFirst() {
+      const [asking, setAsking] = useState(false);
+      const { fieldProps } = useRecordField({
+        kind: 'place',
+        label: 'Location',
+        enabled: true,
+        value: null,
+        take: () => void setAsking(true),
+      });
+      return (
+        <div {...fieldProps}>
+          <ConfirmDialog
+            isOpen={asking}
+            title="Change it?"
+            confirmLabel="Change"
+            onConfirm={() => setAsking(false)}
+            onCancel={() => setAsking(false)}
+          />
+        </div>
+      );
+    }
+    const { user } = await open(<AsksFirst />);
+    await user.click(screen.getByRole('button', { name: 'Use 2300 E 14th St' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Recent' })).toHaveFocus());
   });
 
   it('stays through a drag by keyboard, whose fields are in the page, and shuts after the drop', async () => {

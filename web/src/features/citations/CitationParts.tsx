@@ -264,6 +264,7 @@ export function CourtAppearanceFields(props: PartsProps) {
               agencyState={settings.state}
               error={form.formState.errors.fAppearanceLocationId?.message}
               takesRecent
+              saved={form.formState.defaultValues?.fAppearanceLocationId}
             />
           ) : (
             <LocationFact label="Appearance location" id={appearanceAt.value || null} />
@@ -298,6 +299,7 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
     hint: 'Drop here to take the officer from this name record.',
     enabled: editing && canReadNames,
     value: sourceId,
+    saved: form.formState.defaultValues?.oSourceNameId,
     take: (record) => {
       const name = form.getValues('oName');
       const label = recentLabel(record);

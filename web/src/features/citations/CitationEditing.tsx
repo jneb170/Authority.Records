@@ -823,6 +823,7 @@ export function useCitationEditing(
       agencyState={settings.state}
       error={formState.errors.locationId?.message}
       takesRecent={editing}
+      saved={formState.defaultValues?.locationId}
     />
   );
 

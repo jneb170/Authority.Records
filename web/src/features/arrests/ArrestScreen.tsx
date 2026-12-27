@@ -1229,6 +1229,7 @@ function ArrestEditor({
                     agencyState={settings.state}
                     error={formState.errors.locationId?.message}
                     takesRecent
+                    saved={formState.defaultValues?.locationId}
                   />
                 </div>
               )}

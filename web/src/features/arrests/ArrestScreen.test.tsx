@@ -1178,6 +1178,34 @@ describe('the arrest record', () => {
     expect(recent.undo()).toBe(false);
   });
 
+  it('offers nothing to undo once the location from the Recent panel is saved, though the editing goes on', async () => {
+    saved.length = 0;
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    saveAnswer = { ...base, locationId: locB, version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Location', locB, '200 Elm St'), 'Location');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    record = saveAnswer as Arrest;
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(saved[0]).toMatchObject({ locationId: locB });
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(recent.undo()).toBe(false);
+  });
+
+  it('lets go of what was typed in the search when a person comes from the Recent panel, as a choice there does', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const search = () => screen.getByRole('combobox', { name: 'Change the arrestee' });
+    await userEvent.type(search(), 'Ro');
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    expect(search()).toHaveValue('');
+  });
+
   it('puts back what was staged for the arrestee with a phone’s Undo', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

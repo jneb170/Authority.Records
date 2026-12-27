@@ -121,7 +121,8 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
         onClose={dismiss}
         canDrag
         use={(put) => {
-          if (!column) close();
+          // The pressed "Use" goes with the panel: a question the form asks first gives the focus back to what opened it.
+          if (!column) dismiss();
           put();
         }}
       />

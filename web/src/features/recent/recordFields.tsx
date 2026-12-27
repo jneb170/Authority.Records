@@ -100,10 +100,14 @@ export function createRecordFields() {
   const put = (fieldId: string, record: RecentRecord) => {
     const field = state.fields.find(({ id }) => id === fieldId);
     if (!field) return;
+    const { taken: before } = state;
     set({ unchanged: undefined });
-    const taken = field.take(record);
+    const answer = field.take(record);
     // It went on in a dialog, or asks first: what was put in a form before may still be undone.
-    if (!taken) return;
+    if (!answer) return;
+    // The same record again, as a double press of "Use" gives it: the way back is still to what was there before the first.
+    const isAgain = before?.undo !== undefined && before.fieldId === fieldId && before.recordId === record.recordId;
+    const taken = isAgain ? before : answer;
     set({
       taken: { ...taken, fieldId, recordId: record.recordId },
       unchanged: taken.undo ? undefined : { fieldId, text: taken.text },

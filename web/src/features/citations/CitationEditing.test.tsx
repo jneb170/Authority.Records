@@ -515,6 +515,25 @@ describe('the defendant and the snapshot', () => {
     expect(screen.getByRole('textbox', { name: 'Age (DE 47)' })).toHaveValue('30');
   });
 
+  it.each([
+    ['Location', recentRecord('Location', 'loc-9', '100 Main St')],
+    ['Appearance location', recentRecord('Location', 'loc-9', '100 Main St')],
+    ['Officer', recentRecord('Name', 'name2', 'Diaz, Marco', { recordNumber: 20002 })],
+  ])('offers nothing to undo in %s once it is saved, though that keeps the edit open', async (field, given) => {
+    mount();
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
+    recent.use(given, field);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(recent.undo()).toBe(false);
+  });
+
   it('drops a staged defendant when the changes are discarded on Release', async () => {
     mount();
     await modify();
@@ -1378,13 +1397,16 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(name).toHaveValue('Sgt. Alvarez');
     expect(screen.queryByText('Name record #20002')).toBeNull();
     await userEvent.clear(name);
+    await userEvent.type(screen.getByRole('combobox', { name: /^Take the officer from/ }), 'Di');
     recent.use(diaz, 'Officer');
-    // The same person again changes nothing, and says so.
+    // What was typed in the search goes, as after a choice there.
+    expect(screen.getByRole('combobox', { name: /^Take the officer from/ })).toHaveValue('');
+    // The same person again changes nothing: Undo still takes back what the first brought.
     recent.use(diaz, 'Officer');
-    expect(
-      screen.getByText('The officer is already taken from the name record of Diaz, Marco Luis.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(name).toHaveValue('');
+    expect(screen.queryByText('Name record #20002')).toBeNull();
+    recent.use(diaz, 'Officer');
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({
