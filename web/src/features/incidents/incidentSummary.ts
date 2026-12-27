@@ -80,8 +80,8 @@ export function bySeverity(charges: readonly ReportCharge[]): ReportCharge[] {
 const levelOf = (c: ReportCharge) => Number(c.offenseLevel ?? Number.MAX_SAFE_INTEGER);
 
 function headlineOf(charges: Source<ReportCharge[]>): string {
-  if (charges.status === 'loading') return 'Loading the offense…';
-  // The line under it says why there is no offense to name (`sentenceOf`).
+  // While the offenses are on their way the title is the plain one, never a sentence about loading. Where they
+  // cannot be read, the line under it says why there is no offense to name (`sentenceOf`).
   if (!read(charges)) return 'Incident report';
   const [first, ...others] = bySeverity(charges.data);
   if (!first) return 'No offense listed yet';

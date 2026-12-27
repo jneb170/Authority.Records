@@ -9,6 +9,7 @@
 .muted {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* The list (a DataTable): an inactive user's values muted, the name in italics, as the classic page dimmed the row. */
@@ -18,6 +19,7 @@
 
 .inactive {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .inactiveName {

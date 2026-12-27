@@ -21,7 +21,9 @@ import { NameSearch } from '../arrests/ArresteePicker';
 import { PicklistField } from '../arrests/PicklistField';
 import { CitationPicklists, violationFlagsQuery, type Citation, type ViolationFlag } from './api';
 import { partWidths, type CitationFormValues } from './citationForm';
+import { otherZoneLabel, recordedInAnotherZone } from '../../time/zonedTime';
 import styles from './citations.module.css';
+import { Dd } from '../../components/Value';
 
 export const officerSearchId = 'citation-officer-search';
 
@@ -224,12 +226,9 @@ export function CourtAppearanceFields(props: PartsProps) {
   const { field: appearanceAt } = useController({ name: 'fAppearanceLocationId', control: form.control });
   // The court's docket time, stored as typed with a zone and never resolved to an instant, so there is no "Which 1:30?".
   const stored = citation.offenseDetails?.courtAppearanceDateTime;
-  const storedZone = citation.courtAppearanceZone;
   // The zone comes as its label (CST); one that is neither of the agency's zone's labels was entered in another zone.
-  const description =
-    stored && storedZone && storedZone !== zone && !zoneLabels(zone).includes(storedZone)
-      ? `Recorded on the clock in ${storedZone}. A changed time is entered on the clock in ${zone}.`
-      : `On the clock in ${zone}, as the court sets it.`;
+  // The field names the zone beside the time, so only that case needs a word.
+  const otherZone = stored ? otherZoneLabel(citation.courtAppearanceZone, zone) : undefined;
   return (
     <div className={styles.grid}>
       <FormDateTimeField
@@ -238,7 +237,8 @@ export function CourtAppearanceFields(props: PartsProps) {
         label="Court appearance date and time"
         timeZone={zone}
         showNow={false}
-        description={description}
+        recordedIn={otherZone ? { value: form.formState.defaultValues?.fAppearance ?? '', zone: otherZone } : undefined}
+        description={otherZone && recordedInAnotherZone(otherZone)}
       />
       {settings.citationMinimumWaivedOnEarlierHearingDemand && (
         <div className={styles.wide}>
@@ -390,7 +390,7 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([term, value]) => (
         <div key={term} style={{ display: 'contents' }}>
           <dt>{term}</dt>
-          <dd>{value}</dd>
+          <Dd>{value}</Dd>
         </div>
       ))}
     </dl>
@@ -410,15 +410,4 @@ export function LocationFact({ label, id }: { label: string; id: string | null |
   else if (id && error) value = 'Could not be read';
   else if (id) value = 'Loading…';
   return <Facts rows={[[label, value]]} />;
-}
-
-/** The zone's short labels (CST, CDT): a stored time labelled with neither was entered in another zone. */
-export function zoneLabels(zone: string): string[] {
-  const year = new Date().getUTCFullYear();
-  return [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map(
-    (t) =>
-      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
-        .formatToParts(t)
-        .find((p) => p.type === 'timeZoneName')?.value ?? '',
-  );
 }

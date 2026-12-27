@@ -5,6 +5,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -12,6 +13,7 @@
   max-width: 44rem;
   margin: 0 0 var(--space-3);
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-300);
 }
 

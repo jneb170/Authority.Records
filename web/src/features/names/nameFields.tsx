@@ -46,6 +46,7 @@ export function FormPicklist({
         id={fieldId(formId, name)}
         isReadOnly
         value={all.find((o) => o.id === value)?.label ?? ''}
+        standIn={value === ''}
       />
     );
   return (

@@ -47,6 +47,7 @@ import {
   type ArresteeRecord,
   type ArresteeReport,
 } from './arrestee';
+import { Dd } from '../../../components/Value';
 
 /**
  * A query's options as the owner's area builds them with `queryOptions`. `queryFn` is a method so a key-specific fetch
@@ -422,32 +423,32 @@ export function ArresteeNibrsSection({
           <dl className={styles.facts}>
             <div className={styles.fact}>
               <dt>Type of arrest (DE 43)</dt>
-              <dd>
+              <Dd>
                 {owner.kind === 'Citation'
                   ? codeText(lists.typeOfArrest, 'S')
                   : codeText(lists.typeOfArrest, d.typeOfArrest, s.typeOfArrest)}
-              </dd>
+              </Dd>
             </div>
             <div className={styles.fact}>
               <dt>Arrest offense (DE 45)</dt>
-              <dd>{offenseText(lists, d.arrestOffenseCode, s.arrestOffenseCode)}</dd>
+              <Dd>{offenseText(lists, d.arrestOffenseCode, s.arrestOffenseCode)}</Dd>
             </div>
             <div className={styles.fact}>
               <dt>Armed with (DE 46)</dt>
-              <dd>{armedWithText(lists, d)}</dd>
+              <Dd>{armedWithText(lists, d)}</Dd>
             </div>
             <div className={styles.fact}>
               <dt>Age, sex, race, ethnicity (DE 47 to 50)</dt>
-              <dd>{personText(lists, d, s)}</dd>
+              <Dd>{personText(lists, d, s)}</Dd>
             </div>
             <div className={styles.fact}>
               <dt>Resident status (DE 51)</dt>
-              <dd>{codeText(lists.residentStatus, d.residentStatus)}</dd>
+              <Dd>{codeText(lists.residentStatus, d.residentStatus)}</Dd>
             </div>
             {juvenileShown && (
               <div className={styles.fact}>
                 <dt>Disposition under 18 (DE 52)</dt>
-                <dd>{codeText(lists.juvenileDisposition, d.juvenileDisposition)}</dd>
+                <Dd>{codeText(lists.juvenileDisposition, d.juvenileDisposition)}</Dd>
               </div>
             )}
           </dl>

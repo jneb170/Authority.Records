@@ -2,7 +2,7 @@
 // once, not on every visit, so it no longer stands under the field. A press, a tap or Enter or Space on the button opens
 // it in a popover; Escape, a press outside or the button again closes it, and focus goes back to the button. The text
 // is also the field's description for a screen reader (`FieldHelpText`), so it is read with the field as before: the
-// popover only shows it. Errors, warnings, cautions, a time zone and what a field holds now stay visible as the field's
+// popover only shows it. Errors, warnings, cautions and what a field holds now stay visible as the field's
 // `description`; only help moves here.
 import { useId, type ReactNode } from 'react';
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from 'react-aria-components';

@@ -62,6 +62,7 @@ import { sendingQuery, signs } from './sending';
 import { SendingSection } from './SendingSection';
 import { setUpSteps, type StepKey } from './steps';
 import styles from './interfaces.module.css';
+import { Dd } from '../../components/Value';
 
 type AgencyTimes = { timeZoneId: string; timeDisplayFormat: string };
 
@@ -549,10 +550,10 @@ function Traffic({
         {tiles.map(([label, value, note]) => (
           <div key={label} className={styles.tile}>
             <dt>{label}</dt>
-            <dd>
+            <Dd>
               <span className={label === 'Last message' ? styles.when : styles.figure}>{value}</span>
               <span className={styles.tileNote}>{note}</span>
-            </dd>
+            </Dd>
           </div>
         ))}
       </dl>
@@ -691,23 +692,23 @@ function AgreementSection({ connection, onEdit }: { connection: Connection; onEd
       {recorded && (
         <dl className={styles.facts}>
           <dt>{agreementLabels.otherParty}</dt>
-          <dd>{[a.otherParty ?? 'Not recorded', a.otherPartyOri].filter(Boolean).join(', ORI ')}</dd>
+          <Dd>{[a.otherParty ?? 'Not recorded', a.otherPartyOri].filter(Boolean).join(', ORI ')}</Dd>
           <dt>{agreementLabels.destinationKind}</dt>
-          <dd>
+          <Dd>
             {destinationLabels[a.destinationKind]}
             {a.kindConfirmedBy && `, confirmed by ${a.kindConfirmedBy}`}
-          </dd>
+          </Dd>
           <dt>{agreementLabels.signedOn}</dt>
-          <dd>{formatDate(a.signedOn) || 'Not recorded'}</dd>
+          <Dd>{formatDate(a.signedOn) || 'Not recorded'}</Dd>
           <dt>{agreementLabels.reviewDue}</dt>
-          <dd>{formatDate(a.reviewDue) || 'Not recorded'}</dd>
+          <Dd>{formatDate(a.reviewDue) || 'Not recorded'}</Dd>
           {a.vendorCloud && (
             <>
               <dt>Vendor’s hosted service</dt>
-              <dd>
+              <Dd>
                 Security Addendum {a.securityAddendumSigned ? 'signed' : 'not signed'};{' '}
                 {a.noOtherUseOfData ? 'no other use of the data' : 'other use of the data not ruled out'}
-              </dd>
+              </Dd>
             </>
           )}
         </dl>

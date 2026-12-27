@@ -4,6 +4,7 @@
   margin: 0;
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .page {
@@ -172,6 +173,7 @@
 .place {
   min-width: 1.5rem;
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
   text-align: right;
 }

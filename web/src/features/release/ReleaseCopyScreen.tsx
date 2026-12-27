@@ -43,6 +43,7 @@ import { ReasonDialog } from './RequestDialogs';
 import { copyKindLabel } from './labels';
 import styles from './release.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 export function ReleaseCopyScreen({ id }: { id: string }) {
   const settings = useAgencySettings();
@@ -439,30 +440,30 @@ function IssuePanel({
           {copy.issuedAtUtc && (
             <div className={styles.fact}>
               <dt>Issued at</dt>
-              <dd>{formatInstant(utcInstant(copy.issuedAtUtc), timeZone, clock)}</dd>
+              <Dd>{formatInstant(utcInstant(copy.issuedAtUtc), timeZone, clock)}</Dd>
             </div>
           )}
           {issued && (
             <>
               <div className={styles.fact}>
                 <dt>Output number</dt>
-                <dd className={styles.mono}>{issued.outputNumber}</dd>
+                <Dd className={styles.mono}>{issued.outputNumber}</Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Included and withheld</dt>
-                <dd>
+                <Dd>
                   {issued.included} included, {issued.withheld} withheld
-                </dd>
+                </Dd>
               </div>
               <div className={styles.fact}>
                 <dt>SHA-256 of the stored file</dt>
-                <dd className={styles.mono}>{issued.sha256}</dd>
+                <Dd className={styles.mono}>{issued.sha256}</Dd>
               </div>
             </>
           )}
           <div className={styles.fact}>
             <dt>Prepared by</dt>
-            <dd>{preparedByText}</dd>
+            <Dd>{preparedByText}</Dd>
           </div>
         </dl>
         <p className={styles.note}>
