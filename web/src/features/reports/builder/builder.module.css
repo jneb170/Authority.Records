@@ -371,6 +371,58 @@ button.barRowButton:focus-visible {
   vector-effect: non-scaling-stroke;
 }
 
+/* The same figures a period earlier: behind the series, in the muted ink, with no markers. */
+.linePathEarlier {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.lineLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.lineLegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lineSample {
+  display: inline-block;
+  width: 1.25rem;
+  height: 2px;
+  background: var(--color-text-muted);
+}
+
+/* The series' sample carries its marker, as the line does. */
+.lineSampleSeries {
+  position: relative;
+  background: var(--color-accent-text);
+}
+
+.lineSampleSeries::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--color-accent-text);
+}
+
 .lineBaseline {
   stroke: var(--color-border-strong);
   stroke-width: 1px;
@@ -460,6 +512,10 @@ button.lineMarker:focus-visible {
 @media (forced-colors: active) {
   .linePath {
     stroke: CanvasText;
+  }
+
+  .linePathEarlier {
+    stroke: GrayText;
   }
 
   .lineDot {

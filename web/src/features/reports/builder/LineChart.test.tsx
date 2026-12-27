@@ -60,3 +60,39 @@ it('makes the markers marks only past 40 points, leaving the records to the tabl
   expect(screen.queryAllByRole('button')).toHaveLength(0);
   expect(container.querySelector('ol')).toHaveAttribute('aria-hidden', 'true');
 });
+
+it('draws the same figures a period earlier behind the series, each named in a legend, and passes axe', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <LineChart
+      title="Offenses by month"
+      name="Last 12 months"
+      points={[
+        { key: '1', label: 'Oct 2026', value: 4, text: '4' },
+        { key: '2', label: 'Nov 2026', value: 6, text: '6' },
+        { key: '3', label: 'Dec 2026', value: 2, text: '2' },
+      ]}
+      earlier={{
+        name: 'The 12 months before',
+        points: [
+          { value: null, text: 'n/a' },
+          { value: 9, text: '9' },
+          { value: 3, text: '3' },
+        ],
+      }}
+    />,
+  );
+  // Each series is named beside a sample of its mark: neither is told by colour alone.
+  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+    expect.arrayContaining(['Last 12 months', 'The 12 months before']),
+  );
+  // One line each; the earlier one starts where it has a figure and has no markers of its own.
+  expect(container.querySelectorAll('polyline')).toHaveLength(2);
+  expect(screen.getByText('Nov 2026: 6, the 12 months before 9')).toBeInTheDocument();
+  expect(screen.getByText('Oct 2026: 4, the 12 months before n/a')).toBeInTheDocument();
+  // The scale reaches the larger of the two series.
+  expect(screen.getAllByText('9').length).toBeGreaterThan(0);
+  await user.hover(screen.getByText('Nov 2026: 6, the 12 months before 9'));
+  expect(screen.getByText('The 12 months before: 9')).toBeInTheDocument();
+  expect((await axe(container)).violations).toEqual([]);
+});

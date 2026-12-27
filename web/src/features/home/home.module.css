@@ -3,6 +3,27 @@
   margin: 0 0 var(--space-5);
 }
 
+/* A section with nothing in it yet: its title and one line, no more room than that. */
+.sectionFolded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.sectionFolded .sectionHeader {
+  margin: 0;
+}
+
+.sectionFolded .kicker {
+  display: none;
+}
+
+.sectionFolded .sectionTitle {
+  font-size: var(--font-size-300);
+}
+
 .sectionHeader {
   display: flex;
   flex-direction: column;
@@ -29,33 +50,331 @@
   font-size: var(--font-size-300);
 }
 
-.tiles {
+/* A section's title with room under it, where no header block wraps it. */
+.sectionTitleSpaced {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+}
+
+.secondaryLink svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* "Waiting for you": a card per queue that holds something, the count large beside what it is and the one to take first. */
+.workCards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
   gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.tile {
+.workCard {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--space-3);
-  padding: var(--space-4);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
 }
 
-.tileBody {
+/* A card of several queues: one line across the grid, its queues side by side. */
+.workCardWide {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.workCardWide .workBody {
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+}
+
+.workCardWide .workIcon {
+  padding-top: 0;
+}
+
+.workCount {
+  flex: none;
+  min-width: 2.25rem;
+  font-size: var(--font-size-700);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.workIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  padding-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.workIcon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.workBody {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+}
+
+.workTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-400);
+  overflow-wrap: anywhere;
+}
+
+/* Words, on the warning surface: "1 overdue". The colour only repeats them. */
+.workAlert {
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+/* One line: the card names what to take first, the queue's own screen says the rest. */
+.workNext {
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--font-size-300);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workParts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-300);
+  list-style: none;
+}
+
+.workParts a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+}
+
+.workLead {
+  color: var(--color-text-muted);
+}
+
+.allClear {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.allClear svg {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+}
+
+/* "The agency's numbers": the counts in a row, then the trend beside the offense mix. */
+.numbersHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+
+.numbersHeader .sectionHeader {
+  margin: 0;
+}
+
+.numbersActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
 }
 
-.tileIcon {
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.number {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.numberTitle {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.numberTitle a {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  color: inherit;
+  text-decoration: none;
+}
+
+.numberTitle a:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+.numberTitle svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+.numberFigure {
+  margin: 0;
+  font-size: var(--font-size-700);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.numberAgainst {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.numberAgainst svg {
+  flex: none;
+  width: 1.125em;
+  height: 1.125em;
+  margin-top: 0.125em;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  align-items: stretch;
+  margin: 0 0 var(--space-2);
+}
+
+/* The charts bring their own frame (reports); in this grid the gap spaces them. */
+.charts > figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.numbersNotes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+/* "Start": for someone who writes their own reports, buttons large enough for a thumb; at a desk, an ordinary row. */
+.startBig {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.startRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.startAction,
+.startActionSmall,
+.startSearch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.startAction {
+  min-height: 4rem;
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--font-size-400);
+}
+
+.startActionSmall,
+.startSearch {
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-300);
+}
+
+.startAction:hover,
+.startActionSmall:hover,
+.startSearch:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-row-hover);
+}
+
+.startIcon {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -67,56 +386,21 @@
   color: var(--color-accent-text);
 }
 
-.tileIcon svg {
+.startIcon svg {
   width: 1.25rem;
   height: 1.25rem;
 }
 
-.tileTitle {
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-size-400);
+.startActionSmall .startIcon {
+  width: auto;
+  height: auto;
+  background: none;
 }
 
-.tileText {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-300);
-}
-
-.tileActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.primaryLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-size: var(--font-size-300);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.primaryLink:hover {
-  background: var(--color-accent-hover);
-}
-
-.primaryLink svg {
+.startActionSmall .startIcon svg,
+.startSearch svg {
   width: 1.125em;
   height: 1.125em;
-}
-
-.secondaryLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch-target);
 }
 
 .queue {
@@ -147,4 +431,37 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+@media (max-width: 64rem) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 40rem) {
+  /* Two counts to a row on a phone, whatever their words' width. */
+  .numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .number {
+    padding: var(--space-3);
+  }
+
+  .workCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Two to a row: five rows of one would fill a phone's first screen with buttons. */
+  .startBig {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .startAction {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-300);
+  }
 }
