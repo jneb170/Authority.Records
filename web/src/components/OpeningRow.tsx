@@ -107,17 +107,7 @@ export function OpeningRow({
           {!shown && facts != null && <p className={styles.facts}>{facts}</p>}
         </div>
         {opens && !held && (
-          <Button
-            variant="quiet"
-            className={styles.toggle}
-            aria-expanded={shown}
-            aria-controls={shown ? slotId : undefined}
-            aria-label={`${shown ? 'Close' : 'Open'} ${about}`}
-            onPress={() => onOpenChange(!shown)}
-          >
-            {shown ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-            {shown ? 'Close' : 'Open'}
-          </Button>
+          <OpenToggle about={about} open={shown} controls={shown ? slotId : undefined} onOpenChange={onOpenChange} />
         )}
       </div>
       {always}
@@ -127,6 +117,35 @@ export function OpeningRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** The button that opens and closes something in place, at the end of its first line: a row, or a whole part of a record. */
+export function OpenToggle({
+  about,
+  open,
+  controls,
+  onOpenChange,
+}: {
+  /** What it opens, in words: "Victim: Doe, Jane", "NIBRS". */
+  about: string;
+  open: boolean;
+  /** The id of what it shows, while that is on the page. */
+  controls: string | undefined;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Button
+      variant="quiet"
+      className={styles.toggle}
+      aria-expanded={open}
+      aria-controls={controls}
+      aria-label={`${open ? 'Close' : 'Open'} ${about}`}
+      onPress={() => onOpenChange(!open)}
+    >
+      {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+      {open ? 'Close' : 'Open'}
+    </Button>
   );
 }
 
