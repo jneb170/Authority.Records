@@ -13,6 +13,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -120,6 +121,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var entered = !RecordTimeZone.IsSameWallClock(issueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(issueDate, entryZone, choice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
+        var numberBefore = citation.CitationNum;
         var detailsChanged = citation.UpdateDetails(
             request.Description,
             issueDate,
@@ -131,6 +133,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             courtAppearanceTimeEntered,
             entered,
             timeUnknown);
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
+            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);

@@ -456,7 +456,8 @@ internal static partial class DemoDataset
     /// </summary>
     private static async Task EnsureIncidentCounterAsync(AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
-        var year = DateTime.UtcNow.Year;
+        // The agency's year, as the numbers themselves have (RecordNumbers.TakeNextAsync).
+        var year = AgencyLocalTime.FromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId)).Local.Year;
         var prefix = $"{year % 100:00}-";
         var numbers = await db.Incidents.IgnoreQueryFilters()
             .Where(i => i.AgencyId == agencyId && i.IncidentNum.StartsWith(prefix))

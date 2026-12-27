@@ -1,0 +1,31 @@
+.listCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.number {
+  font-family: var(--font-mono);
+}
+
+.records {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.records li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+.about {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}

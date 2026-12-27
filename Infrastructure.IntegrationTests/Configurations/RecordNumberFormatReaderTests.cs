@@ -64,7 +64,8 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         // not the current one, so a generator that read the system clock instead would fail.
         var number = await GenerateAsync(key);
 
-        Assert.Equal(IncidentNumFormatter.Format(format, Clock.Year, Clock.Month, Clock.Day, 1), number);
+        // On the agency's own date (roadmap 3.10): 4 AM UTC on the 7th is still the evening of the 6th there.
+        Assert.Equal(IncidentNumFormatter.Format(format, 2031, 3, 6, 1), number);
     }
 
     private async Task<string> GenerateAsync(string key)
