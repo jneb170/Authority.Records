@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -332,6 +335,32 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var cleared = await JsonAsync(await officer.SaveAsync($"/api/v1/narratives/{id}",
             new { title = "Initial report", content = "The witness saw a blue car.", kindId = (Guid?)null, changeKind = true }));
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("kind").ValueKind);
+    }
+
+    /// <summary>Post-MVP item 12: the writer of a narrative is still named once their account is switched off.</summary>
+    [Fact]
+    public async Task AWriterWhoHasLeft_IsStillNamedOnWhatTheyWrote()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        Guid incidentId;
+        using (var officer = await host.SignedInAsync(officerAccount))
+        {
+            incidentId = await CreateIncidentAsync(officer);
+            await AddNarrativeAsync(officer, incidentId);
+        }
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(officerAccount.UserId.ToString()))!;
+            user.IsActive = false;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
+
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var listed = Assert.Single((await JsonAsync(await supervisor.GetAsync($"/api/v1/incidents/{incidentId}/narratives"))).EnumerateArray());
+
+        Assert.Equal($"{RoleNames.Officer} Tester", listed.GetProperty("writtenBy").GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, listed.GetProperty("kind").ValueKind);
     }
 
     [Fact]
