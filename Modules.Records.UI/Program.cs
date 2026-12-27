@@ -506,7 +506,7 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 
     // The year of history takes minutes, longer than the deploy waits for the app to answer: it is written once the host is listening,
     // and only on a database just filled (a nightly reset's). Off unless Demo:History:Enabled is true (app.env on the demo host). It starts
-    // after Demo:History:DelaySeconds (300 unless set), so the reset's visitor check has run before the lists are rebuilt under it.
+    // after Demo:History:DelaySeconds (300 unless set), so the reset's visitor check has run before the history is written under it.
     if (seededNow && app.Configuration.GetValue(DemoSeeder.HistoryEnabledConfigKey, false))
     {
         var delay = TimeSpan.FromSeconds(Math.Max(0, app.Configuration.GetValue("Demo:History:DelaySeconds", 300)));

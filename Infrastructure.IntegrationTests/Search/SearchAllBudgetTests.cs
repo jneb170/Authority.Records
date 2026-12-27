@@ -83,7 +83,7 @@ public sealed class SearchAllBudgetTests : MasterIndexHarness
     public async Task A_rebuild_that_begins_while_the_groups_are_read_fails_the_search()
     {
         await LocationAsync("Midway Rd");
-        // A rebuild starts (and here ends at once) while the location group is read: its tables may have been empty.
+        // A rebuild starts (and here ends at once) while the location group is read: rows it was about to add may have been missing.
         _hook.Before("\"LocationReadModels\"", (_, _) =>
         {
             RebuildReadModelsHandler.Begin(JurisdictionId).Dispose();

@@ -57,7 +57,7 @@ public sealed class SearchAllHandler(
             throw SearchUnavailableException.TimedOut();
         }
 
-        // A rebuild that began while the groups were read may have emptied a table under them: "nothing found" could be
+        // A rebuild that began while the groups were read may be adding rows they did not find: "nothing found" could be
         // false, so the search fails rather than answer.
         if (RebuildReadModelsHandler.StartedCount(jurisdictionId) != started)
             throw SearchUnavailableException.Rebuilding();

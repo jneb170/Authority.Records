@@ -61188,7 +61188,7 @@
             "description": "OK"
           }
         },
-        "summary": "Clear and repopulate every read model of the jurisdiction from the records",
+        "summary": "Bring every read model of the jurisdiction to what its records say",
         "tags": [
           "Maintenance"
         ]

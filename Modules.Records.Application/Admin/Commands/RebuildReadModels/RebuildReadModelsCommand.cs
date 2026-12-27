@@ -5,8 +5,9 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Admin.Commands.RebuildReadModels;
 
 /// <summary>
-/// Clears and repopulates every read model for the jurisdiction. Admin only (#125); the
-/// automatic rebuild runs the handler directly as system maintenance, not through this request.
+/// Compares every read model of the jurisdiction with its records and puts right the rows that are missing, wrong or left
+/// over; the right ones stay in place while it runs. Admin only (#125); the automatic rebuild runs the handler directly as
+/// system maintenance, not through this request.
 /// </summary>
 [RequiresPermission(Permissions.AdminMaintenance)]
 [Audited(AuditKind.Admin)]
