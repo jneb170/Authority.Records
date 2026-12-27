@@ -358,6 +358,28 @@ describe('the Texas segments', () => {
       expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
     });
 
+    it('holds nothing with a refusal that went when the indicator stopped applying', async () => {
+      const indicator = {
+        applies: true,
+        derived: false,
+        override: null,
+        effective: false,
+        reason: 'No relationship says so.',
+        needsChoice: false,
+      };
+      view = emptyNibrs({ texas: texas({ familyViolence: indicator }) });
+      const { client, setEditing } = show({ editing: true });
+      calls.setTexasFamilyViolence.mockRejectedValueOnce(forbidden());
+      await userEvent.click(await screen.findByRole('button', { name: /Family violence/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Y = Yes, family violence' }));
+      const refusal = await screen.findByText('You may not change this report.');
+      view = emptyNibrs({ texas: texas({ familyViolence: { ...indicator, applies: false } }) });
+      await client.invalidateQueries();
+      await waitFor(() => expect(refusal).not.toBeInTheDocument());
+      setEditing(false);
+      expect(await screen.findByRole('button', { name: /(Open|Close) NIBRS/ })).toBeInTheDocument();
+    });
+
     it('sends one choice at a time, with the section waiting, and says what was saved', async () => {
       view = emptyNibrs({
         offenses: [sexualAssault()],
@@ -437,6 +459,16 @@ describe('the Texas segments', () => {
       expect(within(block).getByText('03 = Indecency with a Child by Exposure')).toBeInTheDocument();
       expect(within(block).getByText(/Victim: age 12 · female; Offender: not described/)).toBeInTheDocument();
       expect(within(block).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('says on the closed line that a line with no Group A offense passes the check, as it is reported', async () => {
+      view = emptyNibrs({ texas: texas({ sexualAssault: [extendedLine], offersSexualAssault: true }) });
+      show();
+      await screen.findByRole('button', { name: 'Open NIBRS' });
+      expect(screen.getByText('No Group A offense')).toBeInTheDocument();
+      expect(screen.getByText('Passes the NIBRS check')).toBeInTheDocument();
+      await openNibrs();
+      expect(screen.getByText('The NIBRS check finds nothing to fix.')).toBeInTheDocument();
     });
 
     it('is not shown to a reader where no line is expected or entered', async () => {

@@ -579,12 +579,33 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
       expect(await screen.findByRole('region', { name: 'Last submission' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Open NIBRS' })).toBeInTheDocument();
     }
-    for (const outcome of ['Accepted', 'Pending', 'None'] as const) {
+    for (const outcome of ['Accepted', 'None'] as const) {
       view = emptyNibrs({ offenses: [assault()], reportStatus: status({ lastSubmission: submission({ outcome }) }) });
       await reread();
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Last submission' })).not.toBeInTheDocument());
     }
   });
+
+  it.each([
+    ['a report changed since it was accepted', { status: 'ChangedSinceAcceptance' }, /Resubmit it/],
+    ['a deletion asked for', { status: 'DeletionNeeded', isReported: false }, /Ask the state to delete it/],
+    ['a report made again after its deletion', { status: 'Deleted' }, /submit it, then record/],
+    ['a first report', {}, /Not recorded as accepted by the state yet/],
+  ] satisfies [string, Partial<NibrsReportStatus>, RegExp][])(
+    'says that %s already waits at the state, which refuses another answer until then',
+    async (_, over, asks) => {
+      view = emptyNibrs({
+        offenses: [assault()],
+        reportStatus: status({ ...over, lastSubmission: submission({ outcome: 'Pending' }) }),
+      });
+      show();
+      await closedLine();
+      expect(within(card()).getByText(asks)).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('region', { name: 'Last submission' })).getByText('Awaiting the state'),
+      ).toBeInTheDocument();
+    },
+  );
 
   it('says what the status asks for, beside its badge', async () => {
     view = emptyNibrs({
@@ -613,6 +634,13 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     await reread();
     expect(await within(card()).findByText('Deleted')).toBeInTheDocument();
     expect(within(card()).getByText(/It is reported again now: submit it/)).toBeInTheDocument();
+
+    // Not to be read as the incident's own deletion.
+    view = emptyNibrs({ reportStatus: status({ status: 'Deleted', isReported: false, deletedOn: '2026-11-21' }) });
+    await reread();
+    expect(
+      await within(card()).findByText('The state deleted its report of this incident on Nov 21, 2026.'),
+    ).toBeInTheDocument();
 
     view = emptyNibrs({ offenses: [assault()], reportStatus: status() });
     await reread();
@@ -795,7 +823,7 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     expect(screen.getByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
   });
 
-  it('stays open when editing ends over drug types picked and not saved', async () => {
+  it('stays open when editing ends over drug types picked and not saved, though the picks go with editing', async () => {
     view = emptyNibrs({
       offenses: [
         {
@@ -824,6 +852,29 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     await saveSaid('Exceptional clearance saved.');
     await userEvent.click(screen.getByRole('button', { name: 'Close NIBRS' }));
     expect(screen.getByText('Exceptional clearance saved.')).toBeInTheDocument();
+  });
+
+  it('keeps a refusal in view when the section is closed over it', async () => {
+    calls.removeOffense.mockRejectedValue(forbidden());
+    view = emptyNibrs({ offenses: [assault()] });
+    const { setEditing } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Remove 13A Aggravated Assault/ }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    await saveSaid('You may not change this report.');
+    setEditing(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close NIBRS' }));
+    expect(await closedLine()).toBeInTheDocument();
+    expect(screen.getByText('You may not change this report.')).toBeInTheDocument();
+  });
+
+  it('names what its button opens, open or closed', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show();
+    const body = (await closedLine()).getAttribute('aria-controls') ?? '';
+    expect(document.getElementById(body)).toBeInTheDocument();
+    await openNibrs();
+    expect(screen.getByRole('button', { name: 'Close NIBRS' })).toHaveAttribute('aria-controls', body);
+    expect(document.getElementById(body)).toContainElement(screen.getByRole('heading', { name: 'Administrative' }));
   });
 
   describe('a link to it', () => {
@@ -919,6 +970,15 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
         expect(screen.getByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
       },
     );
+
+    it('goes to the findings where they stand under the closed line, without opening it', async () => {
+      view = emptyNibrs({ offenses: [assault()], findings: [finding()], errorCount: 1 });
+      show();
+      await closedLine();
+      act(() => goToSection('nibrs-findings'));
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'NIBRS check' })).toHaveFocus());
+      expect(screen.getByRole('button', { name: 'Open NIBRS' })).toBeInTheDocument();
+    });
 
     it('knows every heading of the open section', async () => {
       view = everyBlock();

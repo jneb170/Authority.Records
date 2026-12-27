@@ -30,7 +30,8 @@ export function FamilyViolencePanel({
   onHold?: HoldReporter;
 }) {
   const [problem, setProblem] = useState<unknown>();
-  useHold(onHold, 'family-violence', problem !== undefined);
+  // A refusal that is not drawn holds nothing: the panel is empty once the indicator no longer applies.
+  useHold(onHold, 'family-violence', indicator.applies && problem !== undefined);
   if (!indicator.applies) return null;
   const effective = indicator.effective;
   return (

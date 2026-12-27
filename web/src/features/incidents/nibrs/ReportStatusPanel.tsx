@@ -88,11 +88,12 @@ export function reportStatusLine(
   }
 }
 
-/** The status asks somebody to do something at the state, which its badge does not say. */
-export const asksForAction = (status: NibrsReportStatus) =>
-  status.status === 'ChangedSinceAcceptance' ||
-  status.status === 'DeletionNeeded' ||
-  (status.status === 'Deleted' && status.isReported);
+/**
+ * The badge alone does not say enough: the status asks somebody to do something at the state, or "Deleted" could be read
+ * of the record and not of the state's report of it.
+ */
+export const needsItsSentence = (status: NibrsReportStatus) =>
+  status.status === 'ChangedSinceAcceptance' || status.status === 'DeletionNeeded' || status.status === 'Deleted';
 
 /** An acceptance holds the fingerprint of the report shown when it was opened: that is the report it records. */
 type Form =

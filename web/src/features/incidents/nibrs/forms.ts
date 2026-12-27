@@ -551,6 +551,10 @@ export function checkSummary(nibrs: IncidentNibrs): string {
   return foundSummary(nibrs) ?? 'Passes the NIBRS check';
 }
 
+/** The report has something to check: a Group A offense, or a Texas Segment 9 line, which is reported without one. */
+export const isChecked = (nibrs: IncidentNibrs) =>
+  nibrs.offenses.length > 0 || (nibrs.texas?.sexualAssault.length ?? 0) > 0;
+
 /**
  * How much the check found, errors before warnings; undefined for nothing. It can find something with no Group A offense
  * too: a standalone Texas Segment 9 is checked without one, and `checkSummary` does not say so.

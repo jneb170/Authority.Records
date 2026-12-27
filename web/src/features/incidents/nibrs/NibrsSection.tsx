@@ -68,8 +68,8 @@ import { ArresteesPanel, WithRecordLinks } from './ArresteesPanel';
 import { arresteeOf, checkFindings } from './arrestees';
 import { DrugSeizurePanel } from './DrugSeizurePanel';
 import { FamilyViolencePanel } from './FamilyViolencePanel';
-import { LastSubmissionBlock, stateAnsweredWith } from './LastSubmissionBlock';
-import { asksForAction, ReportStatusPanel, reportStatusLine } from './ReportStatusPanel';
+import { LastSubmissionBlock, saysMoreThanAccepted } from './LastSubmissionBlock';
+import { needsItsSentence, ReportStatusPanel, reportStatusLine } from './ReportStatusPanel';
 import { SexualAssaultPanel } from './SexualAssaultPanel';
 import {
   isEmptySeizure,
@@ -95,6 +95,7 @@ import {
 import {
   checkSummary,
   foundSummary,
+  isChecked,
   meaningOf,
   newOffenderForm,
   newOffenseForm,
@@ -807,9 +808,9 @@ export function NibrsSection({
         </>
       )}
 
-      {/* What the closed line never hides (roadmap 4.13, D5): what the report's status asks for, every finding, what the
-          state answered, and why the case sets the clearance. */}
-      {!shown && reportStatus && asksForAction(reportStatus) && (
+      {/* What the closed line never hides (roadmap 4.13, D5): what the report's status asks for, every finding, that the
+          report waits at the state or what the state answered, and why the case sets the clearance. */}
+      {!shown && reportStatus && needsItsSentence(reportStatus) && (
         <p className={styles.partNote}>{reportStatusLine(reportStatus).text}</p>
       )}
       {(shown || listedByCheck.length > 0) && (
@@ -817,7 +818,7 @@ export function NibrsSection({
           findings={listedByCheck}
           arrestees={nibrs.arrestees}
           listedAbove={nibrs.findings.length - listedByCheck.length}
-          hasOffenses={nibrs.offenses.length > 0}
+          checked={isChecked(nibrs)}
         />
       )}
 
@@ -848,7 +849,7 @@ export function NibrsSection({
         />
       )}
 
-      {last && (shown || stateAnsweredWith(last)) && <LastSubmissionBlock last={last} />}
+      {last && (shown || saysMoreThanAccepted(last)) && <LastSubmissionBlock last={last} />}
       {!shown && caseNote && <p className={styles.partNote}>{caseNote}</p>}
 
       <ConfirmDialog
@@ -883,10 +884,10 @@ const foundTone = (nibrs: IncidentNibrs) =>
       ? styles.tagWarning
       : styles.tagSuccess;
 
-/** What the check says, beside the heading. With no Group A offense it can still have found something, which is said too. */
+/** What the check says, beside the heading. With no Group A offense a Texas line is still checked, which is said too. */
 function CheckTags({ nibrs }: { nibrs: IncidentNibrs }) {
   const reported = nibrs.offenses.length > 0;
-  const found = foundSummary(nibrs);
+  const found = foundSummary(nibrs) ?? (isChecked(nibrs) ? 'Passes the NIBRS check' : undefined);
   return (
     <>
       <span className={[styles.tag, reported ? foundTone(nibrs) : ''].join(' ')}>{checkSummary(nibrs)}</span>
@@ -1305,14 +1306,15 @@ function FindingsBlock({
   findings,
   arrestees,
   listedAbove,
-  hasOffenses,
+  checked,
 }: {
   findings: NibrsFinding[];
   /** Whose findings link the arrest or citation they are fixed on. */
   arrestees: NibrsArrestee[];
   /** The findings listed under their arrestees instead, so "nothing to fix" is not said over them. */
   listedAbove: number;
-  hasOffenses: boolean;
+  /** There was something to check (isChecked). */
+  checked: boolean;
 }) {
   return (
     <section className={styles.block} aria-labelledby="nibrs-findings">
@@ -1323,7 +1325,7 @@ function FindingsBlock({
         <p className={styles.muted}>
           {listedAbove > 0
             ? 'The NIBRS check finds nothing else to fix: what it finds about the arrestees is listed under Arrestees.'
-            : hasOffenses
+            : checked
               ? 'The NIBRS check finds nothing to fix.'
               : 'Nothing to check yet.'}
         </p>

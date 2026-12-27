@@ -89,10 +89,16 @@ export function usePartOpening({
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [headingId]);
-  // The Sections menu, Ctrl+K and the links to the findings go through openFolded, which opens the part on the way.
+  // The Sections menu, Ctrl+K and the links to the findings go through openFolded, which opens the part on the way. A
+  // heading that stands under the closed line already (the findings') is gone to as it is: opening would move them.
   useEffect(() => {
     if (shown) return;
-    const undo = [headingId, ...nibrsHeadingIds].map((id) => declareFolded(id, () => setOpened(true)));
+    const inView = (id: string) => id !== headingId && document.getElementById(id) !== null;
+    const undo = [headingId, ...nibrsHeadingIds].map((id) =>
+      declareFolded(id, () => {
+        if (!inView(id)) setOpened(true);
+      }),
+    );
     return () => undo.forEach((forget) => forget());
   }, [shown, headingId]);
   // The incident's route has no loader, so a link (the work queue's, a submission's) lands before its heading is here.
