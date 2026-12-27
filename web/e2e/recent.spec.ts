@@ -35,8 +35,11 @@ test('on a computer whose screen can be touched, a finger on the time opens the 
   const box = (await pickup.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
   // The browser says "hover: hover", as it does where the main pointer is a mouse, and the finger comes all the same.
   const browser = await page.context().newCDPSession(page);
-  await browser.send('Input.synthesizeTapGesture', { x: box.x + box.width - 24, y: box.y + box.height / 2 });
+  const time = { x: box.x + box.width - 24, y: box.y + box.height / 2 };
+  await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [time] });
+  await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page).toHaveURL(/\/app\/vehicles\/[0-9a-f-]{36}/);
+  await expect(rows.first()).toContainText('F-150');
   await expect(rows).toHaveCount(6);
 
   await rows.filter({ hasText: 'Carter, Marcus' }).hover();
