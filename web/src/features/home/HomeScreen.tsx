@@ -16,6 +16,7 @@ import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { TourStartPanel } from '../tour/TourStartPanel';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -91,6 +92,7 @@ export function HomeScreen() {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
+      <TourStartPanel />
       <AreaTiles user={user} />
       {/* The arrest queues need arrest.approve or arrest.write alone, so a reviewer or author of arrests who doesn't read
           incidents still sees them. */}
