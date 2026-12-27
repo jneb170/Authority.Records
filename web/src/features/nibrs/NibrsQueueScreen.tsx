@@ -129,6 +129,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     },
     {
       id: 'status',
+      wraps: true,
       header: 'Status',
       width: 8,
       phone: 'badge',
@@ -150,6 +151,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     },
     {
       id: 'change',
+      wraps: true,
       header: 'What changed',
       width: 12,
       cell: (i) => <span className={styles.summary}>{i.changeSummary ?? '—'}</span>,

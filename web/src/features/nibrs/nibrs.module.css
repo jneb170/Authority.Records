@@ -24,6 +24,7 @@
 }
 
 .stack {
+  text-align: start;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
