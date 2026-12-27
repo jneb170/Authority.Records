@@ -366,6 +366,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
         { ConfigurationKeys.ReportPeriodAnchorDate, null }, { ConfigurationKeys.ReportPeriodAnchorDate, " 2025-12-28 " },
         { ConfigurationKeys.ReportPeriodAnchorDate, "2026-13-01" }, { ConfigurationKeys.ReportPeriodAnchorDate, "1999-12-26" },
+        // Records' check of approved reports (post-MVP item 14): a day, or off; "On" is turned into a day before it is stored.
+        { ConfigurationKeys.RecordsReviewFrom, null }, { ConfigurationKeys.RecordsReviewFrom, " 2026-12-01 " }, { ConfigurationKeys.RecordsReviewFrom, " off " },
+        { ConfigurationKeys.RecordsReviewFrom, "On" }, { ConfigurationKeys.RecordsReviewFrom, "2026-13-01" }, { ConfigurationKeys.RecordsReviewFrom, "soon" },
         { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
         { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
         { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
@@ -809,6 +812,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReportPeriodAnchorDate:
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PeriodAnchorDate.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture);
             case ConfigurationKeys.PublicMinimumCellCount: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicMinimumCellCount.ToString();
+            case ConfigurationKeys.RecordsReviewFrom:
+                return Modules.Records.Application.Incidents.RecordsChecks.RecordsReviewSetting.From(await AgencySettings.ReadAsync(db, agencyId, ct))
+                    is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ConfigurationKeys.DefaultRecordsReviewFrom;
             // The search reads both through AgencySettings, as SearchAllHandler does.
             case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);

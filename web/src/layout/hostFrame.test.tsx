@@ -26,6 +26,7 @@ const hostEntry = (entry: NavEntry) => ({
   andAnyOf: entry.andAnyOf,
   everyone: entry.everyone,
   demoOnly: entry.demoOnly,
+  whenOn: entry.whenOn,
   count: countOf(entry.count),
   icon: renderToStaticMarkup(entry.icon),
 });

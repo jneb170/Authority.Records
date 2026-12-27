@@ -45,10 +45,11 @@ public sealed record HostMenuGroup(string Title, IReadOnlyList<HostMenuSection> 
 /// <param name="Everyone">Shown to anybody signed in, whatever they hold.</param>
 /// <param name="DemoOnly">Shown only where the public demo is offered.</param>
 /// <param name="Count">Which count stands beside the label: <c>incoming</c> or <c>interfaces</c>.</param>
+/// <param name="WhenOn">Shown only while the agency has this switched on: <c>recordsReview</c> (Records checks approved reports).</param>
 /// <param name="Icon">The icon's SVG, as the React app draws it. Written at build time, never from anyone's input.</param>
 public sealed record HostMenuEntry(
     string Label, string Address, IReadOnlyList<string> AnyOf, string Icon,
-    IReadOnlyList<string>? AndAnyOf = null, bool Everyone = false, bool DemoOnly = false, string? Count = null)
+    IReadOnlyList<string>? AndAnyOf = null, bool Everyone = false, bool DemoOnly = false, string? Count = null, string? WhenOn = null)
 {
     /// <summary>A screen of the React app: a full page load from here. Any other address is a page of this host.</summary>
     public bool IsAppScreen => Address.StartsWith("/app/", StringComparison.Ordinal);
