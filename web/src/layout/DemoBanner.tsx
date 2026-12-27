@@ -51,9 +51,9 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
   // The dialog itself is not work in progress; what the page under it holds is.
   const reason =
     editing === 'lock'
-      ? 'Save or release the record you are editing to switch role.'
+      ? 'Save or release this record first.'
       : editing === 'unsaved' || holds
-        ? 'Finish what you are working on here to switch role.'
+        ? 'Finish what you are working on first.'
         : undefined;
 
   return (
@@ -70,7 +70,7 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
         <span className={styles.tip}> Open a record in a second browser to see record locking.</span>
       </p>
       {current && (
-        <>
+        <div className={styles.change}>
           <Button
             // A description is linked to the button only if it is there when the button mounts (AgencySwitcher.tsx).
             key={reason ?? 'enabled'}
@@ -81,11 +81,15 @@ export function DemoBanner({ user, ...place }: { user: CurrentUser } & Place) {
             <Repeat2 aria-hidden="true" />
             Switch role
           </Button>
-          {reason && <span id={reasonId}>{reason}</span>}
+          {reason && (
+            <span id={reasonId} className={styles.reason}>
+              {reason}
+            </span>
+          )}
           {open && (
             <SwitchRole user={user} place={place} roles={roles} current={current} onClose={() => setOpen(false)} />
           )}
-        </>
+        </div>
       )}
     </div>
   );

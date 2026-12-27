@@ -78,6 +78,24 @@ test('a role the demo does not offer is refused, on the way in and inside', asyn
   expect((await signedInAs(page)).demoRole).toBe('supervisor');
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('a tap anywhere on a role chooses that one, and the button stays on the first screen', async ({ page }) => {
+    await page.goto('/account/login');
+    const roles = page.getByRole('group', { name: 'Choose your role' }).getByRole('radio');
+    await expect(roles).toHaveCount(3);
+    for (const role of [1, 2, 0]) {
+      const box = await roles.nth(role).boundingBox();
+      if (!box) throw new Error('The role has no place on the page.');
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      await page.touchscreen.tap(box.x + 2, box.y + 2);
+      await expect(roles.nth(role)).toBeChecked();
+    }
+    await expect(page.getByRole('button', { name: /Explore the live demo/ })).toBeInViewport({ ratio: 1 });
+  });
+});
+
 async function signedInAs(page: Page): Promise<{ userId: string; demoRole: string }> {
   return (await (await page.request.get('/api/v1/auth/me')).json()) as { userId: string; demoRole: string };
 }

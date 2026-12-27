@@ -170,7 +170,7 @@ describe('switching role', () => {
       done = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
     });
     expect(switchButton()).toBeDisabled();
-    expect(switchButton()).toHaveAccessibleDescription('Save or release the record you are editing to switch role.');
+    expect(switchButton()).toHaveAccessibleDescription('Save or release this record first.');
     act(() => done());
     expect(switchButton()).toBeEnabled();
   });
@@ -179,7 +179,7 @@ describe('switching role', () => {
     show();
     const typing = renderHook(({ unsaved }) => useReportUnsaved(unsaved), { initialProps: { unsaved: true } });
     expect(switchButton()).toBeDisabled();
-    expect(switchButton()).toHaveAccessibleDescription('Finish what you are working on here to switch role.');
+    expect(switchButton()).toHaveAccessibleDescription('Finish what you are working on first.');
     typing.rerender({ unsaved: false });
     expect(switchButton()).toBeEnabled();
 
