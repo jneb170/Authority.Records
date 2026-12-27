@@ -20,6 +20,7 @@ import { BoundaryDrawing, type AreaFigure } from '../geofile/BoundaryDrawing';
 import {
   agencyToday,
   hasEarlier,
+  hasWholeEarlier,
   homeNumbersKeys,
   homeOffensesQuery,
   lastTwelveMonths,
@@ -193,11 +194,11 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
   });
   const runs = [offenses, clearance, arrests, cases];
 
-  const trend = offenses.data ? trendOf(offenses.data) : [];
+  const trend = offenses.data ? trendOf(offenses.data, offenses.data.metadata?.to ?? to) : [];
   const mix = offenses.data ? mixOf(offenses.data) : [];
   const total = offenses.data ? totalOf(offenses.data) : null;
   const compared = hasEarlier(trend);
-  const arrestTrend = arrests.data ? trendOf(arrests.data) : [];
+  const arrestTrend = arrests.data ? trendOf(arrests.data, arrests.data.metadata?.to ?? to) : [];
   const arrestMix = arrests.data ? topRows(arrests.data, 5, 'All other charges') : [];
   const arrestTotal = arrests.data ? totalOf(arrests.data) : null;
   const arrestsCompared = hasEarlier(arrestTrend);
@@ -270,7 +271,7 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
         <div className={styles.charts}>
           <LineChart
             title="Offenses by month"
-            subtitle={[`${total.figure} in the last 12 months`, compared ? total.against?.text : null]
+            subtitle={[`${total.figure} in the last 12 months`, hasWholeEarlier(trend) ? total.against?.text : null]
               .filter(Boolean)
               .join('. ')}
             name="Last 12 months"
@@ -286,7 +287,7 @@ export function YearCharts({ can, timeZone }: { can: Can; timeZone: string | und
             title="Arrests by month"
             subtitle={[
               `${arrestTotal.figure} in the last 12 months`,
-              arrestsCompared ? arrestTotal.against?.text : null,
+              hasWholeEarlier(arrestTrend) ? arrestTotal.against?.text : null,
             ]
               .filter(Boolean)
               .join('. ')}
