@@ -98,7 +98,7 @@ internal static partial class DemoDataset
     private static async Task CompleteSeededCitationsAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
     {
         var sender = sp.GetRequiredService<ISender>();
-        var descriptions = CitationSeeds.Select(s => s.Description).ToList();
+        var descriptions = CitationSeeds.SelectMany(s => DemoPlaces.TextsOf(s.Description)).ToList();
         var candidates = await db.Citations.AsNoTracking()
             .Where(c => c.AgencyId == agencyId && descriptions.Contains(c.Description))
             .Select(c => new { c.Id, c.Description })
@@ -109,7 +109,7 @@ internal static partial class DemoDataset
         {
             var problems = await sender.Send(new GetCitationIssueProblemsQuery(c.Id));
             if (problems is { Count: > 0 })
-                incomplete.Add((c.Id, CitationSeeds.First(s => s.Description == c.Description)));
+                incomplete.Add((c.Id, CitationSeeds.First(s => DemoPlaces.TextsOf(s.Description).Contains(c.Description))));
         }
         if (incomplete.Count == 0)
             return;

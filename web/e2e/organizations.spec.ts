@@ -29,23 +29,23 @@ test('a new organization asks its type first, its premises find the seeded pharm
     .getByRole('link', { name: 'Organizations', exact: true })
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'Organizations' })).toBeVisible();
-  await expect(page.locator('[role="row"][data-href]').filter({ hasText: 'Walgreens' }).first()).toBeVisible();
+  await expect(page.locator('[role="row"][data-href]').filter({ hasText: 'Cottonbell Pharmacy' }).first()).toBeVisible();
 
   await page.getByRole('link', { name: /New name/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
   // The list was of organizations, so the new name starts as one, its type first.
   await page.getByRole('button', { name: /Organization type/ }).click();
   await page.getByRole('option', { name: 'Business', exact: true }).click();
-  await page.getByRole('textbox', { name: /Organization name/ }).fill('Walgreen Co.');
+  await page.getByRole('textbox', { name: /Organization name/ }).fill('Cottonbell Pharmacy Co.');
 
   const premises = page.getByRole('combobox', { name: 'Premises' });
   await focusInView(premises);
   await page.keyboard.type('2300');
-  await page.getByRole('option').filter({ hasText: 'Walgreens' }).first().click();
+  await page.getByRole('option').filter({ hasText: 'Cottonbell Pharmacy' }).first().click();
 
-  // "Walgreen Co." at the premises of "Walgreens": a strong match, to confirm before creating (D9).
+  // "Cottonbell Pharmacy Co." at the premises of "Cottonbell Pharmacy": a strong match, to confirm before creating (D9).
   const panel = page.getByRole('region', { name: 'Possible matches already in the index' });
-  await expect(panel.getByRole('link', { name: /Walgreens/ }).first()).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Cottonbell Pharmacy/ }).first()).toBeVisible();
   await page.getByRole('button', { name: /Create name/ }).click();
   await expect(page.getByRole('heading', { name: 'Possible duplicate: check before creating' })).toBeVisible();
 
@@ -95,8 +95,8 @@ test('the seeded pharmacy shows its key holder on its profile and on its locatio
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/names?type=Business');
-  await page.locator('[role="row"][data-href]').filter({ hasText: 'Walgreens' }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Organization No\. \d+ Walgreens/ })).toBeVisible();
+  await page.locator('[role="row"][data-href]').filter({ hasText: 'Cottonbell Pharmacy' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Organization No\. \d+ Cottonbell Pharmacy/ })).toBeVisible();
   const contacts = page.getByRole('region', { name: /^Contacts/ });
   await expect(contacts.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
   // The emergency contact recorded fourteen months ago is due for review (D13), said in words.
@@ -105,7 +105,7 @@ test('the seeded pharmacy shows its key holder on its profile and on its locatio
   // Its premises: the location lists it, with whom to call after hours (D16).
   await page.getByRole('link', { name: 'Open the location' }).first().click();
   const here = page.getByRole('region', { name: /Organizations here/ });
-  await expect(here.getByRole('link', { name: /^Walgreens/ })).toBeVisible();
+  await expect(here.getByRole('link', { name: /^Cottonbell Pharmacy/ })).toBeVisible();
   await expect(here.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
   noErrors();
 });

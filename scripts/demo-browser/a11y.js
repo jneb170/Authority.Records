@@ -148,7 +148,7 @@ const DEFAULT_PAGES = [
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
-    // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
+    // seeded Redbud Corner Store robbery, whose arrestee is linked to the arrest.
     { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
     // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
     { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
@@ -184,9 +184,10 @@ const DEFAULT_PAGES = [
     // Arrest to court PR 2: the booking and tracking numbers, open for editing (no lock is taken).
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the numbers")'], waitFor: '#arrest-numbers', as: 'arrest numbers' },
     // Arrest to court PR 4: the custody record open for editing with a foreign national's questions (no lock is taken), and
-    // the arrest whose limit is past (the seeded burglary's, whose magistrate nobody recorded), found by the list's filter.
+    // an arrest with a limit past (the seeded juvenile's: no parent told), and the list's filter for one, which no seeded adult meets.
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the custody record")', '#arrest-custody [role="radiogroup"] label:has-text("Yes")'], waitFor: '#arrest-custody a[href*="travel.state.gov"]', as: 'arrest custody' },
-    { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
+    { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', as: 'arrests past a custody limit' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
     // Juvenile custody PR 2: the seeded juvenile's record, found by the list's filter, read and then open for editing.
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody', as: 'arrest of a juvenile' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Edit the custody record")'], waitFor: '#arrest-custody', as: 'arrest custody of a juvenile' },
@@ -218,9 +219,9 @@ const DEFAULT_PAGES = [
     { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Change type or closed date")'], waitFor: '[role="dialog"]', as: 'organization type dialog' },
     // Roadmap 1.13 PR 5b: the seeded pharmacy's people (a key holder, an emergency contact due for review) and its
     // location's "Organizations here", and the contact dialog while editing an organization.
-    { route: '/app/names?type=Business', clicks: ['[role="row"][data-href]:has-text("Walgreens")'], waitFor: 'section[aria-labelledby="organization-contacts"]', as: 'organization people' },
+    { route: '/app/names?type=Business', clicks: ['[role="row"][data-href]:has-text("Cottonbell Pharmacy")'], waitFor: 'section[aria-labelledby="organization-contacts"]', as: 'organization people' },
     { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a contact")'], waitFor: '[role="dialog"]', as: 'organization add contact' },
-    { route: '/app/locations', clicks: ['[role="row"][data-href]:has-text("Walgreens")'], waitFor: 'section[aria-labelledby="organizations-here"] li', as: 'location organizations here' },
+    { route: '/app/locations', clicks: ['[role="row"][data-href]:has-text("Cottonbell Pharmacy")'], waitFor: 'section[aria-labelledby="organizations-here"] li', as: 'location organizations here' },
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },

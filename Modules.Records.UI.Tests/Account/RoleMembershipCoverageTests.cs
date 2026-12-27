@@ -40,6 +40,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: whether there is a Super account yet.",
         ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Demo seeding: gives the demo's accounts their roles.",
         ["Modules.Records.UI/Demo/DemoEvidence.cs"] = "Demo seeding: gives the demo's accounts their roles.",
+        ["Modules.Records.UI/Demo/DemoOfficers.cs"] = "Demo seeding: gives the demo's accounts their roles.",
         ["Modules.Records.UI/Demo/DemoVisitorAccounts.cs"] = "Copies the demo account's roles to a visitor's.",
     };
 

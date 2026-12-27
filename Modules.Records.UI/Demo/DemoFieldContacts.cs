@@ -77,7 +77,7 @@ internal static class DemoFieldContacts
                 Kind = FieldContactKind.Consensual,
                 ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "SuspiciousPerson"),
                 ContactedAt = DaysAgo(3, 21, 10),
-                LocationId = await PlaceAsync("Harrington Library"),
+                LocationId = await PlaceAsync("Cedar Elm Library"),
                 LocationDetail = "Bench by the north entrance",
                 Narrative = "Library security asked for a check of a person sitting outside after closing. She said she was waiting for a ride, " +
                             "gave her name and was free to leave throughout. Her ride arrived at 2125 hrs.",
@@ -90,7 +90,7 @@ internal static class DemoFieldContacts
                 ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "FollowUpToCall"),
                 ContactedAt = DaysAgo(2, 23, 40),
                 EndedAtUtc = DaysAgo(2, 23, 58).Utc,
-                LocationId = await PlaceAsync("7-Eleven"),
+                LocationId = await PlaceAsync("Redbud Corner Store"),
                 LocationDetail = "East side of the building, by the air pump",
                 LegalBasis = "The clerk reported two men looking into parked cars and trying door handles. Both matched the descriptions given and " +
                              "walked away quickly as I pulled in.",
@@ -118,7 +118,7 @@ internal static class DemoFieldContacts
                 Kind = FieldContactKind.Consensual,
                 ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "CommunityContact"),
                 ContactedAt = DaysAgo(4, 22, 20),
-                LocationId = await PlaceAsync("Haggard Park"),
+                LocationId = await PlaceAsync("Lantern Hill Park"),
                 LocationDetail = "Pavilion",
                 Narrative = "A teenager was sitting alone at the pavilion after posted hours. He said his brother was on the way. " +
                             "I waited with him until the brother arrived.",
@@ -149,7 +149,7 @@ internal static class DemoFieldContacts
             Kind = FieldContactKind.Consensual,
             ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "SuspiciousPerson"),
             ContactedAt = DaysAgo(daysAgo, 21, 35),
-            LocationId = await PlaceAsync("Haggard Park"),
+            LocationId = await PlaceAsync("Lantern Hill Park"),
             Narrative = narrative,
             Persons =
             [
@@ -273,12 +273,15 @@ internal static class DemoFieldContacts
                 .FirstOrDefaultAsync()
             ?? throw new InvalidOperationException($"The seeded name {last}, {first} is missing.");
 
-        private async Task<Guid> PlaceAsync(string placeName) =>
-            await db.Locations.AsNoTracking()
-                .Where(l => l.JurisdictionId == jurisdictionId && l.CommonPlaceName == placeName)
+        private async Task<Guid> PlaceAsync(string placeName)
+        {
+            var names = DemoPlaces.NamesOf(placeName);
+            return await db.Locations.AsNoTracking()
+                .Where(l => l.JurisdictionId == jurisdictionId && names.Contains(l.CommonPlaceName!))
                 .OrderBy(l => l.RecordNumber)
                 .Select(l => l.Id)
                 .FirstAsync();
+        }
 
         private async Task<FieldContactActionInput> ActionAsync(string value, string? basis = null) =>
             new(await PicklistAsync(PicklistTypes.FieldContactAction, value), basis);
