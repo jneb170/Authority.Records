@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { MapPin, Network } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { restrictionKeys } from '../../api/restrictions';
@@ -39,7 +39,6 @@ import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
-import { DispatchCard } from '../calls/DispatchCard';
 import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
@@ -74,7 +73,6 @@ import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { incidentPropertyRules } from '../property/incidentRules';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { vehicleReportRules } from '../vehicles/reportRules';
-import { IncidentCaseCard } from '../cases/IncidentCaseCard';
 import { showsSupplementReview, SupplementReviewPanel } from '../cases/SupplementReview';
 import { addLinkedRecord, IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
@@ -86,6 +84,7 @@ import { incidentSections } from './incidentSections';
 import { foldingParts, incidentPartStates, placeOf, type PartKey, type PartPlace } from './incidentParts';
 import { incidentSummary } from './incidentSummary';
 import { useIncidentSources } from './useIncidentSources';
+import { IncidentSideColumn } from './IncidentSideColumn';
 import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -114,7 +113,7 @@ import {
 } from './incidentForm';
 import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import styles from './incidents.module.css';
-import { Dd, StandIn } from '../../components/Value';
+import { StandIn } from '../../components/Value';
 
 const formId = 'incident';
 
@@ -1258,44 +1257,7 @@ function IncidentEditor({
           />
         </div>
 
-        <aside className={styles.card} aria-labelledby="facts-title">
-          <h2 id="facts-title" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-            Record
-          </h2>
-          <dl className={styles.facts}>
-            <dt>Status</dt>
-            <Dd>{incident.status}</Dd>
-            {/* A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26). */}
-            {hasPermission(user, Permissions.arrestRead) && incident.arrestCount != null && (
-              <>
-                <dt>Arrests</dt>
-                <Dd>{incident.arrestCount}</Dd>
-              </>
-            )}
-            {hasPermission(user, Permissions.citationRead) && incident.citationCount != null && (
-              <>
-                <dt>Citations</dt>
-                <Dd>{incident.citationCount}</Dd>
-              </>
-            )}
-            <dt>Updated</dt>
-            <Dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</Dd>
-          </dl>
-          <IncidentCaseCard incident={incident} />
-          <DispatchCard incidentId={incident.id} settings={settings} />
-          {/* The related records (classic retirement B3); GetRecordRelationshipsQuery needs records.read, which a customised
-              role may leave out. */}
-          {hasPermission(user, Permissions.recordsRead) && (
-            <Link
-              className={styles.secondaryLink}
-              to="/incidents/by-number/$recordNumber/relationships"
-              params={{ recordNumber: String(incident.recordNumber) }}
-            >
-              <Network aria-hidden="true" />
-              Related records
-            </Link>
-          )}
-        </aside>
+        <IncidentSideColumn incident={incident} settings={settings} user={user} zone={zone} clock={clock} />
       </div>
 
       <ConfirmDialog
