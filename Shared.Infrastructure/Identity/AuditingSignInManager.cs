@@ -145,9 +145,14 @@ public sealed class AuditingSignInManager(
 
     /// <summary>
     /// A sign-in whose credentials were right when they were checked, of an account whose password, sign-in or access was changed
-    /// before its session was issued: refused as wrong ones are, and it starts again.
+    /// before its session was issued: it starts again. A caller that does not know it refuses it as wrong ones are.
     /// </summary>
-    private sealed class AccountChanged : SignInResult;
+    public sealed class AccountChanged : SignInResult
+    {
+        internal AccountChanged()
+        {
+        }
+    }
 
     /// <summary>True while the cookie is issued again in the session where its user has just changed the password (D15).</summary>
     private static readonly AsyncLocal<bool> PasswordJustChanged = new();

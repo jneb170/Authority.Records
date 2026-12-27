@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Audit;
 using Shared.Infrastructure.Identity.BannedPasswords;
 using Shared.Infrastructure.Persistence;
 
@@ -137,7 +138,7 @@ public sealed class PasswordRecheck(
             var changedUtc = user.PasswordChangedUtc;
             (user.PasswordChangeRequired, user.PasswordChangedUtc) =
                 (found, starts ? user.PasswordListCheckedUtc is { } looked && looked < now ? looked : now : changedUtc);
-            var saved = await users.UpdateAsync(user);
+            var saved = await SaveAsync(user);
             if (saved.Succeeded)
                 return found;
             (user.PasswordChangeRequired, user.PasswordChangedUtc) = (null, changedUtc);
@@ -164,6 +165,17 @@ public sealed class PasswordRecheck(
                 "session was issued.", user.Id, found, codes);
             throw new AuditUnavailableException("Your account could not be updated, so you were not signed in. Sign in again.");
         }
+    }
+
+    /// <summary>
+    /// Saves <paramref name="user"/>, whose <c>Account</c> row names nobody as its actor and no session: the sign-in found the reason,
+    /// and has no session yet. Left to the request, the row would name whoever is still signed in to this browser.
+    /// </summary>
+    private async Task<IdentityResult> SaveAsync(ApplicationUser user)
+    {
+        var origin = services.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
+        using (AccountAuditContext.Begin(new((null, null, null), origin.Source, origin.ClientAddress, SessionId: null, Guid.NewGuid())))
+            return await users.UpdateAsync(user);
     }
 
     /// <summary>The account got another security stamp, a new password's for one, while it signed in.</summary>

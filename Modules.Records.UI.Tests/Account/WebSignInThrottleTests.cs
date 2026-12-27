@@ -672,18 +672,21 @@ public sealed class LooseHostSignInTests(LooseHostSignInTests.LooseHost host) : 
     public async Task A_password_alone_that_is_too_old_gets_no_session_from_the_api()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin, enrolMfa: false);
-        using (var scope = host.Services.CreateScope())
-        {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var account = (await users.FindByIdAsync(admin.UserId.ToString()))!;
-            account.PasswordChangedUtc = DateTime.UtcNow.AddDays(-366);
-            Assert.True((await users.UpdateAsync(account)).Succeeded);
-        }
         using var client = host.ClientAt("127.0.0.1");
         await client.RefreshAntiforgeryTokenAsync();
 
-        for (var time = 1; time <= 2; time++)
+        // Found at the sign-in more times than the wrong tries an account has in a minute, then held by the account since the last.
+        for (var time = 0; time <= SignInThrottle.TriesPerAccount + 1; time++)
         {
+            if (time <= SignInThrottle.TriesPerAccount)
+            {
+                using var scope = host.Services.CreateScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+                var account = (await users.FindByIdAsync(admin.UserId.ToString()))!;
+                (account.PasswordChangeRequired, account.PasswordChangedUtc) = (null, DateTime.UtcNow.AddDays(-366));
+                Assert.True((await users.UpdateAsync(account)).Succeeded);
+            }
+
             var refused = await client.PostPasswordAsync(admin.Email, ApiTestHost.Password);
 
             Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));

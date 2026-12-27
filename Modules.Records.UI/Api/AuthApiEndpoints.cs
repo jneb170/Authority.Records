@@ -286,7 +286,7 @@ public static class AuthApiEndpoints
         if (user is null)
         {
             await ((AuditingSignInManager)signInManager).RecordNoFirstStepAsync("ApiSignIn");
-            return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Sign in again",
+            return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, SignInAgainTitle,
                 "Send your email and password first. The second step must follow within a few minutes.");
         }
 
@@ -321,6 +321,14 @@ public static class AuthApiEndpoints
         {
             attempt.GiveBack();
             return await RefuseForNewPasswordAsync(audit, user, first.Reason);
+        }
+
+        // The code was right, but the account is not as it was at the password step: from the password again, as when that step is over.
+        if (result is AuditingSignInManager.AccountChanged)
+        {
+            attempt.GiveBack();
+            return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, SignInAgainTitle,
+                LoginModel.AccountChangedMessage);
         }
 
         var logger = loggers.CreateLogger(typeof(AuthApiEndpoints));
@@ -542,6 +550,9 @@ public static class AuthApiEndpoints
     private static IResult TemporaryPasswordExpired() =>
         ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Temporary password expired",
             LoginModel.TemporaryPasswordExpiredMessage);
+
+    /// <summary>The second step's refusal when only the password step can go on: the React sign-in screen goes back to it on this title.</summary>
+    private const string SignInAgainTitle = "Sign in again";
 
     private static IResult CodeRejected(bool recovery) =>
         ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode, "Code not accepted",

@@ -140,6 +140,28 @@ describe('the sign-in screen', () => {
     expect(told).not.toHaveTextContent('wait for the next one');
   });
 
+  it('goes back to the password when the account changed while its code was checked', async () => {
+    mock.signIn.mockResolvedValue({ status: 'second-factor-required' });
+    mock.submitSecondFactor.mockRejectedValue(
+      new ApiProblem(401, {
+        status: 401,
+        code: 'sign-in-failed',
+        title: 'Sign in again',
+        detail: 'Your account changed while you were signing in. Sign in again with your current password.',
+      }),
+    );
+    show();
+    await submit('officer@example.test', 'an-old-pass');
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: /Authentication code/ }), '123456');
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByLabelText(/Password/)).toBeInTheDocument();
+    expect(screen.getByText(/Sign in again with your current password/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Authentication code/ })).toBeNull();
+  });
+
   it('keeps the two-step refusal its own step', async () => {
     mock.signIn.mockRejectedValue(new ApiProblem(403, { status: 403, code: 'mfa-required' }));
     show();
