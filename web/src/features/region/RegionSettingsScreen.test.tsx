@@ -115,10 +115,11 @@ beforeEach(() => {
 });
 
 // A dialog that closes gives the focus back over the next frames (focusAfterDialog). The buttons have the same ids in every
-// test, so a move still waiting would take the focus in the next one.
+// test, so those frames are waited for while this test's screen is still there to take the focus. Cleared away first, the
+// move finds nothing, asks again each frame, and takes the focus from the next test's dialog.
 afterEach(async () => {
-  cleanup();
   for (let frame = 0; frame < 6; frame++) await new Promise((next) => requestAnimationFrame(next));
+  cleanup();
 });
 
 describe('the region settings screen', () => {
