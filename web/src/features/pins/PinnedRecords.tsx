@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { myPinsQuery, pinnedRecordHref, pinnedTypeLabel } from './api';
+import { myPinsQuery, pinnedRecordHref, pinnedTypeLabel, statusText } from './api';
 import styles from '../home/home.module.css';
 import pins from './pins.module.css';
 
@@ -42,10 +42,4 @@ export function PinnedRecords() {
       )}
     </section>
   );
-}
-
-/** A status code in words: "ReturnedUnserved" as "Returned unserved". */
-function statusText(status: string): string {
-  const words = status.replace(/([a-z])([A-Z])/g, '$1 $2');
-  return words.charAt(0) + words.slice(1).toLowerCase();
 }

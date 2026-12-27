@@ -1,7 +1,8 @@
 // The command palette's choices (roadmap 2.5): the screens the signed-in user's own navigation shows, for a typed
 // record number the record types that have a by-number route, and, once 3 letters or digits are typed, "Search all
 // records" (roadmap 1.14, D20) with the term for the search screen's history state; and the sections of the record that
-// is open (roadmap 1.23, D18). Pure, so it is tested without a screen. Nothing here
+// is open (roadmap 1.23, D18); and, before anything is typed, the records the user opened lately (5.1), which the server
+// listed. Pure, so it is tested without a screen. Nothing here
 // decides access: it only offers entries the navigation already offers (`visibleNavigation`) and sections already on
 // the page, so the palette never shows a screen the sidebar hides, and the server still refuses what it must.
 import type { NavSection } from './navigation';
@@ -25,7 +26,17 @@ export interface PaletteSection {
   sectionId: string;
 }
 
-export type PaletteItem = PaletteLink | PaletteSection;
+/** A record the user opened lately (roadmap 5.1), as the Recent panel names it. */
+export interface PaletteRecent {
+  key: string;
+  label: string;
+  /** The kind of record, and what tells it from others. */
+  note: string;
+  to: string;
+  kind: 'recent';
+}
+
+export type PaletteItem = PaletteLink | PaletteSection | PaletteRecent;
 
 /** The search screen's route, and its key in the history entry's typed search (features/search/listSearch.ts). */
 export const searchAll = { to: '/search', list: 'search' } as const;
@@ -52,17 +63,18 @@ export const byNumberTypes = [
 export const recordNumberPattern = /^\d{1,15}$/;
 
 /**
- * The choices for what is typed: screens, or the records with a typed number; then the open screen's sections (after
+ * The choices for what is typed; before anything is typed, the user's recent records first. Then: screens, or the records with a typed number; then the open screen's sections (after
  * them, so that Enter opens the screen it always did where one has the section's name); then the search.
  */
 export function paletteItems(
   sections: readonly NavSection[],
   text: string,
   onThisScreen: readonly ScreenSection[] = [],
+  recent: readonly PaletteRecent[] = [],
 ): PaletteItem[] {
   const query = text.trim();
   const entries = sections.flatMap((s) => s.entries).filter((e) => e.to);
-  const items: PaletteItem[] = [];
+  const items: PaletteItem[] = query ? [] : [...recent];
   if (recordNumberPattern.test(query)) {
     const number = String(Number(query));
     for (const type of byNumberTypes)

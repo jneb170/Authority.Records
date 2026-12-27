@@ -333,8 +333,14 @@ public interface IApplicationDbContext
     /// </summary>
     IQueryable<UserRecordChange> UserRecordChanges { get; }
 
-    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>PinnableRecords</c>.</summary>
+    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>OwnRecordLabels</c>.</summary>
     DbSet<PinnedRecord> PinnedRecords { get; }
+
+    /// <summary>
+    /// The records each user opened or used lately (roadmap 5.1), one row per user, agency and record. The records themselves are
+    /// read only through <c>OwnRecordLabels</c>, and nobody reads another user's rows.
+    /// </summary>
+    DbSet<RecentRecord> RecentRecords { get; }
 
     /// <summary>
     /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through

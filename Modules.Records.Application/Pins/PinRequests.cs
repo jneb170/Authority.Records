@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.OwnRecords;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -10,7 +11,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Pins;
 
 // Pinned (favourite) records, roadmap 5.5. A pin is the user's own bookmark: a type, an id and a time, per user and agency.
-// Every read and write of a record below (not an unpin, which asks nothing about it) goes through PinnableRecords, which
+// Every read and write of a record below (not an unpin, which asks nothing about it) goes through OwnRecordLabels, which
 // asks the question the record's own page asks, and more: a deleted, removed or merged-away record is not pinned or listed
 // either. A record the user may not see is neither pinned nor listed, and nothing here says why.
 
@@ -22,6 +23,23 @@ namespace Modules.Records.Application.Pins;
 [RequiresPermission(Permissions.RecordsRead)]
 [Audited(AuditKind.List)]
 public sealed record GetMyPinsQuery : IRequest<MyPinsDto>;
+
+/// <summary>One pinned record as the home page shows it: what it is, what to call it and where it stands.</summary>
+/// <param name="RecordType">One of <see cref="PinnedRecordTypes"/>.</param>
+/// <param name="Identifier">The record's number as the agency writes it, else "#" and its record number; a name's "Last, First"; a location's address.</param>
+/// <param name="Status">The record's status where it has one (an incident's, an arrest's, a case's, a warrant's; a citation's Pending or Issued); null otherwise.</param>
+public sealed record PinnedRecordItemDto(
+    string RecordType,
+    Guid RecordId,
+    long RecordNumber,
+    string Identifier,
+    string? Status,
+    DateTime PinnedAtUtc) : IAuditSubject
+{
+    // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
+    public AuditSubject GetAuditSubject() =>
+        RecordType == PinnedRecordTypes.Case ? AuditSubject.ById(RecordType, RecordId) : new(RecordType, RecordId, RecordNumber);
+}
 
 /// <summary>The pinned records the user may see; the audit row names exactly these.</summary>
 public sealed record MyPinsDto(IReadOnlyList<PinnedRecordItemDto> Items) : IAuditSubjects
@@ -105,10 +123,10 @@ public sealed class GetMyPinsHandler(IApplicationDbContext db, ITenantProvider t
             .ToListAsync(cancellationToken);
 
         var items = new List<PinnedRecordItemDto>();
-        var visible = new Dictionary<(string, Guid), PinnableRecords.Visible>();
+        var visible = new Dictionary<(string, Guid), OwnRecordLabels.Visible>();
         foreach (var group in pins.GroupBy(p => p.RecordType))
         {
-            var found = await PinnableRecords.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
+            var found = await OwnRecordLabels.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
             foreach (var (id, row) in found)
                 visible[(group.Key, id)] = row;
         }
@@ -128,9 +146,9 @@ public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvi
         var agencyId = tenant.GetAgencyId();
         // Asked on a record's own page: a record the user cannot see (or that is not there) is refused as opening it is, so the
         // audit row says "not found" and not a successful view.
-        var found = await PinnableRecords.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
+        var found = await OwnRecordLabels.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
         if (me == Guid.Empty || !found.ContainsKey(request.RecordId))
-            throw new InvalidOperationException(PinnableRecords.NotFoundMessage(request.RecordType));
+            throw new InvalidOperationException(OwnRecordLabels.NotFoundMessage(request.RecordType));
         var pinned = await db.PinnedRecords.AsNoTracking().AnyAsync(
             p => p.UserId == me && p.AgencyId == agencyId && p.RecordType == request.RecordType && p.RecordId == request.RecordId,
             cancellationToken);
@@ -148,9 +166,9 @@ public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider t
     {
         var me = tenant.GetUserId();
         var agencyId = tenant.GetAgencyId();
-        var found = await PinnableRecords.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
+        var found = await OwnRecordLabels.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
         if (me == Guid.Empty || !found.ContainsKey(request.RecordId))
-            throw new InvalidOperationException(PinnableRecords.NotFoundMessage(request.RecordType));
+            throw new InvalidOperationException(OwnRecordLabels.NotFoundMessage(request.RecordType));
 
         var mine = await db.PinnedRecords.Where(p => p.UserId == me && p.AgencyId == agencyId).ToListAsync(cancellationToken);
         if (mine.Any(p => p.RecordId == request.RecordId))
@@ -162,7 +180,7 @@ public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider t
             // user cannot see them to remove them. Dropping them says nothing about any record.
             foreach (var group in mine.GroupBy(p => p.RecordType))
             {
-                var stillVisible = await PinnableRecords.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
+                var stillVisible = await OwnRecordLabels.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
                 foreach (var gone in group.Where(p => !stillVisible.ContainsKey(p.RecordId)))
                 {
                     db.PinnedRecords.Remove(gone);

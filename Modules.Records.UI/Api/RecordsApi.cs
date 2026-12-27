@@ -83,6 +83,7 @@ public static class RecordsApi
             InterfaceApiEndpoints.AddJsonConverters(options.SerializerOptions);
             CallApiEndpoints.AddJsonConverters(options.SerializerOptions);
             SuggestionApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            MyWorkApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
             EvidenceApiEndpoints.AddJsonConverters(options.SerializerOptions);
             FieldContactApiEndpoints.AddJsonConverters(options.SerializerOptions);

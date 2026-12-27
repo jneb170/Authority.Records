@@ -576,7 +576,7 @@ function NameProfile({
       </nav>
       <PageHeader
         eyebrow={name.nameType === 'Business' ? 'Organization' : 'Person'}
-        // A name merged away cannot be pinned (PinnableRecords leaves it out, and its pin state answers 404).
+        // A name merged away cannot be pinned (OwnRecordLabels leaves it out, and its pin state answers 404).
         pin={merged ? undefined : { recordType: 'Name', recordId: name.id }}
         title={`No. ${name.recordNumber}`}
         summary={nameSummary(name, {

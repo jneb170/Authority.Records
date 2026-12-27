@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { takePendingHeadingFocus } from '../layout/focusHeading';
 import { PinButton } from '../features/pins/PinButton';
 import type { PinRecordType } from '../features/pins/api';
+import { NoteOpened } from '../features/recent/NoteOpened';
 import { RecordSummary, type SummaryCell } from './RecordSummary';
 import styles from './PageHeader.module.css';
 
@@ -13,7 +14,10 @@ export interface PageHeaderProps {
   meta?: ReactNode;
   /** The page's actions, primary last. */
   actions?: ReactNode;
-  /** On a record's own page: the record to offer a Pin button for (roadmap 5.5), first among the actions. */
+  /**
+   * On a record's own page: the record to offer a Pin button for (roadmap 5.5), first among the actions, and to put at the
+   * top of the user's recent records (5.1).
+   */
   pin?: { recordType: PinRecordType; recordId: string };
   /**
    * What a record is, and its who, what, when and where (roadmap 4.13, D1): the title, its number, becomes the small
@@ -73,7 +77,12 @@ function HeaderActions({ actions, pin }: Pick<PageHeaderProps, 'actions' | 'pin'
   if (!actions && !pin) return null;
   return (
     <div className={styles.actions}>
-      {pin && <PinButton recordType={pin.recordType} recordId={pin.recordId} />}
+      {pin && (
+        <>
+          <NoteOpened recordType={pin.recordType} recordId={pin.recordId} />
+          <PinButton recordType={pin.recordType} recordId={pin.recordId} />
+        </>
+      )}
       {actions}
     </div>
   );

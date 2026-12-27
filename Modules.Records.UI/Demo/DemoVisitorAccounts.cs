@@ -55,7 +55,8 @@ public sealed class DemoVisitorAccounts(
     AuthDbContext authDb,
     IOptions<DemoVisitorOptions> options,
     TimeProvider timeProvider,
-    ILogger<DemoVisitorAccounts> logger)
+    ILogger<DemoVisitorAccounts> logger,
+    DemoRecentRecords? recentRecords = null) // none where only the accounts are there (their tests)
 {
     private readonly DemoVisitorOptions _options = options.Value;
 
@@ -154,6 +155,8 @@ public sealed class DemoVisitorAccounts(
 
             authDb.UserAgencies.AddRange(agencyIds.Distinct().Select(id => ApplicationUserAgency.Create(visitor.Id, id)));
             await authDb.SaveChangesAsync(cancellationToken);
+            if (recentRecords is not null)
+                await recentRecords.AddAsync(visitor, cancellationToken);
 
             return visitor;
         }
