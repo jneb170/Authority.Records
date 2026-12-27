@@ -41,7 +41,7 @@ import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRef
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock, type RecordLockState } from '../../locks/useRecordLock';
-import { resolveLocal } from '../../time/zonedTime';
+import { otherZoneLabel, recordedInAnotherZone, resolveLocal } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
 import {
@@ -97,7 +97,6 @@ import {
   StateFormFields,
   VehicleFields,
   ViolationFields,
-  zoneLabels,
   type PartsProps,
 } from './CitationParts';
 import { StopQuestion } from '../field-contacts/StopQuestion';
@@ -651,13 +650,12 @@ export function useCitationEditing(
     (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
     (typed !== defaults.issueDate || defaults.issueDateChoice !== undefined);
   // The citation's time was entered in another zone than the agency's now: both are named, never one converted.
-  const otherZone =
-    !citation.issuedAtTimeUnknown && citation.issuedAtZone && !zoneLabels(zone).includes(citation.issuedAtZone);
+  const otherZone = citation.issuedAtTimeUnknown ? undefined : otherZoneLabel(citation.issuedAtZone, zone);
   const timeDescription = citation.issuedAtTimeUnknown
-    ? `Date only; time of day unknown. To record it, enter the date and time on the clock in ${zone}.`
+    ? 'Date only; time of day unknown. Enter a time to record it.'
     : otherZone
-      ? `Recorded on the clock in ${citation.issuedAtZone}. A changed time is entered on the clock in ${zone}.`
-      : `On the clock in ${zone}.`;
+      ? recordedInAnotherZone(otherZone)
+      : undefined;
 
   const top = (
     <>
@@ -774,6 +772,7 @@ export function useCitationEditing(
         timeZone={zone}
         isRequired={!citation.issuedAtTimeUnknown}
         isReadOnly={readOnly}
+        recordedIn={otherZone ? { value: defaults.issueDate, zone: otherZone } : undefined}
         description={timeDescription}
       />
       {askChoice && <ChoiceField control={control} />}

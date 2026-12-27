@@ -222,9 +222,7 @@ export function IncidentLinks({
           }}
         />
       )}
-      {editing && (
-        <p className={styles.asideNote}>Links and unlinks are saved with the arrest. The primary cannot be unlinked.</p>
-      )}
+      {editing && <p className={styles.asideNote}>Saved with the arrest. The primary cannot be unlinked.</p>}
     </section>
   );
 }

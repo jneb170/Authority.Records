@@ -174,7 +174,7 @@ describe('IncidentVehiclesSection', () => {
     if (!card) throw new Error('No entry card');
     expect(within(card).getByText('Suspect vehicle')).toBeInTheDocument();
     expect(within(card).getByText('ABC1234 (TX)')).toBeInTheDocument();
-    expect(within(card).getByText('Jane Roe (pseudonym)')).toBeInTheDocument();
+    expect(within(card).getByText('Jane Roe (pseudonym)')).toHaveClass('standIn');
     expect(within(card).getByText('Commercial vehicle')).toBeInTheDocument();
     expect(within(card).getByText('Front bumper')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);

@@ -30,6 +30,7 @@ import {
 import { PutLiveButton, SecondPerson } from './PutLive';
 import { useMapping, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
+import { Dd } from '../../components/Value';
 
 export function SampleTestScreen({ connectionId, search }: { connectionId: string; search: MatchSearch }) {
   return (
@@ -315,9 +316,9 @@ function Item({ item, fields, isOpen }: { item: PreviewItem; fields: readonly Ou
             {answered.map((v) => (
               <div key={v.field}>
                 <dt>{v.name}</dt>
-                <dd>
+                <Dd>
                   <Value value={v} kind={fields.find((f) => f.key === v.field)?.kind} />
-                </dd>
+                </Dd>
               </div>
             ))}
           </dl>

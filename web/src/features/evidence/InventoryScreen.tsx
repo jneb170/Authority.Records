@@ -54,6 +54,7 @@ import { subtreeOf } from './locationTree';
 import { useScanQueue, type QueuedScan } from './scanQueue';
 import { TagScanField, type ReadableScan } from './TagField';
 import styles from './evidence.module.css';
+import { Dd } from '../../components/Value';
 
 /** How long after the last scan the totals and tags are read again: each reading is a logged view of the count. */
 const refreshAfterMs = 3_000;
@@ -382,7 +383,7 @@ function Fact({ label, children, wide }: { label: string; children: React.ReactN
   return (
     <div className={wide ? `${styles.fact} ${styles.factWide}` : styles.fact}>
       <dt>{label}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }

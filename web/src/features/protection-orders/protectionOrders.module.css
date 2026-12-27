@@ -6,6 +6,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -13,6 +14,7 @@
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .filters {
@@ -129,6 +131,7 @@
 
 .empty {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .list {
@@ -146,6 +149,7 @@
 
 .withdrawn {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .advisories {

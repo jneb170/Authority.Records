@@ -335,6 +335,10 @@ longer takes `type="datetime-local"`.
   A date still half typed when a form is saved from the keyboard (the browser fires no change for it) reads blank with
   `validity.badInput` on the date part, which carries the field's id: the citation editor checks it at save, as it does
   for its date-only fields.
+- The zone's short name stands beside the time ("CST", "CDT"; "CDT/CST" in the hour a clock change repeats), for the
+  date entered, else today (`zoneAbbreviationFor`, `time/zonedTime.ts`), and is read with the time part. No field
+  carries a sentence naming the zone; a note names one only when a stored time was recorded in another zone (a
+  citation issued on another agency's clock).
 - The time part keeps the text keyboard on a phone or tablet, on purpose: `14:30` and `2:30p` need `:` and a letter.
 - The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
   field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
@@ -382,9 +386,8 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - **Which note goes where.** `description` stays visible for what the user must see while entering: an error or a load
   failure, a refusal or what the user's role cannot do, a warning or caution (legal, privacy, the audit trail, a record
   that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or
-  count, the time zone a time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
-  explains what a field is for or how it is used is `help`. A note that held both was split (a zone kept visible, the
-  explanation moved; "Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
+  count, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
+  explains what a field is for or how it is used is `help`. A note that held both was split ("Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
   editable (a search box, a dialog, the agency setup): the name pickers ("Doe or Doe, J"), the location, incident,
   business and picklist searches, the charge picker ("Words, a statute or a code"), the time zone id, the agency name.
   On a record form, which is also its read view, an example stays in the help, so an empty read-only box shows no
@@ -395,6 +398,33 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - Tests: `InfoTip.test.tsx` (read with the field, opened by a press and by the keyboard, Escape returns focus, a
   select's and a combo box's list untouched, the checkbox, date-time and file fields, axe, never the focused invalid
   field).
+
+### As built: the value look (entered data stands out)
+
+On every record screen, what somebody typed or chose is the heaviest text, and the app's own words step back, so a
+reader finds the record's facts without reading the prompts round them.
+
+- **Tokens** (`theme/tokens.css`): `--color-value`, the strongest text colour of each direction and theme, with
+  `--value-weight` (600; 700 in the Field direction) and `--value-prose-weight` for long typed text (500; 400 in
+  Field). `tokens.test.ts` holds the value colour to at least the body text's contrast on every surface.
+- **Shared fields** (`components/fields.module.css`, `ChoiceField.module.css`): a control's text, a selected option,
+  a ticked checkbox and a chosen file take the value look; a placeholder is muted and italic; an unchosen select, an
+  empty date box and a read-only field showing a stand-in are muted.
+- **Read views** (`theme/global.css`): `dt` is muted, `dd` takes the value look. Screens write `<Dd>`
+  (`components/Value.tsx`), which marks a stand-in ("Not recorded", "—", "[Withheld]", `isStandIn`'s list) so the
+  app's word for "nothing here" or "not shown to you" never looks like something a person entered; `<StandIn>` does
+  the same outside a list. "None" and "Unknown" are not in the list, because an officer can choose them: the screen
+  marks them where it writes them for an empty value (`<Dd standIn>`), as it does a sentence of its own (a refusal, a
+  "Withheld: …" with its reason). A rule or a law stated in full reads as plain text at full strength.
+- **A muted class on a value** loses to the value look only through its own `dd.` rule: `dd.mono:not([data-stand-in])`
+  in the four sheets whose monospace is muted for lists, so a plate, VIN or serial number reads as an entry.
+- **A time still on another zone's clock** (the agency's zone changed since) shows the zone it was recorded in, beside
+  the time and in a note, until it is changed (`DateTimeField`'s `recordedIn`, `otherZoneLabel`).
+- **Notes** were cut to what must stay in sight (errors, warnings, legal cautions, state) in a few words; the rest
+  moved behind the (i) or into a placeholder ("Next number if blank"). A record's page title no longer shows a
+  loading message as its headline.
+- Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, no muted class on a value, the vocabulary, the marking), `tokens.test.ts`,
+  `DateTimeField.test.tsx`, `zonedTime.test.ts`.
 
 ## Server data and record locks
 

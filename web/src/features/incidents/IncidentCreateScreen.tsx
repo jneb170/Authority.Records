@@ -324,7 +324,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
                 control={control}
                 name="incidentNum"
                 label={labels.incidentNum}
-                description="Leave blank for the agency's next number."
+                placeholder="Next number if blank"
                 mono
                 maxLength={incidentLimits.incidentNum}
               />

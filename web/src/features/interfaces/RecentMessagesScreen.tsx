@@ -23,6 +23,7 @@ import { PutLiveButton, SecondPerson } from './PutLive';
 import { comesOut, recentHeadline, recentTotals } from './recent';
 import { useMapping, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
+import { Dd } from '../../components/Value';
 
 const title = 'Try it on recent messages';
 
@@ -235,9 +236,9 @@ function Totals({ connection, mapping, run: r }: { connection: Connection; mappi
         {totals.map(([label, n]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>
+            <Dd>
               <strong>{count(n)}</strong>
-            </dd>
+            </Dd>
           </div>
         ))}
       </dl>

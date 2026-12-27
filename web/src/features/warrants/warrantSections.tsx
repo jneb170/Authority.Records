@@ -25,6 +25,7 @@ import {
   validationOutcomeLabel,
 } from './labels';
 import styles from './warrants.module.css';
+import { Dd } from '../../components/Value';
 
 type Schemas = components['schemas'];
 export type Names = Record<string, string> | undefined;
@@ -54,7 +55,7 @@ export function Fact({ label, mono, children }: { label: string; mono?: boolean;
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</dd>
+      <Dd className={empty ? styles.empty : mono ? styles.mono : undefined}>{empty ? 'None' : children}</Dd>
     </div>
   );
 }

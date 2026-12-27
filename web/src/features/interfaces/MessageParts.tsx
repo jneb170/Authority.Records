@@ -8,6 +8,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { fixPage, outcomeLabel, type MessageGroup, type Outcome } from './messages';
 import styles from './messages.module.css';
 import shared from './interfaces.module.css';
+import { Dd } from '../../components/Value';
 
 const icons: Record<Outcome, typeof Clock> = {
   Waiting: Clock,
@@ -79,7 +80,7 @@ export function Facts({ facts }: { facts: [label: string, value: ReactNode][] })
         .map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <Dd>{value}</Dd>
           </div>
         ))}
     </dl>

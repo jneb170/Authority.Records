@@ -21,6 +21,7 @@ import {
   valueText,
 } from './property';
 import styles from './nibrs.module.css';
+import { Dd } from '../../../components/Value';
 
 export interface PropertyPanelProps {
   property: NibrsProperty | null | undefined;
@@ -109,19 +110,19 @@ export function PropertyPanel({
                   {s.stolenVehicles != null && (
                     <div className={styles.fact}>
                       <dt>Stolen vehicles (DE 18)</dt>
-                      <dd>{s.stolenVehicles}</dd>
+                      <Dd>{s.stolenVehicles}</Dd>
                     </div>
                   )}
                   {s.recoveredVehicles != null && (
                     <div className={styles.fact}>
                       <dt>Recovered vehicles (DE 19)</dt>
-                      <dd>{s.recoveredVehicles}</dd>
+                      <Dd>{s.recoveredVehicles}</Dd>
                     </div>
                   )}
                   {s.drugs.length > 0 && (
                     <div className={styles.fact}>
                       <dt>{s.lossType === '1' ? 'Drug types not seized' : 'Drugs (DE 20 to 22)'}</dt>
-                      <dd>{s.drugs.map(drugText).join('; ')}</dd>
+                      <Dd>{s.drugs.map(drugText).join('; ')}</Dd>
                     </div>
                   )}
                 </dl>

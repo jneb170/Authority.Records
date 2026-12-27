@@ -84,7 +84,6 @@ export function WhenFields({
               label={timeLabels[field]}
               timeZone={zone}
               isReadOnly={isReadOnly}
-              description={`In ${zone}`}
               help={isReadOnly ? undefined : help[field]}
             />
             {!isReadOnly && asks && (

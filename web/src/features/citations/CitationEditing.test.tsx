@@ -393,7 +393,7 @@ describe('the defendant and the snapshot', () => {
     const { container } = mount();
     // Read: the snapshot, apart from the name record, which is a link to the person as they are now.
     const card = await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
-    expect(within(card).getByText(/Changes here do not change the name record/)).toBeInTheDocument();
+    expect(within(card).getByText(/Kept on this citation, apart from the name record/)).toBeInTheDocument();
     await modify();
     const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
     expect(within(section).getByText(/the person as they are now/)).toBeInTheDocument();
@@ -1345,24 +1345,31 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     record = { ...base, courtAppearanceZone: 'CST' } as Citation;
     const { unmount } = mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /^On the clock in America\/Chicago/,
-    );
+    // The agency's own zone needs no sentence: the field names it beside the time.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
+    expect(screen.queryByText(/Recorded in/)).toBeNull();
     unmount();
     record = { ...base, courtAppearanceZone: 'EST' } as Citation;
     mount();
     await modify();
     expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      'Recorded on the clock in EST. A changed time is entered on the clock in America/Chicago.',
+      'Recorded in EST. A changed time is entered on this agency’s clock.',
     );
+    // The name beside the time agrees with the note: 9:00 EST is never shown as 9:00 CST.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^EST /);
+  });
+
+  it('shows the issue time under the zone it was recorded in', async () => {
+    record = { ...base, issuedAtZone: 'EST' } as Citation;
+    mount();
+    await modify();
+    expect(dateTimeParts('Issue date and time').time).toHaveAccessibleDescription(/^EST .*Recorded in EST\./);
   });
 
   it('enters a changed court appearance as typed, on the agency’s clock', async () => {
     mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /On the clock in America\/Chicago/,
-    );
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
     setDateTime('Court appearance date and time', '2027-01-05T0830');
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
