@@ -407,7 +407,7 @@ function CitationRecord({
               <Card
                 id="citation-defendant"
                 title="Defendant at the time of the citation"
-                intro={`As recorded on this citation. Changes here do not change the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
+                intro={`Kept on this citation, apart from the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
               >
                 {snapshot ? (
                   <>

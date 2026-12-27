@@ -1222,11 +1222,7 @@ function ArrestEditor({
                   />
                 </div>
               )}
-              {changeable && (
-                <p className={styles.asideNote}>
-                  The arrestee, the location, the incidents and the charges are changed here, and saved with the arrest.
-                </p>
-              )}
+              {changeable && <p className={styles.asideNote}>Saved with the arrest.</p>}
             </section>
 
             <OfficersSection

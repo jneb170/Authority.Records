@@ -459,10 +459,7 @@ function NumbersForm({
         {failure !== undefined && (
           <ProblemMessage error={failure} action="Could not save the numbers" onDismiss={() => setFailure(undefined)} />
         )}
-        <p className={styles.asideNote}>
-          Saved by themselves, not with the arrest report. A charge just added has its field here once the report is
-          saved.
-        </p>
+        <p className={styles.asideNote}>Saved by themselves, not with the arrest report.</p>
         <div className={styles.linkRow}>
           <Button type="submit" variant="primary" isDisabled={sending || conflict}>
             Save the numbers

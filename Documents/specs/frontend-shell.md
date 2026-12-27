@@ -323,6 +323,10 @@ longer takes `type="datetime-local"`.
   A date still half typed when a form is saved from the keyboard (the browser fires no change for it) reads blank with
   `validity.badInput` on the date part, which carries the field's id: the citation editor checks it at save, as it does
   for its date-only fields.
+- The zone's short name stands beside the time ("CST", "CDT"; "CDT/CST" in the hour a clock change repeats), for the
+  date entered, else today (`zoneAbbreviationFor`, `time/zonedTime.ts`), and is read with the time part. No field
+  carries a sentence naming the zone; a note names one only when a stored time was recorded in another zone (a
+  citation issued on another agency's clock).
 - The time part keeps the text keyboard on a phone or tablet, on purpose: `14:30` and `2:30p` need `:` and a letter.
 - The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
   field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
@@ -383,6 +387,28 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - Tests: `InfoTip.test.tsx` (read with the field, opened by a press and by the keyboard, Escape returns focus, a
   select's and a combo box's list untouched, the checkbox, date-time and file fields, axe, never the focused invalid
   field).
+
+### As built: the value look (entered data stands out)
+
+On every record screen, what somebody typed or chose is the heaviest text, and the app's own words step back, so a
+reader finds the record's facts without reading the prompts round them.
+
+- **Tokens** (`theme/tokens.css`): `--color-value`, the strongest text colour of each direction and theme, with
+  `--value-weight` (600; 700 in the Field direction) and `--value-prose-weight` for long typed text (500; 400 in
+  Field). `tokens.test.ts` holds the value colour to at least the body text's contrast on every surface.
+- **Shared fields** (`components/fields.module.css`, `ChoiceField.module.css`): a control's text, a selected option,
+  a ticked checkbox and a chosen file take the value look; a placeholder is muted and italic; an unchosen select, an
+  empty date box and a read-only field showing a stand-in are muted.
+- **Read views** (`theme/global.css`): `dt` is muted, `dd` takes the value look. Screens write `<Dd>`
+  (`components/Value.tsx`), which marks a stand-in ("Not recorded", "—", "[Withheld]", `isStandIn`'s list) so the
+  app's word for "nothing here" or "not shown to you" never looks like something a person entered; `<StandIn>` does
+  the same outside a list. "None" and "Unknown" are not in the list, because an officer can choose them: the screen
+  marks them where it writes them for an empty value (`<Dd standIn>`).
+- **Notes** were cut to what must stay in sight (errors, warnings, legal cautions, state) in a few words; the rest
+  moved behind the (i) or into a placeholder ("Blank for the next number"). A record's page title no longer shows a
+  loading message as its headline.
+- Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, the vocabulary, the marking), `tokens.test.ts`,
+  `DateTimeField.test.tsx`, `zonedTime.test.ts`.
 
 ## Server data and record locks
 

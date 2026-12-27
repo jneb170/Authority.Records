@@ -248,7 +248,7 @@
 }
 
 .grow {
-  flex: 1;
+  flex: 1 1 10rem;
   min-width: 0;
 }
 
@@ -299,6 +299,8 @@
 
 .offenseList li {
   display: flex;
+  /* On a phone the button goes under a long name, never over it. */
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3);

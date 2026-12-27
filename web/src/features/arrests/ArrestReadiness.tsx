@@ -41,7 +41,7 @@ export const ArrestReadiness = forwardRef<HTMLDivElement, { arrestId: string; ta
         ref={ref}
         id="arrest-readiness"
         heading="Before this arrest is complete, add:"
-        ready="Nothing is missing from the record. Approval, where your agency reviews arrest reports, is shown in the review panel."
+        ready="Nothing is missing from the record."
         items={items}
       />
     );

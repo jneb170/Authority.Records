@@ -20,7 +20,7 @@ export interface OfficerParts {
   /** The role that answers for the record, works on it as its writer does and is never taken off, only replaced. */
   answering: typeof OfficerRoles.reporting | typeof OfficerRoles.arresting;
   answeringLabel: string;
-  answeringDescription: string;
+  answeringHelp: string;
   /** An arrest names who took the arrestee in (one transporting officer); a report does not. */
   transporting: boolean;
   /** "report" or "arrest", as a sentence names the record. */
@@ -33,7 +33,7 @@ export const incidentOfficerParts: OfficerParts = {
   record: 'incident',
   answering: OfficerRoles.reporting,
   answeringLabel: 'Reporting officer',
-  answeringDescription: 'Answers for the report and works on it as its writer does. Defaults to whoever created it.',
+  answeringHelp: 'Answers for the report and works on it as its writer does. Whoever created it, unless changed.',
   transporting: false,
   noun: 'report',
 };
@@ -42,7 +42,7 @@ export const arrestOfficerParts: OfficerParts = {
   record: 'arrest',
   answering: OfficerRoles.arresting,
   answeringLabel: 'Arresting officer',
-  answeringDescription: 'Answers for the arrest and works on it as its writer does. Defaults to whoever created it.',
+  answeringHelp: 'Answers for the arrest and works on it as its writer does. Whoever created it, unless changed.',
   transporting: true,
   noun: 'arrest',
 };
@@ -52,7 +52,7 @@ export const fieldContactOfficerParts = (mayName: boolean): OfficerParts => ({
   record: 'field-contact',
   answering: OfficerRoles.reporting,
   answeringLabel: 'Reporting officer',
-  answeringDescription: 'Answers for the contact and works on it as its writer does. Defaults to whoever created it.',
+  answeringHelp: 'Answers for the contact and works on it as its writer does. Whoever created it, unless changed.',
   transporting: false,
   noun: 'contact',
   answeringFixed: !mayName,

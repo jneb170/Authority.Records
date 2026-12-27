@@ -167,7 +167,7 @@ function OfficersEditor({
         <SelectField
           id={`${id}-reporting`}
           label={parts.answeringLabel}
-          description={parts.answeringDescription}
+          help={parts.answeringHelp}
           options={reportingOptions}
           selectedKey={reporting?.userId ?? ''}
           placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
@@ -188,8 +188,12 @@ function OfficersEditor({
                 <div className={styles.grow}>
                   <p className={styles.offenseName}>{describeOfficer(transporting)}</p>
                 </div>
-                <Button variant="quiet" onPress={() => onChange(setTransporting(officers, null))}>
-                  Take {transporting.name} off as transporting officer
+                <Button
+                  variant="quiet"
+                  aria-label={`Take ${transporting.name} off as transporting officer`}
+                  onPress={() => onChange(setTransporting(officers, null))}
+                >
+                  Take {transporting.name} off
                 </Button>
               </li>
             </ul>
@@ -199,7 +203,7 @@ function OfficersEditor({
           <SelectField
             id={`${id}-transporting`}
             label="Name the transporting officer from the agency"
-            description="Who took the arrestee in. The arresting officer may be named here too."
+            help="Who took the arrestee in. The arresting officer may be named here too."
             options={transportingOptions}
             selectedKey=""
             placeholder="Choose an officer"

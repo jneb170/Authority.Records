@@ -977,7 +977,7 @@ function StatusDialog({
           options={(statuses ?? []).map((s) => ({ id: s.id, label: s.label }))}
           selectedKey={statusId}
           onSelectionChange={setStatusId}
-          description="Your agency may need a supervisor to record some statuses (a release, by default)."
+          help="Your agency may need a supervisor to record some statuses (a release, by default)."
           error={errors.status}
         />
         <TextField label="Took effect on" type="date" isRequired value={date} onChange={setDate} error={errors.date} />

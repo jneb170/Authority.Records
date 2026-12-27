@@ -393,7 +393,7 @@ describe('the defendant and the snapshot', () => {
     const { container } = mount();
     // Read: the snapshot, apart from the name record, which is a link to the person as they are now.
     const card = await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
-    expect(within(card).getByText(/Changes here do not change the name record/)).toBeInTheDocument();
+    expect(within(card).getByText(/Kept on this citation, apart from the name record/)).toBeInTheDocument();
     await modify();
     const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
     expect(within(section).getByText(/the person as they are now/)).toBeInTheDocument();

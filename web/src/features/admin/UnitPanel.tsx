@@ -90,7 +90,7 @@ export function UnitPanel({
         <dt>Kind</dt>
         <Dd>{describeUnit(unit)}</Dd>
         <dt>Code</dt>
-        <Dd>{unit.code ?? 'None'}</Dd>
+        <Dd standIn={!unit.code}>{unit.code ?? 'None'}</Dd>
         <dt>Under</dt>
         <Dd>{unit.parentId ? unitPath(units, unit.parentId) : 'The top of the structure'}</Dd>
         <dt>State</dt>

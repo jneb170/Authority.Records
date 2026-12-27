@@ -21,6 +21,7 @@ const appWords = new Set([
   'Not named',
   'Not available',
   'Not shown to you',
+  'Not known yet',
   'None recorded',
   'None chosen',
   'None given',

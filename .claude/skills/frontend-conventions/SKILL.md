@@ -56,6 +56,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   (`web/src/theme/preferences.ts`, `direction`); changing direction is a change of that one value.
 - **Contrast is tested.** A new text or UI colour pair goes into `web/src/theme/tokens.test.ts`, which checks WCAG
   AA (4.5:1 text, 3:1 UI) in every direction and theme.
+- **What was entered is the heaviest text on a record screen; the app's own words step back** (the frontend-shell
+  spec's "As built: the value look"). A value somebody typed or chose takes `--color-value` at `--value-weight`
+  (long typed prose `--value-prose-weight`); a label, a note, a placeholder and a stand-in such as "Not recorded" take
+  `--color-text-muted` at weight 400. The shared fields and the global `dt` and `dd` rules do this, so a screen writes
+  a term's value as `<Dd>` (`web/src/components/Value.tsx`), never a bare `<dd>` (`valueLook.test.tsx`), and gives a
+  stand-in outside a `<Dd>` to `<StandIn>`. `isStandIn` knows the words that can only be the app's; "None" and
+  "Unknown" can be an officer's choice, so a screen that writes one for an empty value marks it (`<Dd standIn>`).
+  Quiet text inside a value (a date beside a name) sets `font-weight: 400` with its muted colour.
 - **Styles are CSS Modules** next to the component (`DataTable.tsx` with `DataTable.module.css`). No CSS-in-JS and
   no inline `<style>`: the CSP allows `'self'` styles only (`Modules.Records.UI/Middleware/SecurityHeadersMiddleware.cs`).
 - **Controls are React Aria Components**, wrapped once in `web/src/components/` (`Button.tsx`, `fields.tsx`,
@@ -226,16 +234,16 @@ The API writes UTC instants without a zone designator (`"2026-11-26T13:17:40.44"
 browser's local time. Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
 `web/src/time/zonedTime.ts`: `formatInstant` with the agency's 12- or 24-hour clock, `toLocalInput` for a
 date-and-time field's value (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
-user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's description says which zone it is in.
+user typed (`incidentForm.ts`), and `toOffsetIso` for the API. `DateTimeField` names the zone beside the time by its short name ("CST", `zoneAbbreviationFor`), so no description says it; a note names a zone only when a stored time was recorded in another one.
 A date and time is entered with `DateTimeField` (`FormDateTimeField` in a form), never a `datetime-local` input: the
 time typed as 1430, 14:30 or 2:30p, Now on the field's zone, a half-entered value kept as typed (the frontend-shell
 spec's "As built: `DateTimeField`").
 A person's height is entered with `HeightField` (`FormHeightField` in a form), one box typed as 510, 5-10, 5'10" or
 70, never feet and inches boxes of a screen's own (the frontend-shell spec's "As built: `HeightField`").
 A field's note is `description` only when the user must see it while entering (an error, a refusal, a warning or
-caution, the record's state, the time zone, a short limit); an explanation of what the field is for is `help`, shown
+caution, the record's state, a short limit), in a few words; an explanation of what the field is for is `help`, shown
 from the (i) beside the label (`InfoTip.tsx`) and read with the field; an example goes in the `placeholder` of a box
-that is always editable (the frontend-shell spec's "As built: `InfoTip`"). Code that focuses a field's first button
+that is always editable, as does "blank means the next number" (the frontend-shell spec's "As built: `InfoTip`"). Code that focuses a field's first button
 skips `[data-info-tip]`.
 
 ## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)
