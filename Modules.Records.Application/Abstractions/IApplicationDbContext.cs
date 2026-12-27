@@ -325,6 +325,12 @@ public interface IApplicationDbContext
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
+    /// <summary>
+    /// The numbers in use by incidents, arrests and citations (roadmap 3.10). Written only by the persistence layer, in the save that numbers the
+    /// record; asked through <c>RecordNumbers</c>.
+    /// </summary>
+    IQueryable<RecordNumberInUse> RecordNumbersInUse => throw new NotSupportedException("This context has no list of numbers in use.");
+
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 

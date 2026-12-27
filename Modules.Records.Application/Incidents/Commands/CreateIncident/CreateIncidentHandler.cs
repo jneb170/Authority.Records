@@ -2,8 +2,10 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -86,10 +88,12 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             throw Modules.Records.Domain.Entities.Incident.EntryTypeOff(entryType);
 
         // Auto-generate IncidentNum if the user left it blank (uses agency config or system default)
+        await RecordNumbers.EnsureFreeAsync(_dbContext, _tenantProvider.GetJurisdictionId(), agencyId, InvolvementOwnerTypes.Incident,
+            details.IncidentNum, stored: null, recordId: null, $"{nameof(request.Details)}.{nameof(details.IncidentNum)}", cancellationToken);
         if (string.IsNullOrWhiteSpace(details.IncidentNum))
         {
-            var generated = await IncidentNumbers.TakeNextAsync(
-                _dbContext, _tenantProvider.GetJurisdictionId(), agencyId, _time.GetUtcNow().UtcDateTime, cancellationToken);
+            var generated = await RecordNumbers.TakeNextAsync(
+                _dbContext, _tenantProvider.GetJurisdictionId(), agencyId, InvolvementOwnerTypes.Incident, _time.GetUtcNow().UtcDateTime, cancellationToken);
             details = details with { IncidentNum = generated };
         }
 

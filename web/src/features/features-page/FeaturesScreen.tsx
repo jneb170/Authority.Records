@@ -121,7 +121,7 @@ export function FeaturesScreen() {
                 'Buttons to start a report, then the calls that need one',
                 'What waits: incoming data, crime reports the state sent back, duplicate names and records requests',
               ],
-              ['Menu', '22 entries, without the records desk’s queues', '27 entries, adding the records desk’s queues'],
+              ['Menu', '22 entries, without the records desk’s queues', '28 entries, adding the records desk’s queues'],
               [
                 'Work of their own',
                 'Reports, arrests, citations and field contacts',
