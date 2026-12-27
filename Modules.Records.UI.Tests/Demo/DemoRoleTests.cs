@@ -199,8 +199,7 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
 
         var clerk = (await ChangeAsync(client, "records")).GetProperty("userId").GetString();
 
-        var session = await host.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<AuthDbContext>()
-            .UserSessions.AsNoTracking().SingleAsync(s => s.UserId == clerk);
+        var session = await InAuthAsync(db => db.UserSessions.AsNoTracking().SingleAsync(s => s.UserId == clerk));
         Assert.Equal(arrived, session.SignedInUtc, TimeSpan.FromSeconds(1));
         Assert.True(session.LastAuthenticatedUtc > arrived.AddHours(2));
     }
