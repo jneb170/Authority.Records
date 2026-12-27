@@ -54,8 +54,8 @@ export const refusalLabels: Record<Refusal, string> = {
 
 /**
  * Why it was not answered by itself, in an agency that has drafts started from calls or on a connection that accepts by itself (D17):
- * short, for a row of the queue. The server sends `NotMade` for `OfficerCannotStart` too, so that it hints at neither a colleague's
- * access nor a report the reader may not see.
+ * short, for a row of the queue. The server sends `NotMade` for `OfficerCannotStart` and `UploaderCannotChange` too, so that it hints at
+ * neither a colleague's access nor a report the reader may not see.
  */
 const noDraftLabels: Record<NoDraft, string> = {
   OfficerNotMatched: 'No draft started: no officer we know',
@@ -70,6 +70,8 @@ const noDraftLabels: Record<NoDraft, string> = {
   ReportFinished: 'Not changed: report is closed',
   ReportDiffers: 'Not changed: report says something else',
   ValueNotValid: 'Not changed: a value is not valid',
+  DecidedBefore: 'Not changed: a person decided before',
+  UploaderCannotChange: 'Not changed automatically',
 };
 
 const notMade =
@@ -91,6 +93,9 @@ const noDraftReasons: Record<NoDraft, string> = {
   ReportFinished: 'The report was closed before this came, so a person decides whether it still changes.',
   ReportDiffers: 'The report no longer says what dispatch said before. Compare the two, then accept or reject it.',
   ValueNotValid: 'The report cannot hold one of the values, such as a time in the future. Check it before you accept.',
+  DecidedBefore:
+    'Someone rejected or undid an earlier change from dispatch to this report, so a person decides on this one too.',
+  UploaderCannotChange: 'Something got in the way. Accept or reject it yourself.',
 };
 
 type Left = Pick<SuggestionItem, 'kind' | 'noDraft'>;

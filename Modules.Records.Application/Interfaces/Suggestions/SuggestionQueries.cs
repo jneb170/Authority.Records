@@ -269,7 +269,7 @@ internal static class SuggestionReading
     /// </summary>
     private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown) => reason switch
     {
-        InterfaceNoDraftReason.OfficerCannotStart => InterfaceNoDraftReason.NotMade,
+        InterfaceNoDraftReason.OfficerCannotStart or InterfaceNoDraftReason.UploaderCannotChange => InterfaceNoDraftReason.NotMade,
         InterfaceNoDraftReason.ReportMayExist when !reportShown => InterfaceNoDraftReason.NotMade,
         _ => reason,
     };

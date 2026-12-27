@@ -131,6 +131,12 @@ public enum InterfaceNoDraftReason
 
     /// <summary>For a change, the report cannot hold what dispatch says (a time to come, or before the event began).</summary>
     ValueNotValid,
+
+    /// <summary>For a change, a person rejected or undid an earlier one to the same report.</summary>
+    DecidedBefore,
+
+    /// <summary>For a change, it came in a file whose uploader may not change the report themselves.</summary>
+    UploaderCannotChange,
 }
 
 /// <summary>

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -130,6 +131,9 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal((before.Description, before.LocalNum, before.CFSNum, before.IncidentNum, before.OccurredOn, before.LocationId, before.TimeZoneId, before.CreatedBy, before.OwningUnitId),
             (after.Description, after.LocalNum, after.CFSNum, after.IncidentNum, after.OccurredOn, after.LocationId, after.TimeZoneId, after.CreatedBy, after.OwningUnitId));
         Assert.Equal((false, before.ReviewStatus), (after.IsLocked, after.ReviewStatus));
+        // Its last change has a time and nobody's name.
+        Assert.Equal(((Guid?)Officer, (Guid?)Guid.Empty), (before.ModifiedBy, after.ModifiedBy));
+        Assert.True(after.ModifiedAt > before.ModifiedAt);
 
         var suggestion = await StoredSuggestionAsync();
         Assert.Equal((InterfaceSuggestionStatus.Accepted, null, null, null), (suggestion.Status, suggestion.AnsweredByUserId, suggestion.DraftedForUserId, suggestion.DraftDueUtc));
@@ -195,6 +199,117 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await ImportAsync(connection, Second with { Seq = "3" });
         await MakeDraftsAsync();
         Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Fact]
+    public async Task A_corrected_call_number_goes_into_the_report_and_its_cases_row_keeps_up()
+    {
+        var connection = await OnAsync();
+        // Dispatch's own identifier says it is the same call, whatever its number.
+        await PutLiveAsync(connection.Id, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")]);
+        await ImportAsync(connection, First with { Case = "C-1" });
+        var report = await StartAsync(Officer, "26-0001");
+        await OpenAsync(report);
+        AsAdmin();
+        await Send(new OpenCaseCommand(report));
+        await ImportAsync(connection, Second with { Number = "26-0009", Case = "C-1" });
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        var after = await ReportAsync(report);
+        Assert.Equal(("26-0009", Corrected), (after.CFSNum, after.ReportedOnUtc));
+        await using var db = CreateDb();
+        Assert.Equal([InterfaceReportField.CallNumber, InterfaceReportField.ReportedOn],
+            (await db.InterfaceRecordSources.IgnoreQueryFilters().SingleAsync()).Changes.Select(c => c.Field).Order());
+        Assert.Equal("26-0009", (await db.IncidentReadModels.IgnoreQueryFilters().SingleAsync(i => i.Id == report)).CFSNum);
+        // Its copies in the read models, its case's row among them, pass the save guard with it.
+        Assert.True(await db.CaseReadModels.IgnoreQueryFilters().AnyAsync(c => c.IncidentId == report));
+        Assert.DoesNotContain(Logs.Lines, l => l.StartsWith("[Error]", StringComparison.Ordinal) || l.Contains("dispatch failed", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("undone")]
+    [InlineData("rejected")]
+    public async Task What_a_person_undid_or_rejected_is_not_written_over_by_dispatchs_next_word(string decided)
+    {
+        var (report, connection) = await ReportedAsync();
+        if (decided == "rejected")
+            await AcceptByItselfAsync(connection, on: false);
+        await ImportAsync(connection, Second);
+        await MakeDraftsAsync();
+        As(Supervisor);
+        var first = await StoredSuggestionAsync();
+        if (decided == "undone")
+            await Send(new UndoSuggestionCommand(first.Id));
+        else
+            await Send(new RejectSuggestionCommand(first.Id, first.Revision, InterfaceSuggestionRejection.ReportStands));
+        if (decided == "rejected")
+            await AcceptByItselfAsync(connection);
+
+        // Back and forth, and to another time.
+        AsAdmin();
+        await ImportAsync(connection, First with { Seq = "3" });
+        await MakeDraftsAsync();
+        await ImportAsync(connection, Second with { Seq = "4" });
+        await MakeDraftsAsync();
+        await ImportAsync(connection, Second with { Seq = "5", Received = "12/20/2026 13:40" });
+        await MakeDraftsAsync();
+
+        Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
+        var left = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
+        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.NoDraftReason);
+        // A person takes it, as before.
+        As(Supervisor);
+        await AcceptAsync(left.Id);
+        Assert.Equal(new DateTime(2026, 12, 20, 19, 40, 0), (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Theory]
+    [InlineData("restricted from them")]
+    [InlineData("may not write reports")]
+    [InlineData("no longer active")]
+    [InlineData("a colleague who may")]
+    public async Task A_file_changes_no_report_its_uploader_could_not_change_themselves(string uploader)
+    {
+        var (report, connection) = await ReportedAsync();
+        // A records clerk works the queue and imports the day's file; a restricted report is not theirs to see.
+        ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Records] });
+        UserRoles[Investigator] = RoleNames.Records;
+        if (uploader == "restricted from them")
+            await RestrictAsync(report);
+        As(Investigator);
+        await ImportAsync(connection, Second);
+        if (uploader == "may not write reports")
+            ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Auditor] });
+        if (uploader == "no longer active")
+            ChangeAccount(Investigator, u => u with { IsActive = false });
+
+        await MakeDraftsAsync();
+
+        if (uploader == "a colleague who may")
+        {
+            Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+            return;
+        }
+        await LeftAsync(report, InterfaceNoDraftReason.UploaderCannotChange);
+        // Who may see it is not told whose access it was.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.NotMade, Assert.Single((await QueueAsync()).Items).NoDraft);
+    }
+
+    [Fact]
+    public async Task What_the_connected_system_sends_itself_corrects_a_restricted_report_too()
+    {
+        var (report, connection) = await ReportedAsync();
+        await RestrictAsync(report);
+        AsAdmin();
+        await ImportAsync(connection, Second);
+        await using (var db = CreateDb())
+            await db.InterfaceMessages.IgnoreQueryFilters().ExecuteUpdateAsync(m => m.SetProperty(x => x.ReceivedByUserId, (Guid?)null));
+
+        await MakeDraftsAsync();
+
+        Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
     }
 
     [Fact]

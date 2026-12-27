@@ -21,9 +21,11 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// <list type="bullet">
 /// <item><b>What it writes</b>: the call number and when it was reported, and only where the report still says what dispatch said before.</item>
 /// <item><b>What it leaves to a person</b>, the whole suggestion each time: a corrected address, whose place of the index is chosen by a person
-/// (D14); a report that is approved or once was, waits for its review, is closed, or is being edited; one that says something else by now; a
-/// value the report cannot hold. The suggestion keeps why (<see cref="InterfaceNoDraftReason"/>). A report sealed or held for a court order is its
-/// custodian's, and nothing is said of it.</item>
+/// (D14); a report that is approved or once was, waits for its review, is closed, or is being edited; one that says something else by now; one
+/// a person already rejected or undid a change of dispatch's for; a value the report cannot hold. The suggestion keeps why
+/// (<see cref="InterfaceNoDraftReason"/>). A report sealed or held for a court order is its custodian's, and nothing is said of it.</item>
+/// <item><b>Whose word it takes</b>: the connected system's, which the agency chose. A person who uploads a file gets no further than by accepting
+/// it themselves: what they may not change or see, their file does not change.</item>
 /// <item><b>Who did it</b>: nobody. The audit log and the report's Dispatch part say it was automatic, and a person can undo it (D16).</item>
 /// </list>
 /// <para>
@@ -32,7 +34,8 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// engine's save guard lets that one change through (<see cref="InterfaceEngineWork.AllowChange"/>), and no other change to a record.
 /// </para>
 /// </remarks>
-public sealed class CallChangeApplier(TimeProvider? time = null)
+public sealed class CallChangeApplier(
+    IUserDirectory directory, IAgencyRolePermissions roles, IUserRecordAccess userAccess, TimeProvider? time = null)
 {
     private const int ClosedByOrder = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
 
@@ -73,6 +76,14 @@ public sealed class CallChangeApplier(TimeProvider? time = null)
         }
         if (toWrite.Any(v => !before.Says(v.Field, v.Earlier)))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportDiffers, cancellationToken);
+        // A person has overruled dispatch on this report before: its next word, the same or another, is not written over theirs.
+        if (await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(s => s.RecordId == report.Id && s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
+                               && s.Kind == InterfaceSuggestionKind.ReportChange
+                               && (s.Status == InterfaceSuggestionStatus.Rejected || s.Status == InterfaceSuggestionStatus.Undone), cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.DecidedBefore, cancellationToken);
+        if (!await SenderMayChangeAsync(db, suggestion, report, cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.UploaderCannotChange, cancellationToken);
 
         var after = toWrite.Aggregate(before, (held, v) => held.With(v));
         if (after.ReportedOnUtc is { } reported && IncidentTimeRules.InFuture(reported, _time))
@@ -97,6 +108,37 @@ public sealed class CallChangeApplier(TimeProvider? time = null)
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Whether what it proposes came from the connected system, or in a file of a person who could make the change themselves: who holds
+    /// <c>incident.write</c> over the agency's reports, and whose permissions let them see this one. An upload takes <c>interface.review</c> alone.
+    /// </summary>
+    /// <remarks>
+    /// The engine works in system mode, where the visibility filters let every record through, so the report's marks are compared with the
+    /// uploader's permissions here. Their own part in a restricted report (a grant, its access list) is not asked: such a change waits for a person.
+    /// </remarks>
+    private async Task<bool> SenderMayChangeAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
+    {
+        var message = await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(m => m.Id == suggestion.MessageId && m.JurisdictionId == suggestion.JurisdictionId && m.AgencyId == suggestion.AgencyId)
+            .Select(m => new { m.ReceivedByUserId }).SingleOrDefaultAsync(cancellationToken);
+        if (message is null)
+            return false;
+        if (message.ReceivedByUserId is not { } userId)
+            return true;
+
+        var user = (await directory.GetAgencyUsersAsync(suggestion.AgencyId, cancellationToken))
+            .FirstOrDefault(u => u.UserId == userId && u.JurisdictionId == suggestion.JurisdictionId);
+        if (user is not { IsActive: true }
+            || roles.ScopeOf(suggestion.AgencyId, userId, Permissions.IncidentWrite, role => user.Roles.Contains(role, StringComparer.Ordinal)) != PermissionScope.Agency)
+            return false;
+        var access = await userAccess.ForAsync(suggestion.AgencyId, userId, cancellationToken);
+        if (!access.CanReadIncidents || access.ScopeFor(Permissions.IncidentRead) != PermissionScope.Agency)
+            return false;
+        var marks = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(r => r.RecordId == report.Id).Select(r => r.Restrictions).ToListAsync(cancellationToken);
+        return marks.TrueForAll(m => access.UnqualifiedOn(m, report.OwningUnitId) == 0);
+    }
 
     /// <summary>Why the report refused it, of the queue's fixed list: the refusal's own words can name the report.</summary>
     private static InterfaceNoDraftReason ReasonOf(DomainException refusal) => refusal.Code switch

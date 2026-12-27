@@ -92,7 +92,7 @@ public static class PermissionCatalog
 
         new(Permissions.InterfaceRead, "Interfaces", "See the connections to other systems, their status and history, the message monitor, and how the monthly reports to the state stand, without what a message carries"),
         new(Permissions.InterfaceConfigure, "Interfaces", "Set up connections to other systems and change their details, agreements, mappings, crosswalks, rules and settings, as drafts"),
-        new(Permissions.InterfaceActivate, "Interfaces", "Turn a connection on, pause it or retire it, and put a mapping or a rule live"),
+        new(Permissions.InterfaceActivate, "Interfaces", "Turn a connection on, pause it or retire it, put a mapping or a rule live, and have a connection start drafts and correct reports with no one checking first"),
         new(Permissions.InterfaceKeys, "Interfaces", "Make, replace and revoke the keys other systems use, and set stored secrets; a key is shown once"),
         new(Permissions.InterfaceReview, "Interfaces", "Work the review queue of what other systems sent; accepting also needs the record's own permission"),
         new(Permissions.InterfaceReplay, "Interfaces", "Process a received message again, or send a message again"),
