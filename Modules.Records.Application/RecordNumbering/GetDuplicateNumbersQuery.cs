@@ -48,8 +48,8 @@ public sealed class GetDuplicateNumbersHandler(IApplicationDbContext db, ITenant
     : IRequestHandler<GetDuplicateNumbersQuery, DuplicateNumbersPage>
 {
     /// <summary>
-    /// How many of a number's records are shown: old data can have one word, such as NONE, as the number of thousands. The rest show as these get numbers of their
-    /// own, and the longest page still names no more records than its audit row holds (<c>AuditBehavior.MaxListSubjects</c>).
+    /// How many of a number's records are shown, the oldest: old data can have one word, such as NONE, as the number of thousands. The page says how to find the rest,
+    /// because those shown may all be closed. The longest page still names no more records than its audit row holds (<c>AuditBehavior.MaxListSubjects</c>).
     /// </summary>
     public const int MostRecords = 25;
 

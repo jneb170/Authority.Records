@@ -39,7 +39,7 @@ const columns: DataColumn<DuplicateNumber>[] = [
           </li>
         ))}
         {recordCount > records.length && (
-          <li className={styles.about}>and {(recordCount - records.length).toLocaleString()} more, shown as these get other numbers</li>
+          <li className={styles.about}>and {(recordCount - records.length).toLocaleString()} more: search for the number to find them</li>
         )}
       </ul>
     ),

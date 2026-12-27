@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
@@ -103,5 +104,36 @@ public sealed class PostgresDuplicateNumberListTests : MasterIndexHarness
 
         Assert.Equal(("Citation", 50_000, GetDuplicateNumbersHandler.MostRecords), (number.RecordType, number.RecordCount, number.Records.Count));
         Assert.Equal(100_001, await db.RecordNumbersInUse.IgnoreQueryFilters().CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task The_start_reads_the_list_once_even_when_the_database_thinks_it_is_empty()
+    {
+        // As it does once a first fill was stopped half-way and what it wrote was cleaned up. With several hundred thousand records PostgreSQL then went through the
+        // list again for each of them, while the fill made it longer, and did not finish. The plans show it without the records.
+        await Send(new CreateCitationCommand("Speeding", new DateTime(2026, 7, 14, 22, 40, 0), [], "CT-1"));
+        await using var db = CreateDb();
+        await db.RecordNumbersInUse.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.Database.ExecuteSqlRawAsync("""VACUUM ANALYZE "RecordNumbersInUse";""");
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        List<string> plans = [];
+        foreach (var statement in RecordNumberList.Statements(postgres: true))
+        {
+            var planned = !statement.StartsWith("SET ", StringComparison.Ordinal);
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = (planned ? "EXPLAIN " : "") + statement.Replace("{0}", "' '", StringComparison.Ordinal);
+            await using var lines = await command.ExecuteReaderAsync();
+            var plan = "";
+            while (await lines.ReadAsync())
+                plan += lines.GetString(0) + "\n";
+            if (planned)
+                plans.Add(plan);
+        }
+
+        Assert.Equal(3, plans.Count);
+        Assert.All(plans, plan => Assert.Contains("RecordNumbersInUse", plan, StringComparison.Ordinal));
+        Assert.All(plans, plan => Assert.DoesNotContain("Nested Loop", plan, StringComparison.Ordinal));
     }
 }

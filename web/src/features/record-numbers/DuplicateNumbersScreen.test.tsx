@@ -66,7 +66,7 @@ it('lists each shared number with a link to every record that has it, and passes
   expect(screen.getByRole('link', { name: 'Citation record 30002' })).toHaveAttribute('href', '/app/citations/c2');
   // Only the first records of a number that very many have; the number of the rest is said.
   expect(first).not.toHaveTextContent('more');
-  expect(screen.getByText('and 1,200 more, shown as these get other numbers')).toBeInTheDocument();
+  expect(screen.getByText('and 1,200 more: search for the number to find them')).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
 });
 

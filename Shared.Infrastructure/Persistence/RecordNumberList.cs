@@ -174,8 +174,14 @@ public static class RecordNumberList
         }
     }
 
-    private static IEnumerable<string> Statements(bool postgres)
+    /// <summary>What <see cref="SyncAsync"/> runs, in order.</summary>
+    internal static IEnumerable<string> Statements(bool postgres)
     {
+        // For this transaction only. Told that the list is empty, as after a first fill that was stopped half-way, PostgreSQL may choose to go through it once for
+        // each record, while this fill makes it longer: past the ten minutes above in a large database, so the next start would fail too. Each join here can read it once.
+        if (postgres)
+            yield return "SET LOCAL enable_nestloop = off";
+
         // The key of RecordNumberKey.Of: {0} is its blanks, and both databases put only a to z in capitals here (SQLite always, PostgreSQL by the "C" collation).
         string Key(string column) => postgres ? $"""upper(btrim("{column}", {"{0}"}) COLLATE "C")""" : $"""upper(trim("{column}", {"{0}"}))""";
         var numbered = string.Join(" UNION ALL ", Sources.Select(s =>
