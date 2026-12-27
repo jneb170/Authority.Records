@@ -199,7 +199,9 @@ function MovedUp({
               <span className={styles.movedUpText}>
                 <span className={styles.movedUpName}>{m.offenseName}</span>
                 {line(m).length > 0 && <span className={styles.movedUpSub}>{line(m).join(' · ')}</span>}
-                {m.chargeId === null && <span className={styles.badgeWarn}>No longer in the catalog</span>}
+                {m.chargeId === null && (
+                  <span className={styles.badgeWarn}>Switched off, or no longer in the catalog</span>
+                )}
               </span>
               {canManage && (
                 <span className={styles.rowActions}>
@@ -520,8 +522,8 @@ function ShorthandDialog({
           mono
           help={
             list.takesStateCodes
-              ? `One on each line, in the order to list them, at most ${shorthandFindsMax}: a statute code and section (every charge that cites the section or a part of it), or the state’s code for one charge.`
-              : `One on each line, in the order to list them, at most ${shorthandFindsMax}: a statute code and section, as the charges cite it. Every charge that cites the section or a part of it is found.`
+              ? `One on each line, in the order to list them after the ones your agency uses most, at most ${shorthandFindsMax}: a statute code and section (every charge that cites the section or a part of it), or the state’s code for one charge.`
+              : `One on each line, in the order to list them after the ones your agency uses most, at most ${shorthandFindsMax}: a statute code and section, as the charges cite it. Every charge that cites the section or a part of it is found.`
           }
           placeholder={list.takesStateCodes ? 'PC 30.04' : undefined}
           value={finds}

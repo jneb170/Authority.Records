@@ -111,7 +111,7 @@ public static class ChargeAdminApiEndpoints
             .WithDescription("shorthands lists the state's supplied shorthand (Texas has a list) and the agency's own: source is supplied, "
                 + "changed (a supplied one the agency switched off or gave another meaning) or own. chargesFound says how many charges the "
                 + "pickers find by it today; a shorthand that is on and finds none is silent in the pickers. movedUp lists the charges "
-                + "the agency moved up, first place first; chargeId is null when the catalog no longer has the charge. No count of use "
+                + "the agency moved up, first place first; chargeId is null when the charge is switched off or no longer in the catalog. No count of use "
                 + "is given. Needs charge.read.");
 
         search.MapPost("/shorthands", AddShorthandAsync)

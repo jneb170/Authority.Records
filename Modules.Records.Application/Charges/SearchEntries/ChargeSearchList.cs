@@ -54,7 +54,7 @@ public static class ChargeShorthandSources
 
 /// <param name="Statute">"PC 30.04(d)", or null for a charge with none.</param>
 /// <param name="StateCode">The state's code for the charge, where it has one.</param>
-/// <param name="ChargeId">The catalog row the pickers offer for it today; null when the catalog no longer has the charge.</param>
+/// <param name="ChargeId">The catalog row the pickers offer for it today; null when none is: the charge is switched off, or no longer in the catalog.</param>
 public sealed record MovedUpChargeDto(Guid EntryId, int Place, string OffenseName, string? Statute, string? StateCode, Guid? ChargeId);
 
 public sealed class GetChargeSearchListHandler(IApplicationDbContext db, ITenantProvider tenant)

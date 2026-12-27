@@ -407,6 +407,30 @@ public sealed class ChargeRankingTests
         Assert.Equal(dpsCode, Row(first).StateCode);
     }
 
+    /// <summary>
+    /// A picker that offers Class C alone (a citation's): a higher value has no charge there, and the one for less than $100
+    /// is not listed as if it were.
+    /// </summary>
+    [Theory]
+    [InlineData("theft 450", 0)]
+    [InlineData("theft $5,000", 0)]
+    [InlineData("theft under 750", 0)]
+    [InlineData("criminal mischief 450", 0)]
+    [InlineData("theft 50", 1)]
+    [InlineData("theft under 100", 1)]
+    public void WhereNoChargeOfferedIsForTheValue_TheChargeForAnotherIsNotListed(string typed, int suggested)
+    {
+        foreach (var offered in new[]
+                 {
+                     Catalog.Value.Where(r => r.StateCode is "23999999" or "29999999").ToList(),
+                     Catalog.Value.Where(r => r.StateCode is null && r.Name.EndsWith("Under $100", StringComparison.Ordinal)).ToList(),
+                 })
+        {
+            Assert.Equal(2, offered.Count);
+            Assert.Equal(suggested, ChargeRanking.Rank(typed, offered, Texas, 100, 20).Count);
+        }
+    }
+
     /// <summary>With no value typed the general row stays where its name puts it, after the rows that cite a statute.</summary>
     [Fact]
     public void WithTheStateListAlone_AndNoValue_TheGeneralRowIsNotFirst()
@@ -627,6 +651,7 @@ public sealed class ChargeRankingTests
     [InlineData("pc 30.04", "PC 30.04")]
     [InlineData("HSC  481.115(b)", "HSC 481.115(b)")]
     [InlineData("RCW 46.61.502", "RCW 46.61.502")]
+    [InlineData("LG Ord. 12-3", "LG Ord. 12-3")]
     [InlineData("burglary of a vehicle", null)] // a name is not a statute: its "section" has no digit
     [InlineData("2299001", null)]
     [InlineData("30.04", null)] // no statute code

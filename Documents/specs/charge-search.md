@@ -50,7 +50,9 @@ Class C rows are described in [class-c-charges](class-c-charges.md).
    is not compared with it. Without a number the common ladder rows come first and the picker says "Add the value to
    see its grade, for example: theft 450." The amount is not stored. "Theft under 750" (or below, less than, <) puts the
    grade that ends there first, with no value marked. A number without a dollar sign that is the section or the state
-   code of a row found ("theft 31.03") is that, not a value.
+   code of a row found ("theft 31.03") is that, not a value. Where no charge offered is for the value (a citation's
+   picker offers Class C alone, and the value is $450), the number is searched as text and finds nothing: the charge
+   for another value is not offered for it.
 6. **A readable name** for the common rows ("Burglary of a vehicle" above BURGLARY OF VEHICLES), from the supplied
    list, as `readableName` on the search answer. The state's literal stays on the row, on prints, in filings and in
    state reports.
@@ -106,8 +108,9 @@ first (THEFT CLASS C, or DAMAGE PROPERTY CLASS C), not the Class B row.
   the audit log with what it was and what it became (`ChargeSearchChangeRows`): the list itself keeps no history.
   Saving a line as it already is writes nothing. The same line added by two people at once is refused for the later.
 - **A find** is a state code or a statute code and a section that holds a digit ("PC 30.04", "22990011"); a charge's
-  name is refused, so a typing mistake cannot become a find that matches nothing by accident. A line whose finds match
-  no row of the catalog is silent in pickers and marked "Finds no charge" on the Charges screen.
+  name is refused unless it holds a number ("theft under 750" reads as a code and a section, as an ordinance's "LG Ord.
+  12-3" must). A line whose finds match no row of the catalog is silent in pickers and marked "Finds no charge" on the
+  Charges screen.
 - **Screens.** `ChargePicker` shows the readable name with the state's literal under it, the value suggestion's tag,
   and the value hint as the field's note; its props did not change. The Charges screen has a panel, "How officers find
   a charge" (`ChargeSearchPanel`, behind the "Shorthand and order" button): the charges moved up, with Up, Down and

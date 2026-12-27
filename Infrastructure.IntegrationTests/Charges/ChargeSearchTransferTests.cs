@@ -187,7 +187,7 @@ public sealed class ChargeSearchTransferTests : MasterIndexHarness
 
         var row = Assert.Single(preview.Rows);
         Assert.Equal(ImportRowKind.Refused, row.Kind);
-        Assert.Contains("is not a statute code and section", row.Reason);
+        Assert.Contains("is not a statute code and its section", row.Reason);
         Assert.False(preview.CanImport);
         await Assert.ThrowsAsync<ValidationException>(() => Send(new ImportAgencyConfigurationCommand(file, [Section], preview.BaseFingerprint)));
 

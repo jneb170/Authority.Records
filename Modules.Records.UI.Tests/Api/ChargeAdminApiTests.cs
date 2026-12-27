@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
+using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -365,12 +366,14 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Empty(await PickerAsync(admin, "loose"));
 
         var rows = (await host.AuditRowsForAsync(account.UserId)).ToList();
-        foreach (var request in new[]
-                 {
-                     "AddChargeShorthandCommand", "UpdateChargeShorthandCommand", "MoveChargeUpCommand", "OrderMovedUpChargesCommand",
-                     "RemoveChargeSearchEntryCommand",
-                 }) // reading the list is a reference read: recorded only when refused
-            Assert.Contains(rows, r => r.RequestName == request && r.Source == AuditSources.Api);
+        // One change row for each change, and no access row beside it, which only a refused request has; reading the list is a
+        // reference read, recorded only when refused.
+        Assert.Equal([("Created", 3), ("Deleted", 3), ("Updated", 3)],
+            rows.Where(r => r.EventType == ChargeSearchChangeRows.EventType).GroupBy(r => r.ActionType)
+                .Select(g => (g.Key, g.Count())).OrderBy(g => g.Key, StringComparer.Ordinal));
+        Assert.Contains("Charge shorthand \"Loose\" removed. It was: finds LG Ord. 12-3.", rows.Select(r => r.Message));
+        Assert.All(rows.Where(r => r.RequestName is "AddChargeShorthandCommand" or "MoveChargeUpCommand" or "OrderMovedUpChargesCommand"),
+            r => Assert.Equal(AuditOutcomes.Rejected, r.Outcome));
     }
 
     [Fact]

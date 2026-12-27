@@ -170,8 +170,8 @@ internal static partial class ChargeRanking
             }
 
             // "theft 450" or "theft under 750": the words without the number, and the row that grades that value first. A
-            // number that grades nothing found (no ladder among the rows), or that is the section or the state code of a row
-            // found ("theft 31.03"), was a word after all, and is searched as one.
+            // number that grades nothing offered (no ladder among the rows, or no row for that value), or that is the section or
+            // the state code of a row found ("theft 31.03"), was a word after all, and is searched as one.
             if (Value(words) is { } value)
             {
                 AddShorthandAndWords(hits, value.Others);
@@ -282,7 +282,9 @@ internal static partial class ChargeRanking
 
         /// <summary>
         /// Puts the row that grades <paramref name="value"/> first on each ladder found, and marks it with the value; false when
-        /// no ladder was found. A step whose own row the catalog does not have is the state list's general one, where it has one.
+        /// no ladder was found, or none with a row for the value among those offered: a citation's picker, which offers Class C
+        /// alone, must not answer "theft 450" with the charge for less than $100. A step whose own row the catalog does not have
+        /// is the state list's general one, where it has one.
         /// </summary>
         private bool Suggest(Dictionary<Guid, Hit> hits, TypedValue value)
         {
@@ -291,17 +293,19 @@ internal static partial class ChargeRanking
             {
                 if (!hits.Values.Any(h => IsOn(ladder, h.Row)))
                     continue;
-                graded = true;
                 if ((value.IsUnder ? ladder.StepUnder(value.Amount) : ladder.StepFor(value.Amount)) is not { } step)
                     continue;
                 var target = step.Row;
-                if (step.Else is { } general && !rows.Any(r => Fits(step.Row, r)))
+                if (!rows.Any(r => Fits(target, r)))
                 {
+                    if (step.Else is not { } general || !rows.Any(r => Fits(general, r)))
+                        continue;
                     target = general;
                     // Its name may hold none of the words: "DAMAGE PROPERTY CLASS C" is what "criminal mischief 50" is.
                     foreach (var row in rows.Where(r => Fits(general, r)))
                         Add(hits, new Hit(row, Rest, None));
                 }
+                graded = true;
                 foreach (var hit in hits.Values.Where(h => Fits(target, h.Row)))
                 {
                     hit.IsGradeTyped = true;

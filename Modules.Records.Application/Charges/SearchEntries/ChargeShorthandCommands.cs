@@ -41,18 +41,18 @@ internal static class ChargeShorthandRules
     public static bool ValidWords(string? words) =>
         ChargeShorthand.Normalize(words).Length > 0 && (words ?? string.Empty).Trim().Length <= ChargeShorthand.MaxWordsLength;
 
-    /// <summary>The first thing wrong with <paramref name="finds"/>, or null.</summary>
+    /// <summary>The first thing wrong with <paramref name="finds"/>, or null. Every state's agencies read it: no statute of one state in it.</summary>
     public static string? Problem(IReadOnlyList<string>? finds, bool isEnabled)
     {
         var list = finds ?? [];
         if (list.Count > ChargeShorthand.MaxFinds)
             return $"A shorthand finds at most {ChargeShorthand.MaxFinds} codes or sections.";
         if (isEnabled && list.Count == 0)
-            return "Enter what the words find: a statute code and section such as PC 30.04, or the state's code for the charge.";
+            return "Enter what the words find: a statute code and its section as your charges cite it, or a code from the state's charge list.";
         foreach (var find in list)
         {
             if (!ChargeTarget.TryParse(find, out _))
-                return $"\"{Shown(find)}\" is not a statute code and section (PC 30.04) or a state code of eight digits.";
+                return $"\"{Shown(find)}\" is not a statute code and its section, or a code from the state's charge list.";
         }
         return null;
     }

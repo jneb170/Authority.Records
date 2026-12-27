@@ -176,7 +176,7 @@ describe('the shorthand', () => {
         code: 'validation',
         errors: {
           Finds: [
-            '"burglary of a vehicle" is not a statute code and section (PC 30.04) or a state code of eight digits.',
+            '"burglary of a vehicle" is not a statute code and its section, or a code from the state\'s charge list.',
           ],
         },
       }),
@@ -185,7 +185,7 @@ describe('the shorthand', () => {
     await waitFor(() =>
       expect(mock.add).toHaveBeenCalledWith('Hit and run', ['TRC 550.022', 'burglary of a vehicle'], true),
     );
-    expect(await within(dialog).findByText(/is not a statute code and section/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/is not a statute code and its section/)).toBeInTheDocument();
 
     await u.clear(within(dialog).getByRole('textbox', { name: /^It finds/ }));
     await u.type(within(dialog).getByRole('textbox', { name: /^It finds/ }), 'TRC 550.022, TRC 550.024');
@@ -272,7 +272,7 @@ describe('the charges moved up', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       'Loud musicLG Ord. 12-3',
       'BURGLARY OF VEHICLEPC 30.04(d)(2)(A) · Code 22990011',
-      'Old ordinanceNo longer in the catalog',
+      'Old ordinanceSwitched off, or no longer in the catalog',
     ]);
   });
 

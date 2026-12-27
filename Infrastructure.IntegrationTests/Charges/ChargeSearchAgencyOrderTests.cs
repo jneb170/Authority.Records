@@ -460,9 +460,9 @@ public sealed class ChargeSearchAgencyOrderTests : MasterIndexHarness
 
         var onACitation = Assert.Single(await SearchAsync("theft", citationEligibleOnly: true));
         Assert.Equal("THEFT PROP <$100", onACitation.OffenseName);
-        // $900 is the Class A row's, which a citation does not take: nothing is offered in its place.
-        var byValue = Assert.Single(await SearchAsync("theft 900", citationEligibleOnly: true));
-        Assert.Equal(("THEFT PROP <$100", null), (byValue.OffenseName, byValue.SuggestedForValue));
+        // $900 is the Class A row's, which a citation does not take: nothing is offered in its place, not the row for less than $100.
+        Assert.Empty(await SearchAsync("theft 900", citationEligibleOnly: true));
+        Assert.Equal(50m, Assert.Single(await SearchAsync("theft 50", citationEligibleOnly: true)).SuggestedForValue);
         // On an arrest the value's row comes first and says so.
         var onAnArrest = await SearchAsync("theft 900");
         Assert.Equal(("THEFT PROP >=$750<$2,500", 900m), (onAnArrest[0].OffenseName, onAnArrest[0].SuggestedForValue));
