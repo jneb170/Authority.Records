@@ -62,7 +62,7 @@ export function DuplicateNumbersScreen({ search }: { search: DuplicateNumbersSea
       <PageHeader
         eyebrow="Records"
         title="Duplicate numbers"
-        meta="Incidents, arrests or citations with the same number. Open a record to give it another; the others keep theirs."
+        meta="Incidents, arrests or citations with the same number. Open a record to give it another. A closed arrest or citation can’t be changed."
       />
       {error ? (
         <ProblemMessage error={error} action="Could not load the duplicate numbers" />
