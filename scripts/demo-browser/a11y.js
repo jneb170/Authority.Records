@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, recordsCheck?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -91,7 +91,9 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
 // region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
-// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill. Record numbers are the fresh-database seed (see run-demo skill).
+// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill.
+// recordsCheck shows Records' check after approval (Documents/specs/records-review.md) as an agency that has it on and somebody who
+// may record it see it, answered from records-check.json: the demo has it off. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -145,6 +147,13 @@ const DEFAULT_PAGES = [
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
     // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
+    // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
+    // report, and the dialog that sends one back.
+    { route: '/app/', recordsCheck: true, waitFor: 'h3:has-text("Sent back by Records")', as: 'home with a report sent back by records' },
+    { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
+    { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW, 'button:has-text("Send back for a correction")'], waitFor: '[role="alertdialog"] textarea', as: 'send back for a correction dialog' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
@@ -738,6 +747,26 @@ async function stopShowingNotices(page) {
   for (const url of NOTICE_ROUTES) await page.unroute(url);
 }
 
+// Records' check after approval, for `recordsCheck` entries: the setting the demo keeps off, the permission the crawl's
+// supervisor does not hold, and the lists and a report's check as the server sends them. Nothing is saved.
+const RECORDS_CHECK_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/settings', /\/api\/v1\/incidents\/records-check(\?|$)/,
+  /\/api\/v1\/incidents\/[0-9a-f-]{36}\/records-check$/, /\/api\/v1\/incidents\/records-check\/sent-back(\?|$)/];
+async function showRecordsCheck(page) {
+  const { toCheck, withOfficer, check } = require('./records-check.json');
+  const change = (to) => async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: to(await response.json()) });
+  };
+  await page.route(RECORDS_CHECK_ROUTES[0], change((me) => ({ ...me, permissions: [...me.permissions, 'incident.records-check'] })));
+  await page.route(RECORDS_CHECK_ROUTES[1], change((settings) => ({ ...settings, recordsReviewOn: true })));
+  await page.route(RECORDS_CHECK_ROUTES[2], (route) => route.fulfill({ json: /WithOfficer/i.test(route.request().url()) ? withOfficer : toCheck }));
+  await page.route(RECORDS_CHECK_ROUTES[3], (route) => route.fulfill({ json: check }));
+  await page.route(RECORDS_CHECK_ROUTES[4], (route) => route.fulfill({ json: withOfficer }));
+}
+async function stopShowingRecordsCheck(page) {
+  for (const url of RECORDS_CHECK_ROUTES) await page.unroute(url);
+}
+
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
 // React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
 // so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
@@ -1011,6 +1040,7 @@ async function runAxe(page) {
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
+          if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.asksPassword) await askForPassword(t.page);
           if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
@@ -1047,6 +1077,7 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.notices) await stopShowingNotices(t.page);
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -1058,6 +1089,7 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           if (p.notices) await stopShowingNotices(t.page).catch(() => {});
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

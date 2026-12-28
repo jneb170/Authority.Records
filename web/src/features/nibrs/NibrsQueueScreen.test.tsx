@@ -91,6 +91,8 @@ const item = (over: Partial<NibrsQueueItem> = {}): NibrsQueueItem => ({
   acceptedOn: '2026-11-26',
   changedAtUtc: '2026-11-28T15:00:00',
   changeSummary: 'Changed since the state accepted it: Offense.',
+  recordsCheckState: null,
+  recordsSentBackAtUtc: null,
   ...over,
 });
 
@@ -191,6 +193,18 @@ describe('the NIBRS work queue', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0);
     expect(screen.getAllByText('Group B arrest')).toHaveLength(2);
     expect(screen.getAllByText('Arrest transaction number (DE 41):', { exact: false })).toHaveLength(2);
+  });
+
+  it('carries Records’ plain mark on a report not yet checked or sent back, and nothing otherwise', async () => {
+    rows = [
+      item({ recordsCheckState: 'Due' }),
+      item({ reportId: 'r-2', sourceRecordNumber: 10011, recordsCheckState: 'WithOfficer', recordsSentBackAtUtc: '2027-01-03T18:00:00Z' }),
+      item({ reportId: 'r-3', sourceRecordNumber: 10012 }),
+    ];
+    mount();
+    expect(await screen.findByText('Not yet checked by Records')).toBeInTheDocument();
+    expect(screen.getByText('Sent back Jan 3, 2027, with the officer')).toBeInTheDocument();
+    expect(screen.getAllByText(/Records|with the officer/)).toHaveLength(2);
   });
 
   it('shows a dash for a change the server leaves out', async () => {

@@ -70,9 +70,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-419 | `AuditRead` (338), `AuditManage` (345), `All` (380), `Retired` (415) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-425 | `AuditRead` (344), `AuditManage` (351), `All` (386), `Retired` (421) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-231 | `AllowedFor` (158), `Grant` (186) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-437 | `RestrictedAccess` (319), `For` (365), `ScopeFor` (373), `LockedFor` (377) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-437 | `RestrictedAccess` (319), `For` (371), `ScopeFor` (379), `LockedFor` (383) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 17-74 | `Handle` (32) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density, shortcuts, starting screen and lists (`OwnAccountRequestAttribute`, roadmap 3.11). First of all, a call with an outside system's key sends only what is marked `InterfaceCallerRequestAttribute`, and nobody else sends that (1G.0 PR 3). |
@@ -92,8 +92,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 841-996 | `SaveChangesAsync` (841), `Collect` (973), `ApplyAsync` (989) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1661-1712 | `ApplyGlobalFilters` (1661) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 844-999 | `SaveChangesAsync` (844), `Collect` (976), `ApplyAsync` (992) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1664-1715 | `ApplyGlobalFilters` (1664) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-69 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 171-352 | `Collect` (171), `ApplyAsync` (352) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
@@ -120,6 +120,8 @@ Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:200-221` (`AddPr
 - **An administrator nobody else can unlock** (roadmap 1.5), Super's too: `GetLockedOutAdministratorsQuery` and `UnlockLockedOutAdministratorCommand` (`super.jurisdictions`, `AuditKind.Admin`, naming the accounts; the second `[PrivilegedFunction]`), for whom is `Modules.Records.Application/Users/LockedOutAdministratorRule.cs`, over `IAccountLockouts` (`Shared.Infrastructure/Identity/AccountLockouts.cs`); on `Modules.Records.UI/Pages/Super/JurisdictionAdmins.razor`, no route. The unlock is an `Account` row in each of the person's agencies' trails. Tests: `LockedOutAdministratorTests`, `AccountLockoutsTests`, `LockedOutAdministratorHostTests`, `JurisdictionAdminsPageTests`.
 - **What a jurisdiction administrator who has left kept** (roadmap 3.11 PR 13c), Super's too: `GetFormerAdministratorTemplatesQuery` and `DeleteFormerAdministratorTemplatesCommand` (`super.jurisdictions`, `AuditKind.Admin`) in `Modules.Records.Application/Narratives/Templates/FormerAdministratorTemplateRequests.cs`; routes `GET /api/v1/installation/former-administrators/narrative-templates` and `DELETE /api/v1/installation/former-administrators/{userId}/narrative-templates`; screen `web/src/features/installation/FormerAdministratorsScreen.tsx` (`/app/former-administrators`). The change row (`LayerNarrativeTemplateChanged`) is in no agency's trail, only in Super's log.
 - **Outside MediatR**: `PageRefusalAuditRecorder` (a refused classic redirect names its record by the route value named for its type, `ArrestRecordNumber` and the like, classic B3) and `AdminServiceAuditProxy` (`Modules.Records.UI/Services/Audit/`), over `AdminCallAuditRecorder.cs` in the application's `Common/Audit`. Origin: `UiAuditOrigin.cs`. Page policies: `RecordsAuthorizationPolicies.cs`.
+
+- **Records' check after approval** (post-MVP item 14, `Documents/specs/records-review.md`), `Modules.Records.Application/Incidents/RecordsChecks/`: `RecordsCheckDue.cs` is the one place that says when a report is due (`Covered`, `Due`, `WithOfficer`, `NotChecked`, `ReadAsync`); `RecordsCheckLists.cs` (`GetReportsForRecordsCheckQuery`, `incident.records-check` at its scope in the handler; `GetReportsSentBackByRecordsToMeQuery`; `RecordsCheckMarks`), `RecordsCheckCommands.cs` (check, send back, answer: each a change naming the incident) and `GetIncidentRecordsCheck.cs` (notes only to those who act on them). `incident.records-check` is restricted access (`RolePermissions.RestrictedAccess`). Routes: `Modules.Records.UI/Api/RecordsCheckApiEndpoints.cs` (`MapRecordsCheck`). Tests: `Infrastructure.IntegrationTests/Review/IncidentRecordsCheckFlowTests.cs`, `Modules.Records.UI.Tests/Api/IncidentRecordsCheckApiTests.cs`.
 
 ## Tests
 

@@ -684,6 +684,27 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
         },
+        // Records' own check after approval (post-MVP item 14, Documents/specs/records-review.md).
+        new()
+        {
+            Key = ConfigurationKeys.RecordsReviewFrom,
+            Area = SettingAreas.Incidents,
+            Title = "Records checks approved reports",
+            Description = "Off, or the day Records starts checking incident reports after a supervisor approves them, written " +
+                          "yyyy-MM-dd (type On to start today). Reports approved from that day are listed for Records, who mark " +
+                          "each as checked or send it back to the officer with a note; the report stays approved, and state " +
+                          "reporting, public copies, filing, closing and archiving never wait for the check. Reports approved " +
+                          "before that day are never listed, so the day is today or later. It lists nothing unless incident " +
+                          "reports need approval (\"Reports that need approval\"), since nothing is approved without it. Who may " +
+                          "check is the incident.records-check permission, set per role on the Roles page.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecordsReviewFrom,
+            ToCanonical = Incidents.RecordsChecks.RecordsReviewSetting.Canonical,
+            Check = Incidents.RecordsChecks.RecordsReviewSetting.Check,
+            ResolveWith = (stored, _state) => Incidents.RecordsChecks.RecordsReviewSetting.Resolve(stored),
+            // The day this agency began: another agency's file never switches the check on here, or moves its day.
+            IdentifiesAgency = true,
+        },
         // Supplements from the incident screen (post-MVP item 3, Documents/specs/supplements-from-the-incident.md).
         new()
         {

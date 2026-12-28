@@ -210,7 +210,9 @@ public sealed class StructureConfirmationTests : OrganizationHarness
 
         // And the other way round: a limit of incidents is one of cases, whether cases are on or off.
         await LimitAsync(ModuleCatalog.Cases, null, confirm: true);
-        await SwitchAsync(ModuleCatalog.Incidents, on: true);
+        // Switching incidents on gives the records roles their check of approved reports (incident.records-check,
+        // restricted access; post-MVP item 14), so it is confirmed.
+        await SwitchAsync(ModuleCatalog.Incidents, on: true, confirm: true);
         await SwitchAsync(ModuleCatalog.Cases, on: false);
         await LimitAsync(ModuleCatalog.Incidents, [_patrol]);
         refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => LimitAsync(ModuleCatalog.Incidents, null));

@@ -39,6 +39,8 @@ internal static class RestrictedAccessTexts
             [Permissions.EvidenceCustody] = (Evidence, "Handles evidence as its custodian, a duty kept apart from managing users."),
             [Permissions.EvidenceApproveDisposition] = (Evidence, "Approves the disposal of evidence, a duty kept apart from handling it."),
             [Permissions.EvidenceHold] = (Evidence, "Places and lifts the holds that keep evidence from being disposed of."),
+            [Permissions.IncidentRecordsCheck] = ("Records' check of reports",
+                "Marks approved reports as checked by Records or sends them back, a duty kept apart from managing users."),
             [Permissions.NibrsSubmit] = ("The NIBRS submission", "Opens a file with the reported data of every record of the month, juvenile, sensitive and internal ones included."),
             [Permissions.CallRemarks] = ("Dispatch remarks and callers", "Opens dispatch remarks, which can hold state and federal query results, and who called."),
         };

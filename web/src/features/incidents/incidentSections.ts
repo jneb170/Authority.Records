@@ -8,6 +8,7 @@ import { choiceFields, timeFields, type IncidentFormValues } from './incidentFor
 export const incidentSections: readonly FormSection<keyof IncidentFormValues>[] = [
   { id: 'incident-review-heading', label: 'Supervisor review' },
   { id: 'incident-reopen-request-heading', label: 'Request to reopen' },
+  { id: 'incident-records-check-heading', label: 'Records check' },
   { id: 'sec-numbers', label: 'Report numbers', fields: ['incidentNum', 'cfsNum', 'localNum'] },
   {
     id: 'sec-when',

@@ -21,6 +21,7 @@ import {
   CircleQuestionMark,
   CircleUserRound,
   Database,
+  FileCheck,
   FileLock,
   FileWarning,
   FileText,
@@ -62,6 +63,13 @@ import { Permissions } from '../auth/permissions';
 import { IncomingCount } from './IncomingCount';
 import { InterfaceAlertCount } from './InterfaceAlert';
 
+/** What an agency switches on that a menu entry waits for (`NavEntry.whenOn`). */
+export type SwitchedOn = 'recordsReview';
+
+/** What the agency has switched on, from its settings (GET /agency/settings); nothing until they are read. */
+export const switchedOnOf = (settings: { recordsReviewOn?: boolean } | undefined): SwitchedOn[] =>
+  settings?.recordsReviewOn ? ['recordsReview'] : [];
+
 export interface NavEntry {
   label: string;
   icon: ReactNode;
@@ -81,6 +89,11 @@ export interface NavEntry {
   demoOnly?: boolean;
   /** Never where /app lands (`landingEntry`): a page opened now and then, not one to start a day on. */
   neverLanding?: boolean;
+  /**
+   * Shown only while the agency has this switched on (`switchedOn`, from its settings): the page answers "not found"
+   * otherwise. `recordsReview`: Records checks approved reports (post-MVP item 14). Never where /app lands.
+   */
+  whenOn?: SwitchedOn;
   /**
    * A list of records, which "First list" as a starting screen can mean (layout/startingScreen.ts). The server names the
    * permissions that open one (`RecordListReads`, SettingsCatalog.cs), and a test holds the two together
@@ -226,6 +239,16 @@ export const navigation: NavSection[] = [
     entries: [
       // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
       { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },
+      {
+        // Records' check of approved reports (post-MVP item 14): only where the agency has it on, for who may check and
+        // read incidents. React only.
+        label: 'Reports to check',
+        icon: icon(FileCheck),
+        anyOf: [Permissions.incidentRecordsCheck],
+        andAnyOf: [Permissions.incidentRead],
+        to: '/incidents/records-check',
+        whenOn: 'recordsReview',
+      },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
         label: 'NIBRS work queue',
@@ -487,11 +510,20 @@ export function currentEntryOf(
 }
 
 /** The sections and entries this user may see; empty sections are dropped. */
-export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
+export function visibleNavigation(
+  permissions: readonly string[],
+  demoOffered: boolean,
+  switchedOn: readonly SwitchedOn[] = [],
+): NavSection[] {
   return navigation
     .map((section) => ({
       ...section,
-      entries: section.entries.filter((e) => entryAllowed(e, permissions) && (!e.demoOnly || demoOffered)),
+      entries: section.entries.filter(
+        (e) =>
+          entryAllowed(e, permissions) &&
+          (!e.demoOnly || demoOffered) &&
+          (e.whenOn === undefined || switchedOn.includes(e.whenOn)),
+      ),
     }))
     .filter((section) => section.entries.length > 0);
 }
