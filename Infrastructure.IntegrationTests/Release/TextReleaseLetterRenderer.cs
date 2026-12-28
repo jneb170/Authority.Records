@@ -9,5 +9,12 @@ namespace Infrastructure.IntegrationTests.Release;
 /// </summary>
 public sealed class TextReleaseLetterRenderer : IReleaseLetterRenderer
 {
-    public byte[] Render(ReleaseLetterDocument document) => Encoding.UTF8.GetBytes(string.Join('\n', document.Lines()));
+    /// <summary>What happens while a letter is drawn, for a test of two people at once.</summary>
+    public Action? WhileDrawing { get; set; }
+
+    public byte[] Render(ReleaseLetterDocument document)
+    {
+        WhileDrawing?.Invoke();
+        return Encoding.UTF8.GetBytes(string.Join('\n', document.Lines()));
+    }
 }

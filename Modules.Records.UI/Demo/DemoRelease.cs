@@ -381,7 +381,7 @@ internal static class DemoRelease
                 "Theft from a vehicle, E Marlow St", "The officer's supplement about the recovered property is still being reviewed and belongs with the report.",
                 Today().AddDays(10), new TimeOnly(9, 0), null, null, false, letter.SignerUserId));
             letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
-            await sender.Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), TextChecked: true));
+            await sender.Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), TextChecked: true, letter.TextFingerprint));
             letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
         }
         if (letter.Status == ReleaseLetters.Final)

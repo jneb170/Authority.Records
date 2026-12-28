@@ -78,8 +78,18 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         return await ReadAsync(requestId, letterId);
     }
 
-    private async Task<FinalReleaseLetterDto> FinalAsync(Guid requestId, Guid letterId) =>
-        await Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse((await ReadAsync(requestId, letterId)).Version), TextChecked: true));
+    private async Task<FinalReleaseLetterDto> FinalAsync(Guid requestId, Guid letterId)
+    {
+        var read = await ReadAsync(requestId, letterId);
+        return await Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(read.Version), TextChecked: true, read.TextFingerprint));
+    }
+
+    /// <summary>Saves a kind's wording over the one there is, as the wording page does.</summary>
+    private async Task WordAsync(string kind, string? opening, string? closing)
+    {
+        var read = (await Send(new GetReleaseLetterWordingsQuery())).Single(w => w.Kind == kind);
+        await Send(new SetReleaseLetterWordingCommand(kind, opening, closing, read.Fingerprint));
+    }
 
     private async Task SentAsync(Guid requestId, Guid letterId, string method = ReleaseLetters.FirstClassMail, string? number = null) =>
         await Send(new MarkReleaseLetterSentCommand(requestId, letterId, Guid.Parse((await ReadAsync(requestId, letterId)).Version), Today(), method, number));
@@ -134,7 +144,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         Assert.Equal("release.letter.signer", await CodeOf(() => FinalAsync(requestId, letterId)));
         draft = await SaveAsync(requestId, letterId, body: "We looked under both spellings of the street.");
         Assert.Equal("release.letter.unchecked", await CodeOf(() =>
-            Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(draft.Version), TextChecked: false))));
+            Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(draft.Version), TextChecked: false, draft.TextFingerprint))));
 
         var final = await FinalAsync(requestId, letterId);
         Assert.Equal("R-2026-000001-L1", final.Number);
@@ -393,6 +403,95 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_letter_is_made_final_only_as_it_was_read()
+    {
+        var requestId = await LogAsync();
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        var read = await SaveAsync(requestId, letterId);
+        FinalizeReleaseLetterCommand As(string? fingerprint) => new(requestId, letterId, Guid.Parse(read.Version), true, fingerprint);
+
+        // An administrator changes the closing after the clerk read the letter: its own version is the same, and it is refused, without a number.
+        await WordAsync(ReleaseLetters.NoRecords, null, "Call the records desk.");
+        Assert.Equal(read.Version, (await ReadAsync(requestId, letterId)).Version);
+        Assert.Contains("no longer prints as you read it", (await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(As(read.TextFingerprint)))).Message);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(As(null)));
+        await using (var db = CreateDb())
+        {
+            Assert.Empty(await db.ReleaseLetterFiles.ToListAsync());
+            Assert.Empty(await db.RecordOutputs.Where(o => o.OutputType == RecordOutputs.ReleaseLetter).ToListAsync());
+        }
+
+        await FinalAsync(requestId, letterId);
+        Assert.Contains("Call the records desk.", await TextOfAsync(requestId, letterId));
+    }
+
+    [Fact]
+    public async Task Two_clerks_who_make_one_letter_final_at_once_store_it_once_and_the_second_is_told()
+    {
+        var requestId = await LogAsync();
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        await SaveAsync(requestId, letterId);
+        var renderer = Assert.IsType<TextReleaseLetterRenderer>(Provider.GetRequiredService<IReleaseLetterRenderer>());
+        // The other clerk's step runs whole while this one's letter is drawn, which is after it read the draft and before it saves.
+        renderer.WhileDrawing = () =>
+        {
+            renderer.WhileDrawing = null;
+            FinalAsync(requestId, letterId).GetAwaiter().GetResult();
+        };
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => FinalAsync(requestId, letterId));
+
+        await using var db = CreateDb();
+        Assert.Equal(ReleaseLetters.Final, (await db.ReleaseLetters.SingleAsync(l => l.Id == letterId)).Status);
+        Assert.Single(await db.ReleaseLetterFiles.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_draft_says_everything_the_final_step_would_refuse_it_for_and_a_final_letter_says_when_its_promise_has_passed()
+    {
+        var requestId = await LogAsync();
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.MoreTime));
+        Assert.Empty((await SaveAsync(requestId, letterId, availableOn: Today().AddDays(9), availableAt: new TimeOnly(14, 30))).Missing);
+
+        async Task PassAsync()
+        {
+            await using var db = CreateDb();
+            await db.ReleaseLetters.Where(l => l.Id == letterId).ExecuteUpdateAsync(s => s.SetProperty(l => l.AvailableOn, Today().AddDays(-1)));
+        }
+        await PassAsync();
+        Assert.Equal(["date"], (await ReadAsync(requestId, letterId)).Missing.Select(m => m.Code));
+        Assert.Equal("release.letter.date", await CodeOf(() => FinalAsync(requestId, letterId)));
+        await using (var db = CreateDb())
+            await db.ReleaseLetters.Where(l => l.Id == letterId).ExecuteUpdateAsync(s => s.SetProperty(l => l.SignerUserId, Directory.Unnamed));
+        Assert.Equal(["date", "signer"], (await ReadAsync(requestId, letterId)).Missing.Select(m => m.Code));
+
+        await SaveAsync(requestId, letterId, availableOn: Today().AddDays(9), availableAt: new TimeOnly(14, 30));
+        await FinalAsync(requestId, letterId);
+        Assert.False((await ReadAsync(requestId, letterId)).PromisePassed);
+        await PassAsync();
+        Assert.True((await ReadAsync(requestId, letterId)).PromisePassed);
+        // It may have gone out in time and be recorded late: the step is not refused, and a sent letter says nothing of it.
+        await SentAsync(requestId, letterId);
+        Assert.False((await ReadAsync(requestId, letterId)).PromisePassed);
+    }
+
+    [Fact]
+    public async Task A_letter_made_final_for_one_state_is_not_marked_sent_in_another()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var requestId = await LogAsync();
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
+        await SaveAsync(requestId, letterId, body: "Which night do you mean?");
+        await FinalAsync(requestId, letterId);
+
+        // Marked sent in Texas it would set a withdrawal date, and the letter never said what no answer means (552.222(e)).
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
+        var read = await ReadAsync(requestId, letterId);
+        Assert.DoesNotContain(read.Preview.Paragraphs, p => p.Text.Contains("withdrawn", StringComparison.Ordinal));
+        Assert.Null(read.Delivery);
+        Assert.Equal("release.letter.state", await CodeOf(() => SentAsync(requestId, letterId, ReleaseLetters.CertifiedMail, "7019 0000 0000 0000 0002")));
+    }
+
+    [Fact]
     public async Task A_second_clarification_waits_for_the_answer_to_the_first()
     {
         var requestId = await LogAsync();
@@ -476,14 +575,14 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         ActWith(new HashSet<string>(Clerk.Except([Permissions.ReleaseWrite])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new FinalizeReleaseLetterCommand(requestId, letterId, version, true)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new FinalizeReleaseLetterCommand(requestId, letterId, version, true, "read")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DiscardReleaseLetterCommand(requestId, letterId, version, "No.")));
         Assert.NotNull(await Send(new GetReleaseLetterQuery(requestId, letterId)));
         ActWith(new HashSet<string>(Clerk.Except([Permissions.ReleaseRead])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReleaseLetterQuery(requestId, letterId)));
         ActWith(new HashSet<string>(Clerk.Except([Permissions.AdminConfig])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReleaseLetterWordingsQuery()));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Hello.", null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Hello.", null, "read")));
 
         ActWith(Clerk);
         ActAs(UserB, AgencyB);
@@ -492,7 +591,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
             Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords)))).Message);
         foreach (var act in new Func<Task>[]
                  {
-                     () => Send(new FinalizeReleaseLetterCommand(requestId, letterId, version, true)),
+                     () => Send(new FinalizeReleaseLetterCommand(requestId, letterId, version, true, "read")),
                      () => Send(new MarkReleaseLetterSentCommand(requestId, letterId, version, new DateOnly(2026, 12, 1), ReleaseLetters.Email)),
                      () => Send(new DiscardReleaseLetterCommand(requestId, letterId, version, "Not ours.")),
                      () => Send(new GetReleaseLetterFileQuery(requestId, letterId)),
@@ -515,7 +614,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new SaveReleaseLetterCommand(requestId, letterId, first,
             RequesterName, null, null, "A change from an old read.", null, null, null, null, false, UserA)));
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new FinalizeReleaseLetterCommand(requestId, letterId, first, true)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new FinalizeReleaseLetterCommand(requestId, letterId, first, true, "read")));
     }
 
     // ---- Another state ----
@@ -693,7 +792,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         Assert.Equal((null, null, false), (supplied.Opening, supplied.Closing, supplied.Reviewed));
         Assert.Contains(supplied.RequiredStatements, s => s.Contains("has no information responsive to your request"));
 
-        await Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null));
+        await WordAsync(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null);
         // The review is of the wording that was read: one of the supplied text, recorded after the agency's own was saved, is refused.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
             Send(new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true, supplied.Fingerprint)));
@@ -710,20 +809,20 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         Assert.False((await Send(new GetReleaseLetterWordingsQuery())).Single(w => w.Kind == ReleaseLetters.MoreTime).Reviewed);
 
         // A change of the text ends the review; the same text again does not.
-        await Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null));
+        await WordAsync(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null);
         Assert.True((await ReadAsync(requestId, letterId)).WordingReviewed);
-        await Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", "Call us with any question."));
+        await WordAsync(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", "Call us with any question.");
         Assert.False((await ReadAsync(requestId, letterId)).WordingReviewed);
 
         // A final letter keeps the wording it was drawn with.
         await SaveAsync(requestId, letterId);
         await FinalAsync(requestId, letterId);
-        await Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "A later opening.", null));
+        await WordAsync(ReleaseLetters.NoRecords, "A later opening.", null);
         var final = await ReadAsync(requestId, letterId);
         Assert.Equal("Thank you for writing to Alder Police.", final.Preview.Paragraphs[0].Text);
         Assert.Equal("Call us with any question.", final.Preview.Paragraphs[^1].Text);
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, new string('x', ReleaseLetters.WordingMaxLength + 1), null)));
+            Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, new string('x', ReleaseLetters.WordingMaxLength + 1), null, "read")));
     }
 }

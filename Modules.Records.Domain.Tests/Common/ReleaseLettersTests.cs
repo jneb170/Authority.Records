@@ -134,6 +134,7 @@ public sealed class ReleaseLettersTests
         {
             var delivery = ReleaseLetters.Delivery(ReleaseLetters.Clarification, Texas, other);
             Assert.StartsWith("Send this letter by certified mail", delivery);
+            Assert.Contains("A request that gave a physical or mailing address is not withdrawn", delivery);
             Assert.DoesNotContain("e-mail", delivery);
         }
         Assert.Null(ReleaseLetters.Delivery(ReleaseLetters.Clarification, Oklahoma, ReleaseRequests.Email));

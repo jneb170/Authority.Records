@@ -359,7 +359,8 @@ public static class ReleaseLetters
         : receivedVia == ReleaseRequests.Email
             ? "The request came by e-mail: send this letter by e-mail to the address it came from, or to another the requester gave, or by " +
               "certified mail to the mailing address the request gave. Sent another way, no answer does not withdraw the request (section 552.222(f) and (g))."
-            : "Send this letter by certified mail to the address the request gave. Sent another way, no answer does not withdraw the request (section 552.222(f)).";
+            : "Send this letter by certified mail to the address the request gave. A request that gave a physical or mailing address is not withdrawn by " +
+              "no answer to a letter sent another way (section 552.222(f)), and the request then shows no withdrawal date.";
 
     /// <summary>The determination as a sentence takes it: a full stop typed after it is the sentence's own.</summary>
     public static string DeterminationName(string? determination) => (determination ?? "").Trim().TrimEnd('.');

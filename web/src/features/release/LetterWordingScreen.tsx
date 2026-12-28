@@ -39,7 +39,7 @@ export function LetterWordingScreen() {
       <PageHeader
         eyebrow="Records requests"
         title="Letter wording"
-        meta="The opening and closing of each letter to a requester. The statements the law requires are fixed."
+        meta="The opening and closing of each letter to a requester. The required statements between them are fixed."
       />
       <div className={styles.stack}>
         <StatusMessage kind="info" title="Have your attorney read these letters">
@@ -108,12 +108,27 @@ function WordingCard({ wording, timeZone, clock }: { wording: ReleaseLetterWordi
           setProblem(undefined);
           setNotice(undefined);
         }}
-        onSaved={async () => {
+        onSaved={async (changed) => {
+          const lost = changed && wording.reviewed;
           await reread();
           setDirty(false);
-          setNotice('The wording is saved. An attorney\u2019s review, if one was recorded, no longer stands.');
+          setNotice(
+            !changed
+              ? 'Nothing was changed.'
+              : lost
+                ? 'The wording is saved. The attorney\u2019s review was of the wording before it and no longer stands.'
+                : 'The wording is saved.',
+          );
         }}
-        onProblem={(error) => setProblem({ error, action: 'Could not save the wording' })}
+        onProblem={(error) => {
+          setProblem({ error, action: 'Could not save the wording' });
+          if (error instanceof ApiProblem && error.code === ProblemCodes.concurrency) void reread();
+        }}
+        newer={dirty && shown.fingerprint !== wording.fingerprint ? wording : undefined}
+        onLoadNewer={() => {
+          setProblem(undefined);
+          setDirty(false);
+        }}
       />
       <div className={styles.letterReview}>
         {wording.reviewed ? (
@@ -148,12 +163,18 @@ function WordingForm({
   onStart,
   onSaved,
   onProblem,
+  newer,
+  onLoadNewer,
 }: {
   wording: ReleaseLetterWording;
   onDirty: (dirty: boolean) => void;
   onStart: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (changed: boolean) => Promise<void>;
   onProblem: (error: unknown) => void;
+  /** The wording somebody else saved since this form began, once it is known. */
+  newer: ReleaseLetterWording | undefined;
+  /** Gives up what was typed for the wording as it is now. */
+  onLoadNewer: () => void;
 }) {
   const formId = `wording-${wording.kind}`;
   const form = useForm<Values>({
@@ -173,9 +194,15 @@ function WordingForm({
     onStart();
     setUnplaced([]);
     try {
-      await setLetterWording(wording.kind, { opening: v.opening.trim() || null, closing: v.closing.trim() || null });
+      const changed = v.opening.trim() !== (wording.opening ?? '') || v.closing.trim() !== (wording.closing ?? '');
+      if (changed)
+        await setLetterWording(wording.kind, {
+          opening: v.opening.trim() || null,
+          closing: v.closing.trim() || null,
+          fingerprint: wording.fingerprint,
+        });
       form.reset(v);
-      await onSaved();
+      await onSaved(changed);
     } catch (e) {
       const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => {
         const key = serverFieldKey(name);
@@ -236,6 +263,17 @@ function WordingForm({
           placeholder="Blank uses the supplied closing"
         />
         <p className={styles.note}>Supplied closing: {wording.suppliedClosing}</p>
+        {newer && (
+          <div className={styles.refusal}>
+            <p>
+              Somebody saved this wording after you opened it. What you typed is still here: copy what you need before
+              you load theirs.
+            </p>
+            <p className={styles.note}>Their opening: {newer.opening ?? 'the supplied one'}</p>
+            <p className={styles.note}>Their closing: {newer.closing ?? 'the supplied one'}</p>
+            <Button onPress={onLoadNewer}>Load the saved wording</Button>
+          </div>
+        )}
         <div className={styles.formActions}>
           <Button type="submit" variant="primary" isPending={form.formState.isSubmitting}>
             Save the wording

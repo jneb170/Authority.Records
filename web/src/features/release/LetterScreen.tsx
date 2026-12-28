@@ -118,9 +118,10 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
     setConfirming(true);
     try {
       await sending(
-        (body: { textChecked: boolean; expectedVersion: string }) => finalizeLetter(letter.requestId, letter.id, body),
+        (body: { textChecked: boolean; expectedVersion: string; textFingerprint: string }) =>
+          finalizeLetter(letter.requestId, letter.id, body),
         'The letter is confirmed. It is not marked sent.',
-      )({ textChecked: true, expectedVersion: letter.version });
+      )({ textChecked: true, expectedVersion: letter.version, textFingerprint: letter.textFingerprint });
     } catch (e) {
       setProblem(e);
     } finally {
@@ -204,6 +205,12 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
             request&apos;s steps and dates have not changed. Mark it sent once it has left the agency.
           </p>
         )}
+        {final && letter.promisePassed && (
+          <StatusMessage kind="warning" title="The day and hour this letter gives have passed">
+            Do not send it now: it would tell the requester that the information will be available at a time already
+            gone. Throw it away and write a new letter. If it went out before then, mark it sent with the day it went.
+          </StatusMessage>
+        )}
         {final && letter.requestClosed && (
           <StatusMessage kind="info" title="The request is closed">
             A closed request takes no step. Reopen the request to mark this letter sent, or throw the letter away if it
@@ -218,8 +225,9 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
         {draft && !letter.wordingReviewed && (
           <StatusMessage kind="warning" title="Your attorney has not reviewed this wording">
             The opening and closing of this letter are the wording supplied with the product or typed by your agency,
-            and nobody has recorded an attorney&apos;s review of it. The statements marked as required follow the
-            statute as it read on the day they were written; they are not the Attorney General&apos;s forms.
+            and nobody has recorded an attorney&apos;s review of it.
+            {letter.citation &&
+              ' The statements marked as required follow the statute as it read on the day they were written; they are not the Attorney General\u2019s forms.'}
           </StatusMessage>
         )}
         {(draft || final) && letter.delivery && (
@@ -437,7 +445,9 @@ function Preview({ letter }: { letter: ReleaseLetter }) {
       <p className={styles.note}>
         {letter.status === 'Draft'
           ? 'Save the draft to see a change here. A required statement cannot be edited or removed: the agency can change only the opening and closing, on the letter wording page.'
-          : 'This is the letter read from what was kept when it was made final. The stored PDF is the record of what was drawn.'}
+          : letter.finalAtUtc
+            ? 'This is the letter read from what was kept when it was made final. The stored PDF is the record of what was drawn.'
+            : 'This draft was thrown away. It was never made final, so there is no PDF of it.'}
       </p>
     </section>
   );
@@ -623,7 +633,8 @@ function DraftForm({
               maxLength={300}
               help="A second line under the request's number and date, in your words. Do not name a person here whose name must be withheld."
             />
-            {kind === 'InUseOrStorage' && (
+            {/* Only the Texas letter says which of the two it is. */}
+            {kind === 'InUseOrStorage' && letter.citation && (
               <ControlledSelect
                 formId={draftId}
                 name="unavailability"
@@ -729,11 +740,12 @@ function FinalDialog({
   onClose,
 }: {
   letter: ReleaseLetter;
-  onSend: (body: { textChecked: boolean; expectedVersion: string }) => Promise<void>;
+  onSend: (body: { textChecked: boolean; expectedVersion: string; textFingerprint: string }) => Promise<void>;
   onClose: () => void;
 }) {
   const formId = 'letter-final';
-  const [version] = useState(letter.version);
+  // What the clerk read when they pressed "Make final": the letter's version, and the letter as it prints.
+  const [read] = useState({ expectedVersion: letter.version, textFingerprint: letter.textFingerprint });
   const form = useForm<z.infer<typeof finalSchema>>({
     resolver: zodResolver(finalSchema),
     defaultValues: { textChecked: false },
@@ -742,7 +754,7 @@ function FinalDialog({
   const { problem, unplaced, send } = useSend(form, (name) =>
     serverFieldKey(name) === 'textchecked' ? 'textChecked' : undefined,
   );
-  const submit = form.handleSubmit((v) => send(() => onSend({ ...v, expectedVersion: version }), onClose));
+  const submit = form.handleSubmit((v) => send(() => onSend({ ...v, ...read }), onClose));
   const { field, fieldState } = useController({ name: 'textChecked', control: form.control });
   return (
     <FormDialog isOpen title="Make the letter final" onCancel={onClose}>

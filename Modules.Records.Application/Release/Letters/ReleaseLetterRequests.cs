@@ -51,9 +51,14 @@ public sealed record SaveReleaseLetterCommand(
 /// again. Refused while a fact its required statements need is missing, and until the clerk says they read it
 /// (<paramref name="TextChecked"/>): the letter leaves the agency. Nothing is recorded as sent.
 /// </summary>
+/// <param name="TextFingerprint">
+/// The <see cref="ReleaseLetterDto.TextFingerprint"/> of the letter as it was read. Refused as stale when it would now print something else,
+/// as after a change of the agency's wording: the letter's version covers only what is typed on it.
+/// </param>
 [RequiresPermission(Permissions.ReleaseWrite)]
 [Audited(AuditKind.Print, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
-public sealed record FinalizeReleaseLetterCommand(Guid RequestId, Guid Id, Guid? ExpectedVersion, bool TextChecked) : IRequest<FinalReleaseLetterDto>;
+public sealed record FinalizeReleaseLetterCommand(Guid RequestId, Guid Id, Guid? ExpectedVersion, bool TextChecked, string? TextFingerprint)
+    : IRequest<FinalReleaseLetterDto>;
 
 /// <summary>A final letter: its output number and the SHA-256 of the stored file.</summary>
 public sealed record FinalReleaseLetterDto(Guid Id, string Number, string OutputNumber, string Sha256, string Version);
@@ -113,6 +118,7 @@ public sealed class FinalizeReleaseLetterValidator : AbstractValidator<FinalizeR
         RuleFor(x => x.Id).NotEmpty();
         // A final letter never changes, so it is made from the draft the clerk read, not one changed since (#278).
         RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the letter's version as you read it.");
+        RuleFor(x => x.TextFingerprint).NotEmpty().WithMessage("Send the fingerprint of the letter as you read it.");
     }
 }
 
@@ -169,6 +175,9 @@ internal static class LetterRules
         var logo = await Printing.Commands.GetAgencyPrintLogoHandler.ReadAsync(db, storage, agencyId, cancellationToken);
         return new ReleaseLetterHead(print.HeaderText, logo?.Content, settings.LetterAddressLine);
     }
+
+    public const string SignerNeeded = "Choose a signer who is an active user of the agency with a name on their account.";
+    public const string TitleNeeded = "The agency's title for whoever answers records requests is empty. Set it in the records release settings.";
 
     /// <summary>
     /// Who signs: an active user of the agency with a name of their own (never the e-mail address a user without one falls
@@ -292,11 +301,13 @@ public sealed class FinalizeReleaseLetterHandler(
         letter.EnsureReady(found, state, LocalNow(agencyId, DateTime.UtcNow));
         var signer = await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
         if (signer.Name is null || signer.Title is null)
-            throw new Domain.Common.Exceptions.DomainException("release.letter.signer", signer.Name is null
-                ? "Choose a signer who is an active user of the agency with a name on their account."
-                : "The agency's title for whoever answers records requests is empty. Set it in the records release settings.");
+            throw new Domain.Common.Exceptions.DomainException("release.letter.signer", signer.Name is null ? LetterRules.SignerNeeded : LetterRules.TitleNeeded);
         var head = await LetterRules.HeadAsync(db, directory, storage, agencyId, settings, cancellationToken);
         var (opening, closing, _) = await LetterRules.WordingAsync(db, agencyId, letter.Kind, state, cancellationToken);
+        var read = ReleaseLetterComposer.Compose(letter, found, state, head, (opening, closing), signer, default, null).TextFingerprint();
+        if (!string.Equals(read, request.TextFingerprint, StringComparison.Ordinal))
+            throw new Domain.Common.Exceptions.RecordVersionConflictException("letter",
+                "This letter no longer prints as you read it: the agency's wording, heading or signer changed. Read it again before making it final.");
 
         // The number first, in its own save (nothing else has changed on the context yet).
         var log = new Printing.RecordOutputLog(db, tenant, zones);
@@ -314,7 +325,17 @@ public sealed class FinalizeReleaseLetterHandler(
             new ReleaseLetterFinal(opening, closing, signer.Name, signer.Title, letterDate, output.Id, reservation.DisplayNumber, file.Sha256),
             LocalNow(agencyId, now), tenant.GetUserId(), now);
         db.ReleaseLetterFiles.Add(file);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // Somebody else made the letter final while this one was drawn: its one file is stored already (the unique letter).
+            if (await db.ReleaseLetterFiles.AsNoTracking().AnyAsync(f => f.LetterId == letter.Id && f.Id != file.Id, cancellationToken))
+                throw new DbUpdateConcurrencyException("This letter was made final by somebody else at the same time.", ex);
+            throw;
+        }
 
         return new FinalReleaseLetterDto(letter.Id, number, reservation.DisplayNumber, file.Sha256, letter.ContentVersion.ToString());
     }

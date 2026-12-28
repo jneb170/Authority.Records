@@ -48,7 +48,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Contains(draft.GetProperty("signers").EnumerateArray(), s => s.GetProperty("userId").GetGuid() == clerkAccount.UserId);
 
         // Not final while it needs a fact or the tick, and never from an old read.
-        var incomplete = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = draft.GetProperty("version").GetString() });
+        var incomplete = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = draft.GetProperty("version").GetString(), textFingerprint = draft.GetProperty("textFingerprint").GetString() });
         Assert.Equal("release.letter.incomplete", Problem.Code(await Problem.ReadAsync(incomplete, HttpStatusCode.UnprocessableEntity)));
         var question = $"Which of the two reports {Unique()} do you mean?";
         var saved = await JsonAsync(await clerk.PutAsync(path, new
@@ -60,15 +60,15 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal(["PO Box 12", "Alder, TX 75000"], saved.GetProperty("preview").GetProperty("addressLines").EnumerateArray().Select(l => l.GetString()));
         Assert.Contains(saved.GetProperty("preview").GetProperty("paragraphs").EnumerateArray(),
             p => p.GetProperty("source").GetString() == "Typed" && p.GetProperty("text").GetString() == question);
-        var stale = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = draft.GetProperty("version").GetString() });
+        var stale = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = draft.GetProperty("version").GetString(), textFingerprint = draft.GetProperty("textFingerprint").GetString() });
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
-        var unchecked_ = await clerk.PostAsync($"{path}/final", new { textChecked = false, expectedVersion = saved.GetProperty("version").GetString() });
+        var unchecked_ = await clerk.PostAsync($"{path}/final", new { textChecked = false, expectedVersion = saved.GetProperty("version").GetString(), textFingerprint = saved.GetProperty("textFingerprint").GetString() });
         Assert.Equal("release.letter.unchecked", Problem.Code(await Problem.ReadAsync(unchecked_, HttpStatusCode.UnprocessableEntity)));
         var early = await clerk.GetAsync($"{path}/file");
         Assert.Equal(HttpStatusCode.NotFound, early.StatusCode);
 
         // Final: the PDF is drawn once and kept, logged as a print of the request to its requester, never by name.
-        var final = await JsonAsync(await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = saved.GetProperty("version").GetString() }));
+        var final = await JsonAsync(await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = saved.GetProperty("version").GetString(), textFingerprint = saved.GetProperty("textFingerprint").GetString() }));
         Assert.StartsWith("P-", final.GetProperty("outputNumber").GetString());
         Assert.Equal(1, await host.RecordOutputCountAsync(agency, RecordOutputs.ReleaseLetter));
         var finalRow = Assert.Single(await host.AuditRowsForAsync(clerkAccount.UserId),
@@ -159,7 +159,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         // Another agency, another request, or no such letter: 404, as if it did not exist.
         Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.PostAsync(letters, new { kind = "NoRecords" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await elsewhere.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = Guid.NewGuid(), textFingerprint = "read" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await clerk.GetAsync($"/api/v1/release-requests/{other}/letters/{letterId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await clerk.GetAsync($"{letters}/{Guid.NewGuid()}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await clerk.PostAsync($"/api/v1/release-requests/{Guid.NewGuid()}/letters", new { kind = "NoRecords" })).StatusCode);
@@ -176,7 +176,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stranger.StatusCode);
         var saved = await JsonAsync(await clerk.PutAsync(path, new { recipientName = "A Requester", expectedVersion = draft.GetProperty("version").GetString() }));
         Assert.Equal(JsonValueKind.Null, saved.GetProperty("signerUserId").ValueKind);
-        var unsigned = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = saved.GetProperty("version").GetString() });
+        var unsigned = await clerk.PostAsync($"{path}/final", new { textChecked = true, expectedVersion = saved.GetProperty("version").GetString(), textFingerprint = saved.GetProperty("textFingerprint").GetString() });
         Assert.Equal("release.letter.incomplete", Problem.Code(await Problem.ReadAsync(unsigned, HttpStatusCode.UnprocessableEntity)));
         var notFinal = await clerk.PostAsync($"{path}/sent", new { sentOn = AgencyToday(), method = "Email", expectedVersion = saved.GetProperty("version").GetString() });
         Assert.Equal("release.letter.not-final", Problem.Code(await Problem.ReadAsync(notFinal, HttpStatusCode.UnprocessableEntity)));
@@ -202,7 +202,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         // A clerk writes letters, and does not set the agency's wording.
         Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync("/api/v1/release/letter-wording")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await clerk.PutAsync("/api/v1/release/letter-wording/NoRecords", new { opening = "Hello." })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await clerk.PutAsync("/api/v1/release/letter-wording/NoRecords", new { opening = "Hello.", fingerprint = "read" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await clerk.PostAsync("/api/v1/release/letter-wording/NoRecords/review", new { reviewed = true })).StatusCode);
 
         var wordings = await JsonAsync(await admin.GetAsync("/api/v1/release/letter-wording"));
@@ -211,7 +211,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Contains(supplied.GetProperty("requiredStatements").EnumerateArray(), s => s.GetString()!.Contains("552.221(f)", StringComparison.Ordinal));
 
         var opening = $"Thank you for writing to us {Unique()}.";
-        var set = await JsonAsync(await admin.PutAsync("/api/v1/release/letter-wording/NoRecords", new { opening }));
+        var set = await JsonAsync(await admin.PutAsync("/api/v1/release/letter-wording/NoRecords", new { opening, fingerprint = supplied.GetProperty("fingerprint").GetString() }));
         Assert.Equal(opening, set.EnumerateArray().Single(w => w.GetProperty("kind").GetString() == "NoRecords").GetProperty("opening").GetString());
         // A review names the wording that was read: none is a 400, and one changed since is a 409.
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
@@ -225,7 +225,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
             await admin.PostAsync("/api/v1/release/letter-wording/NoRecords/review", new { }), HttpStatusCode.BadRequest)));
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
-            await admin.PutAsync("/api/v1/release/letter-wording/FeeEstimate", new { opening }), HttpStatusCode.BadRequest)));
+            await admin.PutAsync("/api/v1/release/letter-wording/FeeEstimate", new { opening, fingerprint = "read" }), HttpStatusCode.BadRequest)));
 
         // The draft prints the agency's opening, and says the wording is reviewed.
         var draft = await JsonAsync(await clerk.GetAsync(path));

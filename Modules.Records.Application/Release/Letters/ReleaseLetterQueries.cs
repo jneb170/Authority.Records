@@ -76,6 +76,7 @@ public sealed record ReleaseLetterPreviewDto(
     IReadOnlyList<string> Enclosures,
     string Footer);
 
+/// <param name="TextFingerprint">Of the letter as it prints here. Making it final names it, so a letter that would now print something else is read again first.</param>
 /// <param name="Missing">What the draft still needs; empty when it can be made final, and for a letter that is not a draft.</param>
 /// <param name="NameWarnings">
 /// Where the typed text holds a name or a detail of a victim who has a pseudonym on a linked report: only for reports the
@@ -83,6 +84,7 @@ public sealed record ReleaseLetterPreviewDto(
 /// </param>
 /// <param name="WordingReviewed">Whether the agency's attorney is recorded as having reviewed this kind's wording as it reads now.</param>
 /// <param name="Delivery">How this letter has to go out for what it says to hold, where the state's law sets a way; null otherwise.</param>
+/// <param name="PromisePassed">Final and not marked sent, and the day and hour it promises have passed: what it says is no longer so.</param>
 /// <param name="FileReady">A final letter whose file can be opened.</param>
 /// <param name="Unconfirmed">
 /// Made final, but the audit row that confirms it was never written: it is neither opened nor marked sent until it is made final
@@ -111,12 +113,14 @@ public sealed record ReleaseLetterDto(
     Guid? SignerUserId,
     IReadOnlyList<ReleaseLetterSignerDto> Signers,
     ReleaseLetterPreviewDto Preview,
+    string TextFingerprint,
     IReadOnlyList<ReleaseLetterMissingDto> Missing,
     IReadOnlyList<string> NameWarnings,
     bool WordingReviewed,
     string? WordingReviewedBy,
     DateTime? WordingReviewedAtUtc,
     string? Delivery,
+    bool PromisePassed,
     string? OutputNumber,
     string? Sha256,
     DateTime? FinalAtUtc,
@@ -263,7 +267,8 @@ public sealed class GetReleaseLetterHandler(
 
         var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
         var state = settings.State;
-        var today = RequestRules.Today(zones, agencyId, DateTime.UtcNow);
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zones.GetTimeZone(agencyId));
+        var today = DateOnly.FromDateTime(localNow);
         var head = await LetterRules.HeadAsync(db, directory, storage, agencyId, settings, cancellationToken);
         var (opening, closing, wording) = await LetterRules.WordingAsync(db, agencyId, letter.Kind, state, cancellationToken);
 
@@ -275,7 +280,8 @@ public sealed class GetReleaseLetterHandler(
         var signer = isFinal
             ? new ReleaseLetterSigner(letter.SignerName, letter.SignerTitle)
             : await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
-        var document = ReleaseLetterComposer.Compose(letter, found, state, head,
+        // Its statements too: the state's it was drawn for, whatever the agency's setting says now.
+        var document = ReleaseLetterComposer.Compose(letter, found, letter.PrintsFor(state), head,
             isFinal ? (letter.Opening ?? opening, letter.Closing ?? closing) : (opening, closing),
             signer, isFinal ? letter.LetterDate ?? today : today, isFinal ? letter.OutputNumber : null);
         var last = document.Paragraphs.Count - 1;
@@ -304,13 +310,14 @@ public sealed class GetReleaseLetterHandler(
             ReleaseLetters.FormatNumber(found.DisplayNumber, letter.Sequence), letter.Kind, ReleaseLetters.Label(letter.Kind),
             ReleaseLetters.Citation(letter.Kind, state), letter.Status,
             letter.RecipientName, letter.Address, letter.About, letter.Body, letter.AvailableOn, letter.AvailableAt, letter.Unavailability,
-            letter.Determination, letter.EnclosureConfirmed, letter.SignerUserId, signers, preview,
-            letter.IsDraft ? letter.Gaps(found, state).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList() : [],
+            letter.Determination, letter.EnclosureConfirmed, letter.SignerUserId, signers, preview, document.TextFingerprint(),
+            letter.IsDraft ? Missing(letter, found, state, signer, localNow) : [],
             warnings,
             reviewed,
             reviewed && wording!.ReviewedByUserId is { } by ? names.GetValueOrDefault(by) : null,
             reviewed ? wording!.ReviewedAtUtc : null,
-            letter.IsDraft || letter.IsFinal ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
+            (letter.IsDraft || letter.IsFinal) && letter.PrintsFor(state) == state ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
+            letter.IsFinal && letter.PromisePassed(localNow) is not null,
             letter.OutputNumber, letter.ContentSha256, letter.FinalAtUtc,
             letter.FinalByUserId is { } finalBy ? names.GetValueOrDefault(finalBy) : null,
             (letter.IsFinal || letter.IsSent) && outcome == RecordOutputs.Completed && letter.TextIsAsFinal,
@@ -320,6 +327,20 @@ public sealed class GetReleaseLetterHandler(
             letter.DiscardedAtUtc, letter.DiscardReason,
             letter.LetterDate ?? today,
             letter.ContentVersion.ToString());
+    }
+
+    /// <summary>Everything the final step would refuse the draft for, so the page never offers a step the server refuses.</summary>
+    private static List<ReleaseLetterMissingDto> Missing(
+        ReleaseLetter letter, ReleaseRequest request, StateProfile state, ReleaseLetterSigner signer, DateTime localNow)
+    {
+        var missing = letter.Gaps(request, state).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList();
+        if (letter.PromisePassed(localNow) is { } passed)
+            missing.Add(new(passed.Code, passed.Message));
+        if (letter.SignerUserId is not null && signer.Name is null)
+            missing.Add(new("signer", LetterRules.SignerNeeded));
+        if (signer.Title is null)
+            missing.Add(new("signerTitle", LetterRules.TitleNeeded));
+        return missing;
     }
 }
 

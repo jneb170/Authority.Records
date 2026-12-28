@@ -40,9 +40,13 @@ public sealed record ReleaseLetterWordingDto(
 /// Sets the agency's own opening and closing for a kind of letter; blank goes back to the supplied text. A change takes
 /// the attorney's review mark off. The statements between them are the law's and are not set here.
 /// </summary>
+/// <param name="Fingerprint">
+/// The <see cref="ReleaseLetterWordingDto.Fingerprint"/> of the wording as it was read. Refused as stale when somebody changed it since, so a
+/// save never writes over an opening or a closing its writer did not see.
+/// </param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
-public sealed record SetReleaseLetterWordingCommand(string Kind, string? Opening, string? Closing) : IRequest;
+public sealed record SetReleaseLetterWordingCommand(string Kind, string? Opening, string? Closing, string? Fingerprint) : IRequest;
 
 /// <summary>
 /// Records that the agency's attorney reviewed a kind's wording, or takes the mark off. The mark stands only while the
@@ -63,6 +67,7 @@ public sealed class SetReleaseLetterWordingValidator : AbstractValidator<SetRele
         RuleFor(x => x.Kind).Must(k => ReleaseLetters.Kinds.Contains(k)).WithMessage($"Use one of: {string.Join(", ", ReleaseLetters.Kinds)}.");
         RuleFor(x => x.Opening).MaximumLength(ReleaseLetters.WordingMaxLength);
         RuleFor(x => x.Closing).MaximumLength(ReleaseLetters.WordingMaxLength);
+        RuleFor(x => x.Fingerprint).NotEmpty().WithMessage("Send the fingerprint of the wording as you read it.");
     }
 }
 
@@ -147,6 +152,7 @@ public sealed class SetReleaseLetterWordingHandler(IApplicationDbContext db, ITe
         var state = (await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken)).State;
         var now = DateTime.UtcNow;
         var row = await WordingRules.FindOrAddAsync(db, tenant, agencyId, request.Kind, state, now, cancellationToken);
+        row.EnsureIs(state, request.Fingerprint!);
         // The supplied text typed back in is the supplied text: nothing of the agency's own is stored for it.
         var supplied = ReleaseLetters.Supplied(request.Kind, state);
         row.SetText(

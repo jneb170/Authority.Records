@@ -15465,6 +15465,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DiscardedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DrawnForState")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
                     b.Property<bool>("EnclosureConfirmed")
                         .HasColumnType("boolean");
 

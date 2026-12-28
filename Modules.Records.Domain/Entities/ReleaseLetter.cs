@@ -91,6 +91,12 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// </summary>
     public string? TypedSha256 { get; private set; }
 
+    /// <summary>
+    /// The state whose statements the final letter prints: the agency's when it was made final. The setting may have changed since, and
+    /// the letter still says what it said.
+    /// </summary>
+    public string? DrawnForState { get; private set; }
+
     public DateTime? FinalAtUtc { get; private set; }
     public Guid? FinalByUserId { get; private set; }
 
@@ -247,10 +253,14 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         OutputNumber = final.OutputNumber;
         ContentSha256 = final.Sha256;
         TypedSha256 = TypedHash();
+        DrawnForState = state.Code;
         FinalAtUtc = nowUtc;
         FinalByUserId = byUserId;
         Changed(request, $"made final as output {final.OutputNumber}");
     }
+
+    /// <summary>The state whose statements this letter prints: the one it was made final for, or for a draft the agency's now.</summary>
+    public StateProfile PrintsFor(StateProfile agencyState) => DrawnForState is { } drawn ? new StateProfile(drawn) : agencyState;
 
     /// <summary>
     /// A letter started while the agency was in a state that writes it is not made final or marked sent once the agency's state
@@ -274,14 +284,25 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         if (gaps.Count > 0)
             throw new DomainException("release.letter.incomplete", string.Join(" ", gaps.Select(g => g.Message)));
         if (AvailableOn is { } day)
-        {
-            var today = DateOnly.FromDateTime(localNow);
-            EnsureAvailableDay(request, day, today);
-            if (day < today)
-                throw new DomainException("release.letter.date", "The day the information will be available has passed. Set a new one.");
-            if (day == today && AvailableAt is { } hour && hour < TimeOnly.FromDateTime(localNow))
-                throw new DomainException("release.letter.date", "The hour the information will be available has passed. Set a new one.");
-        }
+            EnsureAvailableDay(request, day, DateOnly.FromDateTime(localNow));
+        if (PromisePassed(localNow) is { } passed)
+            throw new DomainException("release.letter.date", passed.Message);
+    }
+
+    /// <summary>
+    /// What is wrong with the day and hour the letter promises once they have passed on the agency's clock; null while they are still to
+    /// come, and for a letter that promises none. A final letter can come to this too, when it was not sent in time.
+    /// </summary>
+    public ReleaseLetterGap? PromisePassed(DateTime localNow)
+    {
+        var today = DateOnly.FromDateTime(localNow);
+        if (AvailableOn is not { } day || day > today)
+            return null;
+        if (day < today)
+            return new("date", "The day the information will be available has passed. Set a new one.");
+        return AvailableAt is { } hour && hour < TimeOnly.FromDateTime(localNow)
+            ? new("date", "The hour the information will be available has passed. Set a new one.")
+            : null;
     }
 
     /// <summary>
@@ -302,6 +323,10 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
             throw new DomainException("release.letter.not-final",
                 IsSent ? "The letter is already marked sent." : IsDraft ? "Make the letter final first." : "The letter was thrown away.");
         EnsureOffered(policy.State);
+        // Its statements are another state's, or are missing this one's: the step would say that the requester was told what the letter does not say.
+        if (PrintsFor(policy.State) != policy.State)
+            throw new DomainException("release.letter.state",
+                "The agency's state changed after this letter was made final, so it does not say what a letter says there. Throw it away and write a new one.");
         if (!ReleaseLetters.SentMethods.Contains(method))
             throw new DomainException("release.letter.method", $"'{method}' is not a way a letter is sent.");
         var number = Trim(certifiedMailNumber, ReleaseLetters.CertifiedNumberMaxLength);

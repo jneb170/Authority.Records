@@ -151,6 +151,7 @@ describe('a draft letter', () => {
     expect(finalizeLetter).toHaveBeenCalledWith(letter.requestId, letter.id, {
       textChecked: true,
       expectedVersion: 'l1',
+      textFingerprint: 't1',
     });
   });
 
@@ -255,9 +256,24 @@ describe('a final letter', () => {
     expect(finalizeLetter).toHaveBeenCalledWith(letter.requestId, letter.id, {
       textChecked: true,
       expectedVersion: 'l2',
+      textFingerprint: 't1',
     });
     expect(await screen.findByRole('button', { name: 'Mark sent' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm the letter' })).toBeNull();
+  });
+
+  it('says when the time it promises has passed, and still takes how it went', async () => {
+    letter = testFinalLetter({ promisePassed: true });
+    mount();
+    expect(await screen.findByText('The day and hour this letter gives have passed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark sent' })).toBeInTheDocument();
+  });
+
+  it('that was thrown away as a draft is not called final', async () => {
+    letter = testLetter({ status: 'Discarded', discardReason: 'Wrong kind.' });
+    mount();
+    expect(await screen.findByText(/This draft was thrown away. It was never made final/)).toBeInTheDocument();
+    expect(screen.queryByText(/The stored PDF is the record/)).toBeNull();
   });
 
   it('once sent shows when, how and by whom, and takes nothing more', async () => {
@@ -330,8 +346,37 @@ describe('the wording page', () => {
     expect(setLetterWording).toHaveBeenCalledWith('NoRecords', {
       opening: 'Thank you for your request.',
       closing: null,
+      fingerprint: 'f1',
     });
-    expect(await screen.findByText(/The wording is saved/)).toBeInTheDocument();
+    expect(await screen.findByText('The wording is saved.')).toBeInTheDocument();
+  });
+
+  it('says that a review is lost only when the wording it was of has changed', async () => {
+    wordings = [wording({ reviewed: true, reviewedBy: 'Dana Reyes', reviewedAtUtc: '2026-12-01T16:00:00' })];
+    const u = userEvent.setup();
+    mountWording();
+    await u.click(await screen.findByRole('button', { name: 'Save the wording' }));
+    expect(await screen.findByText('Nothing was changed.')).toBeInTheDocument();
+    expect(setLetterWording).not.toHaveBeenCalled();
+
+    await u.type(screen.getByRole('textbox', { name: 'Your closing' }), 'Call us.');
+    await u.click(screen.getByRole('button', { name: 'Save the wording' }));
+    expect(await screen.findByText(/The attorney\u2019s review was of the wording before it/)).toBeInTheDocument();
+  });
+
+  it('does not write over a wording somebody saved meanwhile, and keeps what was typed until theirs is loaded', async () => {
+    wordings = [wording()];
+    const u = userEvent.setup();
+    mountWording();
+    await u.type(await screen.findByRole('textbox', { name: 'Your closing' }), 'Call us.');
+    wordings = [wording({ opening: 'Another opening.', fingerprint: 'f2' })];
+    setLetterWording.mockRejectedValueOnce(stale());
+    await u.click(screen.getByRole('button', { name: 'Save the wording' }));
+    expect(await screen.findByText('Their opening: Another opening.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Your closing' })).toHaveValue('Call us.');
+    await u.click(screen.getByRole('button', { name: 'Load the saved wording' }));
+    expect(screen.getByRole('textbox', { name: 'Your opening' })).toHaveValue('Another opening.');
+    expect(screen.getByRole('textbox', { name: 'Your closing' })).toHaveValue('');
   });
 
   it('records a review of the wording that was read, and shows a newer one before it can be marked', async () => {

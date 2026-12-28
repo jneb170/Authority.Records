@@ -169,7 +169,9 @@ public static class ReleaseApiEndpoints
             .WithDescription("Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the "
                 + "letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete "
                 + "while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a "
-                + "title, release.letter.date when the day or hour the information will be available has passed. The answer carries the "
+                + "title, release.letter.date when the day or hour the information will be available has passed. textFingerprint is "
+                + "required too, from the letter as you read it: 409 concurrency when it would now print something else, as after a "
+                + "change of the agency's wording, and when somebody else makes it final at the same moment. The answer carries the "
                 + "output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the "
                 + "request, with an output log row.");
 
@@ -180,7 +182,8 @@ public static class ReleaseApiEndpoints
                 + $"{ReleaseLetters.CertifiedMail}. The request's entry is written by the same rules as a step recorded by hand, with "
                 + "the letter's number in its note: a clarification's method decides whether the request can count as withdrawn. "
                 + "422 release.letter.not-final for a draft, a sent or a thrown-away letter, release.unconfirmed if its making "
-                + "final was never confirmed in the audit trail, release.closed on a closed request.");
+                + "final was never confirmed in the audit trail, release.closed on a closed request, release.letter.state "
+                + "when the agency's state is no longer the one the letter was made final for.");
 
         requests.MapPost("/{id:guid}/letters/{letterId:guid}/discard", DiscardLetterAsync).Produces<ReleaseLetterDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Throw away a draft, or a final letter that was never sent, with the reason; 200 with the letter")
@@ -201,12 +204,13 @@ public static class ReleaseApiEndpoints
             .WithDescription("Needs admin.config. One row for each letter the agency's state offers. opening and closing are null "
                 + "where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be "
                 + "changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now; "
-                + "fingerprint names that wording, for recording a review of it.");
+                + "fingerprint names that wording, for a change or a review of it.");
 
         wording.MapPut("/{kind}", SetLetterWordingAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
             .WithSummary("Set the agency's own opening and closing for a kind of letter; 200 with every kind's wording")
             .WithDescription($"Needs admin.config. opening and closing are each at most {ReleaseLetters.WordingMaxLength} characters; "
                 + "blank, or the supplied text itself, goes back to the supplied text. A change takes the attorney's review mark off. "
+                + "fingerprint is the wording's as you read it, and is required: 409 concurrency when somebody changed it since. "
                 + "Letters already final keep the wording they were printed with.");
 
         wording.MapPost("/{kind}/review", MarkLetterWordingReviewedAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
@@ -406,7 +410,7 @@ public static class ReleaseApiEndpoints
         LetterChangeAsync(id, letterId, body.ToCommand(id, letterId), sender, ct);
 
     private static async Task<IResult> FinalizeLetterAsync(Guid id, Guid letterId, FinalizeReleaseLetterBody body, ISender sender, CancellationToken ct) =>
-        TypedResults.Ok(await sender.Send(new FinalizeReleaseLetterCommand(id, letterId, body.ExpectedVersion, body.TextChecked), ct));
+        TypedResults.Ok(await sender.Send(new FinalizeReleaseLetterCommand(id, letterId, body.ExpectedVersion, body.TextChecked, body.TextFingerprint), ct));
 
     private static Task<IResult> MarkLetterSentAsync(Guid id, Guid letterId, MarkReleaseLetterSentBody body, ISender sender, CancellationToken ct) =>
         // The command takes a date, so a missing one is named here rather than refused as a date before the letter's.
@@ -451,7 +455,7 @@ public static class ReleaseApiEndpoints
 
     private static async Task<IResult> SetLetterWordingAsync(string kind, SetReleaseLetterWordingBody body, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new SetReleaseLetterWordingCommand(kind, body.Opening, body.Closing), ct);
+        await sender.Send(new SetReleaseLetterWordingCommand(kind, body.Opening, body.Closing, body.Fingerprint), ct);
         return TypedResults.Ok(await sender.Send(new GetReleaseLetterWordingsQuery(), ct));
     }
 
@@ -695,7 +699,8 @@ public sealed record SaveReleaseLetterBody(
 /// <summary>The body of <c>POST /release-requests/{id}/letters/{letterId}/final</c>.</summary>
 /// <param name="TextChecked">The clerk read the letter, and it holds nothing the agency withholds. Must be true.</param>
 /// <param name="ExpectedVersion">The version of the letter as you read it (required).</param>
-public sealed record FinalizeReleaseLetterBody(bool TextChecked = false, Guid? ExpectedVersion = null);
+/// <param name="TextFingerprint">The letter's textFingerprint as you read it (required): a letter that would now print something else is refused as stale.</param>
+public sealed record FinalizeReleaseLetterBody(bool TextChecked = false, Guid? ExpectedVersion = null, string? TextFingerprint = null);
 
 /// <summary>The body of <c>POST /release-requests/{id}/letters/{letterId}/sent</c>.</summary>
 /// <param name="SentOn">The day it was sent, on the agency's calendar. Required.</param>
@@ -707,7 +712,8 @@ public sealed record MarkReleaseLetterSentBody(DateOnly? SentOn, string? Method,
 public sealed record DiscardReleaseLetterBody(string? Reason, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>PUT /release/letter-wording/{kind}</c>. Blank goes back to the supplied text.</summary>
-public sealed record SetReleaseLetterWordingBody(string? Opening = null, string? Closing = null);
+/// <param name="Fingerprint">The fingerprint of the wording as you read it (required): one somebody changed since is refused as stale.</param>
+public sealed record SetReleaseLetterWordingBody(string? Opening = null, string? Closing = null, string? Fingerprint = null);
 
 /// <summary>The body of <c>POST /release/letter-wording/{kind}/review</c>. <paramref name="Reviewed"/> must be sent.</summary>
 /// <param name="Fingerprint">The fingerprint of the wording that was reviewed, as it was read. Required to set the mark.</param>

@@ -40,6 +40,22 @@ public sealed record ReleaseLetterDocument(
         foreach (var line in Enclosures) yield return line;
         yield return Footer;
     }
+
+    /// <summary>
+    /// The SHA-256, hex, of what somebody read before making the letter final: every line but the date and the footer, which that step
+    /// sets. A letter is made final only as it was read, so the agency's wording, heading or signer changed meanwhile is seen first.
+    /// </summary>
+    public string TextFingerprint()
+    {
+        string[] parts =
+        [
+            AgencyHeading, AgencyAddressLine ?? "", RecipientName, Joined(AddressLines), Joined(ReferenceLines), Joined(Paragraphs.Select(p => p.Text)),
+            SignerName ?? "", SignerTitle ?? "", Joined(Enclosures),
+        ];
+        return ReleaseCopyFile.HashOf(System.Text.Encoding.UTF8.GetBytes(string.Join("\u001e", parts)));
+
+        static string Joined(IEnumerable<string> lines) => string.Join("\u001f", lines);
+    }
 }
 
 /// <summary>

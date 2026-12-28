@@ -248,6 +248,7 @@ export function testLetter(over: Partial<ReleaseLetter> = {}): ReleaseLetter {
     enclosureConfirmed: false,
     signerUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     signers: [{ userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Dana Reyes' }],
+    textFingerprint: 't1',
     preview: {
       agencyHeading: 'Demo Police Department',
       agencyAddressLine: '100 Main Street, Demo City, TX 75000',
@@ -279,6 +280,7 @@ export function testLetter(over: Partial<ReleaseLetter> = {}): ReleaseLetter {
     wordingReviewedBy: null,
     wordingReviewedAtUtc: null,
     delivery: null,
+    promisePassed: false,
     outputNumber: null,
     sha256: null,
     finalAtUtc: null,

@@ -21221,6 +21221,12 @@
           "textChecked": {
             "default": false,
             "type": "boolean"
+          },
+          "textFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "type": "object"
@@ -46949,6 +46955,9 @@
           "preview": {
             "$ref": "#/components/schemas/ReleaseLetterPreviewDto"
           },
+          "promisePassed": {
+            "type": "boolean"
+          },
           "recipientName": {
             "type": "string"
           },
@@ -47007,6 +47016,9 @@
           "status": {
             "type": "string"
           },
+          "textFingerprint": {
+            "type": "string"
+          },
           "unavailability": {
             "type": [
               "null",
@@ -47059,12 +47071,14 @@
           "signerUserId",
           "signers",
           "preview",
+          "textFingerprint",
           "missing",
           "nameWarnings",
           "wordingReviewed",
           "wordingReviewedBy",
           "wordingReviewedAtUtc",
           "delivery",
+          "promisePassed",
           "outputNumber",
           "sha256",
           "finalAtUtc",
@@ -53555,6 +53569,12 @@
       "SetReleaseLetterWordingBody": {
         "properties": {
           "closing": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fingerprint": {
             "type": [
               "null",
               "string"
@@ -93448,7 +93468,7 @@
     },
     "/api/v1/release-requests/{id}/letters/{letterId}/final": {
       "post": {
-        "description": "Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a title, release.letter.date when the day or hour the information will be available has passed. The answer carries the output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the request, with an output log row.",
+        "description": "Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a title, release.letter.date when the day or hour the information will be available has passed. textFingerprint is required too, from the letter as you read it: 409 concurrency when it would now print something else, as after a change of the agency's wording, and when somebody else makes it final at the same moment. The answer carries the output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the request, with an output log row.",
         "parameters": [
           {
             "in": "path",
@@ -93499,7 +93519,7 @@
     },
     "/api/v1/release-requests/{id}/letters/{letterId}/sent": {
       "post": {
-        "description": "Needs release.write. sentOn is the day it went out (required, not in the future and not before the letter's date); method is one of FirstClassMail, CertifiedMail, Email, InPerson, Fax; certifiedMailNumber is required for CertifiedMail. The request's entry is written by the same rules as a step recorded by hand, with the letter's number in its note: a clarification's method decides whether the request can count as withdrawn. 422 release.letter.not-final for a draft, a sent or a thrown-away letter, release.unconfirmed if its making final was never confirmed in the audit trail, release.closed on a closed request.",
+        "description": "Needs release.write. sentOn is the day it went out (required, not in the future and not before the letter's date); method is one of FirstClassMail, CertifiedMail, Email, InPerson, Fax; certifiedMailNumber is required for CertifiedMail. The request's entry is written by the same rules as a step recorded by hand, with the letter's number in its note: a clarification's method decides whether the request can count as withdrawn. 422 release.letter.not-final for a draft, a sent or a thrown-away letter, release.unconfirmed if its making final was never confirmed in the audit trail, release.closed on a closed request, release.letter.state when the agency's state is no longer the one the letter was made final for.",
         "parameters": [
           {
             "in": "path",
@@ -93684,7 +93704,7 @@
     },
     "/api/v1/release/letter-wording": {
       "get": {
-        "description": "Needs admin.config. One row for each letter the agency's state offers. opening and closing are null where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now; fingerprint names that wording, for recording a review of it.",
+        "description": "Needs admin.config. One row for each letter the agency's state offers. opening and closing are null where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now; fingerprint names that wording, for a change or a review of it.",
         "responses": {
           "200": {
             "content": {
@@ -93708,7 +93728,7 @@
     },
     "/api/v1/release/letter-wording/{kind}": {
       "put": {
-        "description": "Needs admin.config. opening and closing are each at most 2000 characters; blank, or the supplied text itself, goes back to the supplied text. A change takes the attorney's review mark off. Letters already final keep the wording they were printed with.",
+        "description": "Needs admin.config. opening and closing are each at most 2000 characters; blank, or the supplied text itself, goes back to the supplied text. A change takes the attorney's review mark off. fingerprint is the wording's as you read it, and is required: 409 concurrency when somebody changed it since. Letters already final keep the wording they were printed with.",
         "parameters": [
           {
             "in": "path",

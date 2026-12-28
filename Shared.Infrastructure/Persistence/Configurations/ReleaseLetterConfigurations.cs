@@ -29,6 +29,7 @@ public sealed class ReleaseLetterConfiguration : IEntityTypeConfiguration<Releas
         builder.Property(x => x.OutputNumber).HasMaxLength(20);
         builder.Property(x => x.ContentSha256).HasMaxLength(64);
         builder.Property(x => x.TypedSha256).HasMaxLength(64);
+        builder.Property(x => x.DrawnForState).HasMaxLength(2);
         builder.Property(x => x.SentMethod).HasMaxLength(20);
         builder.Property(x => x.CertifiedMailNumber).HasMaxLength(ReleaseLetters.CertifiedNumberMaxLength);
         builder.Property(x => x.DiscardReason).HasMaxLength(ReleaseLetters.ReasonMaxLength);

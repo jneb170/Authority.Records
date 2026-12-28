@@ -176,7 +176,7 @@ export const saveLetter = (requestId: string, letterId: string, body: SaveLetter
 export const finalizeLetter = (
   requestId: string,
   letterId: string,
-  body: { textChecked: boolean; expectedVersion: string },
+  body: { textChecked: boolean; expectedVersion: string; textFingerprint: string },
 ) =>
   unwrap(() =>
     api.POST('/api/v1/release-requests/{id}/letters/{letterId}/final', { ...letterPath(requestId, letterId), body }),
@@ -210,8 +210,11 @@ export const letterWordingQuery = () =>
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/release/letter-wording', { signal })),
   });
 
-export const setLetterWording = (kind: string, body: { opening: string | null; closing: string | null }) =>
-  unwrap(() => api.PUT('/api/v1/release/letter-wording/{kind}', { params: { path: { kind } }, body }));
+/** The fingerprint is the wording's as it was read: one somebody changed since is refused, not written over. */
+export const setLetterWording = (
+  kind: string,
+  body: { opening: string | null; closing: string | null; fingerprint: string },
+) => unwrap(() => api.PUT('/api/v1/release/letter-wording/{kind}', { params: { path: { kind } }, body }));
 
 /** The review is of the wording with this fingerprint, the one that was read; null only takes the mark off. */
 export const markLetterWordingReviewed = (kind: string, reviewed: boolean, fingerprint: string | null) =>
