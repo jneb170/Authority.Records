@@ -506,6 +506,79 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal(("L", string.Empty), ((await StoredAsync(id)).Victims.Single().VictimType, (await StoredAsync(id)).Victims.Single().OffenseCodes));
     }
 
+    /// <summary>
+    /// The body the vehicle burglary page sends (<c>web/src/features/incidents/entry</c>: <c>toStartRequest</c> with
+    /// <c>vehicleBurglaryState</c>), key for key: an item with no number and a value alone, both offenses when both kinds were
+    /// taken, a bias answer not given yet, an empty list of offenders beside the unknown one, and every row the page lists.
+    /// A row the server refused would lose the officer the whole report at the save.
+    /// </summary>
+    [Fact]
+    public async Task The_vehicle_burglary_pages_own_request_is_saved_and_every_answer_it_lists_is_listed()
+    {
+        var scene = await SceneAsync();
+        var reporting = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.NameInvolvementRole, "ReportingParty", "Reporting Party / Complainant");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        object Details(string code, bool identifiable = false, string? make = null) => new
+        {
+            propertyDescriptionCode = code, isIdentifiable = identifiable, articleTypeCode = (string?)null, make, model = (string?)null,
+            serialNumberState = "Unknown", serialNumber = (string?)null, ownerAppliedNumber = (string?)null, color = (string?)null,
+            size = (string?)null, description = (string?)null, gunTypeCode = (string?)null, gunMakeCode = (string?)null,
+            caliber = (string?)null, barrelLength = (decimal?)null, finish = (string?)null, importer = (string?)null, vehicleId = (Guid?)null,
+        };
+        object Item(string @ref, string code, string? make, long? value) => new
+        {
+            @ref, @new = new { details = Details(code, make: make), reviewedMatchItemIds = (Guid[]?)null, notDuplicateReason = (string?)null },
+            roles = new object[] { new { roleId = scene.Stolen, facts = new { value, isValueUnknown = value is null } } },
+            differentFromRefs = Array.Empty<string>(),
+        };
+        object Offense(string code) => new
+        {
+            @ref = $"offense-{code}", offenseCode = code, propertyLoss = (string?)null,
+            details = new { attemptedCompleted = "C", locationType = "18", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = Array.Empty<string>() },
+        };
+        object Listed(string answer, string? @ref, string value, string kind) => new { answer, @ref, value, kind };
+        var request = new
+        {
+            startKey = Guid.NewGuid(), entryTypeId = (Guid?)null, fromCallId = (Guid?)null, incidentNum = (string?)null, cfsNum = "", localNum = "",
+            description = "", reportedOn = (DateTimeOffset?)null, occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            occurredTo = OccurredOn.AddHours(9), place = (object?)null,
+            people = new object[]
+            {
+                new { @ref = "p1", @new = NewPerson(Unique("Rivera"), "Ana", "1988-02-03"), roles = new object[] { new { roleId = scene.Victim }, new { roleId = reporting } }, differentFromRefs = Array.Empty<string>() },
+            },
+            chargeIds = Array.Empty<Guid>(),
+            filledAnswers = new object[]
+            {
+                Listed("offense", "offense-23F", "23F", "FromEntries"), Listed("7", "offense-23F", "C", "FromEntries"),
+                Listed("9", "offense-23F", "18", "FromEntries"), Listed("8", "offense-23F", "N", "Usual"),
+                Listed("offense", "offense-23G", "23G", "FromEntries"), Listed("7", "offense-23G", "C", "FromEntries"),
+                Listed("9", "offense-23G", "18", "FromEntries"), Listed("8", "offense-23G", "N", "Usual"),
+                Listed("24", "victim-p1", "23F,23G", "FromEntries"), Listed("25", "victim-p1", "I", "FromEntries"),
+                Listed("36", null, "00", "FromEntries"), Listed("2A", null, "N", "Usual"),
+            },
+            narrative = (object?)null, notTheSameReportAs = Array.Empty<Guid>(),
+            property = new object[] { Item("i1", "07", "Dell", 900), Item("i2", "38", null, null) },
+            offenses = new object[] { Offense("23F"), Offense("23G") },
+            victims = new object[] { new { @ref = "victim-p1", personRef = "p1", details = new { victimType = "I", offenseCodes = new[] { "23F", "23G" } } } },
+            offenders = Array.Empty<object>(), unknownOffender = true, cargoTheft = false,
+        };
+
+        var started = await ReadAsync(await client.PostAsync(Route, request), HttpStatusCode.Created);
+
+        var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
+        Assert.Equal(["23F", "23G"], incident.Offenses.Select(o => o.OffenseCode).Order(StringComparer.Ordinal));
+        Assert.All(incident.Offenses, o => Assert.Equal(("C", "18", "N", string.Empty), (o.AttemptedCompleted, o.LocationType, o.OffenderSuspectedOfUsing, o.BiasMotivations ?? string.Empty)));
+        Assert.True(Assert.Single(incident.Offenders).IsUnknown);
+        Assert.Equal(false, incident.CargoTheft);
+        // Every row the page named is on the report's list, as an answer nobody chose; bias is not among them.
+        Assert.Equal(12, incident.FilledAnswers.Count);
+        Assert.DoesNotContain(incident.FilledAnswers, a => a.Answer == "8A");
+        Assert.Equal(2, incident.FilledAnswers.Count(a => a.Kind == FilledAnswerKind.Usual && a.Answer == "8"));
+        using var scope = host.Services.CreateScope();
+        var items = await scope.ServiceProvider.GetRequiredService<AppDbContext>().PropertyInvolvements.IgnoreQueryFilters().Where(l => l.OwnerId == incident.Id).ToListAsync();
+        Assert.Equal([null, 900L], items.Select(i => i.Value).Order());
+    }
+
     [Fact]
     public async Task An_attempt_with_nothing_taken_saves_the_offenses_answer_of_none()
     {
