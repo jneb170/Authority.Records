@@ -205,7 +205,10 @@ describe('menuGroups', () => {
         false,
         [
           ['People and access', ['Users', 'Roles', 'Settings by role', 'Units', 'Shifts', 'Personnel']],
-          ['Lists and templates', ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames']],
+          [
+            'Lists and templates',
+            ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Entry types', 'Nicknames'],
+          ],
           [
             'System',
             [
