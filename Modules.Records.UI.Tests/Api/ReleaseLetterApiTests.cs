@@ -93,7 +93,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
             Assert.Contains("Government Code section 552.222(b)", text, StringComparison.Ordinal);
             Assert.Contains("considered to have been withdrawn", text, StringComparison.Ordinal);
             Assert.Contains("Records Tester", text, StringComparison.Ordinal);
-            Assert.Contains("Officer for Public Information", text, StringComparison.Ordinal);
+            Assert.Contains("For the Officer for Public Information", text, StringComparison.Ordinal);
             Assert.Contains(final.GetProperty("outputNumber").GetString()!, text, StringComparison.Ordinal);
             // The file's own properties name the letter, never the requester.
             var metadata = string.Join("\n", pdf.Information.Title, pdf.Information.Subject, pdf.Information.Author, pdf.Information.Keywords);
@@ -213,7 +213,13 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         var opening = $"Thank you for writing to us {Unique()}.";
         var set = await JsonAsync(await admin.PutAsync("/api/v1/release/letter-wording/NoRecords", new { opening }));
         Assert.Equal(opening, set.EnumerateArray().Single(w => w.GetProperty("kind").GetString() == "NoRecords").GetProperty("opening").GetString());
-        var marked = await JsonAsync(await admin.PostAsync("/api/v1/release/letter-wording/NoRecords/review", new { reviewed = true }));
+        // A review names the wording that was read: none is a 400, and one changed since is a 409.
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync("/api/v1/release/letter-wording/NoRecords/review", new { reviewed = true }), HttpStatusCode.BadRequest)));
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(await admin.PostAsync("/api/v1/release/letter-wording/NoRecords/review",
+            new { reviewed = true, fingerprint = supplied.GetProperty("fingerprint").GetString() }), HttpStatusCode.Conflict)));
+        var read = set.EnumerateArray().Single(w => w.GetProperty("kind").GetString() == "NoRecords").GetProperty("fingerprint").GetString();
+        var marked = await JsonAsync(await admin.PostAsync("/api/v1/release/letter-wording/NoRecords/review", new { reviewed = true, fingerprint = read }));
         var reviewed = marked.EnumerateArray().Single(w => w.GetProperty("kind").GetString() == "NoRecords");
         Assert.Equal((true, "Admin Tester"), (reviewed.GetProperty("reviewed").GetBoolean(), reviewed.GetProperty("reviewedBy").GetString()));
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(

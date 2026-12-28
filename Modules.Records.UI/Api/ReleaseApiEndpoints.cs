@@ -145,10 +145,12 @@ public static class ReleaseApiEndpoints
             .WithSummary("One letter: what was typed, the letter as it prints, what it still needs")
             .WithDescription("Needs release.read. preview holds every line of the letter in order; a paragraph's source is Opening or "
                 + "Closing (the agency's wording), Required (a statement the system prints, never edited) or Typed. missing lists "
-                + "what a draft needs before it can be made final. nameWarnings says where the typed text holds a name that a "
-                + "release copy of a linked report would withhold, only for reports you can open and whose protected names you may "
-                + "see, and never the name; an empty list does not mean the text was checked against every report. A letter of "
-                + "another request is a 404. Audited as a view of the request.");
+                + "what a draft needs before it can be made final. nameWarnings says where the typed text holds a name or a detail of "
+                + "a victim who has a pseudonym on a linked report, only for reports you can open and whose protected names you may "
+                + "see, and never the word; an empty list does not mean the text was checked against every report, or for anything "
+                + "else that must be withheld. delivery says how the letter has to go out for what it says to hold, where the law "
+                + "sets a way. unconfirmed is a final letter whose making final must be repeated before it is opened or marked sent. "
+                + "A letter of another request is a 404. Audited as a view of the request.");
 
         requests.MapPut("/{id:guid}/letters/{letterId:guid}", SaveLetterAsync).Produces<ReleaseLetterDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save what was typed on a draft letter; 200 with the letter")
@@ -157,7 +159,8 @@ public static class ReleaseApiEndpoints
                 + $"for {ReleaseLetters.MoreTime} and {ReleaseLetters.InUseOrStorage}; unavailability ({List(ReleaseLetters.Unavailabilities)}) "
                 + $"for {ReleaseLetters.InUseOrStorage}; determination for {ReleaseLetters.PreviousDetermination}; enclosureConfirmed for "
                 + $"{ReleaseLetters.RulingNotice}. signerUserId is an active user of the agency (422 if not in it). "
-                + "saveAddressToRequest also writes the address into the request's contact field. A final letter never changes "
+                + "saveAddressToRequest also writes the address into the request's contact field, without the line of the "
+                + "requester's organization above it (422 release.letter.address when nothing is under it). A final letter never changes "
                 + "(422 release.letter.not-draft). The address, the line about the request and the paragraphs are left out of the "
                 + "audit trail.");
 
@@ -166,7 +169,7 @@ public static class ReleaseApiEndpoints
             .WithDescription("Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the "
                 + "letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete "
                 + "while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a "
-                + "title, release.letter.date when the day the information will be available has passed. The answer carries the "
+                + "title, release.letter.date when the day or hour the information will be available has passed. The answer carries the "
                 + "output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the "
                 + "request, with an output log row.");
 
@@ -197,7 +200,8 @@ public static class ReleaseApiEndpoints
             .WithSummary("The agency's wording of each letter: its own opening and closing, the supplied text, the required statements")
             .WithDescription("Needs admin.config. One row for each letter the agency's state offers. opening and closing are null "
                 + "where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be "
-                + "changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now.");
+                + "changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now; "
+                + "fingerprint names that wording, for recording a review of it.");
 
         wording.MapPut("/{kind}", SetLetterWordingAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
             .WithSummary("Set the agency's own opening and closing for a kind of letter; 200 with every kind's wording")
@@ -206,8 +210,9 @@ public static class ReleaseApiEndpoints
                 + "Letters already final keep the wording they were printed with.");
 
         wording.MapPost("/{kind}/review", MarkLetterWordingReviewedAsync).Produces<IReadOnlyList<ReleaseLetterWordingDto>>()
-            .WithSummary("Record that the agency's attorney reviewed a kind's wording as it reads now, or take the mark off")
-            .WithDescription("Needs admin.config. reviewed is required. The mark names who set it and when, and stands only while the "
+            .WithSummary("Record that the agency's attorney reviewed a kind's wording, or take the mark off")
+            .WithDescription("Needs admin.config. reviewed is required, and with true the fingerprint of the wording that was reviewed, "
+                + "as you read it (409 concurrency when it has changed since). The mark names who set it and when, and stands only while the "
                 + "opening, the closing and the required statements stay as they were.");
 
         var copies = api.MapGroup("/release-copies").WithTags("Records release");
@@ -452,7 +457,7 @@ public static class ReleaseApiEndpoints
 
     private static async Task<IResult> MarkLetterWordingReviewedAsync(string kind, MarkReleaseLetterWordingReviewedBody body, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new MarkReleaseLetterWordingReviewedCommand(kind, body.Reviewed), ct);
+        await sender.Send(new MarkReleaseLetterWordingReviewedCommand(kind, body.Reviewed, body.Fingerprint), ct);
         return TypedResults.Ok(await sender.Send(new GetReleaseLetterWordingsQuery(), ct));
     }
 
@@ -705,7 +710,8 @@ public sealed record DiscardReleaseLetterBody(string? Reason, Guid? ExpectedVers
 public sealed record SetReleaseLetterWordingBody(string? Opening = null, string? Closing = null);
 
 /// <summary>The body of <c>POST /release/letter-wording/{kind}/review</c>. <paramref name="Reviewed"/> must be sent.</summary>
-public sealed record MarkReleaseLetterWordingReviewedBody([property: JsonRequired] bool Reviewed);
+/// <param name="Fingerprint">The fingerprint of the wording that was reviewed, as it was read. Required to set the mark.</param>
+public sealed record MarkReleaseLetterWordingReviewedBody([property: JsonRequired] bool Reviewed, string? Fingerprint = null);
 
 /// <summary>The body of <c>POST /involvements/{involvementId}/pseudonym</c>.</summary>
 /// <param name="Basis">The law the pseudonym rests on, as the agency's state offers it.</param>

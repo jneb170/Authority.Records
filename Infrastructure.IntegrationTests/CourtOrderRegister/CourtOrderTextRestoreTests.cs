@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -134,6 +135,59 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
 
         Assert.Equal("[redacted] is on the roof.", await RemarksAsync());
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>
+    /// The stored PDF of a letter to a requester (roadmap 3.4) was drawn with the words that are taken out of it, so it goes with them, and goes
+    /// again after a restore. A letter that said nothing of the person keeps its file.
+    /// </summary>
+    [Fact]
+    public async Task A_letters_stored_file_goes_with_the_words_that_were_taken_out_of_it_and_goes_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var request = (await Send(new LogReleaseRequestCommand("Avery Quill", null, null, ReleaseRequests.Media, ReleaseRequests.Email, "The report about the shed.",
+            DateTime.UtcNow.AddMinutes(-5), IncidentIds: [r.IncidentId]))).Id;
+        var told = await FinalLetterAsync(request, "The heron man hid in the shed.");
+        var plain = await FinalLetterAsync(request, "We looked under both spellings of the street.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await OnlyThePlainFileAsync();
+
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(2, await db.ReleaseLetterFiles.CountAsync());
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+        await OnlyThePlainFileAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        async Task OnlyThePlainFileAsync()
+        {
+            await using var db = CreateDb();
+            Assert.Equal(plain, (await db.ReleaseLetterFiles.SingleAsync()).LetterId);
+            // The letter stays, final and numbered, without the words and without a file to open.
+            var letter = await db.ReleaseLetters.SingleAsync(l => l.Id == told);
+            Assert.Equal(("[redacted] hid in the shed.", ReleaseLetters.Final, false), (letter.Body, letter.Status, letter.TextIsAsFinal));
+            Assert.True((await db.ReleaseLetters.SingleAsync(l => l.Id == plain)).TextIsAsFinal);
+        }
+    }
+
+    private async Task<Guid> FinalLetterAsync(Guid requestId, string paragraph)
+    {
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        await using var db = CreateDb();
+        var letter = await db.ReleaseLetters.SingleAsync(l => l.Id == letterId);
+        var request = await db.ReleaseRequests.SingleAsync(x => x.Id == requestId);
+        var now = DateTime.UtcNow;
+        letter.Edit(request, new ReleaseLetterEdit(letter.RecipientName, letter.Address, null, paragraph, null, null, null, null, false, UserA), DateOnly.FromDateTime(now), now);
+        var file = ReleaseLetterFile.For(letter, System.Text.Encoding.UTF8.GetBytes(paragraph), now);
+        letter.MakeFinal(request, StateProfile.Texas, new ReleaseLetterFinal("Opening.", "Closing.", "Dana Signwell", "Records", DateOnly.FromDateTime(now),
+            Guid.NewGuid(), $"P-2026-{letter.Sequence:D6}", file.Sha256), now, UserA, now);
+        db.ReleaseLetterFiles.Add(file);
+        await db.SaveChangesAsync();
+        return letterId;
     }
 
     /// <summary>A request the person made went whole with the records it was about, so it goes whole again, and leaves no decision about its text.</summary>

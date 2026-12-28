@@ -517,7 +517,8 @@ public static class CourtOrderStoreCatalog
             .GoesWith("RecordId", Reports).GoesWith("SuggestionId", "InterfaceSuggestions"),
         Row("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note").GoesWith("RequestId"),
         // Letters to a request's requester (roadmap 3.4): what was sent about the request, and the file as drawn. A letter names no
-        // report, so a report's removal does not take it along; it goes with its request, and what the clerk typed on it is read.
+        // report, so a report's removal does not take it along; it goes with its request, and what the clerk typed on it is read. Once
+        // any of that is redacted, the file as drawn goes (CourtOrderRemoval.TakeCopiesOfTextsAsync).
         Row("ReleaseLetters", CourtOrderStoreClass.OtherRecord, "ReleaseRequests",
             "RecipientName", "Address", "About", "Body", "Determination", "DiscardReason").GoesWith("RequestId"),
         Row("ReleaseLetterFiles", CourtOrderStoreClass.OtherRecord, "ReleaseLetters").GoesWith("LetterId"),

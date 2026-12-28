@@ -12,6 +12,7 @@ namespace Modules.Records.Domain.Common;
 /// <param name="EnclosureConfirmed">Asking for a ruling: the clerk confirmed that the copy of the letter to the ruling authority is enclosed.</param>
 /// <param name="RulingRequested">Asking for a ruling: the ruling request is recorded on the request.</param>
 /// <param name="Question">Clarification: what the agency asks, in the clerk's words.</param>
+/// <param name="AwaitingAnswer">Clarification: an earlier clarification request still waits for its answer.</param>
 public sealed record ReleaseLetterFacts(
     DateOnly? AvailableOn = null,
     TimeOnly? AvailableAt = null,
@@ -19,7 +20,8 @@ public sealed record ReleaseLetterFacts(
     string? Determination = null,
     bool EnclosureConfirmed = false,
     bool RulingRequested = false,
-    string? Question = null);
+    string? Question = null,
+    bool AwaitingAnswer = false);
 
 /// <summary>One paragraph of a letter's body.</summary>
 /// <param name="Fixed">
@@ -39,8 +41,9 @@ public sealed record ReleaseLetterRequirement(string Kind, string Statute, strin
 /// The letters an agency sends a requester about a public records request (roadmap 3.4, post-MVP item 17,
 /// <c>Documents/specs/3.4-letters-and-fees.md</c>): the six kinds, the wording supplied with the system, and the statements a
 /// state's law requires, which are printed from here and cannot be edited. Texas text follows Government Code sections
-/// 552.221, 552.222 and 552.301 as read on tcss.legis.texas.gov on 27 December 2026; nothing here is, or claims to be, a form of
-/// the Attorney General. Where no public records law is on file the letters use neutral words and cite nothing. Each value
+/// 552.221, 552.222 and 552.301 as read on tcss.legis.texas.gov on 27 December 2026. The Attorney General publishes no form for any
+/// of the six (the office's site and its Public Information Act Handbook 2026 were read the same day: its form letters are for
+/// information withheld without a ruling and for notice to a third party), so nothing here is, or claims to be, one. Where no public records law is on file the letters use neutral words and cite nothing. Each value
 /// is stored as written, so a letter reads the same after the code changes.
 /// </summary>
 public static class ReleaseLetters
@@ -264,8 +267,8 @@ public static class ReleaseLetters
             case PreviousDetermination when texas:
                 Fixed("The requested information is being withheld. This office has determined that the information is subject to a previous " +
                       "determination that permits or requires it to withhold the information (Government Code section 552.221(g)).");
-                if (!string.IsNullOrWhiteSpace(facts.Determination))
-                    Fixed($"The previous determination this office is relying on is: {facts.Determination.Trim()}.");
+                if (DeterminationName(facts.Determination).Length > 0)
+                    Fixed($"The previous determination this office is relying on is: {DeterminationName(facts.Determination)}.");
                 Typed(typed);
                 break;
             case Clarification:
@@ -275,8 +278,8 @@ public static class ReleaseLetters
                 Typed(facts.Question);
                 if (texas)
                     Fixed($"If this office does not receive a written response from you by the {Ordinal(state.ClarificationWithdrawalDays ?? 61)} day " +
-                          "after the date this letter is sent, your request for public information is considered to have been withdrawn " +
-                          "(Government Code section 552.222(d)).");
+                          "after the date this letter is sent, your request for public information is considered to have been withdrawn, " +
+                          "provided this letter was sent to you as the law requires (Government Code section 552.222(d), (f) and (g)).");
                 break;
         }
         return body;
@@ -305,12 +308,15 @@ public static class ReleaseLetters
                     gaps.Add(new("availableAt", "Give the hour the information will be available: the law asks for a date and hour."));
                 break;
             case PreviousDetermination:
-                if (string.IsNullOrWhiteSpace(facts.Determination))
+                if (DeterminationName(facts.Determination).Length == 0)
                     gaps.Add(new("determination", "Name the previous determination relied on."));
                 break;
             case Clarification:
                 if (string.IsNullOrWhiteSpace(facts.Question))
                     gaps.Add(new("question", "Write what you are asking the requester."));
+                // A second one could be made final and never marked sent: the request holds one open question at a time.
+                if (facts.AwaitingAnswer)
+                    gaps.Add(new("pending", "A clarification request is already waiting for an answer. Record the answer on the request first."));
                 break;
         }
         return gaps;
@@ -339,7 +345,24 @@ public static class ReleaseLetters
         new(Clarification, "552.222(b)", "clarify your request"),
         new(Clarification, "552.222(e)", "by the 61st day after the date this letter is sent"),
         new(Clarification, "552.222(e)", "considered to have been withdrawn"),
+        new(Clarification, "552.222(f)", "provided this letter was sent to you as the law requires"),
     ];
+
+    /// <summary>
+    /// How a letter has to go out for what it says to hold, for whoever sends it; null where no way is set. Only a clarification has one
+    /// (Texas: 552.222(f) and (g), as <see cref="ReleaseDeadlinePolicy.ClarificationWithdrawalOn"/> applies them): certified mail to the
+    /// address the request gave or, where the request itself came by e-mail, e-mail to the address it came from or another the requester gave.
+    /// </summary>
+    /// <param name="receivedVia">How the request arrived (<see cref="ReleaseRequests.ReceivedVia"/>).</param>
+    public static string? Delivery(string kind, StateProfile state, string receivedVia) =>
+        kind != Clarification || !state.HasPublicInformationAct ? null
+        : receivedVia == ReleaseRequests.Email
+            ? "The request came by e-mail: send this letter by e-mail to the address it came from, or to another the requester gave, or by " +
+              "certified mail to the mailing address the request gave. Sent another way, no answer does not withdraw the request (section 552.222(f) and (g))."
+            : "Send this letter by certified mail to the address the request gave. Sent another way, no answer does not withdraw the request (section 552.222(f)).";
+
+    /// <summary>The determination as a sentence takes it: a full stop typed after it is the sentence's own.</summary>
+    public static string DeterminationName(string? determination) => (determination ?? "").Trim().TrimEnd('.');
 
     /// <summary>
     /// What an attorney's review of a kind's wording covers: the opening, the closing and every sentence the system prints

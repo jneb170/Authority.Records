@@ -2157,10 +2157,12 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.ReleaseOfficerTitle,
             Area = SettingAreas.RecordsRelease,
             Title = "Title under the signature of a letter to a requester",
-            Description = "Printed under the name of whoever signs a letter about a records request. At most 100 characters.",
+            Description = "Printed under the name of whoever signs a letter about a records request, so it must be true of each of them. At most 100 characters.",
             Kind = SettingKind.Text,
             MaxLength = 100,
-            DefaultFor = s => s.HasPublicInformationAct ? "Officer for Public Information" : "Records custodian",
+            // Texas: the officer for public information is the agency's chief administrative officer (Gov't Code 552.201), who answers
+            // for others' acts through an agent; a clerk who signs does so for them.
+            DefaultFor = s => s.HasPublicInformationAct ? "For the Officer for Public Information" : "Records custodian",
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= 100 ? null : "ReleaseOfficerTitle is at most 100 characters.",
         },

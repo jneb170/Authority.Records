@@ -38,7 +38,8 @@ namespace Modules.Records.UI.Demo;
 /// break-in report, with no copy yet and one letter the clerk sent: more time is needed, with the day and hour the report
 /// will be ready (roadmap 3.4, <c>Documents/specs/3.4-letters-and-fees.md</c>).</item>
 /// </list>
-/// Runs until the agency has the two seeded requests, the news outlet's has its copy and the insurer's its letter; after that, nothing it seeded is
+/// Runs until the agency has the two seeded requests, the news outlet's has its copy and the insurer's its letter (or a
+/// visitor closed the insurer's, which then takes none); after that, nothing it seeded is
 /// touched again (a visitor's issue, an administrator's change to the role, stay). While any of them is missing, a start
 /// also gives the Supervisor role its two permissions again. Each piece is found, or finished, before
 /// it is made, so a start that failed part way (the module switched off, say) is finished by a later one.
@@ -120,18 +121,22 @@ internal static class DemoRelease
         }
     }
 
-    /// <summary>Both seeded requests are there, the news outlet's has a copy and the insurer's a sent letter: the seed is done.</summary>
+    /// <summary>
+    /// Both seeded requests are there, the news outlet's has a copy, and the insurer's a sent letter or no more room for one because it
+    /// was closed (<see cref="EnsureLetterAsync"/>): the seed is done.
+    /// </summary>
     private static async Task<bool> SeededAsync(AppDbContext db, Guid agencyId)
     {
         var seeded = await db.ReleaseRequests.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.AgencyId == agencyId && (r.RequesterName == MediaRequester || r.RequesterName == InsurerRequester))
-            .Select(r => new { r.Id, r.RequesterName })
+            .Select(r => new { r.Id, r.RequesterName, r.Status })
             .ToListAsync();
         var media = seeded.FirstOrDefault(r => r.RequesterName == MediaRequester);
         var insurer = seeded.FirstOrDefault(r => r.RequesterName == InsurerRequester);
         return media is not null && insurer is not null
                && await db.ReleaseCopies.IgnoreQueryFilters().AnyAsync(c => c.RequestId == media.Id)
-               && await db.ReleaseLetters.IgnoreQueryFilters().AnyAsync(l => l.RequestId == insurer.Id && l.Status == ReleaseLetters.Sent);
+               && (insurer.Status == ReleaseRequests.Closed
+                   || await db.ReleaseLetters.IgnoreQueryFilters().AnyAsync(l => l.RequestId == insurer.Id && l.Status == ReleaseLetters.Sent));
     }
 
     /// <summary>

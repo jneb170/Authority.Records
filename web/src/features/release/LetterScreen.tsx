@@ -70,7 +70,14 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
   const canWrite = hasPermission(user, Permissions.releaseWrite);
   const [dialog, setDialog] = useState<Dialog>();
   const [notice, setNotice] = useState<string>();
+  const [problem, setProblem] = useState<unknown>();
+  const [confirming, setConfirming] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // The letter the draft's form began with. While something typed is unsaved it stays, whatever is read again behind it
+  // (another clerk's save, the window coming back to the front): the form keeps what was typed, and its save is refused
+  // as stale by the version it began with. With nothing unsaved the form follows the letter.
+  const [begun, setBegun] = useState(letter);
+  if (!dirty && begun.version !== letter.version) setBegun(letter);
   const [today] = useState(() => toLocalInput(Date.now(), timeZone).slice(0, 10));
   const draft = letter.status === 'Draft';
   const final = letter.status === 'Final';
@@ -87,7 +94,7 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
     await queryClient.invalidateQueries({ queryKey: releaseKeys.request(letter.requestId) });
     await queryClient.invalidateQueries({ queryKey: ['release', 'list'] });
   };
-  /** A refusal as stale (409): the letter is read again, so the next try starts from its newest version. */
+  /** A refusal as stale (409): the letter is read again, to be seen as it is now before the next try. */
   const reread = async (e: unknown) => {
     if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
       await queryClient.invalidateQueries({ queryKey: releaseKeys.letter(letter.requestId, letter.id) });
@@ -103,6 +110,23 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
         throw e;
       }
     };
+
+  /** Making an unconfirmed letter final again confirms the one that is stored: nothing is drawn or numbered twice (#330). */
+  const confirm = async () => {
+    setProblem(undefined);
+    setNotice(undefined);
+    setConfirming(true);
+    try {
+      await sending(
+        (body: { textChecked: boolean; expectedVersion: string }) => finalizeLetter(letter.requestId, letter.id, body),
+        'The letter is confirmed. It is not marked sent.',
+      )({ textChecked: true, expectedVersion: letter.version });
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setConfirming(false);
+    }
+  };
 
   return (
     <>
@@ -150,7 +174,13 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
                 Make final
               </Button>
             )}
-            {canWrite && final && !letter.requestClosed && (
+            {canWrite && final && letter.unconfirmed && (
+              <Button variant="primary" isPending={confirming} onPress={() => void confirm()}>
+                <FileCheck2 aria-hidden="true" />
+                Confirm the letter
+              </Button>
+            )}
+            {canWrite && final && !letter.unconfirmed && !letter.requestClosed && (
               <Button variant="primary" onPress={() => setDialog('sent')}>
                 <Send aria-hidden="true" />
                 Mark sent
@@ -161,7 +191,14 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
       />
       <div className={styles.stack}>
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-        {final && (
+        {problem !== undefined && <ProblemMessage error={problem} action="Could not confirm the letter" />}
+        {final && letter.unconfirmed && (
+          <StatusMessage kind="warning" title="This letter is not confirmed yet">
+            It was drawn and numbered, but the entry in the audit trail that goes with it was not written. Confirm the
+            letter before it is opened or sent: the stored PDF and its output number stay as they are.
+          </StatusMessage>
+        )}
+        {final && !letter.unconfirmed && (
           <p className={styles.refusal}>
             <AlertTriangle aria-hidden="true" /> This letter is final and nobody has recorded that it was sent. The
             request&apos;s steps and dates have not changed. Mark it sent once it has left the agency.
@@ -183,6 +220,11 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
             The opening and closing of this letter are the wording supplied with the product or typed by your agency,
             and nobody has recorded an attorney&apos;s review of it. The statements marked as required follow the
             statute as it read on the day they were written; they are not the Attorney General&apos;s forms.
+          </StatusMessage>
+        )}
+        {(draft || final) && letter.delivery && (
+          <StatusMessage kind="info" title="How this letter has to go out">
+            {letter.delivery}
           </StatusMessage>
         )}
         {draft && letter.missing.length > 0 && (
@@ -212,24 +254,27 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
         )}
         {canEdit && (
           <DraftForm
-            // A letter read again after a refusal as stale keeps what was typed; a saved one starts the form afresh.
-            key={letter.version}
-            letter={letter}
+            // A saved letter starts the form afresh; one read again behind something typed does not (begun, above).
+            key={begun.version}
+            letter={begun}
             clock={clock}
             onDirty={setDirty}
             onSaved={async (next) => {
               await changed(next);
+              setDirty(false);
               setNotice('The draft is saved.');
             }}
             onConflict={reread}
+            onLoadSaved={() => setDirty(false)}
           />
         )}
         <Preview letter={letter} />
         {draft && (
           <p className={styles.note}>
-            The check of what you typed covers only victims who have a pseudonym on the reports this request names, and
-            only those you may see. It does not read for anything else that must be withheld, such as a child&apos;s
-            name: read the letter before you make it final.
+            The check of what you typed looks only for victims who have a pseudonym on the reports this request names,
+            and only those you may see: their names, addresses, phone numbers, dates of birth and vehicles. It does not
+            read for anything else that must be withheld, such as a child&apos;s name: read the letter before you make
+            it final.
           </p>
         )}
       </div>
@@ -329,11 +374,8 @@ function LetterFacts({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZ
           </div>
         )}
       </dl>
-      {letter.finalAtUtc && !letter.fileReady && letter.status !== 'Discarded' && (
-        <p className={styles.note}>
-          The stored PDF cannot be downloaded: its output was never confirmed, or the letter&apos;s text has changed
-          since under a court order.
-        </p>
+      {letter.finalAtUtc && !letter.fileReady && !letter.unconfirmed && letter.status !== 'Discarded' && (
+        <p className={styles.note}>The stored PDF of this letter is no longer available.</p>
       )}
     </section>
   );
@@ -370,6 +412,7 @@ function Preview({ letter }: { letter: ReleaseLetter }) {
             <span key={`${i}-${line}`}>{i === 0 ? `Re: ${line}` : line}</span>
           ))}
         </p>
+        <p>Dear {p.recipientName}:</p>
         {p.paragraphs.map((para, i) => (
           <div key={`${i}-${para.source}`} className={para.source === 'Required' ? styles.letterFixed : undefined}>
             {sourceNote[para.source] && <span className={styles.letterSource}>{sourceNote[para.source]}</span>}
@@ -450,12 +493,16 @@ function DraftForm({
   onDirty,
   onSaved,
   onConflict,
+  onLoadSaved,
 }: {
+  /** The letter the form began with; its version is the one the save names. */
   letter: ReleaseLetter;
   clock: string;
   onDirty: (dirty: boolean) => void;
   onSaved: (next: unknown) => Promise<void>;
   onConflict: (e: unknown) => Promise<void>;
+  /** Gives up what was typed for the draft as it was saved last. */
+  onLoadSaved: () => void;
 }) {
   const form = useForm<DraftValues>({
     resolver: zodResolver(draftSchema),
@@ -530,6 +577,15 @@ function DraftForm({
             submitCount={form.formState.submitCount}
           />
           {problem !== undefined && <ProblemMessage error={problem} action="Could not save the draft" />}
+          {problem instanceof ApiProblem && problem.code === ProblemCodes.concurrency && (
+            <div className={styles.formActions}>
+              <Button onPress={onLoadSaved}>Load the saved draft</Button>
+              <span className={styles.note}>
+                What you typed is still in the form. The letter shown below is the draft as it was saved last. Loading
+                it into the form drops what you typed: copy what you need first.
+              </span>
+            </div>
+          )}
           <div className={styles.grid}>
             <FormTextField
               formId={draftId}
@@ -605,7 +661,7 @@ function DraftForm({
                 className={styles.wide}
                 maxLength={300}
                 placeholder="OR2026-01234"
-                help="The ruling or decision your agency relies on, as it should print. The product does not check that it covers this information."
+                help="The ruling or decision your agency relies on, as it should print. The product does not check that it covers this information. If only part of the information is withheld, say which part in the paragraph below. Do not use this letter for information withheld without a ruling under section 552.024, 552.1175, 552.130, 552.136 or 552.138: the Attorney General publishes a form letter for each of those."
               />
             )}
             {kind === 'RulingNotice' && (
@@ -630,7 +686,7 @@ function DraftForm({
               help={
                 asks && letter.citation
                   ? 'It prints as typed. Ask what is unclear, or how a large request might be narrowed; do not ask what the information will be used for (section 552.222(b)). Do not write a name, address or detail that must be withheld.'
-                  : 'It prints as typed, between the opening and the required statements. Do not write a name, address or detail that must be withheld.'
+                  : 'It prints as typed, after the required statements and before the closing. Do not write a name, address or detail that must be withheld.'
               }
             />
           </div>
@@ -656,7 +712,7 @@ function SignerField({ control, letter }: { control: Control<DraftValues>; lette
       selectedKey={field.value}
       onSelectionChange={field.onChange}
       error={fieldState.error?.message}
-      help="The name printed under the signature line: a user of the agency who is active and has a name set."
+      help={`${letter.preview.signerTitle ? `Printed above the title \u201c${letter.preview.signerTitle}\u201d.` : 'The agency has no title set for it.'} A user of the agency who is active and has a name set.`}
     />
   );
 }
@@ -710,10 +766,11 @@ function FinalDialog({
         </p>
         {letter.nameWarnings.length > 0 && (
           <p className={styles.refusal}>
-            The check found a protected name in what you typed. Go back and change it unless you are certain the letter
-            may say it.
+            The check found a protected victim&apos;s name or detail in what you typed. Go back and change it unless you
+            are certain the letter may say it.
           </p>
         )}
+        {letter.delivery && <p>{letter.delivery}</p>}
         <CheckboxField
           id={fieldId(formId, 'textChecked')}
           label="I have read the letter as it prints, and what I typed holds nothing that must be withheld from this requester"
@@ -815,11 +872,7 @@ function SentDialog({
           control={form.control}
           label="Sent by"
           options={sentMethods}
-          description={
-            letter.kind === 'Clarification' && letter.citation
-              ? 'How it went decides whether the request can later count as withdrawn.'
-              : undefined
-          }
+          description={letter.delivery ?? undefined}
         />
         {method === 'CertifiedMail' && (
           <FormTextField

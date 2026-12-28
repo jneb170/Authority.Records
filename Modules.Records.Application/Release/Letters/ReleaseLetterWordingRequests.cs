@@ -21,6 +21,7 @@ public sealed record GetReleaseLetterWordingsQuery : IRequest<IReadOnlyList<Rele
 
 /// <param name="Opening">The agency's own opening; null means the supplied one.</param>
 /// <param name="RequiredStatements">What the system prints between the opening and the closing, with the facts left open.</param>
+/// <param name="Fingerprint">Of the whole wording as it reads here (<see cref="ReleaseLetters.WordingFingerprint"/>): what a review of it is recorded against.</param>
 public sealed record ReleaseLetterWordingDto(
     string Kind,
     string Label,
@@ -30,6 +31,7 @@ public sealed record ReleaseLetterWordingDto(
     string? Opening,
     string? Closing,
     IReadOnlyList<string> RequiredStatements,
+    string Fingerprint,
     bool Reviewed,
     string? ReviewedBy,
     DateTime? ReviewedAtUtc);
@@ -43,12 +45,16 @@ public sealed record ReleaseLetterWordingDto(
 public sealed record SetReleaseLetterWordingCommand(string Kind, string? Opening, string? Closing) : IRequest;
 
 /// <summary>
-/// Records that the agency's attorney reviewed a kind's wording as it reads now, or takes the mark off. The mark stands
-/// only while the opening, the closing and the system's statements stay as they were when it was set.
+/// Records that the agency's attorney reviewed a kind's wording, or takes the mark off. The mark stands only while the
+/// opening, the closing and the system's statements stay as they were when it was set.
 /// </summary>
+/// <param name="Fingerprint">
+/// The <see cref="ReleaseLetterWordingDto.Fingerprint"/> of the wording that was reviewed, as it was read. Refused as stale when
+/// the wording has changed since, by anybody: a review is never recorded of a text its reader did not see.
+/// </param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
-public sealed record MarkReleaseLetterWordingReviewedCommand(string Kind, bool Reviewed) : IRequest;
+public sealed record MarkReleaseLetterWordingReviewedCommand(string Kind, bool Reviewed, string? Fingerprint = null) : IRequest;
 
 public sealed class SetReleaseLetterWordingValidator : AbstractValidator<SetReleaseLetterWordingCommand>
 {
@@ -62,8 +68,11 @@ public sealed class SetReleaseLetterWordingValidator : AbstractValidator<SetRele
 
 public sealed class MarkReleaseLetterWordingReviewedValidator : AbstractValidator<MarkReleaseLetterWordingReviewedCommand>
 {
-    public MarkReleaseLetterWordingReviewedValidator() =>
+    public MarkReleaseLetterWordingReviewedValidator()
+    {
         RuleFor(x => x.Kind).Must(k => ReleaseLetters.Kinds.Contains(k)).WithMessage($"Use one of: {string.Join(", ", ReleaseLetters.Kinds)}.");
+        RuleFor(x => x.Fingerprint).NotEmpty().When(x => x.Reviewed).WithMessage("Send the fingerprint of the wording that was reviewed.");
+    }
 }
 
 internal static class WordingRules
@@ -118,9 +127,11 @@ public sealed class GetReleaseLetterWordingsHandler(IApplicationDbContext db, IT
             var row = rows.FirstOrDefault(w => w.Kind == kind);
             var supplied = ReleaseLetters.Supplied(kind, state);
             var reviewed = row?.IsReviewed(state) == true;
+            var (opening, closing) = ReleaseLetterWording.Effective(row, kind, state);
             return new ReleaseLetterWordingDto(
                 kind, ReleaseLetters.Label(kind), ReleaseLetters.Citation(kind, state), supplied.Opening, supplied.Closing,
-                row?.Opening, row?.Closing, WordingRules.RequiredStatements(kind, state), reviewed,
+                row?.Opening, row?.Closing, WordingRules.RequiredStatements(kind, state),
+                ReleaseLetters.WordingFingerprint(kind, state, opening, closing), reviewed,
                 reviewed && row!.ReviewedByUserId is { } by ? names.GetValueOrDefault(by) : null,
                 reviewed ? row!.ReviewedAtUtc : null);
         }).ToList();
@@ -156,7 +167,7 @@ public sealed class MarkReleaseLetterWordingReviewedHandler(IApplicationDbContex
         var now = DateTime.UtcNow;
         var row = await WordingRules.FindOrAddAsync(db, tenant, agencyId, request.Kind, state, now, cancellationToken);
         if (request.Reviewed)
-            row.MarkReviewed(state, tenant.GetUserId(), now);
+            row.MarkReviewed(state, request.Fingerprint!, tenant.GetUserId(), now);
         else
             row.ClearReview(tenant.GetUserId(), now);
         await db.SaveChangesAsync(cancellationToken);

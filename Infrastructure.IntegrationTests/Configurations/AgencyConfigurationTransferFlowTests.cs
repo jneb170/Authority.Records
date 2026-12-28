@@ -452,7 +452,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         }
         row.SetText(opening, closing, UserId, DateTime.UtcNow);
         if (reviewed)
-            row.MarkReviewed(StateProfile.Texas, UserId, DateTime.UtcNow);
+        {
+            var (opens, closes) = ReleaseLetterWording.Effective(row, kind, StateProfile.Texas);
+            row.MarkReviewed(StateProfile.Texas, ReleaseLetters.WordingFingerprint(kind, StateProfile.Texas, opens, closes), UserId, DateTime.UtcNow);
+        }
         await db.SaveChangesAsync();
     }
 

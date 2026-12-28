@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useAgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { applyServerErrors, ErrorSummary, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
@@ -47,8 +48,7 @@ export function LetterWordingScreen() {
         </StatusMessage>
         {data.map((w) => (
           <WordingCard
-            // A saved wording starts its form afresh.
-            key={`${w.kind}-${w.opening ?? ''}-${w.closing ?? ''}`}
+            key={w.kind}
             wording={w}
             timeZone={settings.data.timeZoneId}
             clock={settings.data.timeDisplayFormat}
@@ -66,46 +66,26 @@ const labels = { opening: 'Your opening', closing: 'Your closing' };
 
 function WordingCard({ wording, timeZone, clock }: { wording: ReleaseLetterWording; timeZone: string; clock: string }) {
   const queryClient = useQueryClient();
-  const formId = `wording-${wording.kind}`;
-  const titleId = `${formId}-title`;
-  const form = useForm<Values>({
-    resolver: zodResolver(schema),
-    defaultValues: { opening: wording.opening ?? '', closing: wording.closing ?? '' },
-    shouldFocusError: false,
-  });
-  useReportUnsaved(form.formState.isDirty);
+  const titleId = `wording-${wording.kind}-title`;
+  const [dirty, setDirty] = useState(false);
+  // The wording on the screen: the one its form began with, which stays while something typed is unsaved. A review is
+  // recorded of this one, by its fingerprint, so a text changed by somebody else meanwhile is refused, not marked.
+  const [shown, setShown] = useState(wording);
+  if (!dirty && shown.fingerprint !== wording.fingerprint) setShown(wording);
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
-  const [unplaced, setUnplaced] = useState<string[]>([]);
   const [notice, setNotice] = useState<string>();
   const [marking, setMarking] = useState(false);
   const reread = () => queryClient.invalidateQueries({ queryKey: releaseKeys.letterWording });
-
-  const submit = form.handleSubmit(async (v) => {
-    setProblem(undefined);
-    setUnplaced([]);
-    setNotice(undefined);
-    try {
-      await setLetterWording(wording.kind, { opening: v.opening.trim() || null, closing: v.closing.trim() || null });
-      await reread();
-      setNotice('The wording is saved. An attorney\u2019s review, if one was recorded, no longer stands.');
-    } catch (e) {
-      const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => {
-        const key = serverFieldKey(name);
-        return key === 'opening' ? 'opening' : key === 'closing' ? 'closing' : undefined;
-      });
-      if (handled) setUnplaced(rest);
-      else setProblem({ error: e, action: 'Could not save the wording' });
-    }
-  });
   const mark = async (reviewed: boolean) => {
     setProblem(undefined);
     setNotice(undefined);
     setMarking(true);
     try {
-      await markLetterWordingReviewed(wording.kind, reviewed);
+      await markLetterWordingReviewed(wording.kind, reviewed, reviewed ? shown.fingerprint : null);
       await reread();
     } catch (e) {
       setProblem({ error: e, action: 'Could not record the review' });
+      if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) await reread();
     } finally {
       setMarking(false);
     }
@@ -117,64 +97,24 @@ function WordingCard({ wording, timeZone, clock }: { wording: ReleaseLetterWordi
         {wording.label}
         {wording.citation && <span className={styles.citation}>{wording.citation}</span>}
       </h2>
-      <Form id={formId} label={`Wording of the letter: ${wording.label}`} onSubmit={(e) => void submit(e)}>
-        <div className={styles.stack}>
-          <ErrorSummary
-            formId={formId}
-            errors={form.formState.errors}
-            labels={labels}
-            other={unplaced}
-            submitCount={form.formState.submitCount}
-          />
-          {problem && <ProblemMessage error={problem.error} action={problem.action} />}
-          {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-          <FormTextField
-            formId={formId}
-            name="opening"
-            control={form.control}
-            label={labels.opening}
-            multiline
-            rows={3}
-            maxLength={2000}
-            placeholder="Blank uses the supplied opening"
-          />
-          <p className={styles.note}>Supplied opening: {wording.suppliedOpening}</p>
-          <div>
-            <h3 className={styles.subTitle}>Required statements</h3>
-            {wording.requiredStatements.length === 0 ? (
-              <p className={styles.note}>None for this letter in your agency&apos;s state.</p>
-            ) : (
-              <ul className={styles.list}>
-                {wording.requiredStatements.map((s) => (
-                  <li key={s} className={styles.letterFixed}>
-                    <p className={styles.letterText}>{s}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className={styles.note}>
-              These print in every letter of this kind, with the letter&apos;s own facts where the brackets are. They
-              cannot be changed or removed here.
-            </p>
-          </div>
-          <FormTextField
-            formId={formId}
-            name="closing"
-            control={form.control}
-            label={labels.closing}
-            multiline
-            rows={3}
-            maxLength={2000}
-            placeholder="Blank uses the supplied closing"
-          />
-          <p className={styles.note}>Supplied closing: {wording.suppliedClosing}</p>
-          <div className={styles.formActions}>
-            <Button type="submit" variant="primary" isPending={form.formState.isSubmitting}>
-              Save the wording
-            </Button>
-          </div>
-        </div>
-      </Form>
+      {problem && <ProblemMessage error={problem.error} action={problem.action} />}
+      {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
+      <WordingForm
+        // A saved wording starts its form afresh.
+        key={shown.fingerprint}
+        wording={shown}
+        onDirty={setDirty}
+        onStart={() => {
+          setProblem(undefined);
+          setNotice(undefined);
+        }}
+        onSaved={async () => {
+          await reread();
+          setDirty(false);
+          setNotice('The wording is saved. An attorney\u2019s review, if one was recorded, no longer stands.');
+        }}
+        onProblem={(error) => setProblem({ error, action: 'Could not save the wording' })}
+      />
       <div className={styles.letterReview}>
         {wording.reviewed ? (
           <>
@@ -192,12 +132,116 @@ function WordingCard({ wording, timeZone, clock }: { wording: ReleaseLetterWordi
             <p>
               <strong>Not reviewed.</strong> Drafts of this letter say that your attorney has not reviewed the wording.
             </p>
-            <Button isPending={marking} isDisabled={form.formState.isDirty} onPress={() => void mark(true)}>
+            <Button isPending={marking} isDisabled={dirty} onPress={() => void mark(true)}>
               Record that the attorney reviewed this wording
             </Button>
           </>
         )}
       </div>
     </section>
+  );
+}
+
+function WordingForm({
+  wording,
+  onDirty,
+  onStart,
+  onSaved,
+  onProblem,
+}: {
+  wording: ReleaseLetterWording;
+  onDirty: (dirty: boolean) => void;
+  onStart: () => void;
+  onSaved: () => Promise<void>;
+  onProblem: (error: unknown) => void;
+}) {
+  const formId = `wording-${wording.kind}`;
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { opening: wording.opening ?? '', closing: wording.closing ?? '' },
+    shouldFocusError: false,
+  });
+  const isDirty = form.formState.isDirty;
+  useReportUnsaved(isDirty);
+  useEffect(() => {
+    onDirty(isDirty);
+    return () => onDirty(false);
+  }, [isDirty, onDirty]);
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+
+  const submit = form.handleSubmit(async (v) => {
+    onStart();
+    setUnplaced([]);
+    try {
+      await setLetterWording(wording.kind, { opening: v.opening.trim() || null, closing: v.closing.trim() || null });
+      form.reset(v);
+      await onSaved();
+    } catch (e) {
+      const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => {
+        const key = serverFieldKey(name);
+        return key === 'opening' ? 'opening' : key === 'closing' ? 'closing' : undefined;
+      });
+      if (handled) setUnplaced(rest);
+      else onProblem(e);
+    }
+  });
+
+  return (
+    <Form id={formId} label={`Wording of the letter: ${wording.label}`} onSubmit={(e) => void submit(e)}>
+      <div className={styles.stack}>
+        <ErrorSummary
+          formId={formId}
+          errors={form.formState.errors}
+          labels={labels}
+          other={unplaced}
+          submitCount={form.formState.submitCount}
+        />
+        <FormTextField
+          formId={formId}
+          name="opening"
+          control={form.control}
+          label={labels.opening}
+          multiline
+          rows={3}
+          maxLength={2000}
+          placeholder="Blank uses the supplied opening"
+        />
+        <p className={styles.note}>Supplied opening: {wording.suppliedOpening}</p>
+        <div>
+          <h3 className={styles.subTitle}>Required statements</h3>
+          {wording.requiredStatements.length === 0 ? (
+            <p className={styles.note}>None for this letter in your agency&apos;s state.</p>
+          ) : (
+            <ul className={styles.list}>
+              {wording.requiredStatements.map((s) => (
+                <li key={s} className={styles.letterFixed}>
+                  <p className={styles.letterText}>{s}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className={styles.note}>
+            These print in every letter of this kind, with the letter&apos;s own facts where the brackets are. They
+            cannot be changed or removed here.
+          </p>
+        </div>
+        <FormTextField
+          formId={formId}
+          name="closing"
+          control={form.control}
+          label={labels.closing}
+          multiline
+          rows={3}
+          maxLength={2000}
+          placeholder="Blank uses the supplied closing"
+        />
+        <p className={styles.note}>Supplied closing: {wording.suppliedClosing}</p>
+        <div className={styles.formActions}>
+          <Button type="submit" variant="primary" isPending={form.formState.isSubmitting}>
+            Save the wording
+          </Button>
+        </div>
+      </div>
+    </Form>
   );
 }

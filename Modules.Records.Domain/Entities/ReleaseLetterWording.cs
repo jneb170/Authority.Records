@@ -89,10 +89,15 @@ public sealed class ReleaseLetterWording : AggregateRoot, IMultiTenant, IAgencyO
     }
 
     /// <summary>Marks the wording, as it reads now in the state, as reviewed by the agency's attorney.</summary>
-    public void MarkReviewed(StateProfile state, Guid byUserId, DateTime nowUtc)
+    /// <param name="reviewed">The fingerprint of the wording that was reviewed: refused when the wording no longer is that one.</param>
+    public void MarkReviewed(StateProfile state, string reviewed, Guid byUserId, DateTime nowUtc)
     {
         var (opening, closing) = Effective(this, Kind, state);
-        ReviewedFingerprint = ReleaseLetters.WordingFingerprint(Kind, state, opening, closing);
+        var now = ReleaseLetters.WordingFingerprint(Kind, state, opening, closing);
+        if (!string.Equals(now, reviewed, StringComparison.OrdinalIgnoreCase))
+            throw new RecordVersionConflictException("wording",
+                "This wording was changed after you opened it. Read it as it is now before recording that the attorney reviewed it.");
+        ReviewedFingerprint = now;
         ReviewedByUserId = byUserId;
         ReviewedAtUtc = nowUtc;
         AddDomainEvent(new ReleaseLetterWordingChangedDomainEvent(Id, Kind, "wording marked as reviewed by the agency's attorney"));

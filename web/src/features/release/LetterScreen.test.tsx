@@ -4,10 +4,11 @@
 // gets no form and no action; the wording page shows the required statements and never as a field.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
 import type { ReleaseLetter, ReleaseLetterWording } from './api';
 import { testFinalLetter, testLetter } from './testRelease';
 
@@ -54,9 +55,13 @@ vi.mock('./api', async (original) => ({
 const { LetterScreen } = await import('./LetterScreen');
 const { LetterWordingScreen } = await import('./LetterWordingScreen');
 
-const mount = () =>
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const stale = () =>
+  new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'It was changed by somebody else.' });
+
+const mount = (queryClient = client()) =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={queryClient}>
       <LetterScreen requestId={letter.requestId} letterId={letter.id} />
     </QueryClientProvider>,
   );
@@ -87,6 +92,8 @@ describe('a draft letter', () => {
     const preview = screen.getByRole('region', { name: 'The letter as it will print' });
     expect(within(preview).getAllByText('Required statement')).toHaveLength(1);
     expect(within(preview).getByText(/certifies that it cannot produce/)).toBeInTheDocument();
+    expect(within(preview).getByText('Dear Avery Quill:')).toBeInTheDocument();
+    expect(screen.queryByText('How this letter has to go out')).toBeNull();
     // Nothing is missing a name, yet the page says what its check does not cover.
     expect(screen.getByText(/It does not read for anything else that must be withheld/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Make final' })).toBeDisabled();
@@ -135,7 +142,7 @@ describe('a draft letter', () => {
     expect(await screen.findByRole('heading', { name: 'Check what you typed' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Make final' }));
     const dialog = await screen.findByRole('dialog', { name: 'Make the letter final' });
-    expect(within(dialog).getByText(/The check found a protected name/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/The check found a protected victim/)).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Make final' }));
     expect(await within(dialog).findAllByText('Confirm that you have read the letter.')).not.toHaveLength(0);
     expect(finalizeLetter).not.toHaveBeenCalled();
@@ -145,6 +152,41 @@ describe('a draft letter', () => {
       textChecked: true,
       expectedVersion: 'l1',
     });
+  });
+
+  it('keeps what was typed when the letter is read again behind it, and gives it up only when asked', async () => {
+    const u = userEvent.setup();
+    const queryClient = client();
+    mount(queryClient);
+    const about = await screen.findByRole('textbox', { name: /About/ });
+    await u.type(about, 'The report of 4 May');
+
+    // Another clerk saved the draft; the page reads it again (the window coming back to the front).
+    letter = testLetter({ version: 'l9', about: 'Another clerk\u2019s line' });
+    await act(() => queryClient.invalidateQueries());
+    expect(screen.getByRole('textbox', { name: /About/ })).toHaveValue('The report of 4 May');
+
+    // The save names the version the form began with, so the other clerk's save is not written over.
+    saveLetter.mockRejectedValue(stale());
+    await u.click(screen.getByRole('button', { name: 'Save the draft' }));
+    expect(saveLetter).toHaveBeenCalledWith(
+      letter.requestId,
+      letter.id,
+      expect.objectContaining({ expectedVersion: 'l1' }),
+    );
+    expect(await screen.findByText(/What you typed is still in the form/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /About/ })).toHaveValue('The report of 4 May');
+
+    await u.click(screen.getByRole('button', { name: 'Load the saved draft' }));
+    expect(screen.getByRole('textbox', { name: /About/ })).toHaveValue('Another clerk\u2019s line');
+    expect(screen.queryByRole('button', { name: 'Load the saved draft' })).toBeNull();
+  });
+
+  it('says how it has to go out where the law makes that count', async () => {
+    letter = testLetter({ delivery: 'Send this letter by certified mail to the requester\u2019s physical address.' });
+    mount();
+    expect(await screen.findByText('How this letter has to go out')).toBeInTheDocument();
+    expect(screen.getByText(/^Send this letter by certified mail/)).toBeInTheDocument();
   });
 
   it('shows a reader without release.write the letter and nothing to press', async () => {
@@ -198,6 +240,26 @@ describe('a final letter', () => {
     });
   });
 
+  it('that was not confirmed is confirmed first, and is not sent or opened before', async () => {
+    letter = testFinalLetter({ unconfirmed: true, fileReady: false });
+    const u = userEvent.setup();
+    mount();
+    expect(await screen.findByText('This letter is not confirmed yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mark sent|Download the letter/ })).toBeNull();
+    expect(screen.queryByText(/nobody has recorded that it was sent/)).toBeNull();
+    finalizeLetter.mockImplementation(() => {
+      letter = testFinalLetter({ version: 'l3' });
+      return Promise.resolve({ id: letter.id });
+    });
+    await u.click(screen.getByRole('button', { name: 'Confirm the letter' }));
+    expect(finalizeLetter).toHaveBeenCalledWith(letter.requestId, letter.id, {
+      textChecked: true,
+      expectedVersion: 'l2',
+    });
+    expect(await screen.findByRole('button', { name: 'Mark sent' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm the letter' })).toBeNull();
+  });
+
   it('once sent shows when, how and by whom, and takes nothing more', async () => {
     letter = testFinalLetter({
       status: 'Sent',
@@ -242,6 +304,7 @@ describe('the wording page', () => {
     reviewed: false,
     reviewedBy: null,
     reviewedAtUtc: null,
+    fingerprint: 'f1',
     ...over,
   });
   const mountWording = () =>
@@ -268,6 +331,23 @@ describe('the wording page', () => {
       opening: 'Thank you for your request.',
       closing: null,
     });
+    expect(await screen.findByText(/The wording is saved/)).toBeInTheDocument();
+  });
+
+  it('records a review of the wording that was read, and shows a newer one before it can be marked', async () => {
+    wordings = [wording()];
+    const u = userEvent.setup();
+    mountWording();
+    const record = await screen.findByRole('button', { name: 'Record that the attorney reviewed this wording' });
+    // Another administrator saved a text of their own since the page was read.
+    wordings = [wording({ opening: 'Another opening.', fingerprint: 'f2' })];
+    markLetterWordingReviewed.mockRejectedValueOnce(stale());
+    await u.click(record);
+    expect(markLetterWordingReviewed).toHaveBeenLastCalledWith('NoRecords', true, 'f1');
+    expect(await screen.findByText(/Someone saved this record meanwhile/)).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Another opening.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Record that the attorney reviewed this wording' }));
+    expect(markLetterWordingReviewed).toHaveBeenLastCalledWith('NoRecords', true, 'f2');
   });
 
   it('records and removes the attorney\u2019s review', async () => {
@@ -275,13 +355,14 @@ describe('the wording page', () => {
     const u = userEvent.setup();
     mountWording();
     await u.click(await screen.findByRole('button', { name: 'Record that the attorney reviewed this wording' }));
-    expect(markLetterWordingReviewed).toHaveBeenCalledWith('NoRecords', true);
+    expect(markLetterWordingReviewed).toHaveBeenCalledWith('NoRecords', true, 'f1');
   });
 
   it('names who recorded a review', async () => {
     wordings = [wording({ reviewed: true, reviewedBy: 'Dana Reyes', reviewedAtUtc: '2026-12-01T16:00:00' })];
     mountWording();
     expect(await screen.findByText(/Recorded by Dana Reyes, Dec 1, 2026, 10:00 CST/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove the review' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Remove the review' }));
+    expect(markLetterWordingReviewed).toHaveBeenCalledWith('NoRecords', false, null);
   });
 });

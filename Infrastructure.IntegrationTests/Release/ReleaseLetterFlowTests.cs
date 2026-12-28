@@ -144,7 +144,8 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         Assert.Contains("has no information responsive to your request (Government Code section 552.221(f))", text);
         Assert.Contains("We looked under both spellings of the street.", text);
         Assert.Contains(Signer, text);
-        Assert.Contains("Officer for Public Information", text);
+        // The clerk who signs is not the officer for public information (the agency's chief administrative officer): they sign for them.
+        Assert.Contains("For the Officer for Public Information", text);
         Assert.Contains(final.OutputNumber, text);
 
         // Final is not sent: the request has no step, the queue says so, and the letter no longer changes.
@@ -286,7 +287,9 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         await FinalAsync(requestId, letterId);
         var text = await TextOfAsync(requestId, letterId);
         Assert.Contains("Which of the two reports from that night do you mean?", text);
-        Assert.Contains("by the 61st day after the date this letter is sent, your request for public information is considered to have been withdrawn", text);
+        Assert.Contains("by the 61st day after the date this letter is sent, your request for public information is considered to have been withdrawn, "
+            + "provided this letter was sent to you as the law requires (Government Code section 552.222(d), (f) and (g)).", text);
+        Assert.Contains("by e-mail to the address it came from", (await ReadAsync(requestId, letterId)).Delivery);
 
         var number = method == ReleaseLetters.CertifiedMail ? "7019 0000 0000 0000 0001" : null;
         if (number is not null)
@@ -351,6 +354,57 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         Assert.Empty((await SaveAsync(requestId, letterId, body: "Do you mean the report where Tomas Childwitness was a witness?")).NameWarnings);
         Assert.Single((await SaveAsync(requestId, letterId, body: "Do you mean the report Alma Pseudovictim made?")).NameWarnings);
+        // Each part of the letter is read, and what else tells who the victim is.
+        Assert.StartsWith("The line about the request holds", Assert.Single((await SaveAsync(requestId, letterId, about: "Ms. Pseudovictim's report")).NameWarnings));
+        Assert.Single((await SaveAsync(requestId, letterId, body: "Do you mean the woman born 04/02/1990?")).NameWarnings);
+        Assert.Empty((await SaveAsync(requestId, letterId, body: "Do you mean the report of the burglary?")).NameWarnings);
+
+        // Not for somebody who may not read the people on a report.
+        await SaveAsync(requestId, letterId, body: "Do you mean the report Alma Pseudovictim made?");
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsRead])));
+        Assert.Empty((await ReadAsync(requestId, letterId)).NameWarnings);
+        ActWith(Clerk);
+    }
+
+    [Fact]
+    public async Task A_warning_depends_on_the_victim_alone_not_on_who_shares_the_surname_or_on_an_order_that_covers_them()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-LETTER3");
+        var victimId = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1990, 4, 2));
+        var involvementId = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victimId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvementId, "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        var requestId = await LogAsync([incidentId]);
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
+        const string Surname = "Do you mean the report Ms. Pseudovictim made?";
+        const string Whole = "Do you mean the report Alma Pseudovictim made?";
+        var alone = Assert.Single((await SaveAsync(requestId, letterId, body: Surname)).NameWarnings);
+
+        // A suspect who shares the surname, as in most family violence: the surname alone is still warned of, in the same words.
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Pseudovictim", "Rex", new DateTime(1988, 7, 5)),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        Assert.Equal([alone], (await SaveAsync(requestId, letterId, body: Surname)).NameWarnings);
+        Assert.Equal([alone], (await SaveAsync(requestId, letterId, body: Whole)).NameWarnings);
+
+        // An order of nondisclosure about the victim takes no warning away: a warning that went would tell of the order.
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, incidentId, victimId);
+        Assert.Equal([alone], (await ReadAsync(requestId, letterId)).NameWarnings);
+        Assert.Equal([alone], (await SaveAsync(requestId, letterId, body: Surname)).NameWarnings);
+    }
+
+    [Fact]
+    public async Task A_second_clarification_waits_for_the_answer_to_the_first()
+    {
+        var requestId = await LogAsync();
+        var first = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
+        var second = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
+        foreach (var id in new[] { first, second })
+            await SaveAsync(requestId, id, body: "Which of the two reports do you mean?");
+        await FinalAsync(requestId, first);
+        await SentAsync(requestId, first, ReleaseLetters.Email);
+
+        Assert.Equal(["pending"], (await ReadAsync(requestId, second)).Missing.Select(m => m.Code));
+        Assert.Equal("release.letter.incomplete", await CodeOf(() => FinalAsync(requestId, second)));
     }
 
     [Fact]
@@ -507,6 +561,11 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         var requestId = await LogAsync([incidentId]);
         var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
 
+        // A determination and a reason for throwing a letter away are typed too, and are no more in the trail than the paragraphs.
+        var other = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.PreviousDetermination));
+        await SaveAsync(requestId, other, determination: "The Thistledown ruling");
+        await Send(new DiscardReleaseLetterCommand(requestId, other, Guid.Parse((await ReadAsync(requestId, other)).Version), "The Foxglove report was the wrong one."));
+
         const string Typed = "Do you mean the report Alma Pseudovictim made on Marigold Lane?";
         var draft = await SaveAsync(requestId, letterId, body: Typed, about: "The Marigold Lane report");
         var warning = Assert.Single(draft.NameWarnings);
@@ -526,7 +585,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
         Assert.Contains(audit, a => a.Message.Contains("R-2026-000001"));
         // The victim's own name is in the rows that made the person; what is looked for is what was typed on the letter.
-        string[] typed = [RequesterName, RequesterContact, "Marigold", "Do you mean", "7019 0000"];
+        string[] typed = [RequesterName, RequesterContact, "Marigold", "Do you mean", "7019 0000", "Thistledown", "Foxglove"];
         Assert.All(audit.Where(a => a.RequestName?.Contains("ReleaseLetter", StringComparison.Ordinal) == true),
             a => Assert.DoesNotContain("Pseudovictim", a.Message + a.Payload));
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);
@@ -548,6 +607,21 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         Assert.Equal("PO Box 12, Alder, TX 75000", (await Send(new GetReleaseRequestQuery(requestId)))!.RequesterContact);
         Assert.Equal(["PO Box 12, Alder, TX 75000"], (await ReadAsync(requestId, letterId)).Preview.AddressLines);
+
+        // The organization's line is the request's own field: it is not saved with the address, so no later letter prints it twice.
+        for (var i = 0; i < 2; i++)
+        {
+            var nextId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+            var next = await ReadAsync(requestId, nextId);
+            Assert.Equal(["Example Gazette", "PO Box 12, Alder, TX 75000"], next.Preview.AddressLines);
+            await Send(new SaveReleaseLetterCommand(requestId, nextId, Guid.Parse(next.Version), RequesterName, next.Address,
+                null, null, null, null, null, null, false, UserA, SaveAddressToRequest: true));
+            Assert.Equal("PO Box 12, Alder, TX 75000", (await Send(new GetReleaseRequestQuery(requestId)))!.RequesterContact);
+        }
+        var last = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        Assert.Equal("release.letter.address", await CodeOf(async () => await Send(new SaveReleaseLetterCommand(requestId, last,
+            Guid.Parse((await ReadAsync(requestId, last)).Version), RequesterName, "Example Gazette", null, null, null, null, null, null, false, UserA,
+            SaveAddressToRequest: true))));
     }
 
     // ---- The stored file ----
@@ -567,12 +641,15 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
             db.Entry(output).Property(nameof(RecordOutput.Outcome)).CurrentValue = RecordOutputs.Prepared;
             await db.SaveChangesAsync();
         }
-        Assert.False((await ReadAsync(requestId, letterId)).FileReady);
+        var unconfirmed = await ReadAsync(requestId, letterId);
+        Assert.Equal((false, true), (unconfirmed.FileReady, unconfirmed.Unconfirmed));
         Assert.Equal("release.unconfirmed", await CodeOf(() => Send(new GetReleaseLetterFileQuery(requestId, letterId))));
         Assert.Equal("release.unconfirmed", await CodeOf(() => SentAsync(requestId, letterId)));
 
         var again = await FinalAsync(requestId, letterId);
         Assert.Equal((final.OutputNumber, final.Sha256), (again.OutputNumber, again.Sha256));
+        var confirmed = await ReadAsync(requestId, letterId);
+        Assert.Equal((true, false), (confirmed.FileReady, confirmed.Unconfirmed));
         await using (var db = CreateDb())
         {
             Assert.Equal(RecordOutputs.Completed, (await db.RecordOutputs.SingleAsync(o => o.OutputType == RecordOutputs.ReleaseLetter)).Outcome);
@@ -617,7 +694,13 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         Assert.Contains(supplied.RequiredStatements, s => s.Contains("has no information responsive to your request"));
 
         await Send(new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null));
-        await Send(new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true));
+        // The review is of the wording that was read: one of the supplied text, recorded after the agency's own was saved, is refused.
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true, supplied.Fingerprint)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true)));
+        Assert.False((await ReadAsync(requestId, letterId)).WordingReviewed);
+        var own = (await Send(new GetReleaseLetterWordingsQuery())).Single(w => w.Kind == ReleaseLetters.NoRecords);
+        await Send(new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true, own.Fingerprint));
         var draft = await ReadAsync(requestId, letterId);
         Assert.True(draft.WordingReviewed);
         Assert.Equal("Thank you for writing to Alder Police.", draft.Preview.Paragraphs[0].Text);

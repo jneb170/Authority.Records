@@ -5,7 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
-using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
@@ -17,8 +17,8 @@ namespace Modules.Records.Application.Release.Letters;
 
 /// <summary>
 /// One letter of a request as its page shows it (roadmap 3.4): what the clerk typed, the letter as it would print now, what
-/// it still needs, and whether its text holds a name a release copy would withhold. A letter of another request, or one the
-/// caller may not read, is not found.
+/// it still needs, and whether its text names a victim who has a pseudonym. A letter of another request, or one the caller may
+/// not read, is not found.
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
@@ -78,12 +78,16 @@ public sealed record ReleaseLetterPreviewDto(
 
 /// <param name="Missing">What the draft still needs; empty when it can be made final, and for a letter that is not a draft.</param>
 /// <param name="NameWarnings">
-/// Where the typed text holds a name that a release copy of a linked report would withhold: only for reports the reader
-/// can open and whose protected names they may see, and never the name itself.
+/// Where the typed text holds a name or a detail of a victim who has a pseudonym on a linked report: only for reports the
+/// reader can open and whose protected names they may see, and never the word itself (<see cref="ReleaseLetterTextCheck"/>).
 /// </param>
 /// <param name="WordingReviewed">Whether the agency's attorney is recorded as having reviewed this kind's wording as it reads now.</param>
+/// <param name="Delivery">How this letter has to go out for what it says to hold, where the state's law sets a way; null otherwise.</param>
 /// <param name="FileReady">A final letter whose file can be opened.</param>
-/// <param name="CanSaveAddress">Whether the address fits the request's contact field, so it can be saved there.</param>
+/// <param name="Unconfirmed">
+/// Made final, but the audit row that confirms it was never written: it is neither opened nor marked sent until it is made final
+/// again, which confirms it (#330).
+/// </param>
 public sealed record ReleaseLetterDto(
     Guid Id,
     Guid RequestId,
@@ -112,11 +116,13 @@ public sealed record ReleaseLetterDto(
     bool WordingReviewed,
     string? WordingReviewedBy,
     DateTime? WordingReviewedAtUtc,
+    string? Delivery,
     string? OutputNumber,
     string? Sha256,
     DateTime? FinalAtUtc,
     string? FinalByName,
     bool FileReady,
+    bool Unconfirmed,
     DateOnly? SentOn,
     string? SentMethod,
     string? CertifiedMailNumber,
@@ -177,20 +183,23 @@ internal static class ReleaseLetterLists
 }
 
 /// <summary>
-/// Looks in what the clerk typed on a letter for the name of a victim with a pseudonym in force on a report linked to the
-/// request, by the rule the release copy has for free text (<see cref="ReleaseSpanFinder.FindNames"/>). It says no more
-/// than the reader may see: only reports they can open are read, only where their permission to see protected names
-/// covers the report, and a warning names the part of the letter, never the word found. Nothing is said of a report that
-/// was not checked, so the page says the same whether or not one was left out. A release copy withholds more names than
-/// these (a child, somebody whose arrest is held for a court order or under an order of nondisclosure): those are read
-/// past the reader's own access to decide a copy, and here the reader chooses the text, so a warning about one would tell
-/// whoever typed a name that the person is on such a record. They are left out.
+/// Looks in what the clerk typed on a letter for a victim with a pseudonym in force on a report linked to the request, by the
+/// rule every internal output and screen has for free text (<see cref="PrintPseudonyms"/>, <see cref="PseudonymText"/>): each
+/// name the victim is known by, a surname alone too, and their recorded phones, street lines, dates of birth and vehicle
+/// numbers. It says no more than the reader may see: only reports they can open are read, only where they may read names and
+/// their permission to see protected names covers the report, and a warning names the part of the letter, never the word found.
 /// </summary>
+/// <remarks>
+/// The reader chooses the text, so a warning answers a question for whoever typed a name. It therefore depends on the victims
+/// alone: somebody else on the report who shares a surname takes no warning away, and neither does an order of nondisclosure
+/// that covers the victim too, since either would tell of a person or an order the reader may not know of. For the same reason
+/// the other names a release copy withholds (a child, somebody whose arrest is held for a court order or under an order of
+/// nondisclosure) are not looked for: the page says so.
+/// </remarks>
 internal static class ReleaseLetterTextCheck
 {
     public static async Task<IReadOnlyList<string>> WarningsAsync(
-        IApplicationDbContext db, ICurrentUserContext currentUser, ReportPrinter printer, ReleaseRequest request, ReleaseLetter letter,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, ReleaseRequest request, ReleaseLetter letter, CancellationToken cancellationToken)
     {
         var access = db.Access;
         (string Part, string? Text)[] parts =
@@ -199,53 +208,34 @@ internal static class ReleaseLetterTextCheck
             (letter.Kind == ReleaseLetters.Clarification ? "Your question" : "Your paragraph", letter.Body),
             ("The previous determination", letter.Determination),
         ];
-        if (!access.CanReadIncidents || !currentUser.HasPermission(Permissions.RecordsPseudonym) || parts.All(p => string.IsNullOrWhiteSpace(p.Text)))
+        // Who is on a report is records.read data, and what else tells who they are is the name index's.
+        if (!access.CanReadIncidents || !access.CanReadNames || !currentUser.HasPermission(Permissions.RecordsRead)
+            || !currentUser.HasPermission(Permissions.RecordsPseudonym) || parts.All(p => string.IsNullOrWhiteSpace(p.Text)))
             return [];
         var linked = request.RecordLinks.Where(l => l.RecordType == ReleaseCopies.IncidentRecord).Select(l => l.RecordId).ToList();
         if (linked.Count == 0)
             return [];
         var visible = await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => linked.Contains(i.Id)).Select(i => i.Id)
             .ToListAsync(cancellationToken);
-
         if (visible.Count == 0)
             return [];
-        // Most reports have no pseudonym in force: one read decides that before any report's protections are loaded.
-        var protecting = (await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
-                .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && visible.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
-                .Select(x => x.OwnerId).Distinct().ToListAsync(cancellationToken))
-            .ToHashSet();
+        // Most reports have no pseudonym in force: one read decides that before the reader's permission is asked for each.
+        var protecting = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && visible.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
+            .Select(x => x.OwnerId).Distinct().ToListAsync(cancellationToken);
+        var covered = new List<Guid?>();
+        foreach (var incidentId in protecting)
+            if (await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.RecordsPseudonym, RecordTarget.Incident(incidentId), cancellationToken))
+                covered.Add(incidentId);
+        if (covered.Count == 0)
+            return [];
 
-        var flagged = new SortedSet<int>();
-        foreach (var incidentId in visible.Where(protecting.Contains))
-        {
-            if (!await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.RecordsPseudonym, RecordTarget.Incident(incidentId), cancellationToken))
-                continue;
-            ReleaseProtections protections;
-            try
-            {
-                await printer.LoadAsync(cancellationToken);
-                protections = await ReleaseProtections.LoadAsync(db, incidentId, printer, writers: null, cancellationToken);
-            }
-            catch (InvalidOperationException)
-            {
-                // The protections cannot be read for this reader: nothing is said of the report.
-                continue;
-            }
-            // Only the victims with a pseudonym (their terms carry it as the replacement), and none under an order of nondisclosure.
-            var theirs = protections.Names.Where(term => term.Replacement is not null && term.WithheldUnder is null).ToList();
-            if (theirs.Count == 0)
-                continue;
-            for (var i = 0; i < parts.Length; i++)
-            {
-                if (string.IsNullOrWhiteSpace(parts[i].Text) || flagged.Contains(i))
-                    continue;
-                var names = ReleaseSpanFinder.FindNames(parts[i].Text!, printer.State, theirs, [], _ => false).Settled();
-                if (names.Theirs.Count + names.Shared.Count > 0)
-                    flagged.Add(i);
-            }
-        }
-        return flagged.Select(i =>
-            $"{parts[i].Part} holds the name of a victim who has a pseudonym on a report linked to this request. Take it out unless the agency means to give it.")
+        // Each victim's own terms, with nobody else's names kept: a shared surname is warned of, as the clerk may mean either.
+        var terms = (await PrintPseudonyms.LoadAsync(db, covered, cancellationToken)).For(covered).Victims
+            .SelectMany(v => v.Terms).Where(t => !t.IsVehicleNumber || access.CanReadVehicles).ToList();
+        return parts.Where(p => !string.IsNullOrWhiteSpace(p.Text) && PseudonymText.Substitute(p.Text!, terms) != p.Text)
+            .Select(p => $"{p.Part} holds a name, or a detail such as an address, a phone number, a date of birth or a plate, of a victim who has a "
+                + "pseudonym on a report linked to this request. Take it out unless the agency means to give it.")
             .ToList();
     }
 }
@@ -297,8 +287,7 @@ public sealed class GetReleaseLetterHandler(
             document.SignerName, document.SignerTitle, document.Enclosures, document.Footer);
 
         var warnings = letter.IsDraft
-            ? await ReleaseLetterTextCheck.WarningsAsync(db, currentUser,
-                new ReportPrinter(db, tenant, currentUser, zones, directory, lookup, storage), found, letter, cancellationToken)
+            ? await ReleaseLetterTextCheck.WarningsAsync(db, currentUser, found, letter, cancellationToken)
             : [];
 
         var ids = new[] { letter.FinalByUserId, letter.SentByUserId, wording?.ReviewedByUserId }.OfType<Guid>().Distinct().ToList();
@@ -321,9 +310,11 @@ public sealed class GetReleaseLetterHandler(
             reviewed,
             reviewed && wording!.ReviewedByUserId is { } by ? names.GetValueOrDefault(by) : null,
             reviewed ? wording!.ReviewedAtUtc : null,
+            letter.IsDraft || letter.IsFinal ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
             letter.OutputNumber, letter.ContentSha256, letter.FinalAtUtc,
             letter.FinalByUserId is { } finalBy ? names.GetValueOrDefault(finalBy) : null,
             (letter.IsFinal || letter.IsSent) && outcome == RecordOutputs.Completed && letter.TextIsAsFinal,
+            (letter.IsFinal || letter.IsSent) && outcome == RecordOutputs.Prepared,
             letter.SentOn, letter.SentMethod, letter.CertifiedMailNumber,
             letter.SentByUserId is { } sentBy ? names.GetValueOrDefault(sentBy) : null,
             letter.DiscardedAtUtc, letter.DiscardReason,

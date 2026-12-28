@@ -213,9 +213,13 @@ export const letterWordingQuery = () =>
 export const setLetterWording = (kind: string, body: { opening: string | null; closing: string | null }) =>
   unwrap(() => api.PUT('/api/v1/release/letter-wording/{kind}', { params: { path: { kind } }, body }));
 
-export const markLetterWordingReviewed = (kind: string, reviewed: boolean) =>
+/** The review is of the wording with this fingerprint, the one that was read; null only takes the mark off. */
+export const markLetterWordingReviewed = (kind: string, reviewed: boolean, fingerprint: string | null) =>
   unwrap(() =>
-    api.POST('/api/v1/release/letter-wording/{kind}/review', { params: { path: { kind } }, body: { reviewed } }),
+    api.POST('/api/v1/release/letter-wording/{kind}/review', {
+      params: { path: { kind } },
+      body: { reviewed, fingerprint },
+    }),
   );
 
 // ----- Pseudonyms ----------------------------------------------------------------------------------------------------

@@ -120,7 +120,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// <summary>What the letter states as fact, with what its request says.</summary>
     public ReleaseLetterFacts FactsWith(ReleaseRequest request) => new(
         AvailableOn, AvailableAt, Unavailability, Determination, EnclosureConfirmed, request.RulingWasRequested,
-        Kind == ReleaseLetters.Clarification ? Body : null);
+        Kind == ReleaseLetters.Clarification ? Body : null, request.Status == ReleaseRequests.AwaitingClarification);
 
     /// <summary>The clerk's own paragraph, where the kind has one beside its question.</summary>
     public string? TypedParagraph => Kind == ReleaseLetters.Clarification ? null : Body;
@@ -140,8 +140,10 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         if (sequence < 1)
             throw new ArgumentOutOfRangeException(nameof(sequence), "Letters are numbered from 1.");
 
-        // The organization and the contact together can be longer than an address is: then the contact alone, which is the address.
-        var address = string.Join("\n", new[] { request.RequesterOrganization, request.RequesterContact }.Where(line => !string.IsNullOrWhiteSpace(line)));
+        // The organization and the contact together can be longer than an address is: then the contact alone, which is the address. A
+        // contact that already leads with the organization is the address as it is.
+        var address = string.Join("\n", new[] { LeadsWithOrganization(request, request.RequesterContact) ? null : request.RequesterOrganization, request.RequesterContact }
+            .Where(line => !string.IsNullOrWhiteSpace(line)));
         if (address.Length > ReleaseLetters.AddressMaxLength)
             address = Trim(request.RequesterContact, ReleaseLetters.AddressMaxLength) ?? string.Empty;
         var letter = new ReleaseLetter
@@ -192,6 +194,23 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         Changed(request, "changed");
     }
 
+    /// <summary>
+    /// The address as the request's contact holds it: without the organization's line above it, which the request keeps in a field of
+    /// its own and the next letter puts there again. Null when nothing is left.
+    /// </summary>
+    public string? AddressAsContact(ReleaseRequest request)
+    {
+        EnsureOf(request);
+        if (Address is not { } address || !LeadsWithOrganization(request, address))
+            return Address;
+        var under = address.IndexOf('\n');
+        return under < 0 ? null : Trim(address[under..], ReleaseLetters.AddressMaxLength);
+    }
+
+    private static bool LeadsWithOrganization(ReleaseRequest request, string? address) =>
+        !string.IsNullOrWhiteSpace(request.RequesterOrganization) && !string.IsNullOrWhiteSpace(address)
+        && string.Equals(address.TrimStart().Split('\n')[0].Trim(), request.RequesterOrganization.Trim(), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What the draft still needs before it can be made final.</summary>
     public IReadOnlyList<ReleaseLetterGap> Gaps(ReleaseRequest request, StateProfile state)
     {
@@ -207,13 +226,14 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// Makes the draft final: the letter was drawn from exactly this draft and is stored with its number and SHA-256. Refused while
     /// a fact its statements need is missing. A final letter never changes; a mistake is a new letter.
     /// </summary>
-    public void MakeFinal(ReleaseRequest request, StateProfile state, ReleaseLetterFinal final, DateOnly today, Guid byUserId, DateTime nowUtc)
+    /// <param name="localNow">The agency's clock now.</param>
+    public void MakeFinal(ReleaseRequest request, StateProfile state, ReleaseLetterFinal final, DateTime localNow, Guid byUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(final);
         EnsureOf(request);
         EnsureOpen(request);
         EnsureDraft();
-        EnsureReady(request, state, today);
+        EnsureReady(request, state, localNow);
         if (string.IsNullOrWhiteSpace(final.SignerName) || string.IsNullOrWhiteSpace(final.SignerTitle))
             throw new DomainException("release.letter.signer", "The letter needs the name and title of who signs it.");
 
@@ -245,7 +265,8 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     private const string NotOffered = "This letter is not offered in the agency's state. Throw it away.";
 
     /// <summary>Refuses a draft that cannot be made final yet, naming what is missing.</summary>
-    public void EnsureReady(ReleaseRequest request, StateProfile state, DateOnly today)
+    /// <param name="localNow">The agency's clock now: the day and hour a letter promises are still to come on it.</param>
+    public void EnsureReady(ReleaseRequest request, StateProfile state, DateTime localNow)
     {
         EnsureDraft();
         EnsureOffered(state);
@@ -254,9 +275,12 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
             throw new DomainException("release.letter.incomplete", string.Join(" ", gaps.Select(g => g.Message)));
         if (AvailableOn is { } day)
         {
+            var today = DateOnly.FromDateTime(localNow);
             EnsureAvailableDay(request, day, today);
             if (day < today)
                 throw new DomainException("release.letter.date", "The day the information will be available has passed. Set a new one.");
+            if (day == today && AvailableAt is { } hour && hour < TimeOnly.FromDateTime(localNow))
+                throw new DomainException("release.letter.date", "The hour the information will be available has passed. Set a new one.");
         }
     }
 
@@ -309,7 +333,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
                     $"{how} Sent {sentOn:MM/dd/yyyy}{at}.{why}", today, byUserId, nowUtc);
                 break;
             case ReleaseLetters.PreviousDetermination:
-                request.RecordStep(ReleaseRequests.PreviousDetermination, sentOn, $"{Determination}. {how}", today, byUserId, nowUtc);
+                request.RecordStep(ReleaseRequests.PreviousDetermination, sentOn, $"{ReleaseLetters.DeterminationName(Determination)}. {how}", today, byUserId, nowUtc);
                 break;
             default:
                 request.RecordStep(ReleaseLetters.EntryKind(Kind), sentOn, how, today, byUserId, nowUtc);

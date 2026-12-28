@@ -24,7 +24,8 @@ public sealed record StartReleaseLetterCommand(Guid RequestId, string Kind) : IR
 /// <summary>
 /// Saves what the clerk typed on a draft. The address, the line about the request and the paragraphs are the requester's
 /// or about them, so the audit trail omits them. <paramref name="SaveAddressToRequest"/> also writes the address into the
-/// request's contact field, as a correction of the request.
+/// request's contact field, as a correction of the request; the line of the requester's organization above it is left out,
+/// because the request holds that in a field of its own.
 /// </summary>
 /// <param name="AvailableAt">The hour the information will be available: a wall-clock time in the agency's zone.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
@@ -93,10 +94,8 @@ public sealed class SaveReleaseLetterValidator : AbstractValidator<SaveReleaseLe
         RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the letter's version as you read it.");
         RuleFor(x => x.RecipientName).NotEmpty().MaximumLength(ReleaseLetters.RecipientMaxLength);
         RuleFor(x => x.Address).MaximumLength(ReleaseLetters.AddressMaxLength);
-        // The request's contact field is shorter than a letter's address.
-        RuleFor(x => x.Address).NotEmpty().MaximumLength(ReleaseRequests.RequesterContactMaxLength)
-            .When(x => x.SaveAddressToRequest)
-            .WithMessage($"An address saved to the request is given, and at most {ReleaseRequests.RequesterContactMaxLength} characters.");
+        // As long as the request's contact field, so an address that fits the letter fits the request.
+        RuleFor(x => x.Address).NotEmpty().When(x => x.SaveAddressToRequest).WithMessage("Give the address to save on the request.");
         RuleFor(x => x.About).MaximumLength(ReleaseLetters.AboutMaxLength);
         RuleFor(x => x.Body).MaximumLength(ReleaseLetters.BodyMaxLength);
         RuleFor(x => x.Determination).MaximumLength(ReleaseLetters.DeterminationMaxLength);
@@ -246,8 +245,10 @@ public sealed class SaveReleaseLetterHandler(IApplicationDbContext db, ITenantPr
             request.RecipientName, request.Address, request.About, request.Body, request.AvailableOn, request.AvailableAt,
             request.Unavailability, request.Determination, request.EnclosureConfirmed, request.SignerUserId),
             RequestRules.Today(zones, agencyId, now), now);
-        if (request.SaveAddressToRequest && letter.Address != found.RequesterContact)
-            found.CorrectRequesterContact(letter.Address, tenant.GetUserId(), now);
+        if (request.SaveAddressToRequest)
+            found.CorrectRequesterContact(letter.AddressAsContact(found)
+                ?? throw new DomainException("release.letter.address", "Give the address under the organization's name to save it on the request."),
+                tenant.GetUserId(), now);
         await db.SaveChangesAsync(cancellationToken);
         return letter.ContentVersion.ToString();
     }
@@ -288,7 +289,7 @@ public sealed class FinalizeReleaseLetterHandler(
         if (found.IsClosed)
             throw new Domain.Common.Exceptions.DomainException("release.closed", "The request is closed. Reopen it first.");
         // Before a number is taken: a draft that cannot be made final takes none.
-        letter.EnsureReady(found, state, RequestRules.Today(zones, agencyId, DateTime.UtcNow));
+        letter.EnsureReady(found, state, LocalNow(agencyId, DateTime.UtcNow));
         var signer = await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
         if (signer.Name is null || signer.Title is null)
             throw new Domain.Common.Exceptions.DomainException("release.letter.signer", signer.Name is null
@@ -311,12 +312,14 @@ public sealed class FinalizeReleaseLetterHandler(
             [letter.Kind], $"Requester of {found.DisplayNumber}");
         letter.MakeFinal(found, state,
             new ReleaseLetterFinal(opening, closing, signer.Name, signer.Title, letterDate, output.Id, reservation.DisplayNumber, file.Sha256),
-            letterDate, tenant.GetUserId(), now);
+            LocalNow(agencyId, now), tenant.GetUserId(), now);
         db.ReleaseLetterFiles.Add(file);
         await db.SaveChangesAsync(cancellationToken);
 
         return new FinalReleaseLetterDto(letter.Id, number, reservation.DisplayNumber, file.Sha256, letter.ContentVersion.ToString());
     }
+
+    private DateTime LocalNow(Guid agencyId, DateTime nowUtc) => TimeZoneInfo.ConvertTimeFromUtc(nowUtc, zones.GetTimeZone(agencyId));
 }
 
 public sealed class MarkReleaseLetterSentHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)

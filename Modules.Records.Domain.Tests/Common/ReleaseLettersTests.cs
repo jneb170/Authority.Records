@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Tests.Common;
@@ -125,6 +126,20 @@ public sealed class ReleaseLettersTests
             Assert.Equal(ReleaseRequests.OtherClarificationMethod, ReleaseLetters.ClarificationMethod(other));
     }
 
+    [Fact]
+    public void Only_a_texas_clarification_says_how_it_has_to_go_out_and_by_how_the_request_came()
+    {
+        Assert.Contains("by e-mail to the address it came from", ReleaseLetters.Delivery(ReleaseLetters.Clarification, Texas, ReleaseRequests.Email));
+        foreach (var other in ReleaseRequests.ReceivedVia.Except([ReleaseRequests.Email]))
+        {
+            var delivery = ReleaseLetters.Delivery(ReleaseLetters.Clarification, Texas, other);
+            Assert.StartsWith("Send this letter by certified mail", delivery);
+            Assert.DoesNotContain("e-mail", delivery);
+        }
+        Assert.Null(ReleaseLetters.Delivery(ReleaseLetters.Clarification, Oklahoma, ReleaseRequests.Email));
+        Assert.All(ReleaseLetters.Kinds.Except([ReleaseLetters.Clarification]), k => Assert.Null(ReleaseLetters.Delivery(k, Texas, ReleaseRequests.Email)));
+    }
+
     // ---- The agency's wording and the attorney's review ----
 
     private static readonly Guid User = Guid.NewGuid();
@@ -152,7 +167,7 @@ public sealed class ReleaseLettersTests
     {
         var wording = Wording();
         Assert.False(wording.IsReviewed(Texas));
-        wording.MarkReviewed(Texas, User, Now);
+        wording.MarkReviewed(Texas, Print(wording), User, Now);
         Assert.True(wording.IsReviewed(Texas));
         Assert.Equal((User, Now), (wording.ReviewedByUserId!.Value, wording.ReviewedAtUtc!.Value));
 
@@ -164,10 +179,30 @@ public sealed class ReleaseLettersTests
         Assert.Null(wording.ReviewedByUserId);
 
         // A review made under one state's statements does not stand under another's.
-        wording.MarkReviewed(Texas, User, Now);
+        wording.MarkReviewed(Texas, Print(wording), User, Now);
         Assert.False(wording.IsReviewed(Oklahoma));
         wording.ClearReview(User, Now);
         Assert.False(wording.IsReviewed(Texas));
+    }
+
+    private static string Print(ReleaseLetterWording wording)
+    {
+        var (opening, closing) = ReleaseLetterWording.Effective(wording, wording.Kind, Texas);
+        return ReleaseLetters.WordingFingerprint(wording.Kind, Texas, opening, closing);
+    }
+
+    [Fact]
+    public void A_review_of_wording_that_was_changed_since_it_was_read_is_refused()
+    {
+        var wording = Wording();
+        var read = Print(wording);
+        wording.SetText("Another opening.", null, User, Now);
+
+        Assert.Throws<RecordVersionConflictException>(() => wording.MarkReviewed(Texas, read, User, Now));
+        Assert.False(wording.IsReviewed(Texas));
+        Assert.Null(wording.ReviewedAtUtc);
+        wording.MarkReviewed(Texas, Print(wording), User, Now);
+        Assert.True(wording.IsReviewed(Texas));
     }
 
     [Fact]
