@@ -35,13 +35,14 @@ public static class InterfaceAcceptanceApiEndpoints
             })
             .Produces<InterfaceAcceptanceSetDto>()
             .WithSummary("Set a connection's rule for one kind of incoming data")
-            .WithDescription("Needs interface.activate. position is Off or On; options left out stay as they are. outcome is Set when the rule "
-                + "stands as asked, and Proposed when it would accept more (Off to On, a larger option) and the agency requires a second "
+            .WithDescription("Needs interface.activate. position is Off, Trial or On; options left out stay as they are. On trial the engine decides as with On, keeps "
+                + "its decision and changes nothing. outcome is Set when the rule "
+                + "stands as asked, and Proposed when it would accept more (to On, a larger option) and the agency requires a second "
                 + "person: it then waits for someone else to confirm it, for 7 days. Off and a stricter option always take effect at once "
                 + "and clear a proposal; Off with a larger option turns the kind off at once and proposes the option. What already waits in the review queue stays for a person. Refused (422) for a kind this version "
                 + "does not have (interface.acceptance.kind), On for a connection whose messages bring nothing of that kind "
-                + "(interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options), a trial "
-                + "(interface.acceptance.trial-not-yet) and a retired connection (interface.connection.retired); 409 concurrency when the "
+                + "(interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options) "
+                + "and a retired connection (interface.connection.retired); 409 concurrency when the "
                 + "rule changed since expectedRevision.");
 
         acceptance.MapPost("/{kind}/confirm", async (Guid id, string kind, AcceptanceRevisionRequest body, ISender sender, CancellationToken ct) =>

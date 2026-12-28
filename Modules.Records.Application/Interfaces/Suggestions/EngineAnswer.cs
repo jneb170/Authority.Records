@@ -46,17 +46,38 @@ internal static class EngineAnswer
         return trying ? (suggestion, EngineAnswerResult.NotDue) : (null, EngineAnswerResult.LeftToPerson);
     }
 
-    /// <summary>Leaves it in the review queue, with <paramref name="reason"/> when there is something to say.</summary>
+    /// <summary>
+    /// Leaves it in the review queue, with <paramref name="reason"/> when there is something to say. Under a <paramref name="rule"/> the
+    /// decision is kept as a row in the same save (PR 23, A9), unless nothing is said: a report under a court order and a call that has its
+    /// report get no row, so no count tells of either. Where the rule writes nothing (a trial, or acceptance is stopped) the queue is
+    /// told nothing either (A10): a reviewer who read the engine's answer would no longer be a check on it.
+    /// </summary>
     public static async Task<EngineAnswerResult> LeaveAsync(
-        IApplicationDbContext db, InterfaceSuggestion suggestion, InterfaceNoDraftReason? reason, CancellationToken cancellationToken)
+        IApplicationDbContext db, InterfaceSuggestion suggestion, RuleInForce? rule, InterfaceNoDraftReason? reason, DateTime nowUtc,
+        CancellationToken cancellationToken)
     {
-        suggestion.LeaveToPerson(reason);
+        if (rule is not null && reason is not null)
+            db.InterfaceAcceptanceDecisions.Add(rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Left, reason, nowUtc));
+        suggestion.LeaveToPerson(rule is { WritesNothing: true } ? null : reason);
         await db.SaveChangesAsync(cancellationToken);
         return EngineAnswerResult.LeftToPerson;
     }
 
     /// <summary>
-    /// The rule of <paramref name="kind"/> in force on the suggestion's connection now, or null when the engine accepts nothing of that kind
+    /// It was clean, and the rule writes nothing (a trial, or acceptance is stopped): the decision is kept and the suggestion waits for a
+    /// person as it would with the kind off, with nothing said to the queue (A10, A16).
+    /// </summary>
+    public static async Task<EngineAnswerResult> WouldAcceptAsync(
+        IApplicationDbContext db, InterfaceSuggestion suggestion, RuleInForce rule, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        db.InterfaceAcceptanceDecisions.Add(rule.Decides(suggestion, InterfaceAcceptanceOutcomes.WouldAccept, null, nowUtc));
+        suggestion.LeaveToPerson(null);
+        await db.SaveChangesAsync(cancellationToken);
+        return EngineAnswerResult.LeftToPerson;
+    }
+
+    /// <summary>
+    /// The rule of <paramref name="kind"/> in force on the suggestion's connection now, or null when the engine does not consider that kind
     /// there (roadmap 1G.0 PR 22, automatic acceptance, A2): see <see cref="RuleAsync(IApplicationDbContext, Guid, Guid, InterfaceAcceptanceKind, CancellationToken)"/>.
     /// </summary>
     public static Task<RuleInForce?> RuleAsync(
@@ -65,15 +86,16 @@ internal static class EngineAnswer
 
     /// <summary>
     /// The same of the connection <paramref name="connectionId"/> of <paramref name="agencyId"/>. The engine works in no agency, so each read
-    /// names it. Null, and nothing is accepted, for a connection whose acceptance is stopped (A16: a later release sets a stop, and this one
-    /// honours it), for a kind with no rule, and for a rule in any position but on: a trial, and a position a later release stored, accept
-    /// nothing here (A27). Only a kind this release declares is ever asked for, so a rule of another kind is skipped and never an error.
+    /// names it. Null for a kind with no rule and for a rule that is off, or in a position a later release stored (A27). A rule on trial is
+    /// in force and writes nothing (<see cref="RuleInForce.WritesNothing"/>, PR 23, A10), and so is every rule that is on while the
+    /// connection's acceptance is stopped (A16): the engine decides as always, keeps its decision, and the suggestion waits for a person.
+    /// Only a kind this release declares is ever asked for, so a rule of another kind is skipped and never an error.
     /// </summary>
     /// <remarks>
-    /// Null too while the connection's older column says "off" though both of the checkbox's kinds are on: only the release before PR 22
-    /// writes that, when somebody clears its checkbox after a rollback. Their "off" holds from that moment, before the start-up step of the
-    /// next upgrade has turned the rules off (<c>AcceptanceCarryOver</c>), and also if that step fails. It goes with that step (PR 25),
-    /// before the column stops being written.
+    /// Null too while the connection's older column says "off" though both of the checkbox's kinds are on and nothing is stopped: only the
+    /// release before PR 22 writes that, when somebody clears its checkbox after a rollback. Their "off" holds from that moment, before the
+    /// start-up step of the next upgrade has turned the rules off (<c>AcceptanceCarryOver</c>), and also if that step fails. It goes with
+    /// that step (PR 25), before the column stops being written.
     /// </remarks>
     public static async Task<RuleInForce?> RuleAsync(
         IApplicationDbContext db, Guid connectionId, Guid agencyId, InterfaceAcceptanceKind kind, CancellationToken cancellationToken)
@@ -82,18 +104,51 @@ internal static class EngineAnswer
             .Where(c => c.Id == connectionId && c.AgencyId == agencyId)
             .Select(c => new { c.AcceptanceStoppedUtc, c.AcceptanceStopReason, c.AcceptsAutomatically })
             .SingleOrDefaultAsync(cancellationToken);
-        if (connection is null || connection.AcceptanceStoppedUtc is not null || connection.AcceptanceStopReason is not null)
+        if (connection is null)
             return null;
+        var stopped = connection.AcceptanceStoppedUtc is not null || connection.AcceptanceStopReason is not null;
         var rules = await db.InterfaceConnectionAcceptances.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(r => r.ConnectionId == connectionId && r.AgencyId == agencyId).ToListAsync(cancellationToken);
-        if (!connection.AcceptsAutomatically
+        if (!stopped && !connection.AcceptsAutomatically
             && InterfaceAcceptanceKinds.OfTheCheckbox.All(key => rules.Exists(r => r.Kind == key && r.IsOn)))
             return null;
-        return rules.SingleOrDefault(r => r.Kind == kind.Key) is { IsOn: true } rule
-            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision)
+        return rules.SingleOrDefault(r => r.Kind == kind.Key) is { IsAsked: true } rule
+            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision, rule.PositionNow, stopped || !rule.IsOn)
             : null;
     }
+
+    /// <summary>
+    /// A person answered <paramref name="suggestion"/>: where the engine decided about it as it stands and wrote nothing (a trial, or
+    /// acceptance was stopped), the decision takes what the person did (<see cref="InterfaceAcceptancePersonDid"/>), for the caller to
+    /// save with the answer. That is the whole of a trial's result (A10). It names no person: who answered is in the audit log.
+    /// </summary>
+    public static async Task PersonAnsweredAsync(
+        IApplicationDbContext db, InterfaceSuggestion suggestion, string did, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var decision = await db.InterfaceAcceptanceDecisions.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(d => d.SuggestionId == suggestion.Id && d.AgencyId == suggestion.AgencyId && d.SuggestionRevision == suggestion.Revision
+                        && d.Outcome != InterfaceAcceptanceOutcomes.Accepted && d.PersonDid == null)
+            .OrderByDescending(d => d.DecidedUtc).FirstOrDefaultAsync(cancellationToken);
+        decision?.PersonAnswered(did, nowUtc);
+    }
+
+    /// <summary>
+    /// Whether what the suggestion proposes is live traffic: a connected system sent it with its key. What a person uploaded in a file is
+    /// not, and does not count toward the limit on acceptances in an hour (A16; the owner, 28 December 2026).
+    /// </summary>
+    public static async Task<bool> IsLiveAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken) =>
+        await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .AnyAsync(m => m.Id == suggestion.MessageId && m.AgencyId == suggestion.AgencyId && m.ReceivedByUserId == null, cancellationToken);
 }
 
-/// <summary>A rule that is on, as the engine acts under it: the kind, its options as this release reads them, and the rule's revision.</summary>
-internal sealed record RuleInForce(InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision);
+/// <summary>
+/// A rule the engine considers a suggestion under: the kind, its options as this release reads them, the rule's revision and position.
+/// </summary>
+/// <param name="WritesNothing">True on trial, and while the connection's acceptance is stopped: the decision is kept and nothing else is written.</param>
+internal sealed record RuleInForce(
+    InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision, InterfaceAcceptancePosition Position, bool WritesNothing)
+{
+    /// <summary>The row that keeps what was decided about <paramref name="suggestion"/> under this rule (A9).</summary>
+    public InterfaceAcceptanceDecision Decides(InterfaceSuggestion suggestion, string outcome, InterfaceNoDraftReason? reason, DateTime atUtc) =>
+        InterfaceAcceptanceDecision.Of(suggestion, Kind.Key, Position, Revision, outcome, reason, atUtc);
+}

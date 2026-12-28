@@ -51,6 +51,7 @@ public sealed class RejectSuggestionHandler(IApplicationDbContext db, ITenantPro
         await SuggestionRules.EnsureOpenAsync(db, suggestion, cancellationToken);
         SuggestionRules.EnsureRevision(suggestion, request.Revision);
         suggestion.Reject(tenant.GetUserId(), request.Reason, now);
+        await EngineAnswer.PersonAnsweredAsync(db, suggestion, InterfaceAcceptancePersonDid.Rejected, now, cancellationToken);
         await SuggestionRules.SaveAnswerAsync(db, suggestion, now, cancellationToken);
     }
 }

@@ -15,12 +15,12 @@ public sealed partial class InterfaceConnection
     public bool AcceptsAutomatically { get; private set; }
 
     /// <summary>
-    /// When the connection's acceptance was stopped (A16), null while it is not. Nothing of this release sets it: PR 23 does. It is here, and
-    /// honoured, so that this release accepts nothing for a connection a later one stopped (A27).
+    /// When the connection's acceptance was stopped (A16), null while it is not (<see cref="StopAcceptance"/>, PR 23). The release before
+    /// honours it, and accepts nothing for a stopped connection (A27).
     /// </summary>
     public DateTime? AcceptanceStoppedUtc { get; private set; }
 
-    /// <summary>Why it was stopped, by a name of the later release's; text this release shows nobody.</summary>
+    /// <summary>Why it was stopped (<see cref="InterfaceAcceptanceStopReasons"/>); text, so a name another release wrote is still a stop.</summary>
     public string? AcceptanceStopReason { get; private set; }
 
     /// <summary>True while acceptance is stopped: either column says so, whichever a later release filled.</summary>

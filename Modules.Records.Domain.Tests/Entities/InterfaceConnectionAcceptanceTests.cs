@@ -119,13 +119,27 @@ public sealed class InterfaceConnectionAcceptanceTests
     }
 
     [Fact]
-    public void A_trial_cannot_be_set_yet_and_one_stored_accepts_nothing()
+    public void A_trial_is_set_at_once_from_either_side_and_is_not_on()
     {
         var connection = Live();
         List<InterfaceConnectionAcceptance> rules = [];
 
-        Assert.Equal(InterfaceConnection.TrialNotYetCode, Code(() => connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.Trial, 0), Admin, Now)));
-        Assert.Empty(rules);
+        // From "a person decides", with a second person required: a trial accepts nothing, so nobody confirms it (A12).
+        Assert.Equal(InterfaceAcceptanceChange.Set,
+            connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.Trial, 0, secondPerson: true), Admin, Now));
+        var rule = Rule(rules, Drafts);
+        Assert.Equal((InterfaceAcceptancePosition.Trial, false, true, null), (rule.PositionNow, rule.IsOn, rule.IsAsked, rule.ProposedPosition));
+        Assert.False(connection.AcceptsAutomatically);
+        // From a trial to on is accepting more: it waits for somebody else.
+        Assert.Equal(InterfaceAcceptanceChange.Proposed,
+            connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.On, 1, secondPerson: true), Admin, Now));
+        Assert.Equal(InterfaceAcceptancePosition.Trial, rule.PositionNow);
+        // And from on back to a trial is at once.
+        connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", rule.Revision, Mapping, rule.ProposedOptionsJson!, OtherAdmin, Now);
+        Assert.True(rule.IsOn);
+        Assert.Equal(InterfaceAcceptanceChange.Set,
+            connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.Trial, rule.Revision, secondPerson: true), Admin, Now));
+        Assert.Equal(InterfaceAcceptancePosition.Trial, rule.PositionNow);
 
         Assert.Equal(InterfaceAcceptancePosition.Trial, InterfaceConnectionAcceptance.PositionOf("Trial"));
         Assert.Equal(InterfaceAcceptancePosition.Off, InterfaceConnectionAcceptance.PositionOf("Shadow"));
@@ -329,4 +343,62 @@ public sealed class InterfaceConnectionAcceptanceTests
     /// <summary>The release before PR 22 writes the column by itself and knows no rules.</summary>
     private static void AsTheReleaseBeforeWrites(InterfaceConnection connection, bool ticked) =>
         typeof(InterfaceConnection).GetProperty(nameof(InterfaceConnection.AcceptsAutomatically))!.SetValue(connection, ticked);
+
+    [Fact]
+    public void A_stop_turns_the_older_column_off_and_only_a_person_with_a_reason_starts_acceptance_again()
+    {
+        var connection = Live();
+        List<InterfaceConnectionAcceptance> rules = [];
+        connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.On, 0), Admin, Now);
+        connection.SetAcceptance(rules, Setting(Corrections, InterfaceAcceptancePosition.On, 0), Admin, Now);
+        Assert.True(connection.AcceptsAutomatically);
+
+        Assert.True(connection.StopAcceptance(rules, InterfaceAcceptanceStopReasons.TooMany, "more than 30 changes would have been accepted automatically within an hour", Now));
+        Assert.Equal((true, false, InterfaceAcceptanceStopReasons.TooMany, InterfaceConnectionStatus.Live),
+            (connection.AcceptanceIsStopped, connection.AcceptsAutomatically, connection.AcceptanceStopReason, connection.Status));
+        // Stopped once: a second limit found in the same moment changes nothing.
+        Assert.False(connection.StopAcceptance(rules, InterfaceAcceptanceStopReasons.OurErrors, "5 tries failed", Now));
+        Assert.Equal(InterfaceAcceptanceStopReasons.TooMany, connection.AcceptanceStopReason);
+        Assert.Throws<ArgumentOutOfRangeException>(() => connection.StopAcceptance(rules, "Volume", "x", Now));
+
+        var today = DateOnly.FromDateTime(Now);
+        Assert.Equal("interface.acceptance.resume-reason", Code(() => connection.ResumeAcceptance(rules, "Because", today, Admin, Now)));
+        var later = Now.AddHours(2);
+        connection.ResumeAcceptance(rules, InterfaceAcceptanceResumeReasons.VolumeWasRight, today, Admin, later);
+        Assert.Equal((false, true, later), (connection.AcceptanceIsStopped, connection.AcceptsAutomatically, connection.AcceptanceCountedFromUtc));
+        Assert.Equal(InterfaceConnection.NotStoppedCode, Code(() => connection.ResumeAcceptance(rules, InterfaceAcceptanceResumeReasons.CauseFixed, today, Admin, later)));
+    }
+
+    [Fact]
+    public void A_higher_limit_waits_for_a_second_person_where_one_is_required_and_a_lower_one_never_does()
+    {
+        var connection = Live();
+        Assert.Equal((InterfaceConnection.HourlyLimitDefault, InterfaceConnection.OverruledLimitDefault, 0),
+            (connection.AcceptanceHourlyLimit, connection.AcceptanceOverruledLimit, connection.AcceptanceLimitsRevision));
+
+        // Not required: a higher limit holds at once.
+        Assert.Equal(InterfaceAcceptanceChange.Set, connection.SetAcceptanceLimits(200, 3, 0, secondPersonRequired: false, Admin, Now));
+        Assert.Equal((200, 1), (connection.AcceptanceHourlyLimit, connection.AcceptanceLimitsRevision));
+
+        // Required: the higher one is proposed, and what is lower in the same request holds from now.
+        Assert.Equal(InterfaceAcceptanceChange.Proposed, connection.SetAcceptanceLimits(100, 5, 1, secondPersonRequired: true, Admin, Now));
+        Assert.Equal((100, 3), (connection.AcceptanceHourlyLimit, connection.AcceptanceOverruledLimit));
+        Assert.Equal((100, 5), (connection.LimitsProposalAt(Now)!.HourlyLimit, connection.LimitsProposalAt(Now)!.OverruledLimit));
+        Assert.Equal(InterfaceConnection.SecondPersonCode, Code(() => connection.ConfirmAcceptanceLimits(connection.AcceptanceLimitsRevision, Admin, Now)));
+        Assert.Throws<RecordVersionConflictException>(() => connection.ConfirmAcceptanceLimits(1, OtherAdmin, Now));
+        connection.ConfirmAcceptanceLimits(connection.AcceptanceLimitsRevision, OtherAdmin, Now);
+        Assert.Equal((100, 5, null), (connection.AcceptanceHourlyLimit, connection.AcceptanceOverruledLimit, connection.LimitsProposalAt(Now)));
+
+        // A proposal lapses after seven days, and a lower limit clears one that waited.
+        connection.SetAcceptanceLimits(500, 5, connection.AcceptanceLimitsRevision, secondPersonRequired: true, Admin, Now);
+        Assert.Null(connection.LimitsProposalAt(Now.AddDays(7)));
+        Assert.Equal(InterfaceConnection.NoProposalCode, Code(() => connection.ConfirmAcceptanceLimits(connection.AcceptanceLimitsRevision, OtherAdmin, Now.AddDays(7))));
+        Assert.Equal(InterfaceAcceptanceChange.Set, connection.SetAcceptanceLimits(50, 5, connection.AcceptanceLimitsRevision, secondPersonRequired: true, Admin, Now));
+        Assert.Equal((50, null), (connection.AcceptanceHourlyLimit, connection.ProposedHourlyLimit));
+
+        // Out of bounds, whoever asks.
+        Assert.Equal(InterfaceConnection.LimitsCode, Code(() => connection.SetAcceptanceLimits(4, 5, connection.AcceptanceLimitsRevision, false, Admin, Now)));
+        Assert.Equal(InterfaceConnection.LimitsCode, Code(() => connection.SetAcceptanceLimits(1001, 5, connection.AcceptanceLimitsRevision, false, Admin, Now)));
+        Assert.Equal(InterfaceConnection.LimitsCode, Code(() => connection.SetAcceptanceLimits(50, 11, connection.AcceptanceLimitsRevision, false, Admin, Now)));
+    }
 }

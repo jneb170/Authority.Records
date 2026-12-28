@@ -128,8 +128,6 @@ public sealed class AcceptanceRuleTests : SuggestionHarness
         await Send(new RenameInterfaceConnectionCommand(connection.Id, "County dispatch", connection.Version));
         Assert.Equal(1, (await ShownAsync(connection, Draft)).Revision);
 
-        Assert.Equal(InterfaceConnection.TrialNotYetCode, (await Assert.ThrowsAsync<DomainException>(
-            () => SetAsync(connection, Correction, InterfaceAcceptancePosition.Trial, 0))).Code);
         Assert.Equal(InterfaceAcceptanceRules.UnknownKindCode, (await Assert.ThrowsAsync<DomainException>(
             () => SetAsync(connection, "report-place", InterfaceAcceptancePosition.On, 0))).Code);
         Assert.Equal(InterfaceAcceptanceRules.OptionsCode, (await Assert.ThrowsAsync<DomainException>(() => SetAsync(

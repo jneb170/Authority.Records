@@ -66,21 +66,28 @@ public sealed class CallDraftMaker(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var choices = InterfaceSettings.From(settings);
         // Switched off or stopped since it was asked for: nothing to say, the queue is where such a call waits.
-        if (await EngineAnswer.RuleAsync(db, suggestion, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is null)
-            return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
+        if (await EngineAnswer.RuleAsync(db, suggestion, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is not { } rule)
+            return await EngineAnswer.LeaveAsync(db, suggestion, null, null, Now, cancellationToken);
         var (settled, reason) = await NoDraftAsync(db, call, choices, cancellationToken);
         if (settled || reason is not null)
-            return await EngineAnswer.LeaveAsync(db, suggestion, reason, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, reason, Now, cancellationToken);
 
         // The officer's own access, as when they start the report themselves.
         if (call.OfficerUserId is not { } officerId || officerId == Guid.Empty)
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerNotMatched, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.OfficerNotMatched, Now, cancellationToken);
         var officer = await officers.MayWriteReportsAsync(db, jurisdictionId, agencyId, officerId, cancellationToken);
         var access = await userAccess.ForAsync(agencyId, officerId, cancellationToken);
         if (officer is null || !access.CanReadIncidents || !await access.SeesUnlinkedCallAsync(db, call, cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerCannotStart, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.OfficerCannotStart, Now, cancellationToken);
         if ((await RepeatedCallsAsync(db, call, officerId, cancellationToken)).Count > 0)
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallMayRepeat, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.CallMayRepeat, Now, cancellationToken);
+
+        // Clean. On trial, and while acceptance is stopped, that is all that is kept (PR 23, A10, A16); otherwise the limits are counted
+        // before the act, and one that is reached stops the connection's acceptance and leaves this call to a person too.
+        if (rule.WritesNothing)
+            return await EngineAnswer.WouldAcceptAsync(db, suggestion, rule, Now, cancellationToken);
+        if (await AcceptanceLimits.ReachedAsync(db, suggestion, settings, Now, cancellationToken) is { } reached)
+            return await AcceptanceLimits.StopAsync(db, suggestion, rule, reached, Now, cancellationToken);
 
         var number = await RecordNumbers.TakeNextAsync(db, jurisdictionId, agencyId, InvolvementOwnerTypes.Incident, Now, cancellationToken);
         var incident = incidents.Create(new CreateIncidentRequest
@@ -99,6 +106,7 @@ public sealed class CallDraftMaker(
         db.CallIncidentLinks.Add(new CallIncidentLink(call, incident, linkedByUserId: Guid.Empty, Now));
         suggestion.AcceptAsDraft(incident.Id, officerId, Now);
         db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, []));
+        db.InterfaceAcceptanceDecisions.Add(rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Accepted, null, Now));
         using (InterfaceEngineWork.AllowDraft(incident.Id))
             await db.SaveChangesAsync(cancellationToken);
         return EngineAnswerResult.Made;

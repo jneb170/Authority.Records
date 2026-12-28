@@ -528,6 +528,9 @@ public static class CourtOrderStoreCatalog
             .GoesWith("CallId").GoesWith("RecordId", Reports),
         Row("InterfaceRecordSources", CourtOrderStoreClass.PartOf, Incidents, "ChangesJson")
             .GoesWith("RecordId", Reports).GoesWith("SuggestionId", "InterfaceSuggestions"),
+        // What the engine decided about a suggestion (1G.0 PR 23, A9): a kind, a position, an outcome and a reason of a fixed list, and
+        // no value of the message. It tells that the suggestion existed, so it goes with it (the database deletes it with its suggestion).
+        Row("InterfaceAcceptanceDecisions", CourtOrderStoreClass.OtherRecord, "InterfaceSuggestions").GoesWith("SuggestionId", "InterfaceSuggestions"),
         Row("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note").GoesWith("RequestId"),
         // Letters to a request's requester (roadmap 3.4): what was sent about the request, and the file as drawn. A letter names no
         // report, so a report's removal does not take it along; it goes with its request, and what the clerk typed on it is read. Once

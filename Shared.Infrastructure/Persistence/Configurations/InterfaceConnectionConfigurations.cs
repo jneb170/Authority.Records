@@ -28,6 +28,10 @@ public sealed class InterfaceConnectionConfiguration : IEntityTypeConfiguration<
         builder.Ignore(x => x.Agreement);
         builder.Property(x => x.AcceptsAutomatically).HasDefaultValue(false);
         builder.Property(x => x.AcceptanceStopReason).HasMaxLength(InterfaceConnection.AcceptanceStopReasonMaxLength);
+        // Defaults in the database too: the release before PR 23 adds a connection without naming these columns (A27).
+        builder.Property(x => x.AcceptanceHourlyLimit).HasDefaultValue(InterfaceConnection.HourlyLimitDefault);
+        builder.Property(x => x.AcceptanceOverruledLimit).HasDefaultValue(InterfaceConnection.OverruledLimitDefault);
+        builder.Property(x => x.AcceptanceLimitsRevision).HasDefaultValue(0);
         builder.Ignore(x => x.AcceptanceIsStopped);
 
         builder.HasMany(x => x.Changes)
@@ -89,5 +93,31 @@ public sealed class InterfaceConnectionAcceptanceConfiguration : IEntityTypeConf
                .HasForeignKey(x => x.ConnectionId)
                .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.ConnectionId, x.Kind }).IsUnique();
+    }
+}
+
+public sealed class InterfaceAcceptanceDecisionConfiguration : IEntityTypeConfiguration<InterfaceAcceptanceDecision>
+{
+    public void Configure(EntityTypeBuilder<InterfaceAcceptanceDecision> builder)
+    {
+        builder.ToTable("InterfaceAcceptanceDecisions");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasMaxLength(InterfaceConnectionAcceptance.KindMaxLength).IsRequired();
+        builder.Property(x => x.Position).HasMaxLength(InterfaceConnectionAcceptance.PositionMaxLength).IsRequired();
+        builder.Property(x => x.Outcome).HasMaxLength(InterfaceAcceptanceOutcomes.MaxLength).IsRequired();
+        builder.Property(x => x.Reason).HasMaxLength(InterfaceAcceptanceDecision.ReasonMaxLength);
+        builder.Property(x => x.PersonDid).HasMaxLength(InterfaceAcceptancePersonDid.MaxLength);
+
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+        // It goes when its suggestion goes: a court order that takes the suggestion takes what was decided about it.
+        builder.HasOne<InterfaceSuggestion>()
+               .WithMany()
+               .HasForeignKey(x => x.SuggestionId)
+               .OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(x => new { x.ConnectionId, x.DecidedUtc });
     }
 }

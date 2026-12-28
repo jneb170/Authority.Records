@@ -215,7 +215,6 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         foreach (var (kind, body, code) in new (string, object, string)[]
                  {
                      ("report-place", new { position = "On", expectedRevision = 0 }, "interface.acceptance.kind"),
-                     ("report-correction", new { position = "Trial", expectedRevision = 0 }, "interface.acceptance.trial-not-yet"),
                      ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["largest-time-change-hours"] = 73 }, expectedRevision = 0 }, "interface.acceptance.options"),
                      ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["anything"] = 1 }, expectedRevision = 0 }, "interface.acceptance.options"),
                  })
