@@ -1,11 +1,23 @@
-// The command palette (roadmap 2.5): Ctrl+K, or Cmd+K on a Mac, opens a modal with a combobox. Type to filter the screens
+// The command palette (roadmap 2.5): the "Go to" box in the middle of the header, and Ctrl+K, or Cmd+K on a Mac. It looks like the
+// field it opens: a combobox in a modal that drops down in the box's own place, wide open under it (on a phone, where the header
+// has room for its icon alone, a sheet at the top edge). Type to filter the screens
 // the navigation offers, or type a record number to open a record of a type with a by-number route (`byNumberTypes`)
 // (the by-number routes; no endpoint of its own), or search all records for what is typed (roadmap 1.14: the search
 // screen, with the term in the history entry's state and its request to run), or go to a section of the record that is
 // open, under "On this screen" (roadmap 1.23 D18). Before anything is typed, the records the user opened lately come first
 // (roadmap 5.1), but the one on the screen now: Ctrl+K and Enter go back to the record before it. Arrow keys move through
 // the list, Enter opens, Escape closes.
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
@@ -44,6 +56,8 @@ export interface CommandPaletteProps {
 
 export function CommandPalette({ sections, inAgency, recent }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLButtonElement>(null);
+  const place = usePlaceOf(box, open);
   const { data: settings } = useAgencySettings({ enabled: inAgency });
   const hotkeys = settings?.hotkeys;
   const hint = paletteHint(isMac());
@@ -66,17 +80,18 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
   return (
     <>
       <Button
-        variant="quiet"
+        ref={box}
         className={styles.trigger ?? ''}
         onPress={() => setOpen(true)}
+        aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
       >
         <Search aria-hidden="true" />
-        <span className={styles.triggerText}>Go to…</span>
+        <span className={styles.triggerText}>Go to a record or screen</span>
         <kbd className={styles.kbd}>{hint}</kbd>
       </Button>
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className={styles.overlay}>
-        <Modal className={styles.modal}>
+        <Modal className={styles.modal} style={place}>
           <Dialog className={styles.dialog} data-palette aria-label="Go to">
             <PaletteBody sections={sections} recent={recent} onClose={() => setOpen(false)} hint={hint} />
           </Dialog>
@@ -84,6 +99,31 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
       </ModalOverlay>
     </>
   );
+}
+
+/**
+ * Where the header's box is in the window while the palette is open, as the custom properties its stylesheet drops it down by;
+ * nothing on a phone, where they are not used.
+ */
+function usePlaceOf(box: RefObject<HTMLElement | null>, open: boolean): CSSProperties | undefined {
+  const [place, setPlace] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const at = box.current?.getBoundingClientRect();
+      if (at)
+        setPlace({
+          '--box-top': `${at.top}px`,
+          '--box-middle': `${at.left + at.width / 2}px`,
+          '--box-width': `${at.width}px`,
+          '--box-height': `${at.height}px`,
+        } as CSSProperties);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [box, open]);
+  return place;
 }
 
 /** The latest records but the one that is open; asked for when the palette opens, and whether they still are. */
@@ -101,9 +141,10 @@ function useLatestRecords(enabled: boolean): { records: PaletteRecent[]; asking:
   return { records, asking: isFetching };
 }
 
-/** The heading a choice stands under; none for the screens, a record by its number and the search. */
+/** The heading a choice stands under; none for a record by its number and the search. */
 const groupTitles: Partial<Record<PaletteItem['kind'], string>> = {
   recent: 'Recently opened',
+  screen: 'Screens',
   section: 'On this screen',
 };
 
@@ -222,6 +263,7 @@ function PaletteBody({
       >
         <Label className="sr-only">Go to a screen, or type a record number</Label>
         {/* Initial focus inside a modal dialog is the dialog pattern (WAI-ARIA APG), not a page-load jump. */}
+        <Search aria-hidden="true" />
         <Input
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus
@@ -230,7 +272,7 @@ function PaletteBody({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={items.length ? optionId(current) : undefined}
-          placeholder="Screen name or record number"
+          placeholder="Record number, screen or words"
           className={styles.input}
           onKeyDown={onKeyDown}
         />

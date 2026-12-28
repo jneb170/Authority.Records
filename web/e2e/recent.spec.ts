@@ -1,5 +1,5 @@
 // Recently opened records (roadmap 5.1) at a desk: a new demo visitor's list starts with the burglary and what belongs to it,
-// opening one puts it at the top, and the panel stays beside the page. On a phone and a tablet: field-recent.spec.ts.
+// opening one puts it at the top, and the panel stays beside the page; on a wide screen it stands open from the start. On a phone and a tablet: field-recent.spec.ts.
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
@@ -45,6 +45,36 @@ test('on a computer whose screen can be touched, a finger on the time opens the 
   await rows.filter({ hasText: 'Carter, Marcus' }).hover();
   await page.getByRole('button', { name: 'Take Carter, Marcus off the list' }).click();
   await expect(rows).toHaveCount(5);
+});
+
+test('on a wide screen the panel stands open from the start, and stays shut once it is shut', async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 900 });
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const panel = page.getByRole('complementary', { name: 'Recent' });
+  await expect(panel.locator('[data-recent-link]')).toHaveCount(6);
+  // The list beside it keeps its table.
+  await expect(page.locator('[data-layout]').first()).toHaveAttribute('data-layout', 'table');
+  // It takes nothing from the page: the first Tab is the page's own.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to Recent' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeFocused();
+
+  await panel.getByRole('button', { name: 'Close Recent' }).click();
+  const tab = page.getByRole('button', { name: 'Recent', exact: true });
+  await expect(tab).toBeFocused();
+  // The tab is the window's right edge, from the header down.
+  const box = await tab.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeGreaterThanOrEqual(1639);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThanOrEqual(899);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await expect(tab).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  noErrors();
 });
 
 test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {

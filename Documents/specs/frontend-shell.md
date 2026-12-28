@@ -498,7 +498,8 @@ work in the shell the same way, read from the bindings in `/agency/settings` (th
 their agency's, its region's or the product's: roadmaps 5.3 and 3.11), and are listed in a
 shortcut panel.
 
-The command palette (roadmap 2.5) opens on `Ctrl+K`, or `Cmd+K` on a Mac, and is listed on the header's "Go to…" button. It
+The command palette (roadmap 2.5) opens on `Ctrl+K`, or `Cmd+K` on a Mac, and from the "Go to" box in the middle of the
+header, which looks like the field it opens and drops down in its own place. It
 jumps to a screen the sidebar shows, or opens an incident, arrest, citation or protection order by a typed number
 (the by-number routes). A jurisdiction's own binding of the same key wins, and a key pressed inside another dialog is
 left to it (`web/src/layout/CommandPalette.tsx`).

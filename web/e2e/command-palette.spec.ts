@@ -26,3 +26,24 @@ test('Ctrl+K jumps to a screen and opens an incident by its number, by keyboard 
   await expect(page.getByRole('combobox')).toHaveCount(0);
   noErrors();
 });
+
+test('the "Go to" box drops down in its own place, over a page that stays as it was', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'on a phone the header has its icon alone, and it opens at the top edge');
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const box = page.getByRole('button', { name: /^Go to a record or screen/ });
+  const closed = await box.boundingBox();
+  await box.click();
+  const field = page.getByRole('combobox', { name: /Go to a screen/ });
+  await expect(field).toBeFocused();
+  const opened = await field.boundingBox();
+  expect(Math.abs((opened?.y ?? 0) - (closed?.y ?? 99))).toBeLessThanOrEqual(2);
+  const middle = (b: typeof closed) => (b?.x ?? 0) + (b?.width ?? 0) / 2;
+  expect(Math.abs(middle(opened) - middle(closed))).toBeLessThanOrEqual(2);
+  expect(opened?.width).toBeGreaterThanOrEqual((closed?.width ?? 0) - 2);
+  // A press beside it closes it.
+  await page.mouse.click(400, 780);
+  await expect(field).toHaveCount(0);
+  await expect(box).toBeFocused();
+  noErrors();
+});
