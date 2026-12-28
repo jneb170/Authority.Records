@@ -33,6 +33,13 @@ public sealed record CreateIncidentCommand(
     /// </summary>
     internal Guid? AcceptsSuggestionId { get; init; }
 
+    /// <summary>
+    /// The key and digest of the one request that saves a whole new report (roadmap 4.13, entry by type, E22), kept on the
+    /// report in the save that makes it, so the request sent twice saves once. Set by <c>StartReportHandler</c> alone: not a
+    /// field of the HTTP create.
+    /// </summary>
+    internal (Guid Key, string Digest)? StartedBy { get; init; }
+
     /// <summary>The incident is new, so a refused one names the call it was to be started from, as sent, or nothing.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds((AuditSubjects.CallForService, FromCallId));
 }

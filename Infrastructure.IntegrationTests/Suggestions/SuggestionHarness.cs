@@ -10,6 +10,7 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -40,8 +41,30 @@ public abstract class SuggestionHarness : CallHarness
     /// <summary>A call dispatch says needs a report: <see cref="CallHarness.Row"/> with the disposition RPT.</summary>
     protected static Row Needed(string number) => new(number) { Dispo = "RPT" };
 
-    /// <summary>Has draft reports made from agency A's calls (D17), which is off unless an agency chooses it.</summary>
-    protected Task DraftsOnAsync() => SettingAsync(ConfigurationKeys.InterfaceCallDrafts, "On");
+    /// <summary>
+    /// Sets the connection's rule for <paramref name="kind"/> as the administrator, at the revision it has (roadmap 1G.0 PR 22): on, or
+    /// back to "a person decides". Every kind is off unless somebody chooses otherwise.
+    /// </summary>
+    protected async Task<InterfaceAcceptanceChange> RuleAsync(
+        InterfaceConnection connection, string kind, bool on = true, IReadOnlyDictionary<string, int>? options = null)
+    {
+        AsAdmin();
+        var shown = await Send(new GetInterfaceAcceptanceQuery(connection.Id));
+        return await Send(new SetInterfaceAcceptanceCommand(
+            connection.Id, kind, on ? InterfaceAcceptancePosition.On : InterfaceAcceptancePosition.Off, options,
+            shown.Kinds.Single(k => k.Kind == kind).Revision));
+    }
+
+    /// <summary>Has draft reports made from the connection's calls (D17, the kind "draft reports from calls").</summary>
+    protected Task DraftsOnAsync(InterfaceConnection connection, bool on = true) => RuleAsync(connection, InterfaceAcceptanceKinds.ReportDraft, on);
+
+    /// <summary>The connection's rules as stored.</summary>
+    protected async Task<List<InterfaceConnectionAcceptance>> StoredRulesAsync(Guid connectionId)
+    {
+        await using var db = CreateDb();
+        return await db.InterfaceConnectionAcceptances.IgnoreQueryFilters().AsNoTracking().Where(r => r.ConnectionId == connectionId)
+            .OrderBy(r => r.Kind).ToListAsync();
+    }
 
     /// <summary>Stores agency A's value of a setting.</summary>
     protected async Task SettingAsync(string key, string value)

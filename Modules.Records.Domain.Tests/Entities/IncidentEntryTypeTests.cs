@@ -53,6 +53,39 @@ public sealed class IncidentEntryTypeTests
     }
 
     [Fact]
+    public void A_report_saved_by_one_request_keeps_its_key_and_digest_and_neither_is_ever_replaced()
+    {
+        var incident = Draft();
+        var key = Guid.NewGuid();
+        var digest = new string('A', Incident.MaxStartDigestLength);
+
+        incident.StartedBy(key, digest);
+
+        Assert.Equal((key, digest), (incident.StartKey, incident.StartDigest));
+        Assert.Throws<InvalidOperationException>(() => incident.StartedBy(Guid.NewGuid(), "B"));
+        Assert.Throws<InvalidOperationException>(() => incident.StartedBy(key, digest));
+        Assert.Equal((key, digest), (incident.StartKey, incident.StartDigest));
+    }
+
+    [Theory]
+    [InlineData(false, "A")]
+    [InlineData(true, "")]
+    [InlineData(true, " ")]
+    [InlineData(true, null)]
+    [InlineData(true, "too long")]
+    public void A_start_key_that_is_empty_or_a_digest_that_does_not_fit_is_refused_and_nothing_is_kept(bool hasKey, string? digest)
+    {
+        var incident = Draft();
+        if (digest == "too long")
+            digest = new string('A', Incident.MaxStartDigestLength + 1);
+
+        Assert.Throws<ArgumentException>(() => incident.StartedBy(hasKey ? Guid.NewGuid() : Guid.Empty, digest!));
+
+        Assert.Null(incident.StartKey);
+        Assert.Null(incident.StartDigest);
+    }
+
+    [Fact]
     public void A_report_begins_from_no_type_that_is_off_or_another_agencys()
     {
         Assert.Equal(Incident.EntryTypeOffCode, Assert.Throws<DomainException>(() => Draft(Type(EntryPatterns.Theft, active: false))).Code);

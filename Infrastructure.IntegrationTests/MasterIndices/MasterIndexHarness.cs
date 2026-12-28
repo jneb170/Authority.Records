@@ -600,7 +600,7 @@ public abstract class MasterIndexHarness : IDisposable
                 {
                     "JurisdictionId" => JurisdictionId,
                     "AgencyId" or "RecordedByAgencyId" or "ProposedByAgencyId" => AgencyA,
-                    _ => Least(property.ClrType),
+                    _ => LeastStored(property),
                 };
             if (given.Column is null && property.IsColumnNullable())
                 continue;
@@ -623,6 +623,32 @@ public abstract class MasterIndexHarness : IDisposable
             await db.Database.ExecuteSqlRawAsync(on);
         }
         return id;
+    }
+
+    /// <summary>
+    /// The least a column can hold. An enum's first member can be the stand-in for a name a later release stored, which its column
+    /// refuses to write (<c>NameOrStandIn</c>, roadmap 1G.0 PR 22): then the first member the column takes.
+    /// </summary>
+    private static object LeastStored(IProperty property)
+    {
+        var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+        if (!type.IsEnum)
+            return Least(type);
+        var mapping = property.GetRelationalTypeMapping();
+        foreach (var member in Enum.GetValues(type))
+        {
+            try
+            {
+                mapping.GenerateSqlLiteral(member);
+                return member;
+            }
+            catch (InvalidOperationException)
+            {
+                // The column does not store this member: the next one.
+            }
+        }
+
+        return Least(type);
     }
 
     protected static object Least(Type type) => (Nullable.GetUnderlyingType(type) ?? type) switch

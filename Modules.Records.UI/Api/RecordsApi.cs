@@ -214,12 +214,18 @@ public static class RecordsApi
             : IsApi(sp) ? sp.GetRequiredService<HttpCurrentUserContext>()
             : sp.GetRequiredService<BlazorCurrentUserContext>());
 
+        // One transaction for the commands of one request (roadmap 4.13, E20) is opened only on a person's API request:
+        // never in a circuit's scope, which lasts as long as the circuit, and never by a system's key.
+        services.AddScoped<Modules.Records.Application.Abstractions.ISharedSaveGate>(sp => new ApiSharedSaveGate(!IsSystems(sp) && IsApi(sp)));
+
         static bool IsSystems(IServiceProvider sp) =>
             ApiRoutes.IsSystemsRequest(sp.GetRequiredService<IHttpContextAccessor>().HttpContext);
 
         static bool IsApi(IServiceProvider sp) =>
             ApiRoutes.IsApiRequest(sp.GetRequiredService<IHttpContextAccessor>().HttpContext);
     }
+
+    private sealed record ApiSharedSaveGate(bool MayOpen) : Modules.Records.Application.Abstractions.ISharedSaveGate;
 
     /// <summary>
     /// The Identity application cookie answers an API request with 401 or 403 rather than a redirect to the

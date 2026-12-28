@@ -82,6 +82,7 @@ public static class CallForServiceMessage
     {
         ContentPermission = Permissions.CallRemarks,
         ContentMayTellOfAChild = true,
+        AcceptanceKinds = [Interfaces.Acceptance.InterfaceAcceptanceRegistry.ReportDraft, Interfaces.Acceptance.InterfaceAcceptanceRegistry.ReportCorrection],
         Fields =
         [
             new(CallNumber, "Call number", InterfaceFieldKind.Text, Required: true, MaxLength: CallForService.CallNumberMaxLength)

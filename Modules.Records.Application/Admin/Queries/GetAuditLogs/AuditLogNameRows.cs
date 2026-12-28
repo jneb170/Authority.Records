@@ -11,6 +11,7 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
@@ -152,10 +153,10 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's or a
-    /// location's creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
+    /// location's creation, or a whole report's (roadmap 4.13), refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>
-    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand)];
+    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand), nameof(StartReportCommand)];
 
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";

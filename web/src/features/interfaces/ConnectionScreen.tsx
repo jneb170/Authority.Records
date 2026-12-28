@@ -5,7 +5,7 @@
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
 // connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
 // key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way.
-// Whether what it brings is accepted without a person (D17) is a checkbox in a section of its own, off by default.
+// Whether what it brings is accepted without a person (D17) is set by kind in a section of its own, off by default.
 // The rule that says what is sent (PR 14) is a page too. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,10 +25,12 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import { formatDate, todayIn } from '../admin/dates';
-import { AcceptingSection } from './AcceptingSection';
+import { AcceptingSection, type AcceptanceSend } from './AcceptingSection';
 import { AgreementDialog } from './AgreementDialog';
 import { agreementLabels, hasAgreement } from './agreementForm';
 import {
+  acceptanceChanged,
+  acceptanceQuery,
   activityQuery,
   changeStatus,
   connectionChanged,
@@ -37,7 +39,6 @@ import {
   interfaceKeys,
   mappingsQuery,
   renameConnection,
-  setAutomaticAcceptance,
   type Connection,
   type ConnectionActivity,
   type ConnectionChange,
@@ -128,6 +129,12 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
     ...rulesQuery(connection.id),
     enabled: sendsByRule(connection) && connection.status !== 'Retired',
   });
+  // What it accepts without a person (PR 22): the question before it is turned on says so.
+  const acceptance = useQuery({ ...acceptanceQuery(connection.id), enabled: connection.status !== 'Retired' });
+  // Undefined until it is read: the question then says that, never that nothing is accepted.
+  const accepted = acceptance.data?.stopped
+    ? []
+    : acceptance.data?.kinds.filter((k) => k.position === 'On').map((k) => k.name.toLowerCase());
   // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
   const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
@@ -165,7 +172,12 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
     start(() => setAsking({ to, version: connection.version }));
   const edit = (what: 'name' | 'agreement') => start(() => setEditing({ what, version: connection.version }));
 
-  const run = async (what: NonNullable<typeof busy>, send: () => Promise<Connection>, done: string, refused: string) => {
+  const run = async (
+    what: NonNullable<typeof busy>,
+    send: () => Promise<Connection>,
+    done: string,
+    refused: string,
+  ) => {
     if (busy) return;
     setBusy(what);
     setNotice(undefined);
@@ -186,15 +198,24 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
     await run(to, () => changeStatus(connection.id, to, version), doneNotices[to](connection.name), refusals[to]);
   };
 
-  const accept = (on: boolean, version: number) =>
-    run(
-      'accepting',
-      () => setAutomaticAcceptance(connection.id, on, version),
-      on
-        ? 'What it brings is now accepted automatically.'
-        : 'What it brings is no longer accepted automatically.',
-      on ? 'Could not accept its data automatically' : 'Could not turn automatic acceptance off',
-    );
+  // A change of what it accepts automatically: the rules as answered, and the connection (its history, its version) read again.
+  const accept = async (send: AcceptanceSend, refused: string) => {
+    if (busy) return;
+    setBusy('accepting');
+    setNotice(undefined);
+    setProblem(undefined);
+    try {
+      const answer = await send();
+      await acceptanceChanged(queryClient, answer.acceptance);
+      setNotice(answer.notice);
+    } catch (error) {
+      setProblem({ error, action: refused });
+      void queryClient.invalidateQueries({ queryKey: interfaceKeys.acceptance(connection.id) });
+      readAgain();
+    } finally {
+      setBusy(undefined);
+    }
+  };
 
   const saved = async (next: Connection, message: string) => {
     await connectionChanged(queryClient, next);
@@ -364,12 +385,13 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         />
       )}
 
-      {/* While it is on it is shown whatever this server can do with the connection, so it can always be turned off. */}
-      {!retired && (connection.canAcceptAutomatically || connection.acceptsAutomatically) && (
+      {/* It shows nothing for a connection that brings in nothing to accept. */}
+      {!retired && (
         <AcceptingSection
           connection={connection}
           isBusy={busy !== undefined}
-          onChange={(on, version) => void accept(on, version)}
+          when={(utc) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat)}
+          onChange={(send, refused) => void accept(send, refused)}
         />
       )}
 
@@ -394,6 +416,7 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         asking={asking?.to}
         connection={connection}
         other={other}
+        accepted={accepted}
         onCancel={() => setAsking(undefined)}
         onConfirm={(to) => asking && void change(to, asking.version)}
       />
@@ -432,12 +455,15 @@ function StatusQuestion({
   asking,
   connection,
   other,
+  accepted,
   onCancel,
   onConfirm,
 }: {
   asking: Exclude<StatusChange, 'start-testing'> | undefined;
   connection: Connection;
   other: string;
+  /** The kinds of incoming data it is set to accept automatically, by name; none while that is stopped. */
+  accepted: string[] | undefined;
   onCancel: () => void;
   onConfirm: (to: StatusChange) => void;
 }) {
@@ -459,12 +485,11 @@ function StatusQuestion({
               What arrives from {other} is then real, not a test.{' '}
               {connection.connector?.systemKind === 'Jail'
                 ? 'It is shown on the arrest beside the jail’s name, and changes nothing in the report.'
-                : connection.acceptsAutomatically
-                  ? 'It is set to accept incoming data automatically: drafts are started and reports corrected with no one checking first.'
-                  : 'Nothing it brings changes a report until a person accepts it.'}
-              {connection.connector?.systemKind === 'Dispatch' &&
-                !connection.acceptsAutomatically &&
-                ' If your agency has draft reports started from dispatch calls, they are started from its calls too.'}
+                : accepted === undefined
+                  ? 'What it accepts automatically has not loaded. Check Incoming data on this page before you turn it on.'
+                  : accepted.length > 0
+                    ? `It is set to accept these automatically, with no one checking first: ${accepted.join('; ')}. Anything else waits for a person.`
+                    : 'Nothing it brings changes a report until a person accepts it.'}
             </p>
           )}
           {!practice && direction !== 'Inbound' && <p>What is sent to {other} is then real, not a test.</p>}

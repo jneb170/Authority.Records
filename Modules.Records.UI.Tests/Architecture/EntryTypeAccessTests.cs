@@ -51,6 +51,11 @@ public sealed partial class EntryTypeAccessTests
         ["Shared.Infrastructure/Persistence/Configurations/IncidentConfiguration.cs"] = "Maps the report's columns.",
         ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
         ["Modules.Records.Application/Abstractions/DeletedRecordCatalog.cs"] = "Names every audited kind, to say a type is not a record that is deleted.",
+
+        // The whole new report saved at once (PR 9a): it hands the type to the create, as the create's own request does.
+        ["Modules.Records.Application/Incidents/Commands/StartReport/StartReportCommand.cs"] = "The request that saves a whole new report carries the type it begins from.",
+        ["Modules.Records.Application/Incidents/Commands/StartReport/StartReportHandler.cs"] = "It finds the type before the number is taken, then hands it to the create.",
+        ["Modules.Records.UI/Api/StartReportContracts.cs"] = "The HTTP request of the same.",
     };
 
     [Fact]

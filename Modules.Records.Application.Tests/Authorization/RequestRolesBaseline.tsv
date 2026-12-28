@@ -298,6 +298,7 @@ Modules.Records.Application.Incidents.Commands.ReopenIncident.ReopenIncidentComm
 Modules.Records.Application.Incidents.Commands.RestoreIncident.RestoreIncidentCommand	Admin,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.SaveIncidentPage.SaveIncidentPageCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.SoftDeleteIncident.SoftDeleteIncidentCommand	Admin,RecordsSupervisor,Supervisor@unit	incidents
+Modules.Records.Application.Incidents.Commands.StartReport.StartReportCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock.TakeOverIncidentLockCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails.UpdateIncidentDetailsCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand	Admin,Supervisor@unit	incidents
@@ -854,7 +855,11 @@ Modules.Records.Application.Interfaces.Connections.StartTestingInterfaceConnecti
 Modules.Records.Application.Interfaces.Connections.ActivateInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Connections.PauseInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Connections.RetireInterfaceConnectionCommand	Admin	interfaces
-Modules.Records.Application.Interfaces.Connections.SetAutomaticAcceptanceCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Acceptance.GetInterfaceAcceptanceQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Acceptance.SetInterfaceAcceptanceCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Acceptance.ConfirmInterfaceAcceptanceCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Acceptance.TakeBackInterfaceAcceptanceProposalCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Acceptance.PutAwayInterfaceAcceptanceNoteCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Keys.GetInterfaceKeysQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Keys.MakeInterfaceKeyCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Keys.ReplaceInterfaceKeyCommand	Admin	interfaces

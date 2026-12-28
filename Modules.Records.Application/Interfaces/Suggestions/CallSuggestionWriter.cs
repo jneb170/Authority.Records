@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -30,9 +31,11 @@ internal sealed record CallAsHeld(
 /// call was received (the report's "reported on"), or, for a report with a place, the address. Nothing else of the call makes one,
 /// and the caller and the remarks are neither compared nor mentioned (D11).</item>
 /// </list>
-/// The engine is asked to answer one itself (D17) by each message that proposes it: either kind on a connection that accepts by itself
-/// (<see cref="InterfaceConnection.AcceptsAutomatically"/>), and a new report in an agency that has drafts made from its calls
-/// (<c>InterfaceCallDrafts</c>). See <see cref="CallDraftMaker"/> and <see cref="CallChangeApplier"/>.
+/// The engine is asked to answer one itself (D17) by each message that proposes it, on a connection whose rule for that kind of data is on
+/// (roadmap 1G.0 PR 22, automatic acceptance: <see cref="InterfaceAcceptanceRegistry"/>): a new report under "draft reports from calls", a
+/// change under "dispatch's corrections". See <see cref="CallDraftMaker"/> and <see cref="CallChangeApplier"/>. A suggestion of a kind or
+/// status a later release stored is not read here, so it is neither refreshed nor withdrawn (<see cref="SuggestionNames"/>), and no
+/// second suggestion is made beside one of ours in a status this release does not know.
 ///
 /// One that waits while its question is settled (a report was started from the call, or the report a change is for was deleted) is kept
 /// in step with what dispatch says rather than withdrawn, because deleting, voiding or restoring that report can open it again
@@ -53,7 +56,7 @@ internal static class CallSuggestionWriter
         List<LinkedReport> reports = [];
         if (before is not null)
         {
-            // The worker works in no agency, so each read names the call's.
+            // The worker works in no agency, so each read names the call's. The filter on known names stays on (A26).
             made = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
                 .Where(s => s.CallId == call.Id && s.JurisdictionId == call.JurisdictionId && s.AgencyId == call.AgencyId)
                 .ToListAsync(cancellationToken);
@@ -67,9 +70,23 @@ internal static class CallSuggestionWriter
                 .ToListAsync(cancellationToken);
         }
 
-        var suggested = ApplyNewReport(db, message, call, before, reports, made, nowUtc, out var unanswered);
+        // A suggestion of ours that a later release left in a status this one cannot read (A26): what was decided about it is not known
+        // here, so no second one is made beside it, for the new report or for that report's change. One of a kind this release does not
+        // know is about something else and stops nothing.
+        var heldElsewhere = before is null
+            ? []
+            : (await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
+                .Where(s => s.CallId == call.Id && s.JurisdictionId == call.JurisdictionId && s.AgencyId == call.AgencyId)
+                .Select(s => new { s.Id, s.Kind, s.RecordId })
+                .ToListAsync(cancellationToken))
+            .Where(s => made.TrueForAll(m => m.Id != s.Id))
+            .ToList();
+
+        InterfaceSuggestion? unanswered = null;
+        var suggested = !heldElsewhere.Exists(s => s.Kind == InterfaceSuggestionKind.NewReport)
+                        && ApplyNewReport(db, message, call, before, reports, made, nowUtc, out unanswered);
         List<InterfaceSuggestion> changes = [];
-        foreach (var report in reports)
+        foreach (var report in reports.Where(r => !heldElsewhere.Exists(s => s.Kind == InterfaceSuggestionKind.ReportChange && s.RecordId == r.Id)))
         {
             suggested |= ApplyChange(db, message, call, before!, report, made, nowUtc, out var change);
             if (change is not null)
@@ -80,10 +97,13 @@ internal static class CallSuggestionWriter
 
         // Asked again by each message, whatever it changed: the officer dispatch names is no part of what is proposed, and a message
         // that comes while a draft is being made ends that try, so no draft is of what dispatch no longer says.
-        var automatic = await EngineAnswer.IsAutomaticAsync(db, call.ConnectionId, call.AgencyId, cancellationToken);
-        if (unanswered is not null && (automatic || (await InterfaceSettings.ReadAsync(db, call.AgencyId, cancellationToken)).CallDrafts))
+        // Each kind by its own rule (A2). A change is asked for under the corrections' rule whatever it proposes: one with an address in it
+        // is then left with the reason, as built (A4).
+        if (unanswered is not null
+            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is not null)
             unanswered.AskEngine(nowUtc);
-        if (automatic)
+        if (changes.Count > 0
+            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not null)
             changes.ForEach(c => c.AskEngine(nowUtc, message));
         return suggested;
     }

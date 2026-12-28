@@ -112,6 +112,10 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             EntryType      = entryType,
         });
 
+        // Roadmap 4.13, E22: the one request that saves a whole report leaves its key and digest, in this save.
+        if (request.StartedBy is { } start)
+            incident.StartedBy(start.Key, start.Digest);
+
         _dbContext.Incidents.Add(incident);
         if (_officers is not null)
             await _officers.NameCreatorAsync(_dbContext, incident, cancellationToken);
