@@ -514,7 +514,7 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 ### Post-MVP items 11, 12, 14 and 17
 
 Not core items. Items 11 and 14 are built ([charge-search](../specs/charge-search.md), [records-review](../specs/records-review.md); their
-packets are gone). 12 and 17 have no specification yet: the first PR of each writes a short one from its packet. Rulings:
+packets are gone), and so is item 12's PR 1 ([narrative-kinds](../specs/narrative-kinds.md)). 17 has no specification yet: its first PR writes a short one from its packet. Rulings:
 [charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
 [records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
 The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; 12 and 17 are left. 12 PR 3 is
@@ -522,7 +522,6 @@ Opus work, after them.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [post-mvp-12-pr1](post-mvp-12-pr1.md) | the kind of a narrative, and who wrote it | S to M | Fable `high` |  | nothing unmerged |
 | [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
 | [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
 | [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |

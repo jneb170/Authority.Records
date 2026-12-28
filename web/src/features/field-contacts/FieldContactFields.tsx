@@ -151,7 +151,7 @@ export function FieldContactFields({
           timeZone={context.zone}
           isReadOnly={isReadOnly}
           isRequired={name === 'contactedAt'}
-          description={name === 'endedAt' ? 'Optional.' : `In ${context.zone}`}
+          description={name === 'endedAt' ? 'Optional.' : undefined}
         />
         {!isReadOnly && asks && (
           <SelectField

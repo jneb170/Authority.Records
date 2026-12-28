@@ -134,7 +134,7 @@ internal sealed class CitationReportBuilder(
             ]),
             new(PrintSections.Narratives, "Narratives", narratives.Count == 0 ? [new ReportNote("No narratives.")]
                 : narratives.Select(n => (ReportBlock)new ReportText(
-                    $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                    $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                     $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList()),
             AttachmentPrintSection.Build(files, p, pseudonyms),
         ];

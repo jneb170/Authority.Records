@@ -79,7 +79,7 @@ export function ShiftsScreen() {
       <PageHeader
         eyebrow="Administration"
         title="Shifts"
-        meta="Times on the 24-hour clock, in the agency's time zone"
+        meta="Times on the 24-hour clock"
         actions={
           canManage && (
             <Button variant="primary" onPress={() => setEditing('new')}>

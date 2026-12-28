@@ -243,7 +243,8 @@ internal static class DemoRelease
                     "followed her from work to the bus stop at 14th St and H Ave on at least four evenings in the past two weeks, and has sent " +
                     "messages saying he is watching her. She is afraid for her safety. She can be reached at 972-555-0188.\n\n" +
                     "She was given the crime victim information and chose a pseudonym on the form provided. Screenshots of the messages " +
-                    "were collected. The report is forwarded to investigations for follow-up."));
+                    "were collected. The report is forwarded to investigations for follow-up.",
+                    KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Incident, id)));
 
             // Linking the same name in the same role again finds the link already made.
             var victim = await NameAsync(sender, db, jurisdictionId, agencyId, "Venn", "Marisol", "Ines", "F", new DateTime(1990, 4, 17), "972-555-0188");

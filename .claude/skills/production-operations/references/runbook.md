@@ -234,7 +234,7 @@ filing packets being put together, `/data/uploads/incoming`, is left alone, as t
 the pre-deploy snapshot's records database as absent (see "Roll back") and starts the
 app (and Caddy, by name, never the `db` container) on an empty records database, so
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
-Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
+Data Protection keys are untouched, so the list of who has tried the demo stays (`Documents/specs/frontend-shell.md`, "As built: the demo's visits"). With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
 database it has just filled: it takes minutes on top of the seed's own, which is why it does not run before the app listens.
 It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the wait, it

@@ -92,6 +92,7 @@ if (builder.Configuration.GetValue("Demo:Enabled", true))
     Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
     builder.Services.AddSimulatedSystems();
 }
+Shared.Infrastructure.DemoVisits.DemoVisitRegistration.AddDemoVisitUpkeep(builder.Services);
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
 // so the API host never scans at the same time.

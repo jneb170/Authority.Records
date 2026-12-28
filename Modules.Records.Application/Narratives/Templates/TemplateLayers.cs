@@ -12,7 +12,11 @@ namespace Modules.Records.Application.Narratives.Templates;
 
 /// <summary>A template somebody has from one of the layers, and whether they hid it from themselves.</summary>
 internal sealed record AvailableTemplate(
-    Guid Id, string Name, IReadOnlyList<string> Codes, string Text, NarrativeTemplateLayer From, string? RoleName, DateTime ChangedUtc, bool HiddenByMe);
+    Guid Id, string Name, IReadOnlyList<string> Codes, string Text, NarrativeTemplateLayer From, string? RoleName, DateTime ChangedUtc, bool HiddenByMe)
+{
+    /// <summary>The kind of narrative it starts, by the list item's <c>Value</c>; null for none (post-MVP item 12).</summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>
 /// The one reader of narrative templates across the layers (roadmap 3.11, D32): the region's, the agency's, those of each role a
@@ -100,13 +104,13 @@ internal static class TemplateLayers
             .. Layered(NarrativeTemplateLayer.User).Where(_ => ownAllowed),
             .. Layered(NarrativeTemplateLayer.Role),
             .. agencys.Where(t => !RolesHide(t.Id)).Select(t => new AvailableTemplate(
-                t.Id, t.Name, t.CodeList, t.Text, NarrativeTemplateLayer.Agency, null, t.ModifiedAt ?? t.CreatedAt, byMe.Contains(t.Id))),
+                t.Id, t.Name, t.CodeList, t.Text, NarrativeTemplateLayer.Agency, null, t.ModifiedAt ?? t.CreatedAt, byMe.Contains(t.Id)) { Kind = t.KindValue }),
             .. Layered(NarrativeTemplateLayer.Region).Where(t => !byAgency.Contains(t.Id) && !RolesHide(t.Id)),
         ];
 
         IEnumerable<AvailableTemplate> Layered(NarrativeTemplateLayer layer) => layered.Where(t => t.Layer == layer).Select(t => new AvailableTemplate(
             t.Id, t.Name, t.CodeList, t.Text, layer, layer == NarrativeTemplateLayer.Role ? roles.NameOf(agencyId, t.RoleName) : null,
-            t.UpdatedAtUtc, byMe.Contains(t.Id)));
+            t.UpdatedAtUtc, byMe.Contains(t.Id)) { Kind = t.KindValue });
     }
 
     /// <summary>

@@ -95,7 +95,7 @@ describe('my narrative templates', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /^Name/ }), 'Assault');
     await user.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Injury:');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: [], text: 'Injury:' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: [], text: 'Injury:', kind: null }));
     expect(await screen.findByText('"Assault" is saved.')).toBeInTheDocument();
   });
 
@@ -112,6 +112,7 @@ describe('my narrative templates', () => {
         name: 'My theft',
         offenseCodes: ['23H'],
         text: 'Taken: [what] from',
+        kind: null,
         edition: 4,
       }),
     );

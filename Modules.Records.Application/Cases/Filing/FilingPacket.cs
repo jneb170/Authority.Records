@@ -219,6 +219,7 @@ public sealed record FilingPacketOfficer(string Role, string Name);
 /// <param name="ChangeNote">For a supplemental disclosure, "Changed since disclosure 1" when an earlier version was sent.</param>
 /// <param name="Record">The arrest or the citation it is on (the owner's rulings of 26 December 2026); null for the report's, and in a packet stored before arrests' were sent.</param>
 /// <param name="Id">The narrative; null in a packet stored before it was kept.</param>
+/// <param name="Kind">What kind of narrative it is, as the agency's list called it when the packet was made (post-MVP item 12); null for one with none, and in a packet stored before kinds existed.</param>
 public sealed record FilingPacketNarrative(
     long RecordNumber,
     string Title,
@@ -228,7 +229,8 @@ public sealed record FilingPacketNarrative(
     string Content,
     string? ChangeNote,
     FilingPacketRecordRef? Record = null,
-    Guid? Id = null);
+    Guid? Id = null,
+    string? Kind = null);
 
 /// <summary>The arrest, the citation or the item that a narrative or a file of the packet is on.</summary>
 /// <param name="Kind">"Arrest", "Citation" or "Property".</param>

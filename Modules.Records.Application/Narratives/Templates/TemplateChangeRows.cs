@@ -22,13 +22,13 @@ internal sealed class TemplateChangeRows(ITenantProvider tenant, IAgencyRolePerm
     /// <summary>A person's own preference, as their settings are (<c>OwnSettings.RecordType</c>).</summary>
     private const string OwnRecordType = "UserPreference";
 
-    public AuditLogReadModel Saved(LayerNarrativeTemplate template, bool created, bool textChanged)
+    public AuditLogReadModel Saved(LayerNarrativeTemplate template, bool created, bool textChanged, bool kindChanged = false)
     {
         var owner = OwnerOf(template);
         return Row(owner, template.Id, created ? "Created" : "Updated",
             $"{Named(owner, template.Name)} {(created ? "added" : "changed")}{(created ? For(owner) : Of(owner))} "
-            + $"({template.CodeList.Count} offense codes{(!created && textChanged ? ", text changed" : "")}).",
-            new { Name = Kept(template.Name), OffenseCodes = template.CodeList, Created = created, TextChanged = textChanged });
+            + $"({template.CodeList.Count} offense codes{(!created && textChanged ? ", text changed" : "")}{(!created && kindChanged ? ", kind changed" : "")}).",
+            new { Name = Kept(template.Name), OffenseCodes = template.CodeList, Created = created, TextChanged = textChanged, KindChanged = kindChanged });
     }
 
     public AuditLogReadModel ActiveChanged(LayerNarrativeTemplate template)
