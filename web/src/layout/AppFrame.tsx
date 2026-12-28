@@ -24,6 +24,8 @@ export interface AppFrameProps {
   banner?: ReactNode;
   /** What stands beside the banner and the page, at their right: a panel that sets its own width (Recent). */
   side?: ReactNode;
+  /** A skip link to it, after the one to the page. */
+  sideSkipLink?: ReactNode;
   children: ReactNode;
   /** The current route's path. The drawer closes when it changes (a link was followed). */
   currentPath?: string;
@@ -63,7 +65,7 @@ const NavDrawer = createContext<{ close: () => void }>({ close: () => {} });
 /** Closes the navigation drawer; a navigation link calls it when followed (even to the page already open). */
 export const useCloseNavDrawer = () => useContext(NavDrawer).close;
 
-export function AppFrame({ nav, header, banner, side, children, currentPath }: AppFrameProps) {
+export function AppFrame({ nav, header, banner, side, sideSkipLink, children, currentPath }: AppFrameProps) {
   const narrow = useMediaQuery(DRAWER_QUERY);
   const [navOpen, setNavOpen] = useState(false);
   // The bar (roadmap 1.23 D14): main's last child, stuck to the bottom. SectionNav renders into its start (D18),
@@ -109,6 +111,7 @@ export function AppFrame({ nav, header, banner, side, children, currentPath }: A
       <a className={styles.skipLink} href="#main-content" onClick={focusMain}>
         Skip to main content
       </a>
+      {sideSkipLink}
       {!narrow && (
         <nav aria-label="Primary" className={styles.sidebar} id="app-sidebar">
           <div ref={sidebarRef} className={styles.sidebarInner}>
