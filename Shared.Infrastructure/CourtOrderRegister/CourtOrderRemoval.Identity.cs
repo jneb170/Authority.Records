@@ -175,8 +175,6 @@ internal sealed partial class CourtOrderRemoval
         if (identity.WasSubject)
             await PutInPlaceAsync(identity, cancellationToken);
         MoveVersions((identity.Table, identity.Record), line);
-        if (!order.Again)
-            await RefuseEvidenceOnAsync(line, identity.Table, identity.Record, cancellationToken);
     }
 
     private async Task TakeFoundAsync(OfPerson found, Guid line, CancellationToken cancellationToken)

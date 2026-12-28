@@ -624,6 +624,10 @@ internal sealed partial class CourtOrderRemoval(
         _deleted = true;
         _numbers = await NumbersAsync(cancellationToken);
 
+        // The database lets a typed word of a chain of custody change only in a transaction that says it carries out an order, and only to a text
+        // with a redaction's mark (roadmap 1.11, D6; 1.20 PR 4d-2): said for the edits alone.
+        if (WritesEvidence)
+            await _tables.SayRemovalAsync(order.OrderId, cancellationToken);
         // The pointers first: some are foreign keys, which would hold the row they name.
         foreach (var edit in _edits)
             try
@@ -637,6 +641,8 @@ internal sealed partial class CourtOrderRemoval(
                     "The order was not carried out, and nothing was deleted. What was marked leaves two texts the same that have to differ, such as the ids "
                     + "of two pieces of digital evidence on one report. Read them again, and leave something of each.");
             }
+        if (WritesEvidence)
+            await _tables.SayRemovalAsync(null, cancellationToken);
         var moved = await ReadMovedAsync(cancellationToken);
         // The database lets a row of evidence go only in a transaction that says it carries out an order, and only once its report is gone
         // (roadmap 1.11, D6 and D28): said for the deletes alone, and taken back before anything else is written.

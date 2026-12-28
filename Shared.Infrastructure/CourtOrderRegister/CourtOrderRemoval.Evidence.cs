@@ -3,6 +3,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.Persistence;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -11,7 +12,9 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// custody, the holds and releases that name the report or one of those items, their lines on a count, and their place on requests to
 /// dispose of evidence. The catalog's keys say so and the walk follows them; here is what the keys cannot say. The physical item comes first:
 /// one still in custody refuses the order. Nothing here writes: the rows go with the others the plan lists, and the database lets them go
-/// only in a transaction that says it carries out an order, once their report is gone (<c>EvidenceCourtOrderExemption</c>).
+/// only in a transaction that says it carries out an order, once their report is gone (<c>EvidenceCourtOrderExemption</c>). A person taken
+/// out of a record that stays leaves its evidence where it is: what its rows say of them in typed words is read as any text of a record that
+/// stays, and taken out under the same word to the database (<c>EvidenceCourtOrderRedaction</c>).
 /// </summary>
 internal sealed partial class CourtOrderRemoval
 {
@@ -32,12 +35,6 @@ internal sealed partial class CourtOrderRemoval
 
     private const string HoldOnAnotherReport =
         "A hold is in force on another report that lists its evidence. Lift it first, as the order directs.";
-
-    private const string EvidenceStays =
-        "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.";
-
-    private const string HoldStays =
-        "A hold on its evidence is on file. The system cannot take a person out of one yet.";
 
     /// <summary>
     /// A request to dispose of evidence names no report: it goes whole, with its terms and everything recorded on it, when every item on it
@@ -155,17 +152,11 @@ internal sealed partial class CourtOrderRemoval
         holds.IgnoreQueryFilters().AsNoTracking().Where(h => !db.EvidenceHoldReleases.Any(release => release.EvidenceHoldId == h.Id));
 
     /// <summary>
-    /// A person is taken out of a record that stays, or off one that named them by mistake: its evidence stays with it, and what a chain of
-    /// custody says of somebody is fixed (<c>EvidenceAppendOnlyGuard.IsFixed</c>). Until a later part can change that, such a line is refused
-    /// while evidence was taken on the record, or a hold or a release names it.
+    /// Whether an edit writes a row whose changes the database refuses but for a court order: a typed word of a chain of custody, a hold, a
+    /// release or a request's terms redacted, or a request's terms no longer pointing at a name record that goes (roadmap 1.20 PR 4d-2;
+    /// <c>EvidenceCourtOrderRedaction</c>).
     /// </summary>
-    private async Task RefuseEvidenceOnAsync(Guid line, string table, Guid record, CancellationToken cancellationToken)
-    {
-        foreach (var (store, key) in CourtOrderWalk.Naming(table, CourtOrderKeyRule.GoesWith)
-                     .Where(x => CourtOrderStoreCatalog.GoesOnceItsReportIsGone.Contains(x.Store.Table)))
-            if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [record], [], cancellationToken)).Count > 0)
-                Refuse(line, store.Table == "EvidenceItems" ? EvidenceStays : HoldStays);
-    }
+    private bool WritesEvidence => _edits.Exists(e => EvidenceCourtOrderRedaction.IsWatched(e.Table));
 
     /// <summary>Whether the plan takes a row the database lets go only for a court order.</summary>
     private bool TakesEvidence => _taken.Tables.Any(CourtOrderStoreCatalog.GoesOnceItsReportIsGone.Contains);

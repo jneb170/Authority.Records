@@ -50,26 +50,70 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         return refused.Message;
     }
 
+    private async Task<string?> TextOfAsync(string table, string column, Guid id)
+    {
+        await using var db = CreateDb();
+        return (await db.Database.SqlQueryRaw<string?>($"SELECT \"{column}\" AS \"Value\" FROM \"{table}\" WHERE \"Id\" = {{0}}", id).ToListAsync()).Single();
+    }
+
     /// <summary>
-    /// The report stays, and so does the evidence taken on it: what a chain of custody says of somebody cannot be changed yet (roadmap 1.20 PR 4d,
-    /// second part), so the line waits.
+    /// The report stays, and so does the evidence taken on it (roadmap 1.20 PR 4d, second part). What its chain of custody, a hold on it and a
+    /// request to dispose of it say of the person in typed words is read as any text of a record that stays, and what somebody marks is taken
+    /// out, though nothing else ever changes those rows.
     /// </summary>
-    [Theory]
-    [InlineData("EvidenceItems", "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.")]
-    [InlineData("EvidenceHolds", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
-    [InlineData("EvidenceHoldReleases", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
-    public async Task A_person_is_not_taken_out_of_a_report_that_evidence_was_taken_on(string table, string says)
+    [Fact]
+    public async Task A_person_is_taken_out_of_a_report_that_evidence_was_taken_on_and_out_of_what_its_chain_says_of_them()
     {
         var r = await SharedReportAsync();
-        await PlantAsync(table, ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
-            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.Disposed));
+        var disposed = Modules.Records.Domain.Entities.Evidence.EvidenceStatus.Disposed;
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("Status", disposed),
+            ("IntakeCopy_Description", "A phone, said to be Quillfeather's"));
+        var taken = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Taken from Quillfeather at the door"), ("RecipientName", "Mara Quillfeather"));
+        var hold = await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("Note", "Asked for by the court, not by anybody named"));
+        var request = await PlantAsync("EvidenceDispositionRequests");
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        var terms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Reason", "Quillfeather asked for it back"));
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
 
-        Assert.Contains(says, await RefusedForAsync(orderId), StringComparison.Ordinal);
+        // Each is listed, and each can be marked: the words of the chain, of the request that names no report, and of the item at intake.
+        var review = await TextsAsync(orderId);
+        foreach (var (store, field) in new[] { ("EvidenceCustodyEvents", "Reason"), ("EvidenceCustodyEvents", "RecipientName"), ("EvidenceHolds", "Note"),
+                     ("EvidenceDispositionTerms", "Reason"), ("EvidenceItems", "IntakeCopy_Description") })
+            Assert.True(Assert.Single(review.Texts, t => t.Store == store && t.Field == field).CanRedact, $"{store}.{field}");
+        var refused = await RefusedAsync(orderId);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, refused.Code);
 
-        await using var db = CreateDb();
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>($"SELECT CAST(COUNT(*) AS integer) AS \"Value\" FROM \"{table}\"").SingleAsync());
-        Assert.Single(await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ToListAsync());
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await PlacesOfPersonAsync(r));
+        Assert.Equal($"Taken from {CourtOrderTexts.Mark} at the door", await TextOfAsync("EvidenceCustodyEvents", "Reason", taken));
+        Assert.Equal($"Mara {CourtOrderTexts.Mark}", await TextOfAsync("EvidenceCustodyEvents", "RecipientName", taken));
+        Assert.Equal($"{CourtOrderTexts.Mark} asked for it back", await TextOfAsync("EvidenceDispositionTerms", "Reason", terms));
+        Assert.Equal($"A phone, said to be {CourtOrderTexts.Mark}'s", await TextOfAsync("EvidenceItems", "IntakeCopy_Description", item));
+        // What said nothing of them is as it was.
+        Assert.Equal("Asked for by the court, not by anybody named", await TextOfAsync("EvidenceHolds", "Note", hold));
+    }
+
+    /// <summary>
+    /// The item says who holds it now in a column of its own, which moves only with an act (roadmap 1.11, D25), and its chain has to read the same.
+    /// So the name of whoever holds it is confirmed and not marked, in the chain as on the item, until the item is checked back in.
+    /// </summary>
+    [Fact]
+    public async Task The_name_of_whoever_holds_an_item_now_is_not_marked_in_its_chain()
+    {
+        var r = await SharedReportAsync();
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.CheckedOut), ("HolderPartyPersonName", "Clerk Quillfeather"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 2), ("ToPartyPersonName", "Clerk Quillfeather"), ("Reason", "To the court"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 3), ("ToPartyPersonName", "Somebody at the laboratory"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        var review = await TextsAsync(orderId);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceItems" && t.Field == "HolderPartyPersonName").CanRedact);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Clerk Quillfeather").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Somebody at the laboratory").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "To the court").CanRedact);
     }
 
     [Fact]

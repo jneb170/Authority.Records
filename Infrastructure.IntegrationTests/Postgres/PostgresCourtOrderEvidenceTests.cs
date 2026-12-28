@@ -351,12 +351,65 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         Assert.Null(await RunAsync($"DELETE FROM \"EvidenceSignOffs\" WHERE \"EvidenceDispositionRequestId\" = '{gone.Request:D}' AND \"EvidenceItemId\" = '{gone.Item:D}'", order));
     }
 
+    private async Task RunMigrationSqlAsync(string sql)
+    {
+        await using var db = CreateDb();
+        await db.Database.ExecuteSqlRawAsync(sql.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The second exemption (roadmap 1.20 PR 4d, second part): a typed word of an insert-only row is written over only in a transaction that says
+    /// it carries out an order, only when nothing else of the row changes, and only by a text that carries a redaction's mark.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_typed_word_of_a_chain_is_written_over_only_for_a_court_order_and_only_by_a_redaction()
+    {
+        var order = Guid.NewGuid().ToString("D");
+        var r = await WithoutTextArrestAsync();
+        var there = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var before = await RowsAsync();
+        Assert.Equal(EvidenceCourtOrderExemption.InsertOnlyTables.Except(["EvidenceInventoryLines", "EvidenceDispositionOutcomes"]).Order(),
+            EvidenceCourtOrderRedaction.Texts.Keys.Order());
+
+        foreach (var (table, texts) in EvidenceCourtOrderRedaction.Texts)
+            foreach (var column in texts)
+            {
+                var marked = $"UPDATE \"{table}\" SET \"{column}\" = 'Taken from {EvidenceCourtOrderRedaction.Mark}'";
+                Assert.True(await RunAsync(marked, marker: null) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written with nothing said");
+                Assert.True(await RunAsync(marked, marker: "yes") == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written for no order");
+                // Another text, with nothing to show that something was taken out; no text at all; and a redaction that also moves the row.
+                Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = 'Taken from somebody else'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
+                    $"{table}.{column}: another text");
+                Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = NULL", order) is not null, $"{table}.{column}: emptied");
+                Assert.True(await RunAsync(marked + ", \"JurisdictionId\" = gen_random_uuid()", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
+                    $"{table}.{column}: the row moved with it");
+                Assert.True(await RunAsync(marked, order) is null, $"{table}.{column}: a redaction refused");
+                // Written again as it is, it changes nothing, and that is refused as any change.
+                Assert.True(await RunAsync(marked, order) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written as it was");
+            }
+        // A request's terms stop pointing at a name record, and are never pointed at another.
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState,
+            await RunAsync("UPDATE \"EvidenceDispositionTerms\" SET \"RecipientNameId\" = gen_random_uuid()", order));
+        // The tables with no typed word take no change, whatever is said.
+        foreach (var table in EvidenceCourtOrderExemption.InsertOnlyTables.Except(EvidenceCourtOrderRedaction.Texts.Keys))
+            Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"JurisdictionId\" = \"JurisdictionId\"", order) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}: changed");
+        Assert.Equal(before, await RowsAsync());
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, await RunAsync($"DELETE FROM \"EvidenceCustodyEvents\" WHERE \"EvidenceItemId\" = '{there.Item:D}'", order));
+    }
+
     [PostgresFact]
     public async Task Taking_the_exemption_back_leaves_the_triggers_as_they_were()
     {
         var order = Guid.NewGuid().ToString("D");
         var gone = await EvidenceAsync(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
         var item = $"DELETE FROM \"EvidenceInventoryLines\" WHERE \"EvidenceItemId\" = '{gone.Item:D}'";
+        var word = $"UPDATE \"EvidenceCustodyEvents\" SET \"Reason\" = '{EvidenceCourtOrderRedaction.Mark}' WHERE \"EvidenceItemId\" = '{gone.Item:D}'";
+        // The second exemption first, as the migrations are taken back: it leaves the first as it was, to the letter.
+        Assert.All(EvidenceCourtOrderRedaction.FunctionsBefore, function => Assert.Contains(function, EvidenceCourtOrderExemption.Create(), StringComparison.Ordinal));
+        await RunMigrationSqlAsync(EvidenceCourtOrderRedaction.Drop());
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, await RunAsync(word, order));
+        Assert.Equal(["evidence_item_report_gone", "evidence_removal_order", "evidence_report_gone", "evidence_request_goes"],
+            _database!.Query("SELECT proname::text FROM pg_proc WHERE proname LIKE 'evidence\\_%' ESCAPE '\\' ORDER BY 1"));
         await using (var db = CreateDb())
             await db.Database.ExecuteSqlRawAsync(EvidenceCourtOrderExemption.Drop().Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
 
@@ -366,6 +419,9 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
 
         await using (var db = CreateDb())
             await db.Database.ExecuteSqlRawAsync(EvidenceCourtOrderExemption.Create().Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, await RunAsync(word, order));
+        await RunMigrationSqlAsync(EvidenceCourtOrderRedaction.Create());
+        Assert.Null(await RunAsync(word, order));
         Assert.Null(await RunAsync(item, order));
     }
 }
