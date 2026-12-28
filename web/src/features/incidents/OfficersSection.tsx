@@ -160,8 +160,10 @@ export function OfficersEditor({
       .map((c) => ({ id: c.userId, label: describeOfficer({ name: c.name, badgeNumber: c.badgeNumber }) })),
   ];
   const full = assisting.length >= maxAssisting;
-  // One typed before the list was full stays in view: it is added in another's place, or cleared.
-  const offersOther = !full || Boolean(parts.transporting) || isTypedOfficer(other);
+  // One typed before the list was full stays in view: it is added in another's place, or cleared. Its fields stay until
+  // they are left, so that clearing the last letter takes none from under whoever is typing.
+  const [inOther, setInOther] = useState(false);
+  const offersOther = !full || Boolean(parts.transporting) || isTypedOfficer(other) || inOther;
 
   const pick = (userId: string) => {
     if (userId === me.userId)
@@ -188,6 +190,7 @@ export function OfficersEditor({
     setRepeated(undefined);
     onChange(as === 'transporting' ? setTransporting(officers, named) : addAssisting(officers, named));
     setOther(noOtherOfficer);
+    setInOther(false);
   };
 
   return (
@@ -287,7 +290,13 @@ export function OfficersEditor({
           />
         )}
         {offersOther && (
-          <fieldset className={styles.column}>
+          // It only notes whether the focus is in it: the fields inside are what is worked.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+          <fieldset
+            className={styles.column}
+            onFocus={() => setInOther(true)}
+            onBlur={(e) => setInOther(e.currentTarget.contains(e.relatedTarget))}
+          >
             <legend className={styles.subTitle}>
               {parts.transporting ? 'An officer of another agency' : 'Or an officer of another agency'}
             </legend>

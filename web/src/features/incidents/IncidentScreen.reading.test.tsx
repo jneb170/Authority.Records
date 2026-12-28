@@ -39,10 +39,10 @@ const state = vi.hoisted(() => {
 const saveIncident = vi.fn();
 
 /** A picker's search box: what is typed in it is its own until something is chosen. */
-function SearchBox({ onTyping }: { onTyping: (typing: boolean) => void }) {
+function SearchBox({ label, onTyping }: { label: string; onTyping: (typing: boolean) => void }) {
   const [text, setText] = useState('');
   useReportTyping(text, onTyping);
-  return <input aria-label="Search for a place" value={text} onChange={(e) => setText(e.currentTarget.value)} />;
+  return <input aria-label={label} value={text} onChange={(e) => setText(e.currentTarget.value)} />;
 }
 
 vi.mock('@tanstack/react-router', () => ({
@@ -76,9 +76,15 @@ vi.mock('../../api/lookups', async (original) => ({
   }),
 }));
 vi.mock('../../components/LocationPicker', () => ({
-  LocationPicker: ({ onTyping }: { onTyping: (typing: boolean) => void }) => <SearchBox onTyping={onTyping} />,
+  LocationPicker: ({ onTyping }: { onTyping: (typing: boolean) => void }) => (
+    <SearchBox label="Search for a place" onTyping={onTyping} />
+  ),
   locationLine: (l: { streetAddress: string }) => l.streetAddress,
   locationSub: (l: { city: string; postalCode: string }) => `${l.city} ${l.postalCode}`,
+}));
+vi.mock('./OffensesSection', () => ({
+  OffensesSection: ({ isEditing, onTyping }: { isEditing: boolean; onTyping: (typing: boolean) => void }) =>
+    isEditing && <SearchBox label="Search for a charge" onTyping={onTyping} />,
 }));
 vi.mock('../../locks/useRecordLock', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -230,7 +236,6 @@ for (const [path, name] of [
   ['./StateBanners', 'StateBanners'],
   ['./ReadinessPanel', 'ReadinessPanel'],
   ['./DuplicateWarning', 'DuplicateWarning'],
-  ['./OffensesSection', 'OffensesSection'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../calls/DispatchCard', 'DispatchCard'],
   ['../../components/RestrictionsPanel', 'RestrictionsPanel'],
@@ -421,21 +426,24 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     });
   });
 
-  it('offers no Close that would drop a search typed for a place, and closes with the edit all the same', async () => {
+  it.each([
+    ['a place', 'When and where', 'Search for a place'],
+    ['a charge', 'Offenses', 'Search for a charge'],
+  ])('offers no Close that would drop a search typed for %s, and closes with the edit', async (_, title, box) => {
     const user = userEvent.setup();
     await mount();
     await setLock('editing');
-    await press('Change When and where');
-    const search = await screen.findByRole('textbox', { name: 'Search for a place' });
+    await press(`Change ${title}`);
+    const search = await screen.findByRole('textbox', { name: box });
     await user.type(search, '900 Elm');
-    expect(partButton('Close When and where')).not.toBeInTheDocument();
+    expect(partButton(`Close ${title}`)).not.toBeInTheDocument();
     await user.clear(search);
-    expect(partButton('Close When and where')).toBeInTheDocument();
+    expect(partButton(`Close ${title}`)).toBeInTheDocument();
     await user.type(search, '900 Elm');
     // A search is nothing to save: once the box is gone with the lock, the part reads as text.
     await setLock('lapsed');
-    expect(within(screen.getByRole('region', { name: 'When and where' })).queryByText('Not saved')).toBeNull();
-    expect(screen.getByText('2300 E Wrenfield Blvd')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: title })).queryByText('Not saved')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: box })).not.toBeInTheDocument();
   });
 
   it('saves with Enter in a field of any part', async () => {
@@ -464,6 +472,10 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     // The summary's link ends at the field.
     await userEvent.click(screen.getByRole('link', { name: /^CFS number/ }));
     await waitFor(() => expect(field(/^CFS number/)).toHaveFocus());
+    // Nothing was typed: with the edit over, neither the field nor a summary that links to it is left.
+    await setLock('view');
+    expect(field(/^CFS number/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^CFS number/ })).not.toBeInTheDocument();
   });
 
   it('asks before Release while anything typed would go: the form’s own values, and a NIBRS entry', async () => {

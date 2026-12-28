@@ -211,6 +211,9 @@ describe('the officers section on an arrest', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Tom Trooper');
     expect(screen.queryByRole('button', { name: 'Add officer of another agency' })).not.toBeInTheDocument();
     await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    // Cleared to be typed again, perhaps: the field goes once it is left.
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Take Officer 0 off' }));
     expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument();
   });
 

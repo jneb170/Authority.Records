@@ -568,11 +568,13 @@ function IncidentEditor({
     ]),
   ) as Record<PartKey, PartPlace>;
   // The parts of the report's own form: each stands where it is read and opens there to its fields (roadmap 4.13, D6).
+  // An error outlives the edit only with what was typed: without it the summary's link would end at no field.
+  const keepsErrors = editing || pending;
+  const shownErrors = keepsErrors ? formState.errors : {};
   const formParts = useFormParts<IncidentFormPart>(
     incidentFormParts(incident, {
       dirty: formState.dirtyFields,
-      // An error outlives the edit only with what was typed.
-      errors: editing || pending ? formState.errors : {},
+      errors: shownErrors,
       staged: { officers: stagedOfficers !== null || officerDraft, offenses: hasStagedCharges(staged) },
       searching,
       readiness,
@@ -1241,7 +1243,7 @@ function IncidentEditor({
 
       {reviewBelow && reviewSlot}
 
-      <SectionNav sections={withErrors(incidentSections, formState.errors)} />
+      <SectionNav sections={withErrors(incidentSections, shownErrors)} />
       {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
       <AmendmentReasonDialog
         isOpen={askAmendment}
@@ -1297,9 +1299,9 @@ function IncidentEditor({
       {editing && <form id={formId} hidden noValidate onSubmit={submitForm} />}
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
+        errors={shownErrors}
         labels={labels}
-        other={unplaced}
+        other={keepsErrors ? unplaced : []}
         submitCount={failedSubmits}
       />
 
