@@ -424,7 +424,7 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         var estimate = await EstimateAsync(requestId, Pages(1200));
         await SendByLetterAsync(requestId, estimate);
         await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse((await StatementAsync(requestId, estimate.Id)).Version), 60_00, Today()));
-        await Send(new RecordReleaseRequestStepCommand(requestId, null, ReleaseRequests.RulingRequestedEntry, Today(), null));
+        await Send(new RecordReleaseRequestStepCommand(requestId, null, ReleaseRequests.RulingRequestedEntry, Today().AddDays(-1), null)); // on its own day the deposit counts
         var before = (await RequestAsync(requestId)).Dates;
 
         await PayAsync(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, ReleasePayments.Check, "R-1001");
