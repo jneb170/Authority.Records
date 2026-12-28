@@ -102,31 +102,52 @@ internal sealed partial class CourtOrderRemoval
         await CheckHoldsOnOtherReportsAsync(cancellationToken);
     }
 
+    /// <summary>The property record of each item that goes, with the item's line: kept, because the items are gone when the reports are asked again.</summary>
+    private readonly Dictionary<Guid, Guid> _propertyOfItems = [];
+
     /// <summary>
     /// A hold on a report covers every item of the agency on that report, in any role (1.11, D11). So one on a report that stays is a hold on the
     /// records of an item it lists, though the item was taken in on the removed report, and though it is out of custody: a hold can be placed on a
     /// report after its evidence was disposed of, when what the chain of custody says is all there is to keep. Those reports are held until the end,
-    /// so that one being placed waits for the order, or the order for it.
+    /// so that one being placed waits for the order, or the order for it; one on a report that an item was put on since is looked for again before the
+    /// commit (<see cref="CheckNothingLeftAsync"/>).
     /// </summary>
     private async Task CheckHoldsOnOtherReportsAsync(CancellationToken cancellationToken)
     {
-        var lineOf = new Dictionary<(string OwnerType, Guid OwnerId), Guid>();
         foreach (var chunk in _taken.Ids("EvidenceItems").Chunk(500))
-            foreach (var on in await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking().Where(i => chunk.Contains(i.Id))
-                         .Join(db.PropertyInvolvements.IgnoreQueryFilters().Where(p => !p.IsDeleted && p.AgencyId == order.AgencyId),
-                             i => i.PropertyItemId, p => p.PropertyItemId, (i, p) => new { i.Id, p.OwnerType, p.OwnerId })
-                         .ToListAsync(cancellationToken))
+            foreach (var item in await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking().Where(i => chunk.Contains(i.Id))
+                         .Select(i => new { i.Id, i.PropertyItemId }).ToListAsync(cancellationToken))
+                _propertyOfItems.TryAdd(item.PropertyItemId, _taken.LineOf("EvidenceItems", item.Id));
+        var reports = await OtherReportsAsync(cancellationToken);
+        if (!order.OnlyLook)
+            foreach (var type in reports.Keys.GroupBy(r => r.OwnerType, r => r.OwnerId).OrderBy(g => g.Key, StringComparer.Ordinal))
+                await _tables.SelectAsync(_tables[ReportRowLock.TableOf(type.Key)], "Id", type.ToList(), [], cancellationToken, forUpdate: true);
+        foreach (var held in await HeldReportsAsync(reports, cancellationToken))
+            Refuse(reports[held], HoldOnAnotherReport, held);
+    }
+
+    /// <summary>The reports that stay and list an item that goes, as they do now, each with the line of one such item.</summary>
+    private async Task<Dictionary<(string OwnerType, Guid OwnerId), Guid>> OtherReportsAsync(CancellationToken cancellationToken)
+    {
+        var lineOf = new Dictionary<(string OwnerType, Guid OwnerId), Guid>();
+        foreach (var chunk in _propertyOfItems.Keys.Chunk(500))
+            foreach (var on in await db.PropertyInvolvements.IgnoreQueryFilters().AsNoTracking()
+                         .Where(p => !p.IsDeleted && p.AgencyId == order.AgencyId && chunk.Contains(p.PropertyItemId))
+                         .Select(p => new { p.PropertyItemId, p.OwnerType, p.OwnerId }).ToListAsync(cancellationToken))
                 if (InvolvementOwnerTypes.IsSupported(on.OwnerType) && !_taken.Has(ReportRowLock.TableOf(on.OwnerType), on.OwnerId))
-                    lineOf.TryAdd((on.OwnerType, on.OwnerId), _taken.LineOf("EvidenceItems", on.Id));
-        foreach (var type in lineOf.Keys.GroupBy(r => r.OwnerType, r => r.OwnerId).OrderBy(g => g.Key, StringComparer.Ordinal))
-        {
-            var reports = type.ToList();
-            await _tables.SelectAsync(_tables[ReportRowLock.TableOf(type.Key)], "Id", reports, [], cancellationToken, forUpdate: !order.OnlyLook);
-            foreach (var chunk in reports.Chunk(500))
-                foreach (var held in await InForce(db.EvidenceHolds.Where(h => h.OwnerId != null && chunk.Contains(h.OwnerId.Value)))
-                             .Select(h => h.OwnerId!.Value).Distinct().ToListAsync(cancellationToken))
-                    Refuse(lineOf[(type.Key, held)], HoldOnAnotherReport, (type.Key, held));
-        }
+                    lineOf.TryAdd((on.OwnerType, on.OwnerId), _propertyOfItems[on.PropertyItemId]);
+        return lineOf;
+    }
+
+    /// <summary>Those of <paramref name="reports"/> that a hold somebody placed is in force on.</summary>
+    private async Task<List<(string OwnerType, Guid OwnerId)>> HeldReportsAsync(
+        Dictionary<(string OwnerType, Guid OwnerId), Guid> reports, CancellationToken cancellationToken)
+    {
+        var held = new HashSet<Guid>();
+        foreach (var chunk in reports.Keys.Select(r => r.OwnerId).Chunk(500))
+            held.UnionWith(await InForce(db.EvidenceHolds.Where(h => h.OwnerId != null && chunk.Contains(h.OwnerId.Value)))
+                .Select(h => h.OwnerId!.Value).ToListAsync(cancellationToken));
+        return reports.Keys.Where(r => held.Contains(r.OwnerId)).ToList();
     }
 
     /// <summary>Those of <paramref name="holds"/> that nobody lifted.</summary>

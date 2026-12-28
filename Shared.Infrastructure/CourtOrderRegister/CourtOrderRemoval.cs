@@ -10,6 +10,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -84,6 +85,18 @@ internal sealed partial class CourtOrderRemoval(
     internal static readonly IReadOnlyList<string> SubjectTables = ["Arrests", "Citations", "Incidents", "Cases", "Names"];
 
     public async Task<CourtOrderRemovalPlan> PlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadPlanAsync(personNames, cancellationToken);
+        }
+        catch (Exception exception) when (IsRace(exception))
+        {
+            throw CaughtUp(exception);
+        }
+    }
+
+    private async Task<CourtOrderRemovalPlan> ReadPlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
     {
         if (_planned)
             throw new InvalidOperationException("The order was already planned.");
@@ -585,6 +598,18 @@ internal sealed partial class CourtOrderRemoval(
 
     public async Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            return await DeletePlannedAsync(cancellationToken);
+        }
+        catch (Exception exception) when (IsRace(exception))
+        {
+            throw CaughtUp(exception);
+        }
+    }
+
+    private async Task<CourtOrderRemovalResult> DeletePlannedAsync(CancellationToken cancellationToken)
+    {
         if (!_planned || order.OnlyLook || _obstacles.Count > 0 || _texts?.Exists(t => !t.Reviewed) == true || _deleted)
             throw new InvalidOperationException("Only a plan with nothing in its way is carried out, and once.");
         _deleted = true;
@@ -688,8 +713,24 @@ internal sealed partial class CourtOrderRemoval(
             || await CourtOrderGather.NamedInContentAsync(db, _tables, _taken, order.AgencyId, cancellationToken)
             || await IsPersonThereAsync(cancellationToken)
             || await WasSomethingSaidAsync(cancellationToken)
-            || (!order.Again && (await PacketsOfRecordsAsync(cancellationToken)).Count > 0))
+            || (!order.Again && (await PacketsOfRecordsAsync(cancellationToken)).Count > 0)
+            || (await HeldReportsAsync(await OtherReportsAsync(cancellationToken), cancellationToken)).Count > 0)
             throw Moved();
+    }
+
+    /// <summary>
+    /// The database would not go on because of what somebody else wrote at the same moment: two transactions waited for each other, or a row that this one
+    /// deletes got another that names it after the look. (On SQLite, with its one writer at a time, only the first can be; the second would be a key that the
+    /// catalog lacks, which the tests are to see.)
+    /// </summary>
+    private static bool IsRace(Exception exception) => AppDbContextAuditWriter.IsBusy(exception)
+        || exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation or Npgsql.PostgresErrorCodes.RestrictViolation };
+
+    /// <summary>With the database's own words in the log: a key that the catalog lacks would say the same to whoever carries the order out, each time.</summary>
+    private DomainException CaughtUp(Exception exception)
+    {
+        logger.LogWarning(exception, "Court order {OrderId} was not carried out: the database stopped it because of what was written at the same moment.", order.OrderId);
+        return Moved();
     }
 
     private static DomainException Moved() => new("court-order.busy",

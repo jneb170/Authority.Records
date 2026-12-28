@@ -77,6 +77,9 @@ public sealed class CourtOrderExecutorServices : IDisposable
     /// <summary>Run just before the plan is made, with the transaction's own context: where what another process writes since the lists were read lands.</summary>
     public Func<AppDbContext, Task>? BeforePlan { get; set; }
 
+    /// <summary>Run once the plan is made and before anything is deleted, with the transaction's own context.</summary>
+    public Func<AppDbContext, Task>? BeforeDelete { get; set; }
+
     /// <param name="accounts">Where the accounts database is; null for one in memory.</param>
     public void Register(IServiceCollection services, Action<DbContextOptionsBuilder>? accounts = null)
     {
@@ -158,7 +161,12 @@ public sealed class CourtOrderExecutorServices : IDisposable
             return await inner.PlanAsync(personNames, cancellationToken);
         }
 
-        public Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken) => inner.DeleteAsync(cancellationToken);
+        public async Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken)
+        {
+            if (test.BeforeDelete is { } write)
+                await write(db);
+            return await inner.DeleteAsync(cancellationToken);
+        }
 
         public async Task CommitAsync(CancellationToken cancellationToken)
         {

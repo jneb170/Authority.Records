@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -172,6 +173,53 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
     }
 
     /// <summary>
+    /// The item is put on another report, and that report under a hold, between the look and the commit: the report was not there to be held when the
+    /// order looked. It is found before the commit, nothing goes, and the next try says why.
+    /// </summary>
+    protected async Task AHoldOnAReportTheItemWasPutOnMeanwhileStopsTheOrderAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateIncidentAsync();
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Executor.BeforeDelete = async _ =>
+        {
+            await PlantAsync("PropertyInvolvements", ("PropertyItemId", chain.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
+            await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
+        };
+
+        Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId))).Code);
+
+        Executor.BeforeDelete = null;
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(chain.Item, await db.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).SingleAsync());
+            Assert.Single(await db.Arrests.IgnoreQueryFilters().ToListAsync());
+        }
+        if (OtherWritesStay)
+            Assert.Contains("A hold is in force on another report", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether what a test writes while an order is carried out is another transaction's, and stays when the order's is rolled back: not on SQLite, with its one connection.</summary>
+    protected virtual bool OtherWritesStay => false;
+
+    /// <summary>An incident goes whole with the evidence that was taken in on it, as an arrest does.</summary>
+    protected async Task AnIncidentTakesItsEvidenceWithItAsync()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await WithoutTextAsync(incidentId);
+        await EvidenceAsync(InvolvementOwnerTypes.Incident, incidentId);
+        await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId",
+            await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", incidentId))));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId)));
+
+        await NoEvidenceIsLeftAsync();
+        await using var db = CreateDb();
+        Assert.Empty(await db.Incidents.IgnoreQueryFilters().ToListAsync());
+    }
+
+    /// <summary>
     /// A restored backup brought the arrest and its evidence back as they were before the item was disposed of and the hold on the arrest was lifted.
     /// The journal names both, so the arrest goes again whatever the backup says of them. Not once somebody has placed a hold on the item, or recorded a
     /// hand-off of it, since: the journal knows nothing of either, and the arrest waits, hidden, until both are dealt with.
@@ -319,6 +367,12 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
 
     [Fact]
     public Task A_hold_on_another_report_that_lists_the_item_stops_the_order_until_it_is_lifted() => AHoldOnAnotherReportThatListsTheItemStopsTheOrderAsync();
+
+    [Fact]
+    public Task A_hold_on_a_report_the_item_was_put_on_while_the_order_ran_stops_it() => AHoldOnAReportTheItemWasPutOnMeanwhileStopsTheOrderAsync();
+
+    [Fact]
+    public Task An_incident_takes_its_evidence_with_it() => AnIncidentTakesItsEvidenceWithItAsync();
 
     [Theory]
     [InlineData(false, false)]

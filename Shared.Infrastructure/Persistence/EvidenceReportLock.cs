@@ -8,7 +8,8 @@ namespace Shared.Infrastructure.Persistence;
 /// that removes the report for good (roadmap 1.20, D31) takes them with it, or refuses while the item is in custody or the hold in force, and looks
 /// before it commits, so one saved after that look and before the commit would be left naming nothing. The save that adds one therefore holds the report's row as
 /// a foreign key would (<see cref="ReportRowLock"/>): it waits for the order and then finds no report, or the order waits for it and
-/// then finds the evidence.
+/// then finds the evidence. A release that lifts a hold names the hold alone, and its foreign key stands in: a hold lifted while the order is
+/// carried out cannot be deleted without that release, and the order is to be tried again (<c>CourtOrderRemoval.CaughtUp</c>).
 /// </summary>
 internal static class EvidenceReportLock
 {

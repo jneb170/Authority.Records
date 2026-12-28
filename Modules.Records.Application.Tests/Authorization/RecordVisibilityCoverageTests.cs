@@ -279,7 +279,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
         // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, and those that disclosed a narrative or a file of the
         // arrest, for the clerk who can open the arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
-        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 2,
+        // One read is of the evidence taken in on a record of the order, for the prints of its chain of custody (PR 4d-1): a print is listed under the
+        // record's line, to who can open that record, with whom it was for, the day and the print's own number, and nothing of the item.
+        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 3,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
         // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
         // filings, for the incidents whose evidence they hold (1.20 PR 4c), and one of those that go with a wrongly named person (1.20 PR 8b).

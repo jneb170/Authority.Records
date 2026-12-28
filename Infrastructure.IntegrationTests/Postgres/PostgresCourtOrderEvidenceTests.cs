@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Infrastructure.IntegrationTests.CourtOrderRegister;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,9 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Npgsql;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Audit.Integrity;
@@ -74,8 +78,24 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         _keys.Dispose();
     }
 
+    protected override bool OtherWritesStay => true;
+
     [PostgresFact]
-    public Task A_removed_arrest_takes_its_evidence_and_the_whole_chain_with_it_on_postgres() => TheWholeChainGoesWithTheArrestAsync();
+    public async Task A_removed_arrest_takes_its_evidence_and_the_whole_chain_with_it_on_postgres()
+    {
+        var said = new List<string>();
+        Executor.BeforeCommit = async db =>
+            said.Add(await db.Database.SqlQueryRaw<string>("SELECT current_setting('" + EvidenceCourtOrderExemption.Marker + "', true) AS \"Value\"").SingleAsync());
+        await TheWholeChainGoesWithTheArrestAsync();
+        // In the order's own transaction, once its deletes are done: it says no more that it carries out an order.
+        Assert.Equal([string.Empty], said);
+    }
+
+    [PostgresFact]
+    public Task An_incident_takes_its_evidence_with_it_on_postgres() => AnIncidentTakesItsEvidenceWithItAsync();
+
+    [PostgresFact]
+    public Task A_hold_on_a_report_the_item_was_put_on_while_the_order_ran_stops_it_on_postgres() => AHoldOnAReportTheItemWasPutOnMeanwhileStopsTheOrderAsync();
 
     [PostgresFact]
     public Task Evidence_taken_on_a_restored_record_goes_with_it_once_the_item_is_dealt_with_on_postgres() =>
@@ -180,6 +200,139 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, await RunAsync($"DELETE FROM \"EvidenceItems\" WHERE \"Id\" = '{there.Item:D}'", marker: null));
     }
 
+    /// <summary>Whichever kind of report it is, and whichever way the row leads to it: while the report is there nothing of it goes, and once it is not, everything does.</summary>
+    [PostgresFact]
+    public async Task A_row_that_leads_to_a_report_waits_for_that_report_to_go_whatever_kind_it_is()
+    {
+        var order = Guid.NewGuid().ToString("D");
+        var r = await WithoutTextArrestAsync();
+        var citation = await CitationAsync(r.NameId, "CT-26-8");
+
+        async Task<(string What, string Sql)[]> RowsOnAsync(string type, Guid report)
+        {
+            static string Delete(string table, Guid id) => $"DELETE FROM \"{table}\" WHERE \"Id\" = '{id:D}'";
+            var item = await EvidenceAsync(type, report);
+            var hold = await PlantAsync("EvidenceHolds", ("OwnerType", type), ("OwnerId", report));
+            var lift = await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", hold), ("Kind", EvidenceHoldReleaseKind.Lifted));
+            var concluded = await PlantAsync("EvidenceHoldReleases", ("OwnerType", type), ("OwnerId", report), ("Kind", EvidenceHoldReleaseKind.ProsecutionConcluded));
+            var link = await PlantAsync("EvidenceHoldReleases", ("OwnerType", type), ("OwnerId", report), ("EvidenceItemId", item.Item), ("Kind", EvidenceHoldReleaseKind.LinkEnded));
+            return
+            [
+                ("the lift of a hold on the report", Delete("EvidenceHoldReleases", lift)), ("a hold on the report", Delete("EvidenceHolds", hold)),
+                ("a prosecution's end", Delete("EvidenceHoldReleases", concluded)), ("a link's end", Delete("EvidenceHoldReleases", link)), .. DeletesOf(item),
+            ];
+        }
+
+        foreach (var (type, there) in new[] { (InvolvementOwnerTypes.Incident, r.IncidentId), (InvolvementOwnerTypes.Arrest, r.ArrestId), (InvolvementOwnerTypes.Citation, citation) })
+        {
+            var ofThere = await RowsOnAsync(type, there);
+            var kept = await RowsAsync();
+            foreach (var (what, sql) in ofThere)
+                Assert.True(await RunAsync(sql, order) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{type}, {what}: deleted while its report is there");
+            Assert.Equal(kept, await RowsAsync());
+
+            var ofGone = await RowsOnAsync(type, Guid.NewGuid());
+            var both = await RowsAsync();
+            Assert.All(EvidenceCourtOrderExemption.ExemptTables, table => Assert.True(both[table] > kept[table], $"{table}: no row whose report is gone"));
+            foreach (var (what, sql) in ofGone)
+                Assert.True(await RunAsync(sql, order) is null, $"{type}, {what}: refused though its report is gone");
+            var after = await RowsAsync();
+            Assert.All(EvidenceCourtOrderExemption.ExemptTables, table => Assert.Equal(kept[table], after[table]));
+        }
+    }
+
+    private void WaitUntilSomebodyWaits()
+    {
+        // The guard is long: it is for a change that lets nobody wait any more, not for a slow machine.
+        var since = Stopwatch.StartNew();
+        while (_database!.Query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Count == 0)
+        {
+            Assert.True(since.Elapsed < TimeSpan.FromMinutes(2), "Nobody waited for the row.");
+            Thread.Sleep(20);
+        }
+    }
+
+    /// <summary>An item of the arrest that another incident lists: the order holds that incident's row as well.</summary>
+    private async Task<(Record Arrest, Guid Other, Chain Item, Guid OrderId)> ListedElsewhereAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateIncidentAsync();
+        var item = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        await PlantAsync("PropertyInvolvements", ("PropertyItemId", item.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
+        return (r, other, item, await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+    }
+
+    /// <summary>The hold on the other report is being saved when the order comes: the order waits for it, and then finds it.</summary>
+    [PostgresFact]
+    public async Task A_hold_being_placed_on_another_report_that_lists_the_item_is_waited_for()
+    {
+        var (_, other, item, orderId) = await ListedElsewhereAsync();
+        Task refused;
+        await using (var db = CreateDb())
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            db.EvidenceHolds.Add(EvidenceHold.OnReport(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, other,
+                new EvidenceHoldTerms(EvidenceHoldReason.Prosecutor, null, null, "Kept for the prosecutor."),
+                new EvidencePerson(Guid.NewGuid(), "E. Technician", "4471"), DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            refused = Task.Run(() => CarryOutAsync(orderId));
+            await Task.Run(WaitUntilSomebodyWaits);
+            await transaction.CommitAsync();
+        }
+
+        var says = await Assert.ThrowsAsync<DomainException>(() => refused.WaitAsync(TimeSpan.FromMinutes(1)));
+
+        Assert.Contains("A hold is in force on another report that lists its evidence.", says.Message, StringComparison.Ordinal);
+        await using var after = CreateDb();
+        Assert.Equal(item.Item, await after.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).SingleAsync());
+    }
+
+    /// <summary>
+    /// Another transaction has written the other report and then writes the arrest: it waits for the order, and the order for it. The database ends one of
+    /// them, here the order's, which is to be tried again and says so.
+    /// </summary>
+    [PostgresFact]
+    public async Task An_order_that_waits_for_a_save_that_waits_for_it_is_one_to_try_again()
+    {
+        var (r, other, item, orderId) = await ListedElsewhereAsync();
+        await using var saves = CreateDb();
+        await using var transaction = await saves.Database.BeginTransactionAsync();
+        // The database looks for such a circle once somebody has waited this long: the order does so first.
+        await saves.Database.ExecuteSqlRawAsync("SET LOCAL deadlock_timeout = '5min'");
+        await saves.Incidents.IgnoreQueryFilters().Where(i => i.Id == other).ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, "Written first."));
+        Task? second = null;
+        Executor.BeforePlan = async db =>
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Arrests\" WHERE \"Id\" = {r.ArrestId} FOR UPDATE");
+            second = Task.Run(() => saves.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, "AR-26-2ND")));
+            await Task.Run(WaitUntilSomebodyWaits);
+        };
+
+        Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId).WaitAsync(TimeSpan.FromMinutes(2)))).Code);
+
+        Executor.BeforePlan = null;
+        await second!.WaitAsync(TimeSpan.FromMinutes(1));
+        await transaction.CommitAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(item.Item, await db.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).SingleAsync());
+    }
+
+    /// <summary>Something that names the item, by a foreign key, was written after the look: the database refuses the item's delete, and the order is to be tried again.</summary>
+    [PostgresFact]
+    public async Task A_row_that_names_the_item_written_after_the_look_stops_the_order_and_goes_with_the_next_try()
+    {
+        var (r, _, item, orderId) = await ListedElsewhereAsync();
+        Executor.BeforeDelete = _ => PlantAsync("EvidenceInventoryLines", ("EvidenceInventoryId", item.Count), ("EvidenceItemId", item.Item), ("Sequence", 2));
+
+        Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId))).Code);
+
+        Executor.BeforeDelete = null;
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Arrests.IgnoreQueryFilters().CountAsync(a => a.Id == r.ArrestId));
+        await CarryOutAsync(orderId);
+        await NoEvidenceIsLeftAsync();
+    }
+
     [PostgresFact]
     public async Task A_request_and_its_terms_stay_while_an_item_on_it_is_of_a_report_that_is_there()
     {
@@ -188,7 +341,7 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         var there = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
         var gone = await EvidenceAsync(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
         // The request of the item whose report is gone has the other item on it as well, taken off since.
-        await PlaceAsync(gone.Request, there.Item, there.Event, Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItemState.Removed);
+        await PlaceAsync(gone.Request, there.Item, there.Event, EvidenceDispositionItemState.Removed);
 
         Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState,
             await RunAsync($"DELETE FROM \"EvidenceDispositionTerms\" WHERE \"EvidenceDispositionRequestId\" = '{gone.Request:D}'", order));
