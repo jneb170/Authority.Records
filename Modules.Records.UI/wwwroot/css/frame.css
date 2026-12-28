@@ -98,7 +98,7 @@
     flex: none;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-4) calc(var(--space-3) + var(--space-2)) var(--space-5);
+    padding: var(--space-4) calc(var(--space-3) + var(--space-2)) var(--space-3);
 }
 
 .menu-brand {
@@ -134,7 +134,8 @@
     margin-top: var(--space-5);
 }
 
-.menu-group + .menu-group {
+/* Folded groups stand together, one line each; the group after an open one stands clear of its entries. */
+.menu-group:has(> .menu-title > [aria-expanded="true"]) + .menu-group {
     margin-top: var(--space-2);
 }
 
@@ -163,7 +164,7 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    min-height: var(--touch-target);
+    min-height: var(--menu-row);
     padding: 0 var(--space-3) 0 var(--space-2);
     border: 0;
     border-radius: var(--nav-item-radius);
@@ -194,7 +195,7 @@
 }
 
 .menu-fold[aria-expanded="true"] > .menu-fold-count,
-.menu-group:has(> .menu-title > [aria-expanded="false"]) :is(.menu-part, li:not(:has([aria-current="page"]))) {
+.menu-group:has(> .menu-title > [aria-expanded="false"]) :is(.menu-part, .menu-display, li:not(:has([aria-current="page"]))) {
     display: none;
 }
 
@@ -217,7 +218,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: var(--touch-target);
+    min-height: var(--menu-row);
     padding: 0 var(--space-3);
     border-left: var(--nav-indicator-width) solid transparent;
     border-radius: var(--nav-item-radius);
@@ -274,7 +275,7 @@
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
     gap: var(--space-2);
-    margin: var(--space-5) var(--space-2);
+    margin: var(--space-2) var(--space-2) var(--space-4);
 }
 
 .menu-display label,
@@ -468,6 +469,8 @@
     }
 
     .sidebar {
+        /* A finger's row, whatever density was chosen. */
+        --menu-row: var(--touch-target);
         position: fixed;
         inset: 0 auto 0 0;
         z-index: 1045;

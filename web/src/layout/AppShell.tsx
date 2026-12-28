@@ -24,7 +24,7 @@ import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
 import { useMenuFolds } from './menuFolds';
-import { NavGroupList } from './NavGroupList';
+import { MenuFold, NavGroupList } from './NavGroupList';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
@@ -33,6 +33,9 @@ import { WhatsNewPanel } from './WhatsNewPanel';
 import { useAgencySettings } from '../api/agency';
 import { currentEntryOf, menuGroups, switchedOnOf, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
+
+/** Theme and density, the menu's last fold. */
+const displayFold = { title: 'Display', openAtFirst: false };
 
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useSession().data;
@@ -88,7 +91,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     search,
   );
   const folds = useMenuFolds(user.userId);
-  const nav = menuGroups(sections).map((group) => {
+  const nav = menuGroups(sections, user).map((group) => {
     const open = folds.isOpen(group);
     return (
       <NavGroupList
@@ -123,9 +126,18 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         nav={
           <>
             {nav}
-            <div className={styles.navPreferences}>
-              <DisplayPreferences display={display} />
-            </div>
+            {/* Folded like the groups above: chosen once, and My settings has the person's default. */}
+            <MenuFold
+              title={displayFold.title}
+              open={folds.isOpen(displayFold)}
+              onToggle={() => folds.setOpen(displayFold, !folds.isOpen(displayFold))}
+            >
+              {folds.isOpen(displayFold) && (
+                <div className={styles.navPreferences}>
+                  <DisplayPreferences display={display} />
+                </div>
+              )}
+            </MenuFold>
             {/* No "classic view" entry: the classic home is gone, and the site's root redirects here (classic retirement
                 A1b). Each area still on a page the host serves is its own entry above, and that page shows this same menu. */}
           </>

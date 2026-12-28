@@ -40,6 +40,8 @@
   --header-height: 3.5rem;
   --content-max-width: 80rem;
   --touch-target: 2.75rem;
+  /* A row of the menu: with a mouse, the rows a job needs stand on a laptop's screen; a touch screen gets the touch target. */
+  --menu-row: 2.25rem;
   --control-height: 2.5rem;
   --row-height: 3rem;
   /* Text typed into a field: the body size at a desk, 16 px where a touch screen is present (spec 1.23, D10). */
@@ -345,6 +347,7 @@
   --control-height: 3rem;
   --row-height: 3.5rem;
   --touch-target: 3rem;
+  --menu-row: 3rem;
   --table-stripe: var(--color-surface-sunken);
   --nav-item-radius: 10px;
   --nav-indicator-width: 0;
@@ -463,6 +466,7 @@
     --control-height: 2.75rem;
     --row-height: 2.75rem;
     --touch-target: 2.75rem;
+    --menu-row: 2.75rem;
     --link-target: 2.75rem;
     --control-font-size: 1rem;
   }
@@ -474,6 +478,7 @@
   --control-height: 3rem;
   --row-height: 3.5rem;
   --touch-target: 3rem;
+  --menu-row: 3rem;
   --link-target: 3rem;
   --control-font-size: 1rem;
 }
@@ -482,6 +487,7 @@
   --control-height: 2rem;
   --row-height: 2.25rem;
   --touch-target: 2rem;
+  --menu-row: 2rem;
   --space-4: 0.75rem;
   --space-5: 1.125rem;
 }

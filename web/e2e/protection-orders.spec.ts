@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // The demo agency's six synthetic orders (Modules.Records.UI/Demo/DemoProtectionOrders.cs), one of each kind a reader
 // meets: in effect and served, expiring soon, not served, terminated, past its stated expiry, and no period stated.
@@ -7,10 +7,7 @@ import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 test('filter the orders by status, open one, and find it on the restrained person’s profile', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Protection orders', exact: true })
-    .click();
+  await followMenu(page, 'Protection orders');
   await expect(page.getByRole('heading', { level: 1, name: 'Protection orders' })).toBeVisible();
   const rows = page.locator('[role="row"][data-href]');
   await expect(rows.first()).toBeVisible();

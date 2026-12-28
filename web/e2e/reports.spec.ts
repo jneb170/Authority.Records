@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // Reports (roadmap 1.21 PR 6) on the seeded demo agency, read only and without fixed counts, since other tests change
 // the seeded records: the catalog, a standard report with its filters in the URL, a figure's drill-down whose rows add
@@ -9,7 +9,7 @@ import { signInAsVisitor, watchForErrors } from './helpers';
 test('a standard report runs from its URL, and a figure lists exactly the rows it counted', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Reports', exact: true }).click();
+  await followMenu(page, 'Reports');
   await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
   await page.getByRole('link', { name: 'Offenses by period and area' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Offenses by period and area' })).toBeVisible();
@@ -86,7 +86,7 @@ test('the daily activity report lists a day, each row opening its record', async
 test('the analytics page shows its figures with their reports, and the records on its map', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Analytics', exact: true }).click();
+  await followMenu(page, 'Analytics');
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   const arrests = page.getByRole('listitem', { name: 'Arrests' });
   await expect(arrests.getByText(/^Prior period: /)).toBeVisible();

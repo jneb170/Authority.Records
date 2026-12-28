@@ -32,12 +32,12 @@ public sealed class NavMenuTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private IRenderedComponent<NavMenu> Render(bool demoOffered = false, string at = "/admin/logs")
+    private IRenderedComponent<NavMenu> Render(bool demoOffered = false, string at = "/admin/logs", params string[] roles)
     {
         _context.Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection([new("Demo:Enabled", demoOffered ? "true" : "false")]).Build());
         Navigation.NavigateTo(at);
-        return _context.Render<NavMenu>();
+        return _context.Render<NavMenu>(p => p.Add(m => m.Roles, roles));
     }
 
     private BunitNavigationManager Navigation => _context.Services.GetRequiredService<BunitNavigationManager>();
@@ -55,21 +55,50 @@ public sealed class NavMenuTests : IDisposable
 
         var menu = Render();
 
-        // Cases needs incident.read too. My settings and Help are everybody's.
+        // Cases needs incident.read too. My settings and Help are everybody's, and so are the theme and density under Display.
         Assert.Equal(["Nicknames", "Name index settings", "My settings", "Help"], Labels(menu));
-        Assert.Equal(["Administration", "Personal"], Groups(menu));
+        Assert.Equal(["Administration", "Personal", "Display"], Groups(menu));
         Assert.Equal(["Lists and templates", "System"], menu.FindAll("h3").Select(h => h.TextContent));
         Assert.Empty(_counts.Asked);
     }
 
+    private static string[] OpenGroups(IRenderedComponent<NavMenu> menu) =>
+        [.. menu.FindAll(".menu-fold[aria-expanded=true]").Select(b => b.GetAttribute("data-group")!)];
+
+    [Fact]
+    public void Opens_with_the_places_of_the_persons_job_in_its_order_and_folds_the_rest()
+    {
+        _auth.SetPolicies(Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.CitationRead,
+            Permissions.NameRead, Permissions.AdminOrg);
+
+        var menu = Render(roles: RoleNames.Investigator);
+
+        // As the React app has it (navigation.test.ts): each place once, and out of the group it came from.
+        Assert.Equal(["Home", "Search", "Cases", "Incidents", "Names", "Citations", "Organizations"], Labels(menu)[..7]);
+        Assert.Equal(["Daily work", "Patrol", "Indexes", "Administration", "Personal", "Display"], Groups(menu));
+        Assert.Equal(["Daily work", "Personal"], OpenGroups(menu));
+    }
+
     [Theory]
-    [InlineData("true", Permissions.AdminOrg)]
-    [InlineData("false", Permissions.AdminOrg, Permissions.EvidenceRead)]
-    public void Starts_Administration_folded_except_where_it_is_all_their_work(string open, params string[] permissions)
+    [InlineData("Administration", Permissions.AdminOrg)]
+    [InlineData("Investigations", Permissions.AdminOrg, Permissions.EvidenceRead)]
+    public void Opens_the_first_group_for_somebody_whose_job_names_no_place(string open, params string[] permissions)
     {
         _auth.SetPolicies(permissions);
 
-        Assert.Equal(open, Render().Find(".menu-fold[data-group=Administration]").GetAttribute("aria-expanded"));
+        Assert.Equal([open, "Personal"], OpenGroups(Render()));
+    }
+
+    [Fact]
+    public void Reads_the_work_of_a_role_the_agency_made_from_what_it_may_do()
+    {
+        HashSet<string> held = [Permissions.IncidentWrite, Permissions.EvidenceCustody];
+
+        Assert.Equal(["/app/incidents", "/app/evidence", "/app/property"], HostMenu.DailyPlaces(["custom-1"], held));
+        // Beside a standard role, the work it brings and not what that role may write for coverage.
+        Assert.Equal(["/admin/logs", "/app/evidence", "/app/admin/interfaces", "/app/property"],
+            HostMenu.DailyPlaces([RoleNames.Auditor, "custom-1"], held));
+        Assert.Empty(HostMenu.DailyPlaces([], held));
     }
 
     [Fact]
@@ -83,7 +112,7 @@ public sealed class NavMenuTests : IDisposable
 
         // As the React app keeps them: `ar.menu.{userId}`, by the group's title.
         Assert.Equal(id.ToString(), menu.Find("nav").GetAttribute("data-user"));
-        Assert.Equal(["Daily work", "Administration", "Personal", "System"], menu.FindAll(".menu-fold").Select(b => b.GetAttribute("data-group")));
+        Assert.Equal(["Patrol", "Administration", "Personal", "System", "Display"], menu.FindAll(".menu-fold").Select(b => b.GetAttribute("data-group")));
         Assert.All(menu.FindAll(".menu-fold"), b => Assert.Single(menu.FindAll($"#{b.GetAttribute("aria-controls")}")));
     }
 
@@ -143,7 +172,7 @@ public sealed class NavMenuTests : IDisposable
         Assert.Contains("5 waiting, 2 too long", menu.Find("a[href='/app/incoming'] .menu-count").TextContent);
         Assert.Contains("1 connection needs attention", menu.Find("a[href='/app/admin/interfaces'] .menu-count").TextContent);
         // Also beside each group's heading, where the stylesheet shows it while the group is folded.
-        Assert.Contains("5 waiting", menu.Find("[data-group='Daily work'] .menu-count").TextContent);
+        Assert.Contains("5 waiting", menu.Find("[data-group=Records] .menu-count").TextContent);
         Assert.Contains("1 connection", menu.Find("[data-group=Administration] .menu-count").TextContent);
         Navigation.NavigateTo("/admin/hotkeys");
         Assert.Equal([typeof(GetSuggestionCountsQuery), typeof(GetInterfaceAlertQuery)], _counts.Asked);
