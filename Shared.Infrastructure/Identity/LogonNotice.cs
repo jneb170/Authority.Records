@@ -16,7 +16,7 @@ public sealed class LogonNoticeOptions
     /// <summary>The value of <see cref="Acknowledgement"/> (the default) under which selecting the button acknowledges the notice.</summary>
     public const string SignInAcknowledgement = "SignIn";
 
-    /// <summary>The value of <see cref="Acknowledgement"/> under which every sign-in form asks for a tick first.</summary>
+    /// <summary>The value of <see cref="Acknowledgement"/> under which signing in with an account asks for a tick first.</summary>
     public const string CheckboxAcknowledgement = "Checkbox";
 
     /// <summary>A paragraph added after the fixed statements, such as the wording a CJIS Systems Agency asks for. Plain text.</summary>
@@ -28,7 +28,7 @@ public sealed class LogonNoticeOptions
     /// </summary>
     public string? Acknowledgement { get; set; }
 
-    /// <summary>Whether every sign-in form needs a tick.</summary>
+    /// <summary>Whether signing in with an account needs a tick.</summary>
     public bool NeedsTick =>
         !string.IsNullOrWhiteSpace(Acknowledgement) && !Is(SignInAcknowledgement);
 
@@ -41,7 +41,7 @@ public sealed class LogonNoticeOptions
         if (NeedsTick && !Is(CheckboxAcknowledgement))
         {
             yield return $"Authentication:LogonNotice:Acknowledgement is neither {SignInAcknowledgement} nor {CheckboxAcknowledgement}; " +
-                "every sign-in form asks for a tick.";
+                "every password form asks for a tick.";
         }
         if (Text?.Trim().Length > MaxTextLength)
         {
@@ -54,9 +54,10 @@ public sealed class LogonNoticeOptions
 }
 
 /// <summary>
-/// The system use notification shown before every sign-in (roadmap 1.5 PR 4, D10; CJIS AC-8): the policy's four statements,
-/// which no setting can change or remove, then the installation's own paragraph, then a line about the public demo where it is
-/// offered. The Razor sign-in page, the React sign-in screen and the API (<c>GET /api/v1/auth/options</c>) all show this text.
+/// The system use notification shown before every sign-in with an account (roadmap 1.5 PR 4, D10; CJIS AC-8): the policy's four
+/// statements, which no setting can change or remove, then the installation's own paragraph, then a line about the public demo where
+/// it is offered. The Razor sign-in page, the React sign-in screen and the API (<c>GET /api/v1/auth/options</c>) all show this text.
+/// The demo's own button asks for no acknowledgement of it (Documents/rulings/1.5.md, 28 December).
 /// </summary>
 /// <param name="Text">What is shown: paragraphs parted by a blank line.</param>
 /// <param name="Version">
