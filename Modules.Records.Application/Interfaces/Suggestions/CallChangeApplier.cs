@@ -184,14 +184,16 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
 
     /// <summary>
     /// How many corrections the report has taken from this call by itself within <see cref="OftenWithin"/>, those undone aside: a value
-    /// that keeps changing is not settled, and the next one waits for a person.
+    /// that keeps changing is not settled, and the next one waits for a person. One a later release answered counts whatever kind or status
+    /// it gave it (automatic acceptance, A26): only the call is read of it here.
     /// </summary>
     private async Task<int> CorrectionsTakenAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
     {
         var since = Now - OftenWithin;
         return await (
                 from source in db.InterfaceRecordSources.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
-                join answered in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on source.SuggestionId equals answered.Id
+                join answered in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
+                    on source.SuggestionId equals answered.Id
                 where source.RecordId == report.Id && source.AgencyId == report.AgencyId && source.JurisdictionId == report.JurisdictionId
                       && !source.MadeRecord && source.AcceptedByUserId == Guid.Empty && source.UndoneUtc == null && source.AcceptedUtc >= since
                       && answered.CallId == suggestion.CallId
@@ -205,14 +207,18 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     /// write said. That is how its officer overrules one, who does not work the queue: they type the older value back on the report. A reviewer
     /// does so by keeping it as they accept the rest.
     /// </summary>
+    /// <remarks>
+    /// A correction in a status a later release stored counts as overruled (automatic acceptance, A26): what was decided about it is not
+    /// known here, and after a rollback a rejection in that release's words must not read as if nobody had said anything.
+    /// </remarks>
     private static async Task<bool> OverruledAsync(
         IApplicationDbContext db, Incident report, SuggestedFieldsOfReport holds, List<InterfaceProposedValue> toWrite, CancellationToken cancellationToken)
     {
-        var answered = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+        var answered = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
             .Where(s => s.RecordId == report.Id && s.JurisdictionId == report.JurisdictionId && s.AgencyId == report.AgencyId
                         && s.Kind == InterfaceSuggestionKind.ReportChange
-                        && (s.Status == InterfaceSuggestionStatus.Accepted || s.Status == InterfaceSuggestionStatus.Rejected
-                            || s.Status == InterfaceSuggestionStatus.Undone))
+                        && s.Status != InterfaceSuggestionStatus.Waiting && s.Status != InterfaceSuggestionStatus.BeingAccepted
+                        && s.Status != InterfaceSuggestionStatus.Withdrawn)
             .OrderByDescending(s => s.AnsweredUtc).ToListAsync(cancellationToken);
         return answered.Exists(s => s.Status != InterfaceSuggestionStatus.Accepted)
                || toWrite.Exists(v => answered.SelectMany(s => s.Proposed).FirstOrDefault(p => p.Field == v.Field) is { } last

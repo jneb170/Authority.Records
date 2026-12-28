@@ -433,6 +433,13 @@ Spec `Documents/specs/1G.0-interface-engine.md`; area map [interfaces](../area-m
 connection, the registry and the loopback connector) is built; it wrote four packets, for PRs 2, 4, 5a and 5b, which are built
 and their packets deleted. The later PRs have no packet: each one's scope is its Progress line.
 
+Automatic acceptance (PRs 22 to 28) has a specification of its own, `Documents/specs/1G.0-automatic-acceptance.md`, attacked before PR 22:
+[1G.0-acceptance-attack-notes](1G.0-acceptance-attack-notes.md), which go when the last of these packets does. Each PR's builder writes the next one's.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1G.0-pr23](1G.0-pr23.md) | decisions, trial, stop and batches | L | Opus `xhigh` |  | 1G.0 PR 22, built, **deployed** in an earlier release; the owner's answer to question 7 for its batches |
+
 ### 3.11 Customization layers
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the

@@ -270,6 +270,69 @@ public sealed class AcceptanceStoredNamesTests : SuggestionHarness
         Assert.True(read.Kind == Current.InterfaceSuggestionKind.Unknown || read.Status == Current.InterfaceSuggestionStatus.Unknown);
     }
 
+    [Theory]
+    [InlineData(Current.InterfaceSuggestionStatus.Rejected)]
+    [InlineData(Current.InterfaceSuggestionStatus.Undone)]
+    public async Task What_a_person_decided_in_a_later_releases_word_still_keeps_dispatchs_next_correction_from_the_report(Current.InterfaceSuggestionStatus decided)
+    {
+        var connection = await OnAsync();
+        AsAdmin();
+        await ImportAsync(connection, First);
+        var report = await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        await ImportAsync(connection, Second);
+        var first = await StoredSuggestionAsync();
+        if (decided == Current.InterfaceSuggestionStatus.Rejected)
+        {
+            As(Supervisor);
+            await Send(new RejectSuggestionCommand(first.Id, first.Revision, Current.InterfaceSuggestionRejection.ReportStands));
+        }
+        else
+        {
+            await MakeDraftsAsync();
+            Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+            As(Supervisor);
+            await Send(new UndoSuggestionCommand(first.Id));
+        }
+        // Dispatch's next word is due when the software is rolled back, and the decision is stored in a word this release does not know.
+        AsAdmin();
+        await ImportAsync(connection, Second with { Seq = "3", Received = "12/20/2026 13:50" });
+        Assert.Single(await StoredSuggestionsAsync(), s => s.DraftDueUtc is not null);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE \"InterfaceSuggestions\" SET \"Status\" = 'DecidedTogether' WHERE \"Id\" = {0}", first.Id));
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
+        var waiting = Assert.Single(await StoredSuggestionsAsync(), s => s.Id != first.Id);
+        Assert.Equal((Current.InterfaceSuggestionStatus.Waiting, Current.InterfaceNoDraftReason.DecidedBefore), (waiting.Status, waiting.Reason));
+    }
+
+    [Fact]
+    public async Task Corrections_a_later_release_wrote_as_a_kind_of_its_own_count_toward_the_three_in_a_day()
+    {
+        var connection = await OnAsync();
+        AsAdmin();
+        await ImportAsync(connection, First);
+        var report = await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        foreach (var (seq, received) in new[] { ("2", "12/20/2026 13:45"), ("3", "12/20/2026 13:40"), ("4", "12/20/2026 13:35") })
+        {
+            await ImportAsync(connection, First with { Seq = seq, Received = received });
+            Assert.Equal(1, await MakeDraftsAsync());
+        }
+        var held = (await ReportAsync(report)).ReportedOnUtc;
+        await ImportAsync(connection, First with { Seq = "5", Received = "12/20/2026 13:45" });
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.Database.ExecuteSqlRawAsync("UPDATE \"InterfaceSuggestions\" SET \"Kind\" = 'TimeOfReport' WHERE \"Status\" = 'Accepted'"));
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        Assert.Equal(held, (await ReportAsync(report)).ReportedOnUtc);
+        Assert.Equal(Current.InterfaceNoDraftReason.CorrectedOften,
+            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == Current.InterfaceSuggestionStatus.Waiting).Reason);
+    }
+
     [Fact]
     public async Task A_rejection_or_a_refusal_a_later_release_named_is_shown_as_another_reason_and_not_written_back()
     {
