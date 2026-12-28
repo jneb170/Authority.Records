@@ -11,7 +11,7 @@ public static class DemoSignIn
     public static bool IsOffered(IConfiguration configuration) => configuration.GetValue("Demo:Enabled", true);
 
     /// <summary>
-    /// The notice this server shows before every sign-in (roadmap 1.5 PR 4, CJIS AC-8), with the line about the public demo where
+    /// The notice this server shows before every sign-in with an account (roadmap 1.5 PR 4, CJIS AC-8), with the line about the public demo where
     /// it is offered. One text for the Razor page, the API and, through it, the React screen.
     /// </summary>
     public static LogonNotice Notice(SignInSecurityOptions security, IConfiguration configuration) =>
