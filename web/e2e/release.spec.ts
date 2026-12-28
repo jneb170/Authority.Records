@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // Records release (Documents/specs/1.19-records-release.md, "Testing Plan": log → basic information → issue by a second
 // user → download; a preparer refused). Visitors are Supervisors; the demo seed gives that role release.prepare and
@@ -19,7 +19,7 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   // The preparer's issue is refused on purpose (422 release.separation).
   const noErrors = watchForErrors(page, [422]);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Records requests' }).click();
+  await followMenu(page, 'Records requests');
   await expect(page.getByRole('heading', { level: 1, name: 'Records requests' })).toBeVisible();
   // The seeded requests: both due soon.
   await expect(page.locator('[role="row"][data-href]').first()).toContainText('Due soon');

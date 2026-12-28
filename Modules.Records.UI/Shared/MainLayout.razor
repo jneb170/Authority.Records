@@ -24,7 +24,7 @@
     @* Focusable while it is a dialog, so a tap on its background keeps the focus, and with it Escape, inside. *@
     <div id="app-sidebar" tabindex="@(_sidebarOpen ? "-1" : null)" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")" @onkeydown="OnSidebarKeyDown"
          role="@(_sidebarOpen ? "dialog" : null)" aria-modal="@(_sidebarOpen ? "true" : null)" aria-label="@(_sidebarOpen ? "Menu" : null)">
-        <NavMenu IsOpen="_sidebarOpen" OnClose="DismissSidebar" HasOwnAccount="!CurrentUser.IsDemoUser" />
+        <NavMenu IsOpen="_sidebarOpen" OnClose="DismissSidebar" Roles="CurrentUser.Roles" HasOwnAccount="!CurrentUser.IsDemoUser" />
     </div>
     <div class="content-shell" inert="@_sidebarOpen">
         <AuthorizeView>
