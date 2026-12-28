@@ -59,7 +59,7 @@ describe('the arrest’s header', () => {
     expect(headline(read([charge('Robbery')]))).toBe('Robbery');
     expect(headline(read([charge('Theft'), charge('Robbery'), charge('Evading')]))).toBe('Theft + 2 more');
     expect(headline(read([]))).toBe('No charge listed yet');
-    expect(headline(loading)).toBe('Loading the charge…');
+    expect(headline(loading)).toBe('Arrest report');
     expect(headline(notAllowed)).toBe('Arrest report');
     expect(headline(failed)).toBe('Arrest report');
   });

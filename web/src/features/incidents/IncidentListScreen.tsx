@@ -100,7 +100,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       header: 'Description',
       sortKey: IncidentSort.description,
       // In the table a long description is cut with an ellipsis inside its column (1.23 D16).
-      width: 10,
+      width: 9.5,
       cell: (i) =>
         i.details.description?.trim() ? (
           i.details.description
@@ -123,7 +123,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           {
             id: 'arrests',
             header: 'Arrests',
-            width: 5.5,
+            width: 6,
             sortKey: IncidentSort.arrests,
             align: 'end',
             cell: (i) => i.arrestCount ?? '—',

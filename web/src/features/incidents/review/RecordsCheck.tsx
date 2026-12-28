@@ -98,7 +98,7 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
 
   // An open dialog stays, with the words typed in it, whatever is read behind it: the server refuses a step that no longer
   // applies, and the box then says why and keeps the note.
-  if ((!on && asking === undefined) || incident.isDeleted) return null;
+  if ((!on && asking === undefined && problem === undefined) || incident.isDeleted) return null;
   if (!check)
     return error ? <ProblemMessage error={error} action="Could not load Records’ check of this report" /> : null;
   const correcting = check.on && check.beingCorrected;
@@ -261,7 +261,8 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
         {noteKept && <p className={styles.reviewNote}>Your note is kept: open the step again to send it.</p>}
       </div>
 
-      {covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
+      {/* Switched off behind an open dialog: the refusal stands above, and no step is offered on the last reading. */}
+      {on && covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
         <div role="group" aria-label="Records check actions" className={styles.lifecycleActions}>
           {a.canCheck && (
             <Button variant="primary" isPending={busy} onPress={() => void run('check', reading)}>

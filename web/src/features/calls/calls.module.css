@@ -65,9 +65,10 @@
   height: 1rem;
 }
 
+/* One row where it has the room; Search goes to the next one rather than out of the box. */
 .filters {
-  display: grid;
-  grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(9rem, 1fr)) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
@@ -75,6 +76,18 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+}
+
+.filters > * {
+  flex: 1 1 9rem;
+}
+
+.filters > :first-child {
+  flex: 2 1 12rem;
+}
+
+.filters > :nth-last-child(-n + 2) {
+  flex: none;
 }
 
 .filterActions {
@@ -215,6 +228,7 @@
 
 @container page (max-width: 52rem) {
   .filters {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

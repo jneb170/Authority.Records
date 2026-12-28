@@ -3,27 +3,6 @@
   margin: 0 0 var(--space-5);
 }
 
-/* A section with nothing in it yet: its title and one line, no more room than that. */
-.sectionFolded {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-3);
-  margin: 0 0 var(--space-3);
-}
-
-.sectionFolded .sectionHeader {
-  margin: 0;
-}
-
-.sectionFolded .kicker {
-  display: none;
-}
-
-.sectionFolded .sectionTitle {
-  font-size: var(--font-size-300);
-}
-
 .sectionHeader {
   display: flex;
   flex-direction: column;
@@ -152,6 +131,87 @@
 
   padding-block: var(--reach);
   margin-block-start: calc(-1 * var(--reach));
+}
+
+/* More than one kind of work on the page: a quiet name over each group of cards. */
+.workGroup + .workGroup,
+.workGroup + .allClear,
+.yours {
+  margin-top: var(--space-3);
+}
+
+.workGroupTitle {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+/* A person's own work as one line, where other people's leads their page. */
+.yoursList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-300);
+  list-style: none;
+}
+
+.yoursItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--link-target);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+a.yoursItem,
+button.yoursItem {
+  color: var(--color-accent-text);
+  cursor: pointer;
+}
+
+button.yoursItem[data-focus-visible],
+.workToggle[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* "Show all 6" on a card whose queue has no screen: its list opens under the cards. */
+.workToggle {
+  align-self: flex-start;
+  min-height: var(--link-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-text);
+  font: inherit;
+  font-size: var(--font-size-300);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The foot of the page: the queues the person may work that their page leaves out. */
+.otherWork {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.otherWork p {
+  margin: 0;
 }
 
 /* Words, on the warning surface: "1 overdue". The colour only repeats them. */

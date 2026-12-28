@@ -67,8 +67,8 @@ export function UnitsScreen({ selected }: { selected: string | undefined }) {
         }
       />
       <p className={styles.note}>
-        The agency's bureaus, divisions, units and squads, as a tree. A record is owned by its author's primary unit, and
-        a permission held at unit or division scope follows the tree once the agency organizes access by unit.
+        A record is owned by its author's primary unit. Unit and division permissions follow this tree once access is
+        organized by unit.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {!canManage ? (

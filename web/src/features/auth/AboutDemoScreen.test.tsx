@@ -31,12 +31,12 @@ function renderAbout(builtBy?: SignInOptions['builtBy'], demoRoles: SignInOption
 }
 
 describe('the About this demo page', () => {
-  it('says the data is fictional, links to sign-in, and passes axe', async () => {
+  it('says the data is fictional, links to the first page, and passes axe', async () => {
     const { container } = renderAbout();
 
     expect(screen.getByRole('heading', { level: 1, name: 'About this demo' })).toHaveFocus();
     expect(screen.getByRole('note')).toHaveTextContent('Everything here is fictional');
-    expect(screen.getByRole('link', { name: 'Go to sign-in' })).toHaveAttribute('href', '/sign-in');
+    expect(screen.getByRole('link', { name: 'Go to the first page' })).toHaveAttribute('href', '/account/login');
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -45,17 +45,17 @@ describe('the About this demo page', () => {
 
     expect(container).not.toHaveTextContent(/night/i);
     expect(screen.queryByText(/Built by/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/features', '/sign-in']);
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/features', '/account/login']);
   });
 
   it('tells of the choice of role only where the server offers one', () => {
     const { container, unmount } = renderAbout();
-    expect(container).toHaveTextContent('Press Explore the live demo on the sign-in page.');
+    expect(container).toHaveTextContent('Press Explore the live demo on the first page.');
     expect(container).not.toHaveTextContent('Switch role');
     unmount();
 
     renderAbout(undefined, [{ key: 'patrol', name: 'Patrol officer', description: 'Writes reports.' }]);
-    expect(document.body).toHaveTextContent('Choose your role on the sign-in page and press Explore the live demo.');
+    expect(document.body).toHaveTextContent('Choose your role on the first page and press Explore the live demo.');
     expect(document.body).toHaveTextContent('Switch role');
   });
 
