@@ -192,6 +192,7 @@ public static class ArrestApiEndpoints
                 + "part of the report: any arrest but an archived one takes them. Needs arrest.write. Refusals are 422s: arrest.tracking.number, "
                 + "arrest.tracking.state-id, arrest.tracking.booking-number, arrest.tracking.suffix, arrest.tracking.suffix-count, "
                 + "arrest.tracking.suffix-twice and arrest.tracking.archived.");
+        arrests.MapArrestAffidavitApi();
         arrests.MapGet("/{id:guid}/custody", GetCustodyAsync).Produces<ArrestCustodyDto>()
             .WithSummary("Where the arrested person went, the jail, the magistrate and the release, and the clocks that run from the arrest")
             .WithDescription("answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. "

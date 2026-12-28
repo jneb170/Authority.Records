@@ -91,7 +91,7 @@ public static class RecordOutputs
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
-        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ProbableCauseAffidavit,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -172,6 +172,7 @@ public static class RecordOutputs
         MediaBlotter => "Media blotter",
         PublicStatistics => "Public statistics",
         ArrestReport => "Arrest report",
+        ProbableCauseAffidavit => "Arrest affidavit",
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",

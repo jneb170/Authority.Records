@@ -60,15 +60,33 @@ public sealed record AffidavitRules(
 
     /// <summary>
     /// The declaration's closing words, for an employee of a political subdivision, with the declarant's name and agency filled in and
-    /// the county and date left blank to write by hand.
+    /// the county and date left blank to write by hand. Compared word for word on 28 December 2026 with Civil Practice and Remedies
+    /// Code sec. 132.001(f) as tcss.legis.texas.gov gives it. The statute's form has a stray "my" after the name's blanks (left from
+    /// subsection (d)'s "my date of birth"); it is left out here, the form being required "in substantially" the statute's words.
     /// </summary>
     public string DeclarationText(string declarantName, string agencyName) =>
         $"My name is {declarantName}, and I am an employee of the following governmental agency: {agencyName}. I am executing this " +
         "declaration as part of my assigned duties and responsibilities. I declare under penalty of perjury that the foregoing is true and correct.";
 
-    /// <summary>The line after <see cref="DeclarationText"/>, completed by hand.</summary>
+    /// <summary>The line after <see cref="DeclarationText"/>, completed by hand; the statute prints "(Month)" and "(Year)" under its last two blanks.</summary>
     public const string DeclarationExecutedLine =
         "Executed in ____________________ County, State of ____________________, on the ______ day of ____________________, ________.";
+
+    /// <summary>What the statute's form prints under the signature line of a declaration.</summary>
+    public const string DeclarantLabel = "Declarant";
+
+    /// <summary>The code of the penal law <see cref="ProtectiveOrderSections"/> are sections of, as a charge cites it ("PC"); null where there is no rule.</summary>
+    public string? ProtectiveOrderCode { get; init; }
+
+    /// <summary>
+    /// True for a charge the affiant gives the magistrate more for: one of <see cref="ProtectiveOrderSections"/> of
+    /// <see cref="ProtectiveOrderCode"/>, or any charge marked as family violence. Never true where the state has no such rule on file.
+    /// </summary>
+    public bool AsksProtectiveOrderInformation(string? statuteCode, string? statuteCitation, bool? familyViolence) =>
+        ProtectiveOrderReminder is not null
+        && (familyViolence is true
+            || (ProtectiveOrderCode is { } code && code.Equals(statuteCode?.Trim(), StringComparison.OrdinalIgnoreCase)
+                && IsProtectiveOrderSection(statuteCitation)));
 
     /// <summary>True when <paramref name="statuteSection"/> ("22.011", "42.072(b)") is one of <see cref="ProtectiveOrderSections"/>.</summary>
     public bool IsProtectiveOrderSection(string? statuteSection)
@@ -94,7 +112,10 @@ public sealed record AffidavitRules(
         DeclarationLaw: "Texas Civil Practice and Remedies Code sec. 132.001",
         ProtectiveOrderSections: ["20A.02", "20A.03", "22.011", "22.012", "22.021", "42.072"],
         ProtectiveOrderReminder: "Give the magistrate the information for an emergency protective order (art. 15.052).",
-        JuvenileNote: "A child's detention follows the Family Code, and this affidavit cites the Code of Criminal Procedure, so none is written here on a juvenile's arrest.");
+        JuvenileNote: "A child's detention follows the Family Code, and this affidavit cites the Code of Criminal Procedure, so none is written here on a juvenile's arrest.")
+    {
+        ProtectiveOrderCode = "PC",
+    };
 
     /// <summary>Any other state, and an agency whose state could not be read: nothing of Texas.</summary>
     public static AffidavitRules Neutral { get; } = new(

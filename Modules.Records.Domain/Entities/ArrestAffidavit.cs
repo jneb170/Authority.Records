@@ -2,6 +2,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
@@ -165,6 +166,7 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
         AffiantBadge = signed.AffiantBadge;
         MarkedSwornByUserId = userId;
         MarkedSwornAtUtc = nowUtc;
+        AddDomainEvent(new ArrestAffidavitSwornDomainEvent(Id, ArrestId, JurisdictionId, AgencyId, Number, signed.Form, signedHow, userId));
     }
 
     /// <summary>
@@ -182,9 +184,18 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException(CodePrefix + "correction.reason.length", $"The reason must not exceed {MaxReasonLength} characters.");
 
         var corrected = Checked(marking, SwornForm!, AffiantUserId, AffiantName, nowUtc);
-        if (corrected == new AffidavitMarking(SwornAtUtc!.Value, OathGiverUserId, OathGiverName, OathGiverTitle, DeclarationCounty))
+        string?[] parts =
+        [
+            corrected.SwornAtUtc != SwornAtUtc ? "the date and time" : null,
+            corrected.OathGiverUserId != OathGiverUserId || corrected.OathGiverName != OathGiverName ? "who gave the oath" : null,
+            corrected.OathGiverTitle != OathGiverTitle ? "their title" : null,
+            corrected.DeclarationCounty != DeclarationCounty ? "the county" : null,
+        ];
+        var changed = parts.OfType<string>().ToList();
+        if (changed.Count == 0)
             throw new DomainException(CodePrefix + "correction.nothing", "Nothing was changed.");
         Apply(corrected);
+        AddDomainEvent(new ArrestAffidavitMarkingCorrectedDomainEvent(Id, ArrestId, JurisdictionId, AgencyId, Number, changed, userId));
         CorrectionReason = why;
         CorrectedByUserId = userId;
         CorrectedAtUtc = nowUtc;

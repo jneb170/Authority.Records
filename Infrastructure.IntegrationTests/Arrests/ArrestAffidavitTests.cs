@@ -1,0 +1,546 @@
+using System.Text;
+using Infrastructure.IntegrationTests.Audit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Affidavits;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
+using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Arrests;
+
+/// <summary>
+/// The probable cause affidavit of an arrest (post-MVP item 12, PR 2; "The affidavit" in <c>Documents/specs/narrative-kinds.md</c>):
+/// written, printed, signed on paper, marked as sworn and kept, whatever the arrest's review says. The PDF renderer is the host's;
+/// here a print is every word of its model (<see cref="Release.TextReleaseCopyRenderer"/>).
+/// </summary>
+public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
+{
+    private const string Facts = "On 14 June 2026 I saw the accused strike the complainant in the 400 block of Main St.";
+    private static readonly IReadOnlySet<string> Everything = Permissions.All.ToHashSet();
+
+    public ArrestAffidavitTests()
+    {
+        ActWith(Everything);
+        UserNames[UserA] = "Ula Writer";
+        UserNames[UserB] = "Bo Reviewer";
+    }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddScoped<ILifecyclePolicy<Arrest>>(_ => new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
+    }
+
+    public async Task InitializeAsync()
+    {
+        await using var db = CreateDb();
+        string[] keys = [ConfigurationKeys.ReportApprovalRequired];
+        await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && keys.Contains(c.Key)).ExecuteDeleteAsync();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Arrest));
+        await db.SaveChangesAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    // ---- Helpers ----
+
+    /// <summary>An arrest with one charge, an arresting officer (UserA, "Ula Writer", badge 417) and, unless told not to, an incident.</summary>
+    private async Task<Guid> ArrestWithOfficerAsync(bool linked = true, DateTime? born = null)
+    {
+        var arrestId = await ArrestAsync(OffenseLevel.SecondDegreeFelony, born: born);
+        await using (var db = CreateDb())
+        {
+            db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == arrestId)),
+                OfficerOfRecordRoles.Arresting, UserA, "Ula Writer", "417", 0, UserA, ArrestedAt));
+            await db.SaveChangesAsync();
+        }
+        if (linked)
+            await PrimaryIncidentAsync(arrestId);
+        return arrestId;
+    }
+
+    /// <summary>Links the arrest to a new report and makes that its primary incident. Its id.</summary>
+    private async Task<Guid> PrimaryIncidentAsync(Guid arrestId)
+    {
+        var incidentId = await LinkedAsync(arrestId);
+        await SavePageAsync(arrestId, incidentId);
+        return incidentId;
+    }
+
+    /// <summary>Gives the incident the date and the place of its offense: 9:15 PM on 14 June 2026 at 100 Main St.</summary>
+    private async Task OccurredAsync(Guid incidentId)
+    {
+        var locationId = await CreateLocationAsync();
+        var on = new DateTime(2026, 6, 15, 2, 15, 0, DateTimeKind.Utc);
+        await using var db = CreateDb();
+        await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, on).SetProperty(i => i.LocationId, locationId));
+        await db.IncidentReadModels.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, on).SetProperty(i => i.LocationId, locationId));
+    }
+
+    private async Task<ArrestAffidavitsDto> AffidavitsAsync(Guid arrestId) => (await Send(new GetArrestAffidavitsQuery(arrestId)))!;
+
+    private async Task<ArrestAffidavitDto> AffidavitAsync(Guid arrestId, Guid affidavitId) =>
+        (await AffidavitsAsync(arrestId)).Affidavits.Single(a => a.Id == affidavitId);
+
+    private async Task WriteAsync(Guid arrestId, Guid affidavitId, string text)
+    {
+        var statement = (await AffidavitAsync(arrestId, affidavitId)).Statement;
+        await Send(new AcquireNarrativeLockCommand(statement.Id));
+        await Send(Versioned(new UpdateNarrativeContentCommand(statement.Id, statement.Title, text)));
+        await Send(new ReleaseNarrativeLockCommand(statement.Id));
+    }
+
+    /// <summary>An affidavit with its statement written.</summary>
+    private async Task<Guid> WrittenAsync(Guid arrestId, string text = Facts)
+    {
+        var id = await Send(new StartArrestAffidavitCommand(arrestId));
+        await WriteAsync(arrestId, id, text);
+        return id;
+    }
+
+    private Task<AffidavitFileDto> PrintAsync(Guid arrestId, Guid affidavitId) => Send(new PrintArrestAffidavitCommand(arrestId, affidavitId));
+
+    private static string TextOf(AffidavitFileDto print) => Encoding.UTF8.GetString(print.Content);
+
+    private Task SwearAsync(Guid arrestId, Guid affidavitId, Guid fileId, string before = "Mara Magistrate") =>
+        Send(new MarkArrestAffidavitSwornCommand(arrestId, affidavitId, fileId, At(Now.AddMinutes(-10)), OathGiverName: before, OathGiverTitle: "Magistrate"));
+
+    private async Task<Guid> SwornAsync(Guid arrestId, string text = Facts)
+    {
+        var id = await WrittenAsync(arrestId, text);
+        await SwearAsync(arrestId, id, (await PrintAsync(arrestId, id)).FileId!.Value);
+        return id;
+    }
+
+    // ---- It never waits for the report ----
+
+    [Fact]
+    public async Task An_affidavit_is_written_printed_and_sworn_while_the_arrest_waits_for_review_and_after_approval()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrestId));
+
+        // Waiting for review: an ordinary narrative is frozen, the affidavit is not.
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Report", "More.")));
+        var first = await SwornAsync(arrestId);
+        Assert.Equal("Sworn", (await AffidavitAsync(arrestId, first)).State);
+
+        // Approved: still frozen for the report, still open for an affidavit, and no amendment is asked for.
+        ActAs(UserB, AgencyA);
+        await Send(new ApproveArrestReportCommand(arrestId, reviewId, "Good."));
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Report", "More.")));
+        var second = await Send(new StartArrestAffidavitCommand(arrestId, first));
+        await WriteAsync(arrestId, second, Facts + " Corrected: the 500 block.");
+        await SwearAsync(arrestId, second, (await PrintAsync(arrestId, second)).FileId!.Value);
+
+        var read = await AffidavitsAsync(arrestId);
+        Assert.Equal(["Replaced", "Sworn"], read.Affidavits.Select(a => a.State));
+        Assert.Equal((1, 2), (read.Affidavits[1].ReplacesNumber, read.Affidavits[0].ReplacedByNumber));
+    }
+
+    [Fact]
+    public async Task A_closed_arrest_takes_none_and_neither_does_a_user_who_may_not_edit_arrests()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+
+        ActWith(Everything.Except([Permissions.ArrestWrite]).ToHashSet());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new StartArrestAffidavitCommand(arrestId)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PrintAsync(arrestId, id));
+        Assert.False((await AffidavitsAsync(arrestId)).CanWrite);
+
+        ActWith(Everything);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Closed));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new StartArrestAffidavitCommand(arrestId)));
+        Assert.Equal("arrest.narrative.closed", refused.Code);
+        await Assert.ThrowsAsync<DomainException>(() => PrintAsync(arrestId, id));
+        Assert.False((await AffidavitsAsync(arrestId)).CanWrite);
+    }
+
+    // ---- The print and what is kept ----
+
+    [Fact]
+    public async Task A_print_holds_the_filled_parts_and_blank_lines_and_its_file_is_kept_byte_for_byte()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        await OccurredAsync(await PrimaryIncidentAsync(arrestId));
+        var id = await WrittenAsync(arrestId);
+        Assert.Empty((await AffidavitAsync(arrestId, id)).Missing!);
+
+        var print = await PrintAsync(arrestId, id);
+        var text = TextOf(print);
+
+        Assert.False(print.IsDraft);
+        Assert.Contains("Date of offense: 06/14/2026 21:15", text);
+        Assert.Contains("Place of offense: 100 Main St", text);
+        Assert.Contains("Incident: 26-LNK", text);
+        Assert.Contains("Probable cause affidavit", text);
+        Assert.Contains("Name: HELD1, PAT", text);
+        Assert.Contains("Date of birth: 01/01/1980", text);
+        Assert.Contains("OFFENSE A26-0001", text);
+        Assert.Contains("Affiant: Ula Writer, badge 417", text);
+        Assert.Contains(Facts, text);
+        Assert.Contains("Sworn to and subscribed before me on", text);
+        Assert.Contains("__________ Signature of the person giving the oath", text);
+        Assert.Contains("For the court.", text);
+        Assert.DoesNotContain("DRAFT", text);
+        Assert.DoesNotContain("Mara Magistrate", text);
+
+        var kept = await Send(new GetArrestAffidavitFileQuery(arrestId, print.FileId!.Value));
+        Assert.Equal(print.Content, kept.Content);
+        Assert.Equal(print.Sha256, kept.Sha256);
+        await using var db = CreateDb();
+        var output = await db.RecordOutputs.SingleAsync(o => o.OutputType == RecordOutputs.ProbableCauseAffidavit);
+        Assert.Equal((arrestId, print.OutputNumber), (output.SubjectId, output.DisplayNumber));
+    }
+
+    [Fact]
+    public async Task Marking_one_print_as_signed_keeps_its_file_alone_and_every_output_row()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var unsigned = await PrintAsync(arrestId, id);
+        var signed = await PrintAsync(arrestId, id);
+        Assert.Equal([true, true], (await AffidavitAsync(arrestId, id)).Prints.Select(p => p.IsCurrent));
+
+        await SwearAsync(arrestId, id, signed.FileId!.Value);
+
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Equal("Sworn", read.State);
+        Assert.Equal(signed.FileId, Assert.Single(read.Prints).FileId);
+        Assert.Equal(("Paper", "Mara Magistrate", "Magistrate", "Ula Writer"),
+            (read.Sworn!.SignedHow, read.Sworn.OathGiverName, read.Sworn.OathGiverTitle, read.Sworn.MarkedBy));
+        Assert.Equal(signed.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value))).Content);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, unsigned.FileId!.Value)));
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.RecordOutputs.CountAsync(o => o.OutputType == RecordOutputs.ProbableCauseAffidavit));
+        Assert.Equal(1, await db.ArrestAffidavitFiles.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_print_is_not_marked_as_signed_once_the_statement_or_a_charge_has_changed()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var print = await PrintAsync(arrestId, id);
+        var lines = (await AffidavitAsync(arrestId, id)).ChargeLineIds;
+
+        await WriteAsync(arrestId, id, Facts + " And more.");
+        var textChanged = await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, print.FileId!.Value));
+        Assert.Equal(MarkArrestAffidavitSwornHandler.ChangedCode, textChanged.Code);
+        Assert.Equal(false, Assert.Single((await AffidavitAsync(arrestId, id)).Prints).IsCurrent);
+
+        await WriteAsync(arrestId, id, Facts);
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, [], AffiantIsWriter: false));
+        var chargeChanged = await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, print.FileId!.Value));
+        Assert.Equal(MarkArrestAffidavitSwornHandler.ChangedCode, chargeChanged.Code);
+
+        // Put back as it was printed, the print is the affidavit again.
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, lines, AffiantIsWriter: false));
+        await SwearAsync(arrestId, id, print.FileId!.Value);
+        Assert.Equal("Sworn", (await AffidavitAsync(arrestId, id)).State);
+    }
+
+    [Fact]
+    public async Task With_no_statement_it_prints_as_a_draft_keeps_no_file_and_is_never_sworn()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await Send(new StartArrestAffidavitCommand(arrestId));
+
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.True(read.PrintsAsDraft);
+        Assert.Contains(read.Missing!, m => m.StartsWith("The statement", StringComparison.Ordinal));
+
+        var print = await PrintAsync(arrestId, id);
+        Assert.True(print.IsDraft);
+        Assert.Null(print.FileId);
+        Assert.Contains("DRAFT", TextOf(print));
+        await using var db = CreateDb();
+        Assert.Equal(0, await db.ArrestAffidavitFiles.CountAsync());
+        Assert.Equal(1, await db.RecordOutputs.CountAsync(o => o.OutputType == RecordOutputs.ProbableCauseAffidavit));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, Guid.NewGuid()));
+        Assert.Equal("arrest.affidavit.print.missing", refused.Code);
+    }
+
+    [Fact]
+    public async Task Each_missing_fact_is_named_and_never_filled_from_the_arrest()
+    {
+        // No incident, no arresting officer, no statement, and after the tick is taken off no charge.
+        var arrestId = await ArrestAsync(OffenseLevel.SecondDegreeFelony);
+        var id = await Send(new StartArrestAffidavitCommand(arrestId));
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, [], AffiantIsWriter: false));
+
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Equal(4, read.Missing!.Count);
+        Assert.Contains(read.Missing, m => m.StartsWith("A charge", StringComparison.Ordinal));
+        Assert.Contains(read.Missing, m => m.StartsWith("The date and place of the offense", StringComparison.Ordinal));
+        Assert.Contains(read.Missing, m => m.StartsWith("An affiant", StringComparison.Ordinal));
+        Assert.Contains(read.Missing, m => m.StartsWith("The statement", StringComparison.Ordinal));
+        var text = TextOf(await PrintAsync(arrestId, id));
+        Assert.Contains("Date of offense: Not recorded", text);
+        Assert.Contains("Place of offense: Not recorded", text);
+
+        // The writer as affiant, and an incident with no date or place: each is named for what it lacks.
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, [], AffiantIsWriter: true));
+        await PrimaryIncidentAsync(arrestId);
+        read = await AffidavitAsync(arrestId, id);
+        Assert.True(read.AffiantIsWriter);
+        Assert.Equal("Ula Writer", read.Affiant);
+        Assert.DoesNotContain(read.Missing!, m => m.StartsWith("An affiant", StringComparison.Ordinal));
+        Assert.Contains(read.Missing!, m => m.StartsWith("The date of the offense", StringComparison.Ordinal));
+        Assert.Contains(read.Missing!, m => m.StartsWith("The place of the offense", StringComparison.Ordinal));
+        // The arrest has a date and no place is put in the offense's: the print says "Not recorded" for both.
+        text = TextOf(await PrintAsync(arrestId, id));
+        Assert.Contains("Date of offense: Not recorded", text);
+        Assert.Contains("Arrested: 06/14/2026 23:30", text);
+    }
+
+    [Fact]
+    public async Task A_charge_of_article_17_292_reminds_of_the_protective_order_and_fills_nothing_in()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"Charges\" SET \"StatuteCitation\" = '22.011(a)(1)'");
+        var id = await WrittenAsync(arrestId);
+
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Contains(AffidavitRules.Texas.ProtectiveOrderReminder!, read.Missing!);
+        Assert.DoesNotContain("protective order", TextOf(await PrintAsync(arrestId, id)), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---- Where it shows ----
+
+    [Fact]
+    public async Task An_affidavit_is_not_among_the_arrests_narratives_and_the_arrest_report_names_it_by_its_state()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+
+        Assert.Empty(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrestId)));
+        var report = await Send(new PrintArrestReportCommand(arrestId));
+        var notes = report.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>().Select(n => n.Text).ToList();
+        Assert.Contains("Probable cause affidavit 1: not sworn.", notes);
+        Assert.DoesNotContain(report.Sections.SelectMany(s => s.Blocks).OfType<ReportText>(), t => t.Body.Contains(Facts, StringComparison.Ordinal));
+
+        Assert.Null((await ReadAsync(arrestId)).SwornAffidavit);
+        await SwearAsync(arrestId, id, (await PrintAsync(arrestId, id)).FileId!.Value);
+        var custody = await ReadAsync(arrestId);
+        Assert.Equal(1, custody.SwornAffidavit!.Number);
+        Assert.False(custody.AffidavitWritten);
+        report = await Send(new PrintArrestReportCommand(arrestId));
+        Assert.Contains(report.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith("Probable cause affidavit 1: sworn ", StringComparison.Ordinal));
+    }
+
+    // ---- Once sworn ----
+
+    [Fact]
+    public async Task A_sworn_affidavit_is_locked_and_only_its_marking_is_corrected_with_a_reason()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await SwornAsync(arrestId);
+        var statement = (await AffidavitAsync(arrestId, id)).Statement;
+
+        foreach (var change in new Func<Task>[]
+                 {
+                     () => Send(new AcquireNarrativeLockCommand(statement.Id)),
+                     () => Send(new SoftDeleteNarrativeCommand(statement.Id)),
+                     () => Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, [], AffiantIsWriter: true)),
+                 })
+            Assert.Equal("arrest.affidavit.sworn", (await Assert.ThrowsAsync<DomainException>(change)).Code);
+        Assert.Equal("arrest.affidavit.sworn.print", (await Assert.ThrowsAsync<DomainException>(() => PrintAsync(arrestId, id))).Code);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new CorrectArrestAffidavitMarkingCommand(
+            arrestId, id, At(Now.AddMinutes(-10)), "", OathGiverName: "Mara Magistrate", OathGiverTitle: "Judge")));
+        await Send(new CorrectArrestAffidavitMarkingCommand(
+            arrestId, id, At(Now.AddMinutes(-10)), "The title was mistyped.", OathGiverName: "Mara Magistrate", OathGiverTitle: "Judge"));
+
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Equal(("Judge", "The title was mistyped.", "Ula Writer"), (read.Sworn!.OathGiverTitle, read.Sworn.CorrectionReason, read.Sworn.CorrectedBy));
+        Assert.Equal(Facts, read.Statement.Content);
+
+        // The history says that it was marked and corrected, and never before whom.
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.Where(r => r.ActionType.StartsWith("Affidavit")).OrderBy(r => r.OccurredOnUtc).ToListAsync();
+        Assert.Equal(["AffidavitSworn", "AffidavitMarkingCorrected"], rows.Select(r => r.ActionType));
+        Assert.All(rows, r => Assert.Equal("Arrest", r.RecordType));
+        Assert.Contains("their title", rows[1].Message);
+        Assert.All(rows, r => Assert.DoesNotContain("Magistrate", r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task The_affiant_does_not_give_their_own_oath_and_a_time_ahead_is_refused()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var fileId = (await PrintAsync(arrestId, id)).FileId!.Value;
+
+        var own = await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, fileId, before: "ula  WRITER"));
+        Assert.Equal("arrest.affidavit.oath-giver.affiant", own.Code);
+        var ahead = await Assert.ThrowsAsync<DomainException>(() => Send(new MarkArrestAffidavitSwornCommand(
+            arrestId, id, fileId, At(Now.AddHours(2)), OathGiverName: "Mara Magistrate")));
+        Assert.Equal("arrest.affidavit.sworn-at.future", ahead.Code);
+        Assert.Equal("Draft", (await AffidavitAsync(arrestId, id)).State);
+    }
+
+    [Fact]
+    public async Task Only_a_sworn_affidavit_is_replaced_once_and_the_new_one_starts_from_it()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var draft = await WrittenAsync(arrestId);
+        Assert.Equal("arrest.affidavit.replaces.not-sworn",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new StartArrestAffidavitCommand(arrestId, draft)))).Code);
+
+        await SwearAsync(arrestId, draft, (await PrintAsync(arrestId, draft)).FileId!.Value);
+        var next = await Send(new StartArrestAffidavitCommand(arrestId, draft));
+        var read = await AffidavitsAsync(arrestId);
+        Assert.Equal(["Sworn", "Draft"], read.Affidavits.Select(a => a.State));
+        Assert.Equal((2, 1, Facts), (read.Affidavits[1].Number, read.Affidavits[1].ReplacesNumber, read.Affidavits[1].Statement.Content));
+        Assert.Equal("arrest.affidavit.replaces.already",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new StartArrestAffidavitCommand(arrestId, draft)))).Code);
+
+        // A draft is deleted by deleting its narrative: its number is not reused, and the sworn one can be replaced again.
+        await Send(new SoftDeleteNarrativeCommand(read.Affidavits[1].Statement.Id));
+        Assert.Single((await AffidavitsAsync(arrestId)).Affidavits);
+        var third = await Send(new StartArrestAffidavitCommand(arrestId, draft));
+        Assert.Equal(3, (await AffidavitAsync(arrestId, third)).Number);
+        Assert.NotEqual(next, third);
+    }
+
+    [Fact]
+    public async Task None_is_written_on_a_juveniles_arrest()
+    {
+        var arrestId = await ArrestWithOfficerAsync(born: new DateTime(2012, 3, 1));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new StartArrestAffidavitCommand(arrestId)));
+        Assert.Equal("arrest.affidavit.juvenile", refused.Code);
+        Assert.Equal(AffidavitRules.Texas.JuvenileNote, (await AffidavitsAsync(arrestId)).NotOffered);
+    }
+
+    // ---- Protected names ----
+
+    [Fact]
+    public async Task A_protected_victims_name_in_the_statement_is_replaced_on_the_print()
+    {
+        var arrestId = await ArrestAsync(OffenseLevel.SecondDegreeFelony);
+        await using (var db = CreateDb())
+        {
+            db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == arrestId)),
+                OfficerOfRecordRoles.Arresting, UserA, "Ula Writer", "417", 0, UserA, ArrestedAt));
+            await db.SaveChangesAsync();
+        }
+        await LinkedWithVictimAsync(arrestId, "Pseudovictim", "Alma", "A.B.");
+        var id = await WrittenAsync(arrestId, "Alma Pseudovictim told me the accused struck her.");
+
+        var text = TextOf(await PrintAsync(arrestId, id));
+
+        Assert.DoesNotContain("Pseudovictim", text);
+        Assert.Contains("A.B.", text);
+    }
+
+    [Fact]
+    public async Task Where_the_arrested_person_is_a_protected_victim_it_is_refused_with_the_reason()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var incidentId = await PrimaryIncidentAsync(arrestId);
+        Guid nameId;
+        await using (var db = CreateDb())
+            nameId = (await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId).SingleAsync())!.Value;
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+        var id = await WrittenAsync(arrestId);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => PrintAsync(arrestId, id));
+
+        Assert.Equal("arrest.affidavit.protected-accused", refused.Code);
+        Assert.Equal(refused.Message, (await AffidavitAsync(arrestId, id)).CannotPrint);
+    }
+
+    [Fact]
+    public async Task A_print_made_before_a_pseudonym_is_kept_from_a_user_who_may_not_see_the_victims_name()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var incidentId = await PrimaryIncidentAsync(arrestId);
+        var id = await WrittenAsync(arrestId, "Alma Pseudovictim told me the accused struck her.");
+        var print = await PrintAsync(arrestId, id);
+        await SwearAsync(arrestId, id, print.FileId!.Value);
+        Assert.Contains("Pseudovictim", TextOf(print));
+
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+
+        Assert.Equal(print.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, print.FileId.Value))).Content);
+        ActWith(Everything.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, print.FileId.Value)));
+        Assert.Equal(GetArrestAffidavitFileHandler.PseudonymCode, refused.Code);
+    }
+
+    // ---- The state and the agency's form ----
+
+    [Fact]
+    public async Task Outside_Texas_the_document_has_a_neutral_title_and_no_Texas_word()
+    {
+        await StateIsAsync("OK");
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+
+        var read = await AffidavitsAsync(arrestId);
+        var text = TextOf(await PrintAsync(arrestId, id));
+
+        Assert.Equal(("Affidavit in support of arrest", false, AffidavitForms.Oath), (read.Title, read.WriterChoosesForm, read.AgencyForm));
+        Assert.Empty(read.OathGiverTitles);
+        Assert.Null(read.OathLaw);
+        Assert.Null(read.DeclarationLaw);
+        Assert.Contains("Affidavit in support of arrest", text);
+        Assert.Contains("Sworn to and subscribed before me on", text);
+        foreach (var word in new[] { "Texas", "Probable cause affidavit", "art.", "Code of Criminal Procedure", "peace officer", "penalty of perjury" })
+            Assert.DoesNotContain(word, text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("arrest.affidavit.form.agency", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, read.Affidavits[0].ChargeLineIds, false, AffidavitForms.Declaration)))).Code);
+    }
+
+    [Fact]
+    public async Task An_agency_that_chose_the_declaration_prints_its_words_and_records_a_county_and_nobody_else()
+    {
+        await SettingAsync(ConfigurationKeys.AffidavitForm, AffidavitForms.Declaration);
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+
+        var print = await PrintAsync(arrestId, id);
+        var text = TextOf(print);
+        Assert.Contains("My name is Ula Writer, and I am an employee of the following governmental agency:", text);
+        Assert.Contains("I declare under penalty of perjury that the foregoing is true and correct.", text);
+        Assert.Contains("Executed in ____________________ County", text);
+        Assert.DoesNotContain("Sworn to and subscribed", text);
+
+        Assert.Equal("arrest.affidavit.declaration.oath", (await Assert.ThrowsAsync<DomainException>(() => Send(new MarkArrestAffidavitSwornCommand(
+            arrestId, id, print.FileId!.Value, At(Now.AddMinutes(-10)), OathGiverName: "Mara Magistrate", DeclarationCounty: "Collin")))).Code);
+        await Send(new MarkArrestAffidavitSwornCommand(arrestId, id, print.FileId!.Value, At(Now.AddMinutes(-10)), DeclarationCounty: "Collin"));
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Equal((AffidavitForms.Declaration, "Collin", null), (read.Form, read.Sworn!.DeclarationCounty, read.Sworn.OathGiverName));
+
+        // The writer may choose the oath for one document where the agency prints the declaration.
+        var other = await WrittenAsync(arrestId);
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, other, (await AffidavitAsync(arrestId, other)).ChargeLineIds, false, AffidavitForms.Oath));
+        Assert.Contains("Sworn to and subscribed before me on", TextOf(await PrintAsync(arrestId, other)));
+    }
+}

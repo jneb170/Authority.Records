@@ -1348,6 +1348,13 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
             case ArrestCustodyUpdatedDomainEvent arrestCustody:
                 return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
+            // Post-MVP item 12, PR 2: the affidavit's marking. Never before whom: a name typed for the oath is not kept here.
+            case ArrestAffidavitSwornDomainEvent affidavitSworn:
+                return new AuditLogMetadata("Information", "Arrest", "AffidavitSworn",
+                    $"Affidavit {affidavitSworn.Number} marked as sworn ({(affidavitSworn.Form == AffidavitForms.Declaration ? "a declaration under penalty of perjury" : "an oath")}, signed on {affidavitSworn.SignedHow.ToLowerInvariant()}).");
+            case ArrestAffidavitMarkingCorrectedDomainEvent affidavitCorrected:
+                return new AuditLogMetadata("Information", "Arrest", "AffidavitMarkingCorrected",
+                    $"Affidavit {affidavitCorrected.Number}: the marking of its signing was corrected ({string.Join(", ", affidavitCorrected.ChangedParts)}). The reason is on the affidavit.");
             // Which parts changed, never what they say: whether it is family violence is read on the incident, under its own checks (post-MVP item 7).
             case IncidentFamilyViolenceUpdatedDomainEvent familyViolence:
                 return new AuditLogMetadata("Information", "Incident", "FamilyViolenceUpdated", $"Family violence section changed: {string.Join(", ", familyViolence.ChangedParts)}.");

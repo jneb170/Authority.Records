@@ -12,8 +12,9 @@ Owner rulings: [Documents/rulings/narrative-kinds.md](../rulings/narrative-kinds
 - [x] **PR 1: what kind of narrative it is, and who wrote it.** The kind on a narrative, its forms, prints, filing packets and
       templates; the writer's name and badge on screen. One additive migration. Fable `high`, up to 3 rounds.
 - [ ] **PR 2: the probable cause affidavit, signed on paper.** Packet `Documents/build-packets/post-mvp-12-pr2.md`; its part is
-      "The affidavit" below. Built so far: the rows, their rules, the review freeze, the lock once sworn, the setting and the
-      migration. Still to build: the requests, the print, the screen (the list is under "The affidavit", "Still to build").
+      "The affidavit" below. Built so far: the rows, their rules, the review freeze, the lock once sworn, the setting, the
+      migration, the requests and their API, the print and its kept file, protected names. Still to build: the screen, the demo's
+      affidavit and the browser test (the list is under "The affidavit", "Still to build").
 - [ ] **PR 3: signing on a screen, and an officer's stored signature.** Packet `Documents/build-packets/post-mvp-12-pr3.md`; it
       adds a part "Signatures".
 
@@ -147,7 +148,7 @@ The probable cause affidavit of an arrest: written, printed, signed on paper, ma
 (`Documents/build-packets/post-mvp-12-pr2.md`) holds the twelve decisions and the law as read; this part says how they are built. The
 packet and its index row go when the PR is complete.
 
-### As built so far
+### As built
 
 **The state's rules.** `AffidavitRules` (`Modules.Records.Domain/Common/AffidavitRules.cs`), one member of `StateProfile`
 (`StateProfile.Affidavit`): the title, the line before the statement, the oath line, the titles offered for whoever gave the oath,
@@ -187,48 +188,88 @@ the affidavit with its narrative, a file with its affidavit); the reason of a co
 
 **Migration.** `AddArrestAffidavits` (records database): the two tables. Nothing existing changes.
 
-### Still to build, and how
+**The requests** (`Modules.Records.Application/Arrests/Affidavits/`, API `Modules.Records.UI/Api/ArrestAffidavitApiEndpoints.cs`, under
+`/api/v1/arrests/{id}/affidavits`). Each names the arrest and is audited on it; each change is `records.write` with `arrest.write` over
+the arrest, which is not closed, archived, void or deleted (`AffidavitAccess.WritableArrestAsync`), whatever its review says.
 
-1. **Requests** in `Modules.Records.Application/Arrests/Affidavits/`, each `records.write` with `arrest.write` over the arrest
-   (`EnsureMayWriteArrestAsync`) and audited on the arrest: start one (the narrative, its link and the row in one save; refused on a
-   juvenile's arrest, `JuvenileCustody.IsAsync`; a replacement names a sworn one), save the choices (each charge line is the arrest's;
-   the affiant is the writer or nobody), print, mark sworn, correct the marking, read the arrest's affidavits, and open a kept PDF
-   (audited as `Export`). A draft is deleted by deleting its narrative, as any narrative is.
-2. **The filled parts** are read as the arrest's print reads them (`ArrestReportBuilder`): the person as at the arrest (name, date of
-   birth, sex, race, height, weight; no SSN or licence number), the ticked charges with statute and level, the offense's date and
-   place from the arrest's primary incident, the arrest's date, time and place, the affiant with badge. Where the incident gives no
-   date or place, the list of missing things says so; the arrest's are never put in their place silently.
-3. **The print** is a `RecordReport` drawn by `RecordReportPdfDocument`, which already puts the record and "Page n of m" on every page
-   and a watermark for "DRAFT"; it needs one new block for the blank signing lines. The handler draws it before the save through a
-   renderer interface, as `IssueReleaseCopy` does with `IReleaseCopyRenderer`, keeps the file unless it is a draft, and logs the output
-   (`RecordOutputLog`). It also needs `records.print`, `name.read` and `charge.read`, and refuses rather than print with a hole.
-4. **Protected names.** The statement, its title and the filled parts go through `PseudonymsAsync` for the arrest's incidents, as every
-   print. An arrested person who is a protected victim of one of them is refused with the reason. For places the kept PDF must read the
-   same whoever opens it, so it should not use the printer's own screens (`ReportPrinter.PlaceCellAsync`): after the report's own
-   pseudonyms, leave out the name a place has for anybody protected on any report, for every printer, as `ScreenPseudonyms.ForFilingAsync`
-   does for a packet. A default for the owner.
-5. **The fingerprint** is of the form, the statement as printed and each filled part as printed. Marking sworn builds the parts again
-   and refuses when they no longer give the signed print's fingerprint; then the other prints' files are deleted and their output rows stay.
-6. **Leaving it out elsewhere.** `GetNarrativesByOwner` leaves out an affidavit's narrative; the arrest's print shows a heading with its
-   state in place of the text; the filing packet names it as an affidavit where it lists the arrest's documents (`FilingRecords`);
-   release copies never include it. `ArrestReview.EnsureNoNarrativeBeingEditedAsync` should not count an affidavit's lock.
-7. **The custody line** reads yes when the box is ticked or a sworn affidavit exists, and says which; nothing is written to the custody
-   record.
-8. **History.** The entity raises no domain event yet: the sworn marking and its correction need their rows in the record's history
-   (`AuditLogEntryFactory`), beside the audit rows their requests write.
-9. **Screen** `web/src/features/arrests/AffidavitSection.tsx` after Custody, the API in `Modules.Records.UI/Api/ArrestAffidavitApiEndpoints.cs`,
-   the demo's one sworn affidavit, `a11y.js`, the browser test, and the tests the packet lists (`ArrestAffidavitTests` in the
-   integration project, a non-Texas agency, the court order suites with a real row in each table).
+- `GetArrestAffidavitsQuery` (`records.read`): the affidavits whose statement is not deleted, each with its statement as the reader may
+  see it (a `NarrativeDto`: the editor locks and saves it through the narrative endpoints), the charge lines ticked, the affiant, the
+  closing words, its kept prints, what is missing, and once sworn how, when and before whom. `State` is `Draft`, `Sworn` or `Replaced`
+  (a sworn one whose replacement is sworn too).
+- `StartArrestAffidavitCommand`: the narrative (titled with the state's title and the number), its link and the row in one save, every
+  charge of the arrest ticked. Refused on a juvenile's arrest (`arrest.affidavit.juvenile`). With `ReplacesAffidavitId` it starts from
+  the sworn one's statement and choices; one affidavit replaces a sworn one at a time (`arrest.affidavit.replaces.already`).
+- `SaveArrestAffidavitChoicesCommand`: the charge lines (each the arrest's), whether the writer is the affiant in place of the
+  arresting officer, and the form where the agency's setting lets the writer choose.
+- `PrintArrestAffidavitCommand` (also `records.print`, `arrest.read`, `name.read`, `charge.read`, and `incident.read` and
+  `location.read` where the arrest has an incident or a place: printed whole or refused).
+- `MarkArrestAffidavitSwornCommand`, `CorrectArrestAffidavitMarkingCommand`: the marking and its correction.
+- `GetArrestAffidavitFileQuery` (`records.print` and what printing needs, audited as `Export`): the kept PDF, byte for byte.
+
+**The filled parts and the print** (`AffidavitDocumentBuilder`). Read through the queries the arrest's print uses, as recorded: the person
+as at the arrest (name, date of birth, sex, race, height, weight), the ticked charges (offense, statute, level, counts, offense date
+where a line has one), the date and place of the offense from the arrest's primary incident and its number, the arrest's number, time
+and place, and the affiant with badge. The list of what is missing names the accused, a charge, the offense's date and place (each
+for what the incident lacks; the arrest's are never put in their place), the statement and the affiant, and for a charge of art.
+17.292(a) or one marked family violence the state's reminder (`AffidavitRules.AsksProtectiveOrderInformation`), which fills nothing in.
+The print is a `RecordReport` with a new block, `ReportSigning` (words and blank lines, never split across pages), drawn by
+`RecordReportPdfDocument` through `IAffidavitRenderer` before the save (`AffidavitPdfRenderer` in the host). An oath prints a line for
+the affiant, the oath line with a blank for the date, a line for who gives the oath and one for their name and title. A declaration
+prints the words of sec. 132.001(f) with the affiant's and the agency's names, the "Executed in" line with its blanks, and a line
+over "Declarant". Its handling line is "For the court." in place of the agency's internal-copy marking. With no statement or no
+affiant it is marked DRAFT and keeps no file. Any other print keeps its file (`ArrestAffidavitFile`) with the output's row.
+
+**Protected names.** The statement and the filled parts go through `PseudonymsAsync` for the arrest's incidents. An arrested person who
+is a protected victim of one is refused (`arrest.affidavit.protected-accused`), on the print, the marking and the read
+(`CannotPrint`). A place leaves out, for every printer, the name it has for anybody protected on another report
+(`ScreenPseudonyms.ForFilingAsync`), so the kept file reads the same whoever opens it. A kept file that no longer reads as a print of
+today would (a victim got a pseudonym after it was printed) is opened only by a reader whose screens show them the statement and the
+accused as recorded (`arrest.affidavit.pseudonym`).
+
+**The fingerprint** (`ArrestAffidavitFile.FingerprintOf`) is of the form, the title, the affiant and every word of the document's
+sections. Marking a print as signed builds the document again and refuses when it is a draft or no longer gives that print's
+fingerprint (`arrest.affidavit.changed`); then the files of the other prints are deleted and their output rows stay.
+
+**Elsewhere.** `GetNarrativesByOwnerQuery` leaves out an affidavit's statement (its internal `Affidavits` switch gives those alone); the
+arrest's print names each affidavit with its state under Narratives (`AffidavitLines`); `ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync`
+does not count an affidavit's lock; the custody record's line and its read (`ArrestCustodyDto.SwornAffidavit`) say "Sworn" with the time
+and the number where one is sworn, else what the box says. A filing packet lists the statement among the arrest's narratives under
+its title, which names it as an affidavit. `RecordOutputs.ProbableCauseAffidavit` is a print type ("Arrest affidavit").
+
+**History.** `ArrestAffidavitSwornDomainEvent` and `ArrestAffidavitMarkingCorrectedDomainEvent` give the arrest's history "AffidavitSworn"
+and "AffidavitMarkingCorrected" rows: the number, the form, which parts were corrected; never a name, and not the typed reason, which
+stays on the affidavit.
+
+**The declaration's wording** was compared word for word on 28 December 2026 with Civil Practice and Remedies Code sec. 132.001(f) as
+`tcss.legis.texas.gov/resources/CP/htm/CP.132.htm` gives it. The statute's form reads "My name is (first) (middle) (last), my and I am
+an employee of the following governmental agency": the stray "my" (left from subsection (d)'s "my date of birth") is left out, the
+form being required "in substantially" those words. The "Executed in ... County, State of ..., on the ... day of ..., ...." line and
+"Declarant" under the signature are the statute's.
+
+### Still to build
+
+1. **The screen** `web/src/features/arrests/AffidavitSection.tsx`, after Custody on the arrest (`ArrestScreen.tsx`): the list, the
+   statement's editor (a narrative's, with its lock: `NarrativeEditor` in `web/src/components/NarrativesSection.tsx` is not exported
+   yet), the charge ticks, "I am the affiant", the list of what is missing, Print, "Mark as sworn" with the print that was signed,
+   the correction, "Write a replacement", "Open the signed print"; the custody section's line (`ArrestCustody.tsx:240`) reading
+   `swornAffidavit`; the API client in `web/src/features/arrests/api.ts`.
+2. **The demo's one sworn affidavit** (`Modules.Records.UI/Demo/DemoDataset.Custody.cs`; the seeder can send the requests, the host
+   has the PDF renderer), an entry in `scripts/demo-browser/a11y.js`, the browser test in `web/e2e/arrests.spec.ts` (write, print,
+   mark sworn), and pictures.
+3. **Tests left of the packet's list:** an API test of the endpoints against the real host with the PDF's text
+   (`Modules.Records.UI.Tests/Api/ArrestApiTests.cs`, `ApiRecords.PdfAsync`); the court order suites with a real row in each of the
+   two tables.
+4. **The setting's page** showing the wording for the agency's attorney, with a line the agency may add (the packet's "Permissions,
+   audit, settings, state"): not built; the wording is in the setting's description only.
+5. The `texas-arrest-to-court` skill's articles; deleting the packet and its index row; the Progress line and
+   `Documents/cjis-evidence/controls.yml`.
 
 ### Not verified
 
-- The declaration's words in `AffidavitRules.DeclarationText` and `DeclarationExecutedLine` were written from the form of Civil Practice
-  and Remedies Code sec. 132.001(f) as remembered, not copied from the statute: the state's site would not serve the text to this
-  build. The review round that reads only the law compares them word for word before anything prints them.
 - Whether art. 15.05 governs an affidavit written after an arrest without a warrant, whether a given magistrate takes a declaration,
   an oath given remotely, and magistrates accepting electronic signatures (from the packet; paper is the default).
 
-### Defaults the owner can change (PR 2, so far)
+### Defaults the owner can change (PR 2)
 
 None of these was put to the owner.
 
@@ -239,3 +280,11 @@ None of these was put to the owner.
    can also be typed.
 4. A court order's text review lists the reason of a corrected marking, and not the names of the affiant and of who gave the oath.
 5. A draft affidavit is deleted by deleting its narrative; the affidavit's own row stays and its number is not reused.
+6. A new affidavit starts with every charge of the arrest ticked; a replacement starts from the sworn one's statement and choices.
+7. The print's handling line is "For the court." in place of the agency's internal-copy marking.
+8. A sworn affidavit is never printed again: its signed print is opened. Printing or marking needs every permission a part needs,
+   `incident.read` and `location.read` among them where the arrest has an incident or a place.
+9. Who gave the oath is typed on the screen (the server also takes one of the agency's people by id).
+10. The history says that an affidavit was marked or its marking corrected, and which parts; the name and the reason stay on the affidavit.
+11. A kept print made before a victim had a pseudonym is opened only by a user who may see that victim's name.
+12. One affidavit at a time replaces a sworn one; a sworn one reads "Replaced" only once its replacement is sworn.
