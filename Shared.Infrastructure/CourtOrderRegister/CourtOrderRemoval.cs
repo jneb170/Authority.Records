@@ -116,6 +116,7 @@ internal sealed partial class CourtOrderRemoval(
                 .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line)))
                 .Concat(NamesOfIdentities()).ToList()), cancellationToken);
             _survivors = _survivors with { NamesThatLostADetail = await NamesThatLostADetailAsync(cancellationToken) };
+            await ForgetStartDigestsAsync(cancellationToken);
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
                 _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
@@ -450,6 +451,23 @@ internal sealed partial class CourtOrderRemoval(
         }
         found.AddRange(_keptNarratives.Select(n => ("Narratives", n.Key, n.Value)));
         return found.Where(n => !_taken.Has(n.Table, n.Id)).DistinctBy(n => (n.Table, n.Id)).ToList();
+    }
+
+    /// <summary>
+    /// Empties the digest of the request a report was saved from (roadmap 4.13, entry by type, E22) on every report that stays and
+    /// lost something: it was made of everything the report said when it was started, so a guess at who or what is gone could be
+    /// held against it, by whoever sends the request again or reads the database. The start key stays. It is a number the page made
+    /// up and says nothing, and with it a page that sends its request again is told that the report is saved
+    /// (<c>report.already-started</c>), where without it the request would make a second report with the person on it.
+    /// </summary>
+    private async Task ForgetStartDigestsAsync(CancellationToken cancellationToken)
+    {
+        var staying = _survivors.Incidents.ToHashSet();
+        foreach (var incident in await db.Incidents.IgnoreQueryFilters().AsNoTracking()
+                     .Where(i => staying.Contains(i.Id) && i.StartDigest != null).Select(i => i.Id).ToListAsync(cancellationToken))
+            // Like a version that moves: neither journaled nor counted, so the line it is put under says nothing.
+            _edits.Add(new CourtOrderEdit("Incidents", incident, _lines[0].Id, [],
+                new Dictionary<string, object?>(StringComparer.Ordinal) { [_tables["Incidents"].Column(nameof(Incident.StartDigest))] = null }));
     }
 
     private CourtOrderSurvivors SurvivorsOf(List<(string Table, Guid Id, Guid Line)> neighbours)
