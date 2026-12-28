@@ -37,6 +37,12 @@ public static class Permissions
     public const string IncidentClear = "incident.clear";
     /// <summary>Correct a report's incident number, with a reason (the owner's ruling of 14 December 2026): read only otherwise.</summary>
     public const string IncidentCorrectNumber = "incident.correct-number";
+    /// <summary>
+    /// Check approved incident reports for Records, or send them back to the officer (post-MVP item 14,
+    /// <c>Documents/specs/records-review.md</c>), and see Records' lists of them. It opens no report: reading one is
+    /// <see cref="IncidentRead"/>, with its visibility and restrictions.
+    /// </summary>
+    public const string IncidentRecordsCheck = "incident.records-check";
 
     // Arrests
     public const string ArrestRead = "arrest.read";
@@ -379,7 +385,7 @@ public static class Permissions
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear, IncidentCorrectNumber,
+        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear, IncidentCorrectNumber, IncidentRecordsCheck,
         ArrestRead, ArrestWrite, ArrestDelete, ArrestApprove,
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,

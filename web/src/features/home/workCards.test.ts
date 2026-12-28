@@ -241,3 +241,45 @@ describe('the cards', () => {
     expect(agency?.next).toEqual({ lead: 'Oldest', text: 'N104402: THEFT, 2200 Harrow Ave', href: '/app/calls/c1' });
   });
 });
+
+describe('Records’ check of approved reports', () => {
+  const report = (over: Record<string, unknown> = {}) => ({
+    incidentId: 'i9',
+    incidentNum: '26-000009',
+    recordNumber: 9,
+    description: 'Burglary of a building',
+    lastNote: null,
+    ...over,
+  });
+
+  it('gives Records a card that opens the list, with the oldest approval to take first', () => {
+    const [card] = workCards({ supervisor: false, recordsToCheck: page([report()], 7) } as unknown as WorkAnswers, 'desk');
+    expect(card).toMatchObject({
+      key: 'reports-for-records',
+      group: 'records',
+      label: 'Reports for Records to check',
+      count: 7,
+      href: '/app/incidents/records-check',
+      next: { lead: 'Oldest', text: '26-000009: Burglary of a building', href: '/app/incidents/i9' },
+    });
+  });
+
+  it('gives the officer a card for a report sent back, with Records’ note', () => {
+    const [card] = workCards(
+      { supervisor: false, recordsSentBack: page([report({ lastNote: 'Add the victim’s date of birth.' })]) } as unknown as WorkAnswers,
+      'field',
+    );
+    expect(card).toMatchObject({
+      key: 'reports-sent-back-by-records',
+      group: 'yours',
+      label: 'Sent back by Records',
+      count: 1,
+      next: { text: '26-000009: Add the victim’s date of birth.', href: '/app/incidents/i9' },
+    });
+  });
+
+  it('makes no card where the agency has the check off (the lists are never asked) or nothing waits', () => {
+    expect(keys(none)).toEqual([]);
+    expect(keys({ supervisor: false, recordsToCheck: page([]), recordsSentBack: page([]) })).toEqual([]);
+  });
+});

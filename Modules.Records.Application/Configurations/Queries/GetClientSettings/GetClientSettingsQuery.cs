@@ -99,7 +99,8 @@ public sealed record ClientSettingsDto(
     bool ArrestNumberAsked,
     bool ArrestLimitsSet,
     bool ArrestMagistrateLimitSet,
-    int JuvenileCustodyUnderAge);
+    int JuvenileCustodyUnderAge,
+    bool RecordsReviewOn);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -153,6 +154,7 @@ public sealed class GetClientSettingsHandler(
             ArrestNumberAsked: settings.Effective(ConfigurationKeys.ArrestReportDays) is not null,
             ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny || JuvenileCustody.Limits(settings).ProcessingHours is not null,
             ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null,
-            JuvenileCustodyUnderAge: JuvenileCustody.UnderAge(settings));
+            JuvenileCustodyUnderAge: JuvenileCustody.UnderAge(settings),
+            RecordsReviewOn: Incidents.RecordsChecks.RecordsReviewSetting.From(settings) is not null);
     }
 }

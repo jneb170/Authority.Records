@@ -13,6 +13,7 @@ using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
@@ -589,6 +590,60 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Equal("Ask Alma Pseudovictim for her statement.",
             (await Send(new GetIncidentReviewQuery(report.IncidentId))).History.Single(h => h.Comments is not null).Comments);
         Assert.Contains(Rows(nameof(GetIncidentReviewQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task Records_check_and_its_lists_show_the_description_and_the_notes_with_the_victim_replaced()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync(open: false);
+        await using (var db = CreateDb())
+        {
+            string[] keys = [ConfigurationKeys.IncidentRequiredFields, ConfigurationKeys.ReportApprovalRequired];
+            await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && keys.Contains(c.Key)).ExecuteDeleteAsync();
+            foreach (var (key, value) in new[]
+                     {
+                         (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.None),
+                         (ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Incident),
+                         (ConfigurationKeys.RecordsReviewFrom, "2020-01-01"),
+                     })
+                db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyA, key, value));
+            await db.SaveChangesAsync();
+        }
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(report.IncidentId));
+        ActAs(UserB, AgencyA);
+        ActWith(Holder);
+        await Send(new ApproveIncidentReportCommand(report.IncidentId, reviewId));
+        // A third person checks it for Records: neither its writer nor its approver.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Holder);
+        var due = await Send(new GetIncidentRecordsCheckQuery(report.IncidentId));
+        await Send(new SendIncidentBackFromRecordsCommand(report.IncidentId, due.BasisUtc!.Value, "Ask Alma Pseudovictim for her statement.", due.Last?.Id));
+
+        // Its officer and a clerk, neither of whom holds the names: the read, both lists and the officer's own.
+        _audit.Clear();
+        ActWith(NonHolder);
+        var read = await Send(new GetIncidentRecordsCheckQuery(report.IncidentId));
+        Assert.Equal("Ask [A.B.] for her statement.", read.Last!.Note);
+        Assert.Equal("Ask [A.B.] for her statement.", Assert.Single(read.History).Note);
+        var listed = Assert.Single((await Send(new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer))).Items);
+        Assert.Equal((Shown, "Ask [A.B.] for her statement."), (listed.Description, listed.LastNote));
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        var mine = Assert.Single((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+        Assert.Equal((Shown, "Ask [A.B.] for her statement."), (mine.Description, mine.LastNote));
+
+        // Back with Records, the officer's words are screened too.
+        await Send(new AnswerRecordsCheckCommand(report.IncidentId, RecordsCheckAnswers.NothingToChange, "Alma Pseudovictim gave none.", read.Last.Id));
+        var answered = Assert.Single((await Send(new GetReportsForRecordsCheckQuery())).Items);
+        Assert.Equal((Shown, "[A.B.] gave none."), (answered.Description, answered.LastNote));
+        Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
+
+        // A holder sees the words as written, and the view is audited.
+        ActWith(Holder);
+        Assert.Equal("Ask Alma Pseudovictim for her statement.",
+            (await Send(new GetIncidentRecordsCheckQuery(report.IncidentId))).History.Single(h => h.Outcome == RecordsCheckOutcomes.SentBack).Note);
+        Assert.Contains(Rows(nameof(GetIncidentRecordsCheckQuery)), r => NamesPseudonym(r, report.PseudonymId));
     }
 
     [Fact]

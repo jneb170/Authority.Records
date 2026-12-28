@@ -26,6 +26,7 @@ import type {
   FieldContactItem,
   NibrsQueueItem,
   NibrsSubmittedItem,
+  RecordsCheckItem,
   ReleaseRequestItem,
 } from './workQueries';
 
@@ -82,6 +83,9 @@ export interface WorkAnswers {
   nibrsRejectedAfter?: Paged<NibrsSubmittedItem> | undefined;
   duplicates?: DuplicatePage | undefined;
   release?: Paged<ReleaseRequestItem> | undefined;
+  /** Records' check of approved reports, where the agency has it on: the reports to check, and those sent back to this person. */
+  recordsToCheck?: Paged<RecordsCheckItem> | undefined;
+  recordsSentBack?: Paged<RecordsCheckItem> | undefined;
   /** The person's own calls that need a report, and the agency's, asked for only when they have none of their own. */
   myCalls?: Paged<CallItem> | undefined;
   agencyCalls?: Paged<CallItem> | undefined;
@@ -177,6 +181,21 @@ function reviewCards(a: WorkAnswers): WorkCard[] {
 
 function recordsCards(a: WorkAnswers): WorkCard[] {
   const cards: WorkCard[] = [];
+  // Records' check after approval (post-MVP item 14): first of the records unit's queues, the oldest approval first.
+  const toCheck = a.recordsToCheck?.items[0];
+  if (a.recordsToCheck && toCheck)
+    cards.push({
+      key: 'reports-for-records',
+      group: 'records',
+      label: 'Reports for Records to check',
+      count: a.recordsToCheck.totalCount,
+      href: '/app/incidents/records-check',
+      next: {
+        lead: 'Oldest',
+        text: withDetail(reportNumber(toCheck), toCheck.description),
+        href: `/app/incidents/${toCheck.incidentId}`,
+      },
+    });
   if (a.incoming && a.incoming.open > 0)
     cards.push({
       key: 'incoming-review',
@@ -311,6 +330,20 @@ function yourCards(a: WorkAnswers): WorkCard[] {
         href: `/app/incidents/${returned.incidentId}`,
       },
     });
+  // An approved report Records sent back for a correction: it stays approved, and the card carries Records' note.
+  const sentBack = a.recordsSentBack?.items[0];
+  if (a.recordsSentBack && sentBack)
+    cards.push({
+      key: 'reports-sent-back-by-records',
+      group: 'yours',
+      label: 'Sent back by Records',
+      count: a.recordsSentBack.totalCount,
+      next: {
+        lead: 'First',
+        text: withDetail(reportNumber(sentBack), sentBack.lastNote),
+        href: `/app/incidents/${sentBack.incidentId}`,
+      },
+    });
   const returnedArrest = a.returnedArrests?.items[0];
   if (a.returnedArrests && returnedArrest)
     cards.push({
@@ -412,6 +445,7 @@ export const deskPermissions = [
   Permissions.incidentApprove,
   Permissions.arrestApprove,
   Permissions.incidentReopen,
+  Permissions.incidentRecordsCheck,
   Permissions.fieldContactReview,
   Permissions.caseSupervise,
   Permissions.nibrsReport,
