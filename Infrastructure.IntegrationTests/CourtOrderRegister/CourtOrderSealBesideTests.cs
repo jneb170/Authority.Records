@@ -2,6 +2,7 @@ using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
@@ -64,8 +65,18 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         // One count for everybody, the custodian too (D25).
         summary = (await Send(new GetCaseByIdQuery(caseId)))!.Summary;
         Assert.Equal((0, 0, null), (summary.FilingDraftCount, summary.FilingsAwaitingDecision, summary.LatestFilingStatus));
-        // A packet is the prosecutor's: not made of a sealed arrest (B9).
-        Assert.Equal(OutwardCode, (await Assert.ThrowsAsync<DomainException>(() => Send(new ExportFilingPacketCommand(filing, 1)))).Code);
+        // What was sent before the seal stays the custodian's to print, as of any arrest a court closed.
+        Assert.Equal(r.ArrestId, (await Send(new ExportFilingPacketCommand(filing, 1))).ExportedRecords.Single(e => e.RecordType == AuditSubjects.Arrest).RecordId);
+
+        // The report sealed too: a packet carries its narratives and people to the prosecutor, so none is made, new or as it went (B9).
+        await CarryOutAsync(await SealingAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId)));
+        AsCustodian();
+        foreach (var packet in new Func<Task>[]
+                 {
+                     () => Send(new ExportFilingPacketCommand(filing, 1)),
+                     () => Send(new ExportFilingPacketCommand(filing, null)),
+                 })
+            Assert.Equal(OutwardCode, (await Assert.ThrowsAsync<DomainException>(packet)).Code);
     }
 
     /// <summary>

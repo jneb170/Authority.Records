@@ -12,6 +12,7 @@ using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -428,9 +429,12 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.Equal("name.link.not-found", await CodeAsync(() =>
                 Send(new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, asked, guess, guess == owner ? other : owner, "Typed for the wrong person"))));
 
+        // The custodian of records prints the knife's own papers. The request's record would name the coat, and goes to whoever received
+        // the items: none is made while the coat's report is sealed (3.3 B9).
         AsCommander();
         Assert.Contains("Taken by: Theo Brooks", Words(await PrintAsync(knife)), StringComparison.Ordinal);
-        Assert.Equal("Brooks, Hannah (JUVENILE)", FieldOf(await PrintRequestAsync(asked), "Back to"));
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => PrintRequestAsync(asked)));
+        Assert.False((await ReadAsync(asked)).Terms.RecipientNotShown); // on the page it is theirs to read
         await Send(receipt);
     }
 
@@ -667,8 +671,10 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsRoomBoss(Permissions.EvidenceCustody);
         await Assert.ThrowsAsync<InvalidOperationException>(() => PrintAsync(coat));
+        // A chain of custody is read in court and at a laboratory: of a sealed report's item none is made, for the custodian of records neither (3.3 B9).
         AsCommander();
-        Assert.Contains(coat.Tag, Words(await PrintAsync(coat)), StringComparison.Ordinal);
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => PrintAsync(coat)));
+        Assert.NotNull(await Send(new GetEvidenceChainQuery(coat.Item)));
     }
 
     /// <summary>Who handed an item over prints its receipt though they see the item no more: not once its report is sealed.</summary>
@@ -695,7 +701,8 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(LegalHoldCode, await CodeAsync(() => Send(byCustodian)));
         As(Reader, RoleNames.Officer);
         Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(byOfficer))).Message);
+        // A receipt is handed to its receiver: the custodian of records is told why none is made (3.3 B9).
         AsCommander();
-        await Send(byOfficer);
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => Send(byOfficer)));
     }
 }

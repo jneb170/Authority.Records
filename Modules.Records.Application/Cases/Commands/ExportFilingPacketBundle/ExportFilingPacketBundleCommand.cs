@@ -93,8 +93,10 @@ public sealed class ExportFilingPacketBundleHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "download the filing packet of", cancellationToken);
-        // A packet is the prosecutor's: not made of a report or an arrest a court sealed (3.3 B9).
-        await SealedMarking.RefuseOutwardAsync(db, [caseRecord.IncidentId, .. filing.ArrestId is { } sealedArrest ? new[] { sealedArrest } : []], cancellationToken);
+        // A packet carries the report's narratives and people to the prosecutor: not made of a report a court sealed, a copy of one that
+        // went before the seal neither (3.3 B9). Of an arrest a court closed a packet holds nothing already (FilingPacketRecords), and what
+        // was sent before stays for whoever may open the arrest.
+        await SealedMarking.RefuseOutwardAsync(db, [caseRecord.IncidentId], cancellationToken);
         if (!currentUser.HasPermission(Permissions.RecordsRead))
             throw new UnauthorizedAccessException("You don't have permission to open the files on this case. Ask someone who has to download them.");
 
