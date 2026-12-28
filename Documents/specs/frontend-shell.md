@@ -68,7 +68,7 @@ change later; none is a domain rule.
 | Lint and format | ESLint (typescript-eslint, react-hooks, jsx-a11y) and Prettier | jsx-a11y catches missing labels before review |
 | Node | Node 22 LTS, pinned in `web/.nvmrc` and `engines` | The version in the cloud sessions and on GitHub's runners |
 | Package manager | npm with `package-lock.json`, `npm ci` everywhere, `npm audit --audit-level=high` in CI | Mirrors the NuGet audit gate (high and critical fail) |
-| Demo visitor sign-in | The shell's "Explore the live demo" posts the existing Razor Pages demo handler (`/Account/Login?handler=Demo&returnUrl=/app/`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint |
+| Demo visitor sign-in | The shell's "Explore the live demo" opens the first page (`/account/login`, with the page asked for as `returnUrl`), whose form posts the Razor Pages demo handler (`/Account/Login?handler=Demo`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint. The demo and its roles are explained in one place |
 | Second-factor enrolment | Stays on the Razor page `/account/mfa`; the shell links there on `mfa-required` | Enrolment is a security flow with QR codes and recovery codes; it moves later, not in the shell |
 | Reference screens | The incident list and the incident editor (fields, location, occurred-on, lock) in React at `/app/incidents` | They exercise every shared component; the Blazor incident pages stay the primary ones until incidents move (sprint rule: changes to existing pages stay in Blazor) |
 | How Blazor users reach `/app` | At first one "New interface (preview)" link in the Blazor navigation; since December 2026 the pages the host still serves draw the app's own menu and header ([Layout and navigation](#layout-and-navigation)) | So opening one does not look like leaving the app |
@@ -167,8 +167,9 @@ web/
 All of it goes through the existing API and pages; the shell adds no authentication rule.
 
 - **The notice** (roadmap 1.5 PR 4, CJIS AC-8): the anonymous `GET /api/v1/auth/options` gives its text, its version and
-  whether a tick is asked for. No field or button shows before it, a failed read offers "Try again", and both the password
-  and the demo sign-in send the version shown. `notice-not-acknowledged` (the text changed since) reads it again.
+  whether a tick is asked for. No field or button shows before it, a failed read offers "Try again", and the password sign-in
+  sends the version shown (the demo's sends none: `Documents/rulings/1.5.md`, 28 December). `notice-not-acknowledged` (the text
+  changed since) reads it again.
 - **Password**: `GET /api/v1/auth/antiforgery`, then `POST /api/v1/auth/sign-in` with the
   token. `second-factor-required` moves to the code step; `signed-in` stores the returned
   user in the session query and goes to the return path.
@@ -181,24 +182,23 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   enrolment returns into the app. The shell builds no enrolment.
 - **A session without a second factor** (403 `mfa-required` from any other call, `/me`
   included): a full navigation to `/account/mfa?returnUrl=<current /app path>`.
-- **Demo visitor**: an HTML form posts to `/Account/Login?handler=Demo&returnUrl=/app/`
-  with the antiforgery token as `__RequestVerificationToken` (the same `IAntiforgery`
-  service and default form field, so the anonymous token validates). The Razor handler
-  creates the visitor account and redirects back into the app. Shown only when the server
-  says the demo is enabled (see [API gaps](#api-gaps)); the shell PR also makes
-  `OnPostDemoAsync` refuse when `Demo:Enabled` is off, which it does not check today. A
-  failure renders the Razor sign-in page with its message. Since Brief F of
-  `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
-  the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
-  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`). Both forms also send the role chosen
-  (`DemoRole`): [As built: the demo's role](#as-built-the-demos-role).
-- **The first page** (`/account/login`, with the project panel): the notice, one line on the app and the demo button, all
-  in view on a phone; then a picture of one report at a desk and on a phone, what to look for, and the sign-in card, which
-  the bar's "Sign in" link opens on; after a refused sign-in the card comes first, with the reason. The bar's links are the
+- **The layout**: on a computer the notice stands beside the fields (`SignInScreen.module.css`, `.columns`); at 40 rem and below, and
+  for a code or a message alone, it is one narrow column.
+- **Demo visitor**: a link, "Explore the live demo", to the first page (`/account/login`), which says what the demo is and lets
+  the visitor choose a role (the owner, 28 December: `Documents/rulings/1.5.md`). It carries the page asked for as `returnUrl`.
+  Shown only when the server says the demo is enabled (see [API gaps](#api-gaps)). The first page's form posts to
+  `/Account/Login?handler=Demo`; the handler creates the visitor account and lands on `/app/start`, or on the page `returnUrl`
+  names when that is a local, percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`). A failure
+  renders the page again with its message. The form also sends the role chosen (`DemoRole`):
+  [As built: the demo's role](#as-built-the-demos-role).
+- **The first page** (`/account/login`, with the project panel): one line on the app and the demo button, both in view on a
+  phone; then a picture of one report at a desk and on a phone, what to look for, and the sign-in card with the notice in it,
+  which the bar's "Sign in" link opens on; after a refused sign-in the card comes first, with the reason. The demo's button has no
+  notice above it and no sentence about one. The bar's links are the
   place for further public pages. The mark, type and colours are this app's, set for every sign-in page in `wwwroot/css/app.css` (`.ar-auth-body`). The pictures are
   in `wwwroot/images/first-page/`, retaken with `scripts/demo-browser/first-page-pictures.js` when the report's page changes.
-- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and, where the server's `About` settings name them, who built it (`builtBy` of the same options). It links to no code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
-- **Features page**: `/app/features` (`web/src/features/features-page/`) is public like About and shown only where it is. It says what the app does, with pictures of the seeded demo and links to the records that show it: a signed-out visitor who follows one signs in and lands on that record. The first page's bar, About and Home link to it. It claims only what the demo does today, so a PR that changes a screen, a record or a default role it names corrects its text, and its pictures are retaken with `scripts/demo-browser/features-pictures.js`.
+- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and, where the server's `About` settings name them, who built it (`builtBy` of the same options). It links to no code. The first page's bar links to it. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
+- **Features page**: `/app/features` (`web/src/features/features-page/`) is public like About and shown only where it is. It says what the app does, with pictures of the seeded demo and links to the records that show it: a signed-out visitor who follows one signs in and lands on that record. The first page's bar, About and Home link to it, and its "Open the demo" goes to the site's root: the first page for anybody signed out. It claims only what the demo does today, so a PR that changes a screen, a record or a default role it names corrects its text, and its pictures are retaken with `scripts/demo-browser/features-pictures.js`.
 - **Token handling**: the antiforgery token is held in memory only, fetched again after
   sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
   400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;
@@ -575,7 +575,7 @@ credentials, and removing any Blazor page.
 ## As built: the demo's role
 
 A visitor chooses who they are when they enter the public demo, and can change it from the banner (roadmap 0.1), so they see
-how the menus, actions and records differ by role. The server decides everything; the two sign-in screens and the shell only ask.
+how the menus, actions and records differ by role. The server decides everything; the first page and the shell only ask.
 
 **The roles.** `Modules.Records.UI/Demo/DemoVisitorRoles.cs` is a closed list of three, and a request names a key of it, never a
 role of the product:
