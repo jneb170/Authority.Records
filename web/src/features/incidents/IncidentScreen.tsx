@@ -3,6 +3,7 @@
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
 // citations, the supplements' reviews and the whole NIBRS section (its segments, arrestees, the Texas segments and the
 // report's status) are here; the classic page is gone (classic retirement B4), and its address opens this screen.
+import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -10,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FormPart } from '../../components/FormPart';
 import { useFormParts } from '../../components/useFormParts';
+import { useOpenAllChoice } from '../../components/openAllChoice';
 import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
@@ -556,7 +558,11 @@ function IncidentEditor({
   // Empty optional parts fold into one card at the end of the column (roadmap 4.13, D3; incidentParts.ts says which).
   const partStates = incidentPartStates(incident, sources.parts);
   const folding = usePartFolding(foldingParts, (key) => partStates[key] === 'filled');
+  // "Open all" (roadmap 4.13): the person's own choice on this device.
+  const openAll = useOpenAllChoice(user.userId ?? '');
   const drafts = new Set<PartKey>();
+  // An empty description is one of the parts it opens, so it stays off "Not on this report".
+  if (editing && openAll.on && !incident.descriptionWithheld) drafts.add('description');
   if (formState.dirtyFields.description || formState.errors.description) drafts.add('description');
   if (narrativeTypedAs !== undefined) drafts.add('narratives');
   if (propertyDraft) drafts.add('property');
@@ -571,6 +577,14 @@ function IncidentEditor({
   // An error outlives the edit only with what was typed: without it the summary's link would end at no field.
   const keepsErrors = editing || pending;
   const shownErrors = keepsErrors ? formState.errors : {};
+  // And they go with it, or the next Modify would open a part for them, with no Close, before anything is saved.
+  const clearRefusals = useEffectEvent(() => {
+    form.clearErrors();
+    setUnplaced([]);
+  });
+  useEffect(() => {
+    if (!keepsErrors) clearRefusals();
+  }, [keepsErrors]);
   const formParts = useFormParts<IncidentFormPart>(
     incidentFormParts(incident, {
       dirty: formState.dirtyFields,
@@ -580,6 +594,13 @@ function IncidentEditor({
       readiness,
     }),
     editing,
+    {
+      on: openAll.on,
+      except: [
+        ...(incident.descriptionWithheld ? (['description'] as const) : []),
+        ...(canReadCharges ? [] : (['offenses'] as const)),
+      ],
+    },
   );
   // On an approved report, people, property and vehicles change under the user's amendment, which Modify opens.
   const amendmentOpen = editing || hasOpenAmendment(review, user);
@@ -590,6 +611,8 @@ function IncidentEditor({
   const [startWith, setStartWith] = useState<RecentRecord>();
   // A place from it that "When and where", closed, was given: the part opens with it.
   const [placeGiven, setPlaceGiven] = useState<RecentRecord>();
+  // It was for that edit: the next one, which may open the part by itself, must not take it again.
+  if (!editing && placeGiven) setPlaceGiven(undefined);
   const startAdding = (key: PartKey, record?: RecentRecord) => {
     folding.open(key, { adding: true });
     setStartWith(record);
@@ -1231,6 +1254,17 @@ function IncidentEditor({
               onRelease={() => void release()}
               onModify={() => void modify()}
               saveBlocked={saveBlocked}
+              editingActions={
+                <Button
+                  onPress={() => {
+                    setPlaceGiven(undefined);
+                    openAll.toggle();
+                  }}
+                >
+                  {openAll.on ? <ChevronsDownUp aria-hidden="true" /> : <ChevronsUpDown aria-hidden="true" />}
+                  {openAll.on ? 'Close all' : 'Open all'}
+                </Button>
+              }
               shortcuts={{
                 modify: showBinding(bindings?.modify),
                 save: showBinding(bindings?.save),
@@ -1342,6 +1376,7 @@ function IncidentEditor({
               onSubmit={submitForm}
               text={
                 <WhenText
+                  formId={formId}
                   incident={incident}
                   zone={zone}
                   clock={clock}
@@ -1404,7 +1439,7 @@ function IncidentEditor({
                 className={styles.sidePart}
                 part={formParts.of('numbers')}
                 onSubmit={submitForm}
-                text={<NumbersText incident={incident} labels={labels} />}
+                text={<NumbersText incident={incident} labels={labels} formId={formId} />}
                 always={
                   <NumberCorrection
                     incident={incident}

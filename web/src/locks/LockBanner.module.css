@@ -99,6 +99,11 @@
     flex: 1;
   }
 
+  /* Three words and, at 320 px, no room for their icons: they would lie on each other. */
+  .actions svg {
+    display: none;
+  }
+
   .actions kbd {
     display: none;
   }
