@@ -51,8 +51,9 @@ public sealed class CarryOutCourtOrderHandler(
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var today = CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow);
         // A seal is a custodian's of records to carry out (D18). Asked before the scope, the dates or anything on the order is: the refusal tells nothing of it.
-        if (order.Effect == CourtOrders.Seal)
-            (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireCustodian(db.Access);
+        // So is an order to destroy that keeps a record closed, whole (B3, B15 j).
+        if (CourtOrderCustody.SealsARecord(order))
+            (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireCustodian(db.Access, order.HasClosedRetainedLine);
         order.EnsureScopeAsShown(request.ScopeVersion);
         order.EnsureReadyToCarryOut(today);
         if (order.Effect == CourtOrders.Restrict)
@@ -69,9 +70,21 @@ public sealed class CarryOutCourtOrderHandler(
         // One rebuild of the read models writes back what it read before the records went, so neither starts while the other runs.
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
             ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
+        // Who the custodians are is asked of the accounts before the records are held: their locks on a record that is kept closed stand (B15 d).
+        var keepLocksOf = order.HasClosedRetainedLine ? await custodians.IdsAsync(order.JurisdictionId, agencyId, cancellationToken) : [];
+        // The texts beside the records the order keeps closed (B8), by a look of its own that ends before any record is held: its plan reads the records
+        // that go as gone. Which of them the removal does not list itself is asked below, once the removal's plan is made.
+        CourtOrderRemovalPlan? besideClosed = null;
+        if (order.HasClosedRetainedLine)
+            await using (var look = await executor.BeginAsync(db, order, onlyLook: true, cancellationToken, besideClosed: true))
+            using (SystemAccess.Begin())
+                besideClosed = await look.PlanAsync(Array.Empty<Guid>().ToLookup(id => id), cancellationToken);
         await using var removal = await executor.BeginAsync(db, order, onlyLook: false, cancellationToken);
 
         await RequireStillDecidedAsync(order, agencyId, cancellationToken);
+        // A case that is kept closed is closed by its report's seal (D16): asked again, as for an order that seals.
+        if (order.HasClosedRetainedLine)
+            await CourtOrderRules.RequireReportsOfCasesAsync(db, db.Access, order, cancellationToken);
 
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
@@ -95,20 +108,47 @@ public sealed class CarryOutCourtOrderHandler(
             if ((await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken)).Count != copies.Count)
                 throw new DomainException("court-order.busy", "A copy of a record on this order left the agency at the same moment. Nothing was deleted. Try again.");
         }
+        // The records the order lets the agency keep closed are sealed in this transaction (D16, D31): held now, after those that go.
+        IReadOnlyList<CourtOrderObstacle> closedObstacles = [];
+        if (removal.Closed is { } toClose)
+            using (SystemAccess.Begin())
+                closedObstacles = await toClose.HoldRecordsAsync(cancellationToken);
         // Outside system mode: what the caller is told is what they may open.
-        await RefuseAsync(db, access, lines, readable, notBuilt.Concat(held).Concat(plan.Obstacles), "The order was not carried out, and nothing was deleted.", cancellationToken);
+        var closedLines = lines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
+        await RefuseAsync(db, access, lines, readable,
+            notBuilt.Concat(held).Concat(plan.Obstacles).Concat(closedObstacles).Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
+            "The order was not carried out, and nothing was deleted.", cancellationToken);
         RefuseUnread(lines, readable, plan.Texts ?? []);
+        // Beside a closed record a text is answered, never changed: one the removal lists as well is the removal's (D23).
+        var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
+        var beside = (besideClosed?.Texts ?? []).Where(t => closedLines.Contains(t.LineId) && !own.Contains((t.Store, t.RowId, t.Field))).ToList();
+        RefuseUnread(lines, readable, beside, "deleted", "Records that stay open beside one that is kept closed");
 
         using var system = SystemAccess.Begin();
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
+        var carriedOut = done.Lines;
+        if (removal.Closed is { } closed)
+        {
+            // After the others are gone: what a name shows, and what it keeps, is asked of what is left. The mark is saved through the context with the
+            // order, so that what stands beside each record is worked out again in that save (the stamper), while the removal wrote directly.
+            await closed.HoldNamesAsync(await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken), cancellationToken);
+            var (names, clear) = await CourtOrderNameFieldReading.ToClearAsync(db, order, cancellationToken);
+            var sealing = await closed.SealAsync(new CourtOrderSealWork(names, clear, [.. keepLocksOf, tenant.GetUserId()]), cancellationToken);
+            await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, sealing.Touched, cancellationToken);
+            db.CourtOrderStoreCounts.AddRange(sealing.Counts);
+            carriedOut = done.Lines.Concat(sealing.Lines).ToDictionary(l => l.Key, l => l.Value);
+        }
 
         db.CourtOrderStoreCounts.AddRange(done.Counts);
         db.CourtOrderPendingFiles.AddRange(done.Files);
         db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(order.Id, copies));
-        // The decisions about the texts are done with: the journal says what was taken out, and where.
-        db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
-        order.CarryOut(request.ScopeVersion, today, done.Lines, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
+        // The decisions about the texts are done with: the journal says what was taken out, and where. But where a text beside a record that is kept
+        // closed was left as it is: it still speaks of the person, and the order's page tells a custodian how many do (B8) until the line ends.
+        var left = beside.Where(t => t.Reviewed).Select(t => CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field)).ToHashSet();
+        db.CourtOrderTextReviews.RemoveRange((await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken))
+            .Where(r => r.Decision != CourtOrderTexts.LeftAsItIs || !left.Contains(r.Id)));
+        order.CarryOut(request.ScopeVersion, today, carriedOut, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);
     }

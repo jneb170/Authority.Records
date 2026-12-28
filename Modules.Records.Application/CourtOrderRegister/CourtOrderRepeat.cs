@@ -24,8 +24,9 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
     /// <summary>
     /// The records an order seals, read as a removal of the same records would be to find the texts beside them and the person they are about (B8).
     /// </summary>
+    /// <remarks>So are the records an order to destroy lets the agency keep closed (D16, PR 7b-3).</remarks>
     public static List<CourtOrderRemovedRecord> OfSealed(IEnumerable<CourtOrderScopeLine> lines) =>
-        lines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
+        lines.Where(l => l.Seals).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
 }
 
 /// <summary>
@@ -48,12 +49,13 @@ public sealed class CourtOrderRepeat
     /// </summary>
     /// <param name="access">Every record of the order's agency: the check works for nobody in particular.</param>
     /// <param name="removedLines">Every line that took something away and what it did (its disposition), those included that something stands in the way of now.</param>
+    /// <param name="closedLines">Every line whose record the journal says was sealed with the order, retained and closed (PR 7b-3).</param>
     public static async Task<CourtOrderRepeat?> FindAsync(
-        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyDictionary<Guid, string> removedLines, TimeZoneInfo zone,
+        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyDictionary<Guid, string> removedLines, IReadOnlySet<Guid> closedLines, TimeZoneInfo zone,
         CancellationToken cancellationToken)
     {
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken);
-        if (order is null || !order.WasCarriedOutAs(removedLines))
+        if (order is null || !order.WasCarriedOutAs(removedLines, closedLines))
             return null;
         return new CourtOrderRepeat(order, removedLines.Keys.ToList(), await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
     }
@@ -76,10 +78,13 @@ public sealed class CourtOrderRepeat
         var counted = _order.ScopeLines.Where(l => l.JournalEntryId is not null).Select(l => l.Id).ToHashSet();
         db.CourtOrderStoreCounts.AddRange(done.Counts.Where(c => !counted.Contains(c.LineId)));
         await StoreCopiesAsync(db, cancellationToken);
+        var scopeVersion = _order.ScopeVersion;
         _order.CarryOutAgain(_removedLines, done.Lines, restricted.Union(gone.Except(counted)).ToHashSet(), carriedOutAtUtc);
-        // The backup has what was decided about the texts as well, and the finished order is done with it (PR 5a).
+        // The backup has what was decided about the texts as well, and the finished order is done with it (PR 5a). But where a text beside a record that is
+        // kept closed was left as it is, against the scope the backup has: those are counted while the record is closed (B8), as after a carry-out.
         if (IsFinished)
-            db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == _order.Id).ToListAsync(cancellationToken));
+            db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews
+                .Where(r => r.OrderId == _order.Id && (r.Decision != CourtOrderTexts.LeftAsItIs || r.ScopeVersion != scopeVersion)).ToListAsync(cancellationToken));
     }
 
     /// <summary>

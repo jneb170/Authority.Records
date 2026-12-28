@@ -96,7 +96,7 @@ public sealed class GetCourtOrderNameFieldsHandler(IApplicationDbContext db, ITe
         if (order?.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is not { } line)
             return null;
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, line.Id, cancellationToken);
-        if (line.Disposition != CourtOrders.Seal || order.CarriedOutAtUtc is not null)
+        if (!line.Seals || order.CarriedOutAtUtc is not null)
             return new CourtOrderNameFieldsDto(order.ContentVersion.ToString(), 0, 0, []);
         await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
 
@@ -145,7 +145,7 @@ public sealed class DecideCourtOrderNameFieldsHandler(
         order.EnsureVersion(request.ExpectedVersion);
         order.EnsureBeforeCarryOut();
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
-        if (order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { Disposition: CourtOrders.Seal } line)
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { Seals: true } line)
         {
             await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
             var read = await CourtOrderNameFieldReading.ReadAsync(db, access, order, line, cancellationToken);
@@ -223,9 +223,9 @@ internal static class CourtOrderNameFieldReading
     /// </summary>
     public static async Task RequireDecidedAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
-        if (order.Effect != CourtOrders.Seal || order.CarriedOutAtUtc is not null)
+        if (!CourtOrderCustody.SealsARecord(order) || order.CarriedOutAtUtc is not null)
             return;
-        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
+        var lines = order.ScopeLines.Where(l => l.Seals).ToList();
         IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>> fields;
         using (SystemAccess.Begin())
             fields = await ReadAsync(db, order, lines, cancellationToken);
@@ -246,7 +246,7 @@ internal static class CourtOrderNameFieldReading
         IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
         await RequireDecidedAsync(db, order, cancellationToken);
-        var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
+        var lines = order.ScopeLines.Where(l => l.Seals).ToList();
         var fields = await ReadAsync(db, order, lines, cancellationToken);
         return (await NamesAsync(db, order, cancellationToken),
             lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Where(f => DecisionOn(l, f) == true)
@@ -258,7 +258,7 @@ internal static class CourtOrderNameFieldReading
     /// also one that is not on it any more (its person was linked to another name since). Held against other writers before <see cref="ToClearAsync"/> is asked.
     /// </summary>
     public static Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
-        NamesAsync(db, order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList(), cancellationToken);
+        NamesAsync(db, order.ScopeLines.Where(l => l.Seals).Select(l => l.RecordId).ToList(), cancellationToken);
 
     /// <summary>As above, of records that are sealed whatever the order's lines say: the check after a restore seals by the journal (B6).</summary>
     public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, List<Guid> records, CancellationToken cancellationToken)
@@ -276,9 +276,13 @@ internal static class CourtOrderNameFieldReading
     /// whichever order is lifted first: a value the name got since, before one that was kept; and of two that were kept, the one of the order carried out
     /// later, which emptied a field that had been filled in again. Asked in system mode with the names held: one answer for everybody.
     /// </summary>
-    public static async Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    /// <param name="onlyLine">
+    /// The one line whose seal comes off: a record retained and closed whose line ends (D16, PR 7b-3). The order's other lines go on holding theirs, and
+    /// take over as another order's would. Null when the order is lifted whole.
+    /// </param>
+    public static async Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken, Guid? onlyLine = null)
     {
-        var kept = order.ScopeLines.SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept))
+        var kept = order.ScopeLines.Where(l => onlyLine is null || l.Id == onlyLine).SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept))
             .Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).Distinct().ToList();
         if (kept.Count == 0)
             return CourtOrderKeptFields.None;
@@ -298,12 +302,13 @@ internal static class CourtOrderNameFieldReading
         if (kept.Count == 0)
             return CourtOrderKeptFields.None;
 
-        // The lines of the other orders that seal and are in force, and who is on the record of each. Of every agency of the jurisdiction: they share the name
+        // The other lines that hold a seal (B11 (1): those of the orders that seal and are in force, and the records retained and closed whose line has not
+        // ended), and who is on the record of each. Of every agency of the jurisdiction: they share the name
         // records, and a number put back is read by all of them. What another agency's order takes over is on that order, for its own custodians.
         var inForce = db.CourtOrders.IgnoreQueryFilters(PastAgencies).AsNoTracking()
-            .Where(o => o.Id != order.Id && o.JurisdictionId == order.JurisdictionId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted();
-        var stillSealed = await inForce.SelectMany(o => o.ScopeLines, (o, l) => new { OrderId = o.Id, l.Disposition, l.RecordId })
-            .Where(l => l.Disposition == CourtOrders.Seal).ToListAsync(cancellationToken);
+            .Where(o => (onlyLine != null || o.Id != order.Id) && o.JurisdictionId == order.JurisdictionId).WhereHoldsSeal();
+        var stillSealed = await db.CourtOrders.IgnoreQueryFilters(PastAgencies).AsNoTracking().Where(o => o.JurisdictionId == order.JurisdictionId)
+            .SealHolders().Except(order.Id, onlyLine).Select(h => new { h.OrderId, h.RecordId }).ToListAsync(cancellationToken);
         var on = stillSealed.Count == 0 ? [] : await NamesOnAsync(db, stillSealed.Select(l => l.RecordId).Distinct().ToList(), cancellationToken, PastAgencies);
         // And those that keep something of one of these names, also where the record does not name it any more.
         var concerned = stillSealed.Where(l => on.GetValueOrDefault(l.RecordId)?.Overlaps(ids) == true).Select(l => l.OrderId)
@@ -318,16 +323,22 @@ internal static class CourtOrderNameFieldReading
         var takenOver = new List<(CourtOrder Order, Guid LineId, CourtOrderKeptNameField Field)>();
         foreach (var field in kept)
         {
-            bool Keeps(CourtOrderScopeLine l) => l.NameFields.Any(f => f.NameId == field.NameId && f.Field == field.Field && !string.IsNullOrEmpty(f.Kept));
-            bool SealsRecordOfName(CourtOrderScopeLine l) => l.Disposition == CourtOrders.Seal && on.GetValueOrDefault(l.RecordId)?.Contains(field.NameId) == true;
+            bool Keeps(CourtOrderScopeLine l) =>
+                l.Id != onlyLine && l.NameFields.Any(f => f.NameId == field.NameId && f.Field == field.Field && !string.IsNullOrEmpty(f.Kept));
+            bool SealsRecordOfName(CourtOrder o, CourtOrderScopeLine l) =>
+                l.Id != onlyLine && o.HoldsSeal(l) && on.GetValueOrDefault(l.RecordId)?.Contains(field.NameId) == true;
             if (orders.Any(o => o.CarriedOutAtUtc > order.CarriedOutAtUtc && o.ScopeLines.Any(Keeps)))
                 continue;
             // To the order carried out last, in the place of an older value where one is kept there: so whichever is lifted next, the latest value is the one left.
-            var taker = orders.Exists(o => o.ScopeLines.Any(SealsRecordOfName)) ? orders.Find(o => o.ScopeLines.Any(l => SealsRecordOfName(l) || Keeps(l))) : null;
+            // Only a line that holds a seal takes a value: the lines of an order to destroy that removed their record keep nothing.
+            var taker = orders.Exists(o => o.ScopeLines.Any(l => SealsRecordOfName(o, l)))
+                ? orders.Find(o => o.ScopeLines.Any(l => SealsRecordOfName(o, l) || (Keeps(l) && o.HoldsSeal(l))))
+                : null;
             if (taker is null)
                 putBack.Add(field);
             else
-                takenOver.Add((taker, taker.ScopeLines.Where(l => SealsRecordOfName(l) || Keeps(l)).OrderByDescending(Keeps).ThenBy(l => l.AddedAtUtc).ThenBy(l => l.Id).First().Id, field));
+                takenOver.Add((taker, taker.ScopeLines.Where(l => SealsRecordOfName(taker, l) || (Keeps(l) && taker.HoldsSeal(l)))
+                    .OrderByDescending(Keeps).ThenBy(l => l.AddedAtUtc).ThenBy(l => l.Id).First().Id, field));
         }
         return new CourtOrderKeptFields(putBack, takenOver);
     }

@@ -18660,6 +18660,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<DateTime?>("DoneAtUtc")
                                 .HasColumnType("timestamp with time zone");
 
+                            b1.Property<string>("EndAskedAs")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTime?>("EndAskedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("EndAskedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("EndAuthority")
+                                .HasMaxLength(300)
+                                .HasColumnType("character varying(300)");
+
+                            b1.Property<Guid?>("EndJournalEntryId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("EndedAs")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTime?>("EndedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("EndedByUserId")
+                                .HasColumnType("uuid");
+
                             b1.Property<string>("IdentityBasis")
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
@@ -18670,6 +18697,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.Property<Guid?>("JournalEntryId")
                                 .HasColumnType("uuid");
+
+                            b1.Property<string>("LiftCondition")
+                                .HasMaxLength(300)
+                                .HasColumnType("character varying(300)");
+
+                            b1.Property<bool>("NoReviewDate")
+                                .HasColumnType("boolean");
 
                             b1.Property<string>("Note")
                                 .HasMaxLength(500)
@@ -18697,6 +18731,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.Property<bool?>("RetainClosed")
                                 .HasColumnType("boolean");
+
+                            b1.Property<DateOnly?>("ReviewOn")
+                                .HasColumnType("date");
 
                             b1.Property<Guid?>("SubstituteNameId")
                                 .HasColumnType("uuid");

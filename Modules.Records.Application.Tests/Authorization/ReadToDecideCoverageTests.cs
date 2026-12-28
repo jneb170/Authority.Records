@@ -279,7 +279,11 @@ public sealed class ReadToDecideCoverageTests
                 + "on the line, or a refusal that names nothing."),
             ["CourtOrderRegister/CourtOrderClosesWith.cs"] = (7,
                 "What closes with a report on an order to seal, for the custodian of records alone: people, cases and warrants are "
-                + "shown only where the custodian may open them, and counted otherwise. Which arrests and citations are deleted, to leave them out."),
+                + "shown only where the custodian may open them, and counted otherwise. Which arrests and citations are deleted, to leave them out. (Whose "
+                + "arrests and citations an order to destroy removes, to leave the filings that go with them out, is read in CourtOrderRepeat.)"),
+            ["CourtOrderRegister/CourtOrderRetainedLine.cs"] = (1,
+                "Whether a case that the order still keeps closed is of the report whose line a custodian of records ends (1.20 PR 7b-3): the end is refused "
+                + "until the case's line has ended, and nothing of the case goes out but that there is one."),
             ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "
