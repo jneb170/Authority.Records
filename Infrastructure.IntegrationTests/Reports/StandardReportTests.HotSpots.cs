@@ -178,14 +178,14 @@ public sealed partial class StandardReportTests
     }
 
     [Fact]
-    public async Task The_square_is_the_agencys_size_wide_at_its_map_starting_latitude_and_otherwise_at_the_records_own()
+    public async Task The_square_is_the_agencys_size_wide_at_its_map_starting_latitude_and_otherwise_at_the_location_indexs_middle()
     {
         var f = await FixtureAsync();
         var mapped = await MappedLocationAsync(f.Today);
         await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
         await MoveIncidentsAsync(mapped, AgencyToday(), f.I1, f.I2);
 
-        // No map starting point stored: the records' own latitude (30.27, to the whole degree: 30) sizes the columns.
+        // No map starting point stored: the middle of the location index (30.27, to the whole degree: 30) sizes the columns.
         ActWith(Officer);
         var unset = Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells);
         Assert.Equal(250, (unset.North - unset.South) * HotSpotGrid.MetersPerDegree, 0);
@@ -261,8 +261,12 @@ public sealed partial class StandardReportTests
         Assert.Equal(3, Assert.Single(withheld.Cells).Count);
     }
 
+    /// <summary>
+    /// Owner, 27 December 2026: selecting arrests and citations should make the numbers increase, never decrease. A square
+    /// with one arrest used to go when arrests were counted.
+    /// </summary>
     [Fact]
-    public async Task A_square_with_a_kind_of_record_under_the_minimum_is_left_out_in_every_read_so_two_reads_cannot_be_taken_apart()
+    public async Task Counting_another_kind_only_adds_to_a_square_and_never_takes_it_away()
     {
         var f = await FixtureAsync();
         var mapped = await MappedLocationAsync(f.Today);
@@ -273,13 +277,62 @@ public sealed partial class StandardReportTests
         await MoveArrestsAndCitationsAsync(mapped, today, onlyOneArrest: true);
 
         ActWith(Officer);
-        // Incidents alone, and with citations, show the square; adding the one arrest takes it away rather than showing
-        // 4 or 7, from which a reader could subtract the incidents' 3 and the citations' 6 to find the arrest.
         Assert.Equal(3, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells).Count);
+        Assert.Equal(4, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true))).Cells).Count);
         Assert.Equal(6, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery(IncludeCitations: true))).Cells).Count);
-        var withArrests = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
-        Assert.Empty(withArrests.Cells);
-        Assert.Equal(1, withArrests.CellsSuppressed);
-        Assert.Empty((await Send(new GetAnalyticsHotSpotsQuery(true, true))).Cells);
+        var all = await Send(new GetAnalyticsHotSpotsQuery(true, true));
+        Assert.Equal(7, Assert.Single(all.Cells).Count);
+        Assert.Equal(0, all.CellsSuppressed);
+        // Each record in the square is one the same reader's activity map gives, so the number tells nothing more.
+        var map = await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last28Days));
+        Assert.Equal(7, map.Markers.Count(m => m.Lat >= all.Cells[0].South && m.Lat < all.Cells[0].North && m.Lng >= all.Cells[0].West && m.Lng < all.Cells[0].East));
+    }
+
+    /// <summary>
+    /// With no map starting point stored, the squares were sized at the middle of the records counted: arrests farther north
+    /// moved it past half a degree and every square was cut anew.
+    /// </summary>
+    [Fact]
+    public async Task Counting_another_kind_leaves_the_squares_where_they_were_with_no_map_starting_point_stored()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        var north = await CreateLocationAsync("Northline", "Austin");
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == mapped).ExecuteUpdateAsync(s => s.SetProperty(l => l.Latitude, 30.45));
+            await db.Locations.Where(l => l.Id == north).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 30.75).SetProperty(l => l.Longitude, -97.6));
+        }
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
+        await MoveArrestsAndCitationsAsync(north, today);
+
+        ActWith(Officer);
+        var incidents = Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells);
+        Assert.Equal(3, incidents.Count);
+        var all = (await Send(new GetAnalyticsHotSpotsQuery(true, true))).Cells;
+        Assert.Equal(2, all.Count);
+        // The same square, to the same edges, holding as many.
+        Assert.Contains(incidents, all);
+    }
+
+    [Fact]
+    public async Task Another_kind_can_bring_a_square_to_the_minimum()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        // Two incidents and one arrest at one place today: under the minimum until the arrest is counted.
+        await MoveIncidentsAsync(mapped, today, f.I1);
+        await MoveArrestsAndCitationsAsync(mapped, today, onlyOneArrest: true);
+
+        ActWith(Officer);
+        var incidents = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Empty(incidents.Cells);
+        Assert.Equal(1, incidents.CellsSuppressed);
+        Assert.Equal(3, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true))).Cells).Count);
     }
 }
