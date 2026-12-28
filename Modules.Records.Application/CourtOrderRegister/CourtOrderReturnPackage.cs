@@ -127,17 +127,13 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         if (lines.Count == 0)
             throw new DomainException("court-order.disposition", "This order removes no record, so there is nothing to return to the court.");
 
-        // A module limited to some units is in use, so someone else can print the whole.
-        if (Needs.Any(need => (!currentUser.HasPermission(need) || access.ScopeFor(need) is not PermissionScope.Agency)
-                && (ModuleCatalog.ForPermission(need) is not { } module || modules.IsEnabled(agencyId, module.Key))))
-            throw new UnauthorizedAccessException(
-                "Printing the return package needs permission, for the whole agency, to print records and to read every kind of record and every part of a report.");
+        RequireNeeds("Printing the return package", modules, currentUser, access, agencyId);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         if (readable.Count != order.ScopeLines.Count)
             throw Unreadable();
 
         var records = await RecordsAsync(access, lines, cancellationToken);
-        await RequireLinkedAsync(access, records, cancellationToken);
+        await RequireLinkedAsync(db, currentUser, access, records, new HashSet<Guid>(), Unreadable, cancellationToken);
         var part = PackagePart.Of(records.Count, request.Part);
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage) { PlacesAsRecorded = true };
@@ -222,12 +218,25 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         }
     }
 
+    /// <summary>Refuses a caller who lacks one of <see cref="Needs"/>. A module limited to some units is in use, so someone else can print the whole.</summary>
+    /// <param name="what">What they asked for, as the start of the sentence that refuses it.</param>
+    internal static void RequireNeeds(string what, IAgencyModules modules, ICurrentUserContext currentUser, RecordAccess access, Guid agencyId)
+    {
+        if (Needs.Any(need => (!currentUser.HasPermission(need) || access.ScopeFor(need) is not PermissionScope.Agency)
+                && (ModuleCatalog.ForPermission(need) is not { } module || modules.IsEnabled(agencyId, module.Key))))
+            throw new UnauthorizedAccessException(
+                $"{what} needs permission, for the whole agency, to print records and to read every kind of record and every part of a report.");
+    }
+
     /// <summary>
     /// Refuses when a record linked to one of <paramref name="records"/> is one the caller may not see (1.3): its report lists
     /// the arrests, citations or incidents on it and leaves such a one out without a word, so the package would be short and
     /// nobody told. The register already tells its workers that a record they cannot see is there (D8), and no more is said here.
     /// </summary>
-    private async Task RequireLinkedAsync(RecordAccess access, IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    /// <param name="leftOut">Linked records the paper says nothing of whoever makes it (<see cref="ReportPrinter.LeavesOut"/>): they are not asked about.</param>
+    internal static async Task RequireLinkedAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, RecordAccess access, IReadOnlyList<(string Type, Guid Id)> records,
+        IReadOnlySet<Guid> leftOut, Func<DomainException> unreadable, CancellationToken cancellationToken)
     {
         var ids = records.ToLookup(r => r.Type, r => r.Id);
         List<Guid> arrests = [.. ids[CourtOrders.ArrestRecord]], citations = [.. ids[CourtOrders.CitationRecord]],
@@ -249,11 +258,11 @@ public sealed class PrintCourtOrderReturnPackageHandler(
 
         async Task RequireAsync(string recordType, string read, IEnumerable<Guid> linked)
         {
-            var asked = linked.Distinct().ToList();
+            var asked = linked.Distinct().Where(id => !leftOut.Contains(id)).ToList();
             // A read nobody holds, its module being switched off, is said on the paper instead (NotIncluded).
             if (asked.Count > 0 && currentUser.HasPermission(read)
                 && (await CourtOrderRules.ReadableIdsAsync(db, access, recordType, asked, cancellationToken)).Count != asked.Count)
-                throw Unreadable();
+                throw unreadable();
         }
     }
 

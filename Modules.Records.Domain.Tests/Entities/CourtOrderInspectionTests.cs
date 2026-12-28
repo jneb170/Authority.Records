@@ -15,6 +15,8 @@ public class CourtOrderInspectionTests
     private static readonly DateTime Now = new(2026, 12, 28, 16, 0, 0, DateTimeKind.Utc);
     private static readonly DateOnly Today = new(2026, 12, 28);
 
+    private static readonly HashSet<Guid> NothingSealed = [];
+
     private static string Code(Action act) => Assert.Throws<DomainException>(act).Code;
 
     private static CourtOrderInspectionDetails Details(string kind = CourtOrderKinds.TexasProsecutor, DateOnly? endsOn = null, string? releasedTo = null) =>
@@ -39,7 +41,7 @@ public class CourtOrderInspectionTests
     {
         var order = Logged(Details(releasedTo: "  The petitioner  "));
 
-        Assert.True(order is { IsInspection: true, InspectorIsPrivate: false, Status: CourtOrders.Received, Effect: CourtOrders.Inspect });
+        Assert.True(order is { IsInspection: true, Status: CourtOrders.Received, Effect: CourtOrders.Inspect });
         Assert.Equal((CourtOrderKinds.TexasProsecutor, Inspector, Purpose, (DateOnly?)Today.AddDays(30), "The petitioner"),
             (order.InspectorKind, order.InspectorName, order.InspectionPurpose, order.InspectionEndsOn, order.InspectionReleasedTo));
         // What was typed from the order is in no event (D25).
@@ -55,14 +57,71 @@ public class CourtOrderInspectionTests
     }
 
     [Fact]
-    public void The_kind_of_inspector_decides_whether_the_copy_is_for_a_criminal_justice_agency()
+    public void Whom_the_paper_goes_to_decides_whether_the_copy_is_for_a_criminal_justice_agency()
     {
-        Assert.True(Logged(Details(CourtOrderKinds.TexasNamedPerson)).InspectorIsPrivate);
-        Assert.False(Logged(Details(CourtOrderKinds.TexasCourtOrDepartment)).InspectorIsPrivate);
+        Assert.True(Logged(Details(CourtOrderKinds.TexasNamedPerson)).InspectionCopyIsPrivate);
+        Assert.False(Logged(Details()).InspectionCopyIsPrivate);
+        Assert.False(Logged(Details(CourtOrderKinds.TexasCourtOrDepartment)).InspectionCopyIsPrivate);
         const string law = "Example Code sec. 1";
-        Assert.True(Logged(Details(CourtOrderKinds.PrivateInspector), CourtOrderKinds.GenericInspect, authority: law).InspectorIsPrivate);
-        Assert.False(Logged(Details(CourtOrderKinds.CriminalJusticeInspector), CourtOrderKinds.GenericInspect, authority: law).InspectorIsPrivate);
-        Assert.False(Logged(null, CourtOrderKinds.TexasJuvenileSealing).InspectorIsPrivate);
+        Assert.True(Logged(Details(CourtOrderKinds.PrivateInspector), CourtOrderKinds.GenericInspect, authority: law).InspectionCopyIsPrivate);
+        Assert.False(Logged(Details(CourtOrderKinds.CriminalJusticeInspector), CourtOrderKinds.GenericInspect, authority: law).InspectionCopyIsPrivate);
+        Assert.False(Logged(null, CourtOrderKinds.TexasJuvenileSealing).InspectionCopyIsPrivate);
+    }
+
+    [Fact]
+    public void A_copy_released_to_a_petitioner_is_for_a_criminal_justice_agency_only_where_the_inspector_is_the_petitioner()
+    {
+        // Nothing says what else a petitioner is, so a release to anybody but the prosecutor who inspected the records takes the narrower copy.
+        Assert.True(Logged(Details(releasedTo: "The petitioner")).InspectionCopyIsPrivate);
+        Assert.False(Logged(Details(releasedTo: $"  {Inspector.ToUpperInvariant()} ")).InspectionCopyIsPrivate);
+        // Naming a private inspector as the petitioner makes nobody a criminal justice agency.
+        Assert.True(Logged(Details(CourtOrderKinds.TexasNamedPerson, releasedTo: Inspector)).InspectionCopyIsPrivate);
+
+        var order = Opened();
+        order.SetInspection(Details(releasedTo: "The petitioner"));
+        Assert.True(order.InspectionCopyIsPrivate);
+    }
+
+    [Fact]
+    public void Each_print_keeps_whom_the_order_named_when_it_was_made()
+    {
+        var order = Opened(Details(CourtOrderKinds.TexasCourtOrDepartment, Today.AddDays(5)));
+        var line = order.ScopeLines.Single().Id;
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var shown = order.ContentVersion;
+        order.AddInspectionPrint(line, first, Today);
+        // The order's own row changes with the print, so a correction or a close saved at the same moment refuses one of the two.
+        Assert.NotEqual(shown, order.ContentVersion);
+
+        order.SetInspection(new(CourtOrderKinds.TexasProsecutor, "Another prosecutor", "The appeal", Today.AddDays(9), "Another prosecutor"));
+        order.AddInspectionPrint(line, second, Today.AddDays(6));
+
+        Assert.Equal((line, CourtOrderKinds.TexasCourtOrDepartment, Inspector, Purpose, Today.AddDays(5), (string?)null), Said(first));
+        Assert.Equal((line, CourtOrderKinds.TexasProsecutor, "Another prosecutor", "The appeal", Today.AddDays(9), "Another prosecutor"), Said(second));
+        Assert.Equal(CourtOrders.InspectionEndedCode, Code(() => order.AddInspectionPrint(line, Guid.NewGuid(), Today.AddDays(10))));
+        order.CloseInspection(null, Custodian, Now);
+        Assert.Equal("court-order.status", Code(() => order.AddInspectionPrint(line, Guid.NewGuid(), Today)));
+        Assert.Equal(2, order.InspectionPrints.Count);
+
+        (Guid, string, string, string, DateOnly, string?) Said(Guid outputId) =>
+            order.InspectionPrints.Single(p => p.Id == outputId) is var p
+                ? (p.LineId, p.InspectorKind, p.InspectorName, p.Purpose, p.EndsOn, p.ReleasedTo) : default;
+    }
+
+    [Fact]
+    public void Opened_it_is_worked_to_its_last_day()
+    {
+        var order = Logged(Details(endsOn: Today.AddDays(3)));
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Inspect, null, null, null, Custodian, Now);
+        var logged = order.DueOn;
+        // Until it is opened, the date to act by is the one every order gets.
+        order.SetInspection(Details(endsOn: Today.AddDays(4)));
+        Assert.Equal(logged, order.DueOn);
+
+        order.OpenInspection(order.ScopeVersion, Today, Custodian, Now);
+        Assert.Equal((Today.AddDays(4), CourtOrders.InspectionEndBasis), (order.DueOn, order.DueBasis));
+        order.SetInspection(Details(endsOn: Today.AddDays(12)));
+        Assert.Equal(Today.AddDays(12), order.DueOn);
     }
 
     [Fact]
@@ -151,22 +210,24 @@ public class CourtOrderInspectionTests
     public void It_closes_once_the_seal_is_off_every_record_it_lists_and_not_before()
     {
         var order = Opened();
-        var second = Guid.NewGuid();
+        var another = Guid.NewGuid();
         var listed = order.ScopeLines.Single().RecordId;
 
-        Assert.False(order.SealLifted(new HashSet<Guid> { second }, Custodian, Now));
+        Assert.False(order.SealLifted(new HashSet<Guid> { listed, another }, Custodian, Now));
         Assert.True(order.IsOpen);
-        Assert.True(order.SealLifted(new HashSet<Guid> { second, listed }, Custodian, Now));
+        Assert.True(order.SealLifted(new HashSet<Guid> { another }, Custodian, Now));
         Assert.Equal((CourtOrders.Verified, CourtOrders.InspectionSealLiftedNote), (order.Status, order.ClosedNote));
-        Assert.False(order.SealLifted(new HashSet<Guid> { listed }, Custodian, Now));
+        Assert.False(order.SealLifted(NothingSealed, Custodian, Now));
 
         // One that was never opened closes as withdrawn; one with no record on it is left for the custodian.
         var waiting = Logged(Details());
-        Assert.False(waiting.SealLifted(new HashSet<Guid> { listed }, Custodian, Now));
+        Assert.False(waiting.SealLifted(NothingSealed, Custodian, Now));
         waiting.AddScopeLine(CourtOrders.ArrestRecord, listed, 41, CourtOrders.Inspect, null, null, null, Custodian, Now);
-        Assert.True(waiting.SealLifted(new HashSet<Guid> { listed }, Custodian, Now));
+        waiting.AddScopeLine(CourtOrders.ArrestRecord, another, 42, CourtOrders.Inspect, null, null, null, Custodian, Now);
+        Assert.False(waiting.SealLifted(new HashSet<Guid> { another }, Custodian, Now));
+        Assert.True(waiting.SealLifted(NothingSealed, Custodian, Now));
         Assert.Equal(CourtOrders.Withdrawn, waiting.Status);
         // An order that changes records is no business of this.
-        Assert.False(Logged(null, CourtOrderKinds.TexasJuvenileSealing).SealLifted(new HashSet<Guid> { listed }, Custodian, Now));
+        Assert.False(Logged(null, CourtOrderKinds.TexasJuvenileSealing).SealLifted(NothingSealed, Custodian, Now));
     }
 }

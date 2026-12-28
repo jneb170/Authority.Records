@@ -11,12 +11,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<Guid>(
-                name: "InspectionLineId",
-                table: "RecordOutputs",
-                type: "uuid",
-                nullable: true);
-
             migrationBuilder.AddColumn<DateOnly>(
                 name: "InspectionEndsOn",
                 table: "CourtOrders",
@@ -50,14 +44,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 type: "character varying(300)",
                 maxLength: 300,
                 nullable: true);
+
+            migrationBuilder.CreateTable(
+                name: "CourtOrderInspectionPrints",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    OrderId = table.Column<Guid>(type: "uuid", nullable: false),
+                    LineId = table.Column<Guid>(type: "uuid", nullable: false),
+                    InspectorKind = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
+                    InspectorName = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                    Purpose = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                    EndsOn = table.Column<DateOnly>(type: "date", nullable: false),
+                    ReleasedTo = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CourtOrderInspectionPrints", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_CourtOrderInspectionPrints_CourtOrders_OrderId",
+                        column: x => x.OrderId,
+                        principalTable: "CourtOrders",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CourtOrderInspectionPrints_OrderId",
+                table: "CourtOrderInspectionPrints",
+                column: "OrderId");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropColumn(
-                name: "InspectionLineId",
-                table: "RecordOutputs");
+            migrationBuilder.DropTable(
+                name: "CourtOrderInspectionPrints");
 
             migrationBuilder.DropColumn(
                 name: "InspectionEndsOn",

@@ -225,16 +225,17 @@ internal sealed class IncidentReportBuilder(
             List<ReportBlock> blocks = [
                 new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Address", "Phone"], rows, "No persons on this report."),
             ];
-            if (persons.Arrestees.Count > 0)
+            var arrestees = p.Named(persons.Arrestees, a => a.RecordId);
+            if (arrestees.Count > 0)
             {
                 // The exports' rule, with every date known for the person: the record's copy and the linked name's
                 // date of birth, at the arrest or issue, this incident, and an arrest's own primary incident.
                 var arresteeFacts = new Export.LinkedRecordFacts(db);
-                await arresteeFacts.LoadAsync(persons.Arrestees.Select(a => a.NameId), [], cancellationToken,
-                    persons.Arrestees.Where(a => a.RecordType == "Arrest").Select(a => a.RecordId));
+                await arresteeFacts.LoadAsync(arrestees.Select(a => a.NameId), [], cancellationToken,
+                    arrestees.Where(a => a.RecordType == "Arrest").Select(a => a.RecordId));
                 blocks.Add(new ReportNote("From the linked arrests and citations:"));
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
-                    persons.Arrestees.Select(a =>
+                    arrestees.Select(a =>
                     {
                         var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null) || arresteeFacts.IsRestrictedAsJuvenile(a.RecordId)
                             || Export.ExportContext.WasJuvenile(
@@ -364,7 +365,7 @@ internal sealed class IncidentReportBuilder(
             var blocks = new List<ReportBlock>();
             if (p.Can(Permissions.ArrestRead))
             {
-                var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken);
+                var arrests = p.Named(await sender.Send(new GetArrestsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken), a => a.Id);
                 var facts = new Export.LinkedRecordFacts(db);
                 await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken, arrests.Select(a => a.Id));
                 blocks.Add(new ReportTable(["Arrest", "Person", "Arrested", "Status"],
@@ -387,7 +388,7 @@ internal sealed class IncidentReportBuilder(
 
             if (p.Can(Permissions.CitationRead))
             {
-                var citations = await sender.Send(new GetCitationsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken);
+                var citations = p.Named(await sender.Send(new GetCitationsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken), c => c.Id);
                 var facts = new Export.LinkedRecordFacts(db);
                 await facts.LoadAsync(citations.Select(c => c.DefendantNameId), [], cancellationToken);
                 blocks.Add(new ReportTable(["Citation", "Person", "Issued", "Status"],
@@ -573,7 +574,8 @@ internal sealed class IncidentReportBuilder(
                    + (exceptionalOn is { } on ? $", {on.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture)}" : "");
         if (!db.Access.CanReadArrests || !p.Can(Permissions.ArrestRead))
             return "Not shown";
-        if (await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken))
+        var leavesOut = p.LeavesOut.ToList();
+        if (await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee && !leavesOut.Contains(l.ArrestId), cancellationToken))
             return "Cleared by arrest";
         // An arrest a restriction hides from the printer (roadmap 1.3) may clear it: the print says neither that it is
         // cleared nor that it is not, as CloseIncidentHandler words its refusal. A sealed one is not one of them (3.3 D25): to

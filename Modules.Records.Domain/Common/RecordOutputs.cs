@@ -97,7 +97,7 @@ public static class RecordOutputs
     /// <summary>
     /// A sealed record printed for the person an inspection order names (roadmap 1.20 PR 7c, D19). Its subject is the order, never the record, as a return
     /// package's is: the output log outlives the seal, and a row that named the record would say for good that it was once sealed. Which of the order's
-    /// lines was printed is on the row for the order's own page (<c>RecordOutput.InspectionLineId</c>).
+    /// lines was printed, and for whom, is on the order (<see cref="Entities.CourtOrderInspectionPrint"/>).
     /// </summary>
     public const string InspectionCopy = "InspectionCopy";
 

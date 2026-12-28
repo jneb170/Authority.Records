@@ -56,20 +56,6 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     public string? Recipient { get; private set; }
 
     /// <summary>
-    /// For a sealed record printed under an inspection order (<see cref="RecordOutputs.InspectionCopy"/>): the line of the order whose record was printed.
-    /// The row's subject is the order; the line is read by the order's own page, which only a custodian of records opens. Null for every other output.
-    /// </summary>
-    public Guid? InspectionLineId { get; private set; }
-
-    /// <summary>Says which line of the inspection order this print is of. Only for such a print, and once.</summary>
-    public void OfInspectionLine(Guid lineId)
-    {
-        if (OutputType != RecordOutputs.InspectionCopy || InspectionLineId is not null || lineId == Guid.Empty)
-            throw new InvalidOperationException("Only a print under an inspection order names the order's line, once.");
-        InspectionLineId = lineId;
-    }
-
-    /// <summary>
     /// For an export: the list's filter in words, built by the application; for a public release, which output it is (the
     /// blotter's date, or the table and its period); for a downloaded file, its reference and kind ("INC-A3, Image").
     /// Never an identifier.

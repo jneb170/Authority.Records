@@ -342,8 +342,8 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["CourtOrderRegister/CourtOrderInspection.cs"] = (1,
-                "The cases of the reports a lifted sealing order unsealed (1.20 PR 7c, B12): whether an inspection order that lists such a case has "
+            ["CourtOrderRegister/CourtOrderInspection.cs"] = (2,
+                "The cases of the reports a lifted sealing order unsealed, and the report of a listed case (1.20 PR 7c, B12): whether an inspection order that lists a case has "
                 + "anything sealed left and stays open, or closes with the lift. Nothing of a case is shown."),
             ["Printing/SealedMarking.cs"] = (2,
                 "A case's report and the orders that sealed records the reader, a custodian of records, was already shown (1.20 PR 7b-1b, B9): whether "

@@ -365,6 +365,9 @@ public static class CourtOrders
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";
 
+    /// <summary>The label of the date an opened inspection order is worked to (D19): it is closed after it.</summary>
+    public const string InspectionEndBasis = "Last day of the inspection";
+
     // ---- Copies that left the agency (D30): the ways a record in the scope reached someone ----
 
     /// <summary>A print of the record, or of the case a report belongs to.</summary>
@@ -389,10 +392,14 @@ public static class CourtOrders
     public const string StateReportCopy = "StateReport";
     /// <summary>A message the interface engine sent to another system (roadmap 1G.0, D38).</summary>
     public const string InterfaceMessageCopy = "InterfaceMessage";
+    /// <summary>
+    /// The sealed record printed for the person an inspection order names (D19). It says that the record was sealed, so only a custodian of records is shown one.
+    /// </summary>
+    public const string InspectionPrintCopy = "InspectionPrint";
 
     public static readonly IReadOnlyList<string> CopyKinds =
         [PrintedCopy, PrintedListCopy, ExportedCopy, DownloadedFileCopy, ProsecutorFilingCopy, ProsecutorDisclosureCopy, FilingPacketCopy,
-         ReleasedCopy, MediaBlotterCopy, StateReportCopy, InterfaceMessageCopy];
+         ReleasedCopy, MediaBlotterCopy, StateReportCopy, InterfaceMessageCopy, InspectionPrintCopy];
 
     public static string CopyKindLabel(string kind) => kind switch
     {
@@ -407,6 +414,7 @@ public static class CourtOrders
         MediaBlotterCopy => "Media blotter",
         StateReportCopy => "State crime report",
         InterfaceMessageCopy => "Sent to another system",
+        InspectionPrintCopy => "Printed for an inspection of sealed records",
         _ => kind,
     };
 

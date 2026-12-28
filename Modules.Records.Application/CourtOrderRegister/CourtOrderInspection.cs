@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
@@ -73,10 +74,17 @@ public sealed record CloseCourtOrderInspectionCommand(
 public sealed record PrintSealedRecordForInspectionCommand(Guid Id, Guid LineId) : IRequest<RecordReport>;
 
 /// <summary>An inspection order as its page shows it.</summary>
-/// <param name="ForCriminalJustice">The inspector is a prosecutor, a court or a state department: a record is printed for them whole.</param>
+/// <param name="ForCriminalJustice">
+/// The paper goes to a prosecutor, a court or a state department and to nobody else: a record is printed for them whole. For anybody else, a petitioner the
+/// court released the records to among them, nothing is printed yet.
+/// </param>
 /// <param name="HasEnded">The order's last day has passed on the agency's calendar: nothing more is printed under it.</param>
 /// <param name="Opened">When a custodian of records opened it; null before.</param>
-/// <param name="Prints">Every print made under it, oldest first.</param>
+/// <param name="Prints">Every print handed out under it, oldest first.</param>
+/// <param name="LeftOut">
+/// Of an open order: the lines whose record has sealed records linked to it that are not on this order, and how many. The print of such a line says nothing
+/// of them, so the custodian is told here. Where the court's order covers one, it goes on the order as a line of its own before the order is opened.
+/// </param>
 public sealed record CourtOrderInspectionDto(
     string InspectorKind,
     string InspectorKindLabel,
@@ -87,12 +95,19 @@ public sealed record CourtOrderInspectionDto(
     bool HasEnded,
     string? ReleasedTo,
     CourtOrderStepDto? Opened,
-    IReadOnlyList<CourtOrderInspectionPrintDto> Prints);
+    IReadOnlyList<CourtOrderInspectionPrintDto> Prints,
+    IReadOnlyList<CourtOrderInspectionLeftOutDto> LeftOut);
 
-/// <summary>One print made under an inspection order.</summary>
+/// <summary>One print handed out under an inspection order, with what the order said when it was made.</summary>
 /// <param name="LineId">The line of the order whose record was printed.</param>
 /// <param name="OutputNumber">Its number in the output log, as on the paper.</param>
-public sealed record CourtOrderInspectionPrintDto(Guid? LineId, string OutputNumber, DateTime PrintedAtUtc, Guid PrintedByUserId);
+/// <param name="ReleasedTo">The petitioner the copy was released to by the court; null for one made to be inspected.</param>
+public sealed record CourtOrderInspectionPrintDto(
+    Guid LineId, string OutputNumber, DateTime PrintedAtUtc, Guid PrintedByUserId, string InspectorKindLabel, string InspectorName, string Purpose, DateOnly EndsOn,
+    string? ReleasedTo);
+
+/// <summary>How many sealed records linked to a line's record are not on the order, and so not on that line's print.</summary>
+public sealed record CourtOrderInspectionLeftOutDto(Guid LineId, int Records);
 
 /// <summary>A kind of inspector an inspection order can name (B12).</summary>
 public sealed record CourtOrderInspectorKindDto(string Code, string Label, bool IsCriminalJustice);
@@ -126,8 +141,37 @@ internal static class CourtOrderInspections
     }
 
     /// <summary>
-    /// A sealing order is being lifted: closes each open inspection order of the agency that lists nothing but records the seal comes off (B12). A record
-    /// that another sealing order in force still seals stays sealed, and an inspection order that lists it stays open. The caller saves, with the lift.
+    /// The sealed records linked to each record the order lists that the order does not list: another person's arrest on a listed report, the report of a
+    /// listed arrest, the arrest a listed case's filing names. An order that lets somebody see some sealed records opens no other, so the print of the listed
+    /// one says nothing of them (D19).
+    /// </summary>
+    public static async Task<ILookup<Guid, Guid>> SealedBesideAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    {
+        List<Guid> Listed(string recordType) => order.ScopeLines.Where(l => l.RecordType == recordType).Select(l => l.RecordId).ToList();
+        List<Guid> arrests = Listed(CourtOrders.ArrestRecord), citations = Listed(CourtOrders.CitationRecord),
+            incidents = Listed(CourtOrders.IncidentRecord), cases = Listed(CourtOrders.CaseRecord);
+        var beside = new List<(Guid Listed, Guid Beside)>();
+        foreach (var l in await db.IncidentArrestLinks.AsNoTracking().Where(l => arrests.Contains(l.ArrestId) || incidents.Contains(l.IncidentId))
+                     .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
+            beside.AddRange([(l.ArrestId, l.IncidentId), (l.IncidentId, l.ArrestId)]);
+        foreach (var l in await db.IncidentCitationLinks.AsNoTracking().Where(l => citations.Contains(l.CitationId) || incidents.Contains(l.IncidentId))
+                     .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken))
+            beside.AddRange([(l.CitationId, l.IncidentId), (l.IncidentId, l.CitationId)]);
+        foreach (var f in await db.CaseFilings.AsNoTracking().Where(f => cases.Contains(f.CaseId) && f.ArrestId != null)
+                     .Select(f => new { f.CaseId, ArrestId = f.ArrestId!.Value }).ToListAsync(cancellationToken))
+            beside.Add((f.CaseId, f.ArrestId));
+
+        var listed = order.ScopeLines.Select(l => l.RecordId).ToHashSet();
+        var asked = beside.Select(b => b.Beside).Where(id => !listed.Contains(id)).Distinct().ToList();
+        var closed = asked.Count == 0 ? []
+            : (await SealedRecords.Ids(db).Where(id => asked.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+        return beside.Where(b => closed.Contains(b.Beside)).Distinct().ToLookup(b => b.Listed, b => b.Beside);
+    }
+
+    /// <summary>
+    /// A sealing order is being lifted: closes each open inspection order of the agency that lists a record the seal comes off and nothing that is sealed
+    /// after it (B12), whether it was this order that sealed the rest or one lifted before. A record that another sealing order in force still seals stays
+    /// sealed, and an inspection order that lists it stays open. The caller has taken the seal off in the context and saves, with the lift.
     /// </summary>
     public static async Task CloseWhereSealLiftedAsync(
         IApplicationDbContext db, CourtOrder lifted, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
@@ -139,19 +183,31 @@ internal static class CourtOrderInspections
             .Where(o => o.Id != lifted.Id && o.AgencyId == lifted.AgencyId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted()
             .SelectMany(o => o.ScopeLines).Where(l => l.Disposition == CourtOrders.Seal && marked.Contains(l.RecordId))
             .Select(l => l.RecordId).ToListAsync(cancellationToken);
-        var open = marked.Except(kept).ToHashSet();
-        if (open.Count == 0)
+        var unsealed = marked.Except(kept).ToHashSet();
+        if (unsealed.Count == 0)
             return;
-        // A case carries its report's seal, and an inspection order can list the case.
-        open.UnionWith(await db.Cases.AsNoTracking().ReadToDecide(db.Access)
-            .Where(c => c.AgencyId == lifted.AgencyId && open.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
+        // A case carries its report's seal, whether this order lists the case, its report or both, and an inspection order can list the case.
+        var ofReports = await db.Cases.AsNoTracking().ReadToDecide(db.Access)
+            .Where(c => c.AgencyId == lifted.AgencyId && unsealed.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken);
+        var touched = unsealed.Concat(ofReports).Distinct().ToList();
 
         var inspections = await db.CourtOrders
             .Where(o => o.AgencyId == lifted.AgencyId && o.Effect == CourtOrders.Inspect && CourtOrders.OpenStatuses.Contains(o.Status)
-                        && o.ScopeLines.Any(l => open.Contains(l.RecordId)))
+                        && o.ScopeLines.Any(l => touched.Contains(l.RecordId)))
             .ToListAsync(cancellationToken);
+        if (inspections.Count == 0)
+            return;
+        var listed = inspections.SelectMany(o => o.ScopeLines).Select(l => l.RecordId).Distinct().ToList();
+        var reportOf = await db.Cases.AsNoTracking().ReadToDecide(db.Access).Where(c => listed.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        Guid MarkOf(Guid recordId) => reportOf.GetValueOrDefault(recordId, recordId);
+        var marks = listed.Select(MarkOf).Distinct().ToList();
+        // As the database has it before the lift is saved: what this lift unseals is still among them.
+        var carried = (await SealedRecords.Ids(db).Where(id => marks.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+        carried.ExceptWith(unsealed);
+        var stillSealed = listed.Where(id => carried.Contains(MarkOf(id))).ToHashSet();
         foreach (var inspection in inspections)
-            inspection.SealLifted(open, byUserId, nowUtc);
+            inspection.SealLifted(stillSealed, byUserId, nowUtc);
     }
 
     /// <summary>The order's page: whom it names and what was printed under it. Null for any other order.</summary>
@@ -160,16 +216,25 @@ internal static class CourtOrderInspections
     {
         if (!order.IsInspection || order.InspectorKind is not { } kindCode || order.InspectionEndsOn is not { } ends)
             return null;
-        var kind = CourtOrderKinds.FindAny(order.KindCode)?.FindInspector(kindCode);
+        var kinds = CourtOrderKinds.FindAny(order.KindCode);
+        string Label(string code) => kinds?.FindInspector(code)?.Label ?? code;
+        var made = order.InspectionPrints.ToDictionary(p => p.Id);
+        var outputs = made.Keys.ToList();
+        // One that was refused or failed before it was handed out stays in the output log as prepared, and nobody was shown it.
         var prints = await db.RecordOutputs.AsNoTracking()
-            .Where(o => o.AgencyId == order.AgencyId && o.OutputType == RecordOutputs.InspectionCopy && o.SubjectId == order.Id)
+            .Where(o => o.AgencyId == order.AgencyId && o.Outcome == RecordOutputs.Completed && outputs.Contains(o.Id))
             .OrderBy(o => o.AtUtc).ThenBy(o => o.Number)
-            .Select(o => new { o.InspectionLineId, o.Year, o.Number, o.AtUtc, o.ByUserId })
+            .Select(o => new { o.Id, o.Year, o.Number, o.AtUtc, o.ByUserId })
             .ToListAsync(cancellationToken);
+        var beside = order.IsOpen ? await SealedBesideAsync(db, order, cancellationToken) : null;
         return new CourtOrderInspectionDto(
-            kindCode, kind?.Label ?? kindCode, !order.InspectorIsPrivate, order.InspectorName ?? string.Empty, order.InspectionPurpose ?? string.Empty,
+            kindCode, Label(kindCode), !order.InspectionCopyIsPrivate, order.InspectorName ?? string.Empty, order.InspectionPurpose ?? string.Empty,
             ends, ends < today, order.InspectionReleasedTo, step(order.CarriedOutAtUtc, order.CarriedOutByUserId),
-            prints.Select(p => new CourtOrderInspectionPrintDto(p.InspectionLineId, RecordOutputs.FormatNumber(p.Year, p.Number), p.AtUtc, p.ByUserId)).ToList());
+            prints.Select(o => (Output: o, Print: made[o.Id])).Select(p => new CourtOrderInspectionPrintDto(
+                p.Print.LineId, RecordOutputs.FormatNumber(p.Output.Year, p.Output.Number), p.Output.AtUtc, p.Output.ByUserId, Label(p.Print.InspectorKind),
+                p.Print.InspectorName, p.Print.Purpose, p.Print.EndsOn, p.Print.ReleasedTo)).ToList(),
+            beside is null ? [] : order.ScopeLines.Where(l => beside.Contains(l.RecordId))
+                .Select(l => new CourtOrderInspectionLeftOutDto(l.Id, beside[l.RecordId].Count())).ToList());
     }
 }
 
@@ -277,9 +342,10 @@ public sealed class PrintSealedRecordForInspectionHandler(
     ICaseAssigneeDirectory directory,
     IUserLookupService users,
     IMugshotStorageService storage,
+    IAgencyModules modules,
     CourtOrderRecordTrail trail) : IRequestHandler<PrintSealedRecordForInspectionCommand, RecordReport>
 {
-    /// <summary>The refusal of a print for somebody who is not a criminal justice agency, where the record holds what such a copy must leave out.</summary>
+    /// <summary>The refusal of a print for somebody who is not a criminal justice agency: such a copy leaves out what the law keeps from them, and is not made yet.</summary>
     public const string PrivateCopyCode = "court-order.inspection.private-copy";
 
     internal const string Title = "Sealed record printed under an inspection order";
@@ -288,19 +354,22 @@ public sealed class PrintSealedRecordForInspectionHandler(
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var access = db.Access;
-        // Only a custodian of records finds an inspection order (D21): to anybody else it is not there.
-        var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access)
-            .FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
-            ?? throw new InvalidOperationException(CourtOrderRules.NotFound);
-        var line = order.EnsureInspectionPrints(request.LineId, CourtOrderRules.Today(timeZones, agencyId, DateTime.UtcNow));
-        if (!currentUser.HasPermission(Permissions.RecordsPrint))
-            throw new UnauthorizedAccessException("Printing a record for an inspection needs permission to print records.");
+        // Only a custodian of records finds an inspection order (D21): to anybody else it is not there. Read to be saved with the print it is given below, so
+        // that a correction of whom it names, its close or a lift of the seal while the paper is made refuses the paper.
+        var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        var today = CourtOrderRules.Today(timeZones, agencyId, DateTime.UtcNow);
+        var line = order.EnsureInspectionPrints(request.LineId, today);
+        // The paper is the whole record (D19): somebody whose own reading would leave a part of it out does not make it.
+        PrintCourtOrderReturnPackageHandler.RequireNeeds("Printing a record for an inspection", modules, currentUser, access, agencyId);
         if (!(await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken)).Contains(line.Id))
-            throw new DomainException("court-order.scope.unreadable", "This line's record is one you cannot open, so you cannot print it.");
+            throw Unreadable();
         // B12: once the seal is lifted or the record is gone, nothing is printed under the order.
         await CourtOrderInspections.RequireSealedAsync(db, line.RecordId, cancellationToken);
+        var leftOut = (await CourtOrderInspections.SealedBesideAsync(db, order, cancellationToken))[line.RecordId].ToHashSet();
+        await PrintCourtOrderReturnPackageHandler.RequireLinkedAsync(
+            db, currentUser, access, [(line.RecordType, line.RecordId)], leftOut, Unreadable, cancellationToken);
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage) { LeavesOut = leftOut };
         await p.LoadAsync(cancellationToken);
         // What the report shows of a protected victim is named on the audit row of the request that shows it (1.27), and the order's row may name nothing
         // of the kind: the report is built in a scope of its own, whose rows read as the record's own print (D21, D25).
@@ -311,11 +380,12 @@ public sealed class PrintSealedRecordForInspectionHandler(
         await trail.RecordOpenAsync(AuditSubject.ById(body.RecordType, body.RecordId),
             PrintCourtOrderReturnPackageHandler.OpenedAs(body.RecordType), scope, cancellationToken);
 
-        // The output log keeps the order and which of its lines: no record, and not whom it was printed for (D25).
+        // The output log keeps the order alone: no record, and not whom it was printed for (D25). Those are on the order, which a custodian alone finds.
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
-        log.AddPrint(reservation, RecordOutputs.InspectionCopy, RecordOutputs.Pdf, AuditSubjects.CourtOrder, order.Id, order.Number, [], recipient: null)
-            .OfInspectionLine(line.Id);
+        var output = log.AddPrint(
+            reservation, RecordOutputs.InspectionCopy, RecordOutputs.Pdf, AuditSubjects.CourtOrder, order.Id, order.Number, [], recipient: null);
+        order.AddInspectionPrint(line.Id, output.Id, today);
         await db.SaveChangesAsync(cancellationToken);
 
         var header = await p.HeaderAsync(reservation, CourtOrderInspectionCopy.PrintedFor(order), body.ContainsJuvenile, cancellationToken,
@@ -323,6 +393,9 @@ public sealed class PrintSealedRecordForInspectionHandler(
         return new RecordReport(header, Title, body.RecordLabel, body.Watermark,
             [CourtOrderInspectionCopy.Cover(order, body), .. body.Sections], body.NotIncluded);
     }
+
+    private static DomainException Unreadable() => new("court-order.scope.unreadable",
+        "This line's record, or one linked to it, is one you cannot open, so you cannot print it whole.");
 }
 
 /// <summary>
@@ -349,10 +422,11 @@ internal sealed class CourtOrderInspectionCopy(
     /// <summary>The record's whole report: every section its print can have, whatever the agency prints by default.</summary>
     public async Task<RecordReportBody> BuildAsync(CourtOrder order, CourtOrderScopeLine line, CancellationToken cancellationToken)
     {
-        if (order.InspectorIsPrivate)
+        if (order.InspectionCopyIsPrivate)
             throw new DomainException(PrintSealedRecordForInspectionHandler.PrivateCopyCode,
-                "This order names somebody who is not a criminal justice agency. A copy for them leaves out what identifies any other juvenile and what the "
-                + "law keeps confidential, and the system does not make that copy yet.");
+                "This order lets somebody see the record, or releases it to somebody, who is not a criminal justice agency. A copy for them leaves out what "
+                + "identifies any other juvenile and what the law keeps confidential, and the system does not make that copy yet. Records released to the "
+                + "prosecutor, court or department that inspected them are printed: give the same name in both places.");
         return line.RecordType switch
         {
             CourtOrders.ArrestRecord => await new ArrestReportBuilder(sender, db, tenant, currentUser, p)

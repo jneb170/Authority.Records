@@ -553,6 +553,8 @@ public static class CourtOrderStoreCatalog
         // name record when an order removes that, whichever order's line holds it.
         Row("CourtOrderLineNameFields", CourtOrderStoreClass.Register, "CourtOrderScopeLines").GoesWith("NameId", Names).By(CourtOrderStoreEffect.Deleted),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
+        // Whom each print under an inspection order was made for (PR 7c): kept with that order, which is never reduced and only a custodian finds.
+        new("CourtOrderInspectionPrints", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).

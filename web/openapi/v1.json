@@ -11409,6 +11409,12 @@
           "inspectorName": {
             "type": "string"
           },
+          "leftOut": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderInspectionLeftOutDto"
+            },
+            "type": "array"
+          },
           "opened": {
             "oneOf": [
               {
@@ -11445,18 +11451,43 @@
           "hasEnded",
           "releasedTo",
           "opened",
-          "prints"
+          "prints",
+          "leftOut"
+        ],
+        "type": "object"
+      },
+      "CourtOrderInspectionLeftOutDto": {
+        "properties": {
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lineId",
+          "records"
         ],
         "type": "object"
       },
       "CourtOrderInspectionPrintDto": {
         "properties": {
+          "endsOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "inspectorKindLabel": {
+            "type": "string"
+          },
+          "inspectorName": {
+            "type": "string"
+          },
           "lineId": {
             "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
+            "type": "string"
           },
           "outputNumber": {
             "type": "string"
@@ -11468,13 +11499,27 @@
           "printedByUserId": {
             "format": "uuid",
             "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "releasedTo": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "lineId",
           "outputNumber",
           "printedAtUtc",
-          "printedByUserId"
+          "printedByUserId",
+          "inspectorKindLabel",
+          "inspectorName",
+          "purpose",
+          "endsOn",
+          "releasedTo"
         ],
         "type": "object"
       },

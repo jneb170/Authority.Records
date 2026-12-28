@@ -70,6 +70,15 @@ internal sealed class ReportPrinter(
     public bool PlacesAsRecorded { get; init; }
 
     /// <summary>
+    /// Records linked to the one printed that this paper says nothing of, as if they were not linked: a sealed record printed for an inspection leaves out the
+    /// sealed records beside it that the court's order does not list (roadmap 1.20; 3.3, D19). None on any other print.
+    /// </summary>
+    public IReadOnlySet<Guid> LeavesOut { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Those of the linked <paramref name="records"/> that the paper names (<see cref="LeavesOut"/>).</summary>
+    public IReadOnlyList<T> Named<T>(IEnumerable<T> records, Func<T, Guid> id) => records.Where(r => !LeavesOut.Contains(id(r))).ToList();
+
+    /// <summary>
     /// The place a report names, as it prints it: the names its own incidents protect are replaced, and then the place is as the screens show it to whoever
     /// prints (<see cref="PlaceWords"/>). Null when there is none, or none the printer may read.
     /// </summary>

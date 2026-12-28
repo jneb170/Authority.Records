@@ -15,6 +15,46 @@ namespace Modules.Records.Domain.Entities;
 /// </param>
 public sealed record CourtOrderInspectionDetails(string? InspectorKind, string? InspectorName, string? Purpose, DateOnly? EndsOn, string? ReleasedTo = null);
 
+/// <summary>
+/// One print of a record under an inspection order (D19), kept on the order with what the order said when it was made: the order is the record of who was
+/// shown a sealed record, and a later correction of whom it names changes nothing about a paper that is out. The output log's row names the order alone.
+/// </summary>
+public sealed class CourtOrderInspectionPrint
+{
+    public Guid OrderId { get; private set; }
+
+    /// <summary>The id of its row in the output log, which has its number, when it was made, by whom, and whether it was handed out.</summary>
+    public Guid Id { get; private set; }
+
+    /// <summary>The line of the order whose record was printed.</summary>
+    public Guid LineId { get; private set; }
+
+    public string InspectorKind { get; private set; } = string.Empty;
+
+    /// <summary>Whom the order let see the records. Never in an event or an audit message, as the rest of what was typed from the order.</summary>
+    public string InspectorName { get; private set; } = string.Empty;
+
+    public string Purpose { get; private set; } = string.Empty;
+    public DateOnly EndsOn { get; private set; }
+
+    /// <summary>The petitioner the copy was released to by the court; null for a copy made to be inspected.</summary>
+    public string? ReleasedTo { get; private set; }
+
+    private CourtOrderInspectionPrint() { }
+
+    internal CourtOrderInspectionPrint(Guid orderId, Guid outputId, Guid lineId, string inspectorKind, string inspectorName, string purpose, DateOnly endsOn, string? releasedTo)
+    {
+        OrderId = orderId;
+        Id = outputId;
+        LineId = lineId;
+        InspectorKind = inspectorKind;
+        InspectorName = inspectorName;
+        Purpose = purpose;
+        EndsOn = endsOn;
+        ReleasedTo = releasedTo;
+    }
+}
+
 // The inspection order (roadmap 1.20; 3.3 D19, amendment B12). It changes no record and gives nobody a wider read: it lets a custodian of records print the
 // sealed records it lists for the person it names, until its last day. It runs Received, then CarriedOut when a custodian opens it, then Verified when the
 // inspection is over. No scope is confirmed and no second person is asked: the custodian is the one person the law lets reach these records, and every
@@ -42,11 +82,19 @@ public sealed partial class CourtOrder
     /// <summary>Whether the order lets somebody see sealed records and does nothing else (D19).</summary>
     public bool IsInspection => Effect == CourtOrders.Inspect;
 
+    private readonly List<CourtOrderInspectionPrint> _inspectionPrints = [];
+
+    /// <summary>For an inspection order: every print made under it (<see cref="CourtOrderInspectionPrint"/>), in no order.</summary>
+    public IReadOnlyList<CourtOrderInspectionPrint> InspectionPrints => _inspectionPrints.AsReadOnly();
+
     /// <summary>
-    /// Whether the print is for somebody who is not a criminal justice agency (B12): what the law keeps from such a person is left out of it. So is one for a
-    /// kind of inspector the order's kind no longer knows: the narrower print is the safe one.
+    /// Whether the paper goes to somebody who is not a criminal justice agency (B12): what the law keeps from such a person is left out of it. It does where
+    /// the inspector is one, or of a kind the order's kind no longer knows, and where the court released the records to anybody but the prosecutor, court or
+    /// department that inspects them, because nothing says what else a petitioner is: the narrower print is the safe one.
     /// </summary>
-    public bool InspectorIsPrivate => IsInspection && Kind().FindInspector(InspectorKind) is not { IsCriminalJustice: true };
+    public bool InspectionCopyIsPrivate =>
+        IsInspection && (Kind().FindInspector(InspectorKind) is not { IsCriminalJustice: true }
+                         || (InspectionReleasedTo is { } petitioner && !string.Equals(petitioner, InspectorName, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Corrects whom an inspection order names, why, and until when, while the order is open: a court extends an inspection, or orders a release after it.</summary>
     public void SetInspection(CourtOrderInspectionDetails details)
@@ -55,6 +103,9 @@ public sealed partial class CourtOrder
         if (!IsOpen)
             throw new DomainException("court-order.status", "The order is closed.");
         ApplyInspection(Kind(), details);
+        // Opened, all that is left is to close it when the inspection is over: that is the day it is worked to.
+        if (Status == CourtOrders.CarriedOut)
+            WorkToInspectionEnd();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("inspection details corrected"));
@@ -83,6 +134,7 @@ public sealed partial class CourtOrder
             line.Opened(nowUtc);
         CarriedOutAtUtc = nowUtc;
         CarriedOutByUserId = byUserId;
+        WorkToInspectionEnd();
         SetStatus(CourtOrders.CarriedOut);
     }
 
@@ -100,6 +152,20 @@ public sealed partial class CourtOrder
                 : "The inspection order is closed.");
         EnsureInspectionNotEnded(today);
         return Line(lineId);
+    }
+
+    /// <summary>
+    /// A record was printed for the inspector: kept with what the order says now (<see cref="CourtOrderInspectionPrint"/>), in the save that logs the paper.
+    /// It gives the order a new version, so that a correction, a close or a lift of the seal made at the same moment refuses one of the two.
+    /// </summary>
+    /// <param name="outputId">The print's row in the output log.</param>
+    /// <param name="today">Today on the agency's calendar.</param>
+    public void AddInspectionPrint(Guid lineId, Guid outputId, DateOnly today)
+    {
+        var line = EnsureInspectionPrints(lineId, today);
+        _inspectionPrints.Add(new CourtOrderInspectionPrint(
+            Id, outputId, line.Id, InspectorKind!, InspectorName!, InspectionPurpose!, InspectionEndsOn!.Value, InspectionReleasedTo));
+        MarkContentChanged();
     }
 
     /// <summary>
@@ -126,17 +192,24 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
-    /// The seal came off records (a sealing order was lifted): an open inspection order that lists no other record has nothing left to show and closes (B12).
-    /// One that still lists a sealed record stays open for it; a print of the others is refused because they are not sealed.
+    /// The seal came off a record it lists (a sealing order was lifted): an open inspection order that lists nothing sealed any more has nothing left to show
+    /// and closes (B12). One that still lists a sealed record stays open for it; a print of the others is refused because they are not sealed.
     /// </summary>
-    /// <param name="noLongerSealed">The records the seal came off, a case with its report.</param>
+    /// <param name="stillSealed">Those of the records it lists that are sealed now, by whichever order, a case by its report.</param>
     /// <returns>Whether the order closed.</returns>
-    public bool SealLifted(IReadOnlySet<Guid> noLongerSealed, Guid byUserId, DateTime nowUtc)
+    public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid byUserId, DateTime nowUtc)
     {
-        if (!IsInspection || !IsOpen || _scopeLines.Count == 0 || !_scopeLines.All(l => noLongerSealed.Contains(l.RecordId)))
+        if (!IsInspection || !IsOpen || _scopeLines.Count == 0 || _scopeLines.Any(l => stillSealed.Contains(l.RecordId)))
             return false;
         CloseAs(Status == CourtOrders.CarriedOut ? CourtOrders.Verified : CourtOrders.Withdrawn, CourtOrders.InspectionSealLiftedNote, byUserId, nowUtc);
         return true;
+    }
+
+    /// <summary>The queue lists open orders by the date each is worked to: an opened inspection is due to be closed after its last day.</summary>
+    private void WorkToInspectionEnd()
+    {
+        DueOn = InspectionEndsOn;
+        DueBasis = CourtOrders.InspectionEndBasis;
     }
 
     private void EnsureInspection()
