@@ -67,7 +67,8 @@ internal sealed record DemoWarrantArrest(
             ChargeIdsToAdd: [.. charge.Take(1)],
             ExpectedVersion: arrest.ContentVersion,
             Officers: DemoOfficers.Choices(officers, (OfficerOfRecordRoles.Arresting, Officer.Key))));
-        await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", Narrative));
+        await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", Narrative,
+            KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Arrest, arrest.Id)));
         await sender.Send(Custody(arrest.Id, picks));
         await sender.Send(new OpenArrestCommand(arrest.Id));
         return arrest.Id;

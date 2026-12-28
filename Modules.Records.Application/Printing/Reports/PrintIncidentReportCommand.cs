@@ -337,7 +337,7 @@ internal sealed class IncidentReportBuilder(
                 narratives.Select(n => n.CreatedBy).Concat(approvals.Values.Select(a => a.By)), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 n.IsSupplement
                     ? $"Written by {authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}"
                       + SupplementStanding(n.SupplementReviewStatus, approvals.TryGetValue(n.Id, out var approval)

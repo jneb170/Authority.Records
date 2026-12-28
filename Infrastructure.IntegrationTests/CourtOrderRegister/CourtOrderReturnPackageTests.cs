@@ -337,7 +337,8 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
                 DateTime.UtcNow.Date.AddDays(-5).AddHours(9), choices.CourtLocationId, new DateTime(2026, 2, 3), "Complainantsig", "Defendantsig",
                 "Bondnote", "RCPT-79", DefendantDemandedEarlierHearing: true),
             ViolationFlags: [ViolationFlagKey.ImproperLeftTurn])));
-        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Notes", "Said the speedometer was broken."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Notes", "Said the speedometer was broken.",
+            KindId: await ItemAsync(PicklistTypes.NarrativeKind, "Kindlabel")));
         await AddFileAsync(AttachmentOwnerTypes.Citation, citationId);
         var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citationId));
 
@@ -353,7 +354,7 @@ public sealed class CourtOrderReturnPackageTests : CourtOrderCarryOutHarness
             "512-555-0102 ext. 12", "512-555-0103 ext. 13", "2019 Colorname Makename Stylename", "PLT0001 2027", "Hazardous material",
             "Primarytext", "State Statute", "545.351", "Grouplabel", "72 mph", "55 mph", "Bandlabel", ViolationFlagCatalog.Label(ViolationFlagKey.ImproperLeftTurn),
             "Othertext", "Occurredtext", "200 Court St", "Demanded by the defendant", "02/03/2026", "Complainantsig", "Defendantsig", "Bondnote", "RCPT-79",
-            "DKT-77", "PG-78", "Said the speedometer was broken.", "Front door",
+            "DKT-77", "PG-78", "Kindlabel: Notes", "Said the speedometer was broken.", "Front door",
         ], (string value) => Assert.Contains(value, text));
         Assert.DoesNotContain("123-45-6789", text);
 

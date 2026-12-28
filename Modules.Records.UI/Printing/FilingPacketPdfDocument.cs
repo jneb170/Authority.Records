@@ -296,7 +296,8 @@ public sealed class FilingPacketPdfDocument : IDocument
             {
                 if (isFirstOfRecord)
                     item.Item().PaddingTop(4).PaddingBottom(4).Text(FilingRecordKinds.Title(n.Record!.Kind, n.Record.Number)).Bold().FontSize(11).FontColor(Muted);
-                item.Item().Text($"{n.Title} (narrative #{n.RecordNumber})").Bold().FontSize(11);
+                // Its kind first, where it has one (post-MVP item 12); a packet stored before kinds reads as it did.
+                item.Item().Text($"{(n.Kind is null ? "" : $"{n.Kind}: ")}{n.Title} (narrative #{n.RecordNumber})").Bold().FontSize(11);
                 var meta = $"Written {n.WrittenAt} by {n.Author}" + (n.LastChangedAt is { } changed ? $"; last changed {changed}" : "");
                 item.Item().Text(meta).FontSize(SmallSize).FontColor(Muted);
                 if (n.ChangeNote is not null)

@@ -18,7 +18,7 @@ interface Template {
   edition: number;
   hiddenBy: string[];
 }
-type Body = Pick<Template, 'name' | 'offenseCodes' | 'text'> & { edition?: number };
+type Body = Pick<Template, 'name' | 'offenseCodes' | 'text'> & { edition?: number; kind: string | null };
 const fixture = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '../../scripts/demo-browser/region-narrative-templates.json'), 'utf8'),
 ) as [Template, ...Template[]];
@@ -109,12 +109,14 @@ test('a region administrator adds, changes and switches off a template, asked ea
   await ask.getByRole('button', { name: 'Switch off' }).click();
   await expect(familyViolence).toContainText('Off');
   expect(sent).toEqual([
-    ['POST', { name: 'Welfare check', offenseCodes: [], text: 'Reason for the check: [why]' }],
+    // A save always says the template's kind: none here, since neither names one (post-MVP 12).
+    ['POST', { name: 'Welfare check', offenseCodes: [], kind: null, text: 'Reason for the check: [why]' }],
     [
       'PUT',
       {
         name: 'Family violence',
         offenseCodes: ['13A', '13B'],
+        kind: null,
         text: 'Relationship: [how they know each other]',
         edition: 3,
       },

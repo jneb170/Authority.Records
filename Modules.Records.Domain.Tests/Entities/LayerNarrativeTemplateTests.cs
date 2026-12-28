@@ -68,6 +68,38 @@ public sealed class LayerNarrativeTemplateTests
         Assert.Equal((3, later, false, ""), (template.Edition, template.UpdatedAtUtc, template.IsActive, template.Codes));
     }
 
+    /// <summary>
+    /// Post-MVP item 12: a template may name the kind of narrative it starts, by the value of an item of the Narrative Kind list (a
+    /// region's template serves agencies that each have their own items). Blank is none, and giving or taking one is a change.
+    /// </summary>
+    [Fact]
+    public void A_template_may_name_a_kind_by_its_value()
+    {
+        Assert.Null(NarrativeTemplateContent.Of("N", [], "T").Kind);
+        Assert.Null(NarrativeTemplateContent.Of("N", [], "T", "  ").Kind);
+        Assert.Equal("Statement", NarrativeTemplateContent.Of("N", [], "T", " Statement ").Kind);
+        Assert.Equal("narrative-template.kind", Assert.Throws<DomainException>(
+            () => NarrativeTemplateContent.Of("N", [], "T", new string('k', NarrativeKinds.ValueMaxLength + 1))).Code);
+
+        var template = New(NarrativeTemplateOwner.Region);
+        var later = Now.AddMinutes(5);
+        Assert.Null(template.KindValue);
+        Assert.True(template.Update(NarrativeTemplateContent.Of("Burglary", ["220", "13A"], "Entry:\n[how]", NarrativeKinds.Report), later));
+        Assert.Equal((NarrativeKinds.Report, 2), (template.KindValue, template.Edition));
+        Assert.False(template.Update(NarrativeTemplateContent.Of("Burglary", ["220", "13A"], "Entry:\n[how]", NarrativeKinds.Report), later));
+        Assert.True(template.Update(NarrativeTemplateContent.Of("Burglary", ["220", "13A"], "Entry:\n[how]"), later));
+        Assert.Null(template.KindValue);
+    }
+
+    [Fact]
+    public void A_new_narrative_starts_as_a_report_an_arrest_narrative_or_a_follow_up_and_as_nothing_on_a_citation()
+    {
+        Assert.Equal(NarrativeKinds.Report, NarrativeKinds.StartingValue(NarrativeOwnerTypes.Incident, isSupplement: false));
+        Assert.Equal(NarrativeKinds.FollowUp, NarrativeKinds.StartingValue(NarrativeOwnerTypes.Incident, isSupplement: true));
+        Assert.Equal(NarrativeKinds.ArrestNarrative, NarrativeKinds.StartingValue(NarrativeOwnerTypes.Arrest, isSupplement: false));
+        Assert.Null(NarrativeKinds.StartingValue(NarrativeOwnerTypes.Citation, isSupplement: false));
+    }
+
     [Fact]
     public void What_a_template_says_is_held_to_the_agencys_rules()
     {
