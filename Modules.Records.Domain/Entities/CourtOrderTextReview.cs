@@ -88,6 +88,16 @@ public sealed class CourtOrderTextReview
         ReviewedAtUtc = nowUtc;
     }
 
+    /// <summary>
+    /// Beside a seal, a decision that put one text's record on the order opened the scope again (B8). That changed nothing about any other text, so the
+    /// decisions made against the scope as it was stand against the new one. Any other change of the scope asks for every text again.
+    /// </summary>
+    public void CarryTo(Guid from, Guid scopeVersion)
+    {
+        if (ScopeVersion == from && CourtOrderTexts.AnswersBesideSeal(Decision))
+            ScopeVersion = scopeVersion;
+    }
+
     /// <summary>Whether the decision still holds: made against this scope, about the text (or the request) with this digest.</summary>
     public bool Answers(Guid scopeVersion, string digest) =>
         ScopeVersion == scopeVersion && string.Equals(TextDigest, digest, StringComparison.Ordinal);

@@ -154,6 +154,10 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// and the search leaves such a record out for everybody else (D8, B1, B2).
 /// </param>
 /// <param name="NeedsCustodian">As in the queue (<see cref="CourtOrderListItemDto"/>).</param>
+/// <param name="TextsLeftAsTheyAre">
+/// Of an order that sealed and is in force: how many texts of records that stay open a custodian of records left as they were, though they speak of the
+/// person or may (B8). Nothing was taken out of them. Null for any other order, before it is carried out and after its lift.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -204,6 +208,7 @@ public sealed record CourtOrderDto(
     string? ExemptHelp,
     bool ConfirmedByCustodian,
     bool NeedsCustodian,
+    int? TextsLeftAsTheyAre,
     string Version);
 
 /// <summary>The lift of a carried-out order of nondisclosure (D20).</summary>
@@ -475,6 +480,10 @@ public sealed class GetCourtOrderHandler(
         var identities = order.IsBeforeCarryOut
             ? await CourtOrderIdentities.OpenAsync(db, access, order, cancellationToken)
             : CourtOrderIdentitiesOpen.None;
+        // Only a custodian of records reads an order that sealed (D21), so the count is theirs alone.
+        int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
+            ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
+            : null;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -516,7 +525,7 @@ public sealed class GetCourtOrderHandler(
                 !order.IsLifted && lift.AskedAtUtc is not null && readable.Count == order.ScopeLines.Count
                 && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
                 order.IsLiftToRepeat),
-            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order),
+            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order), textsLeft,
             order.ContentVersion.ToString());
     }
 }

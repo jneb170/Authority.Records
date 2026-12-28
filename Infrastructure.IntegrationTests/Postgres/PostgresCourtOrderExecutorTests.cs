@@ -585,6 +585,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
                     read.Fields.Select(f => new CourtOrderNameFieldInput(f.NameId, f.Field, f.Digest, Clear: true)).ToList()));
         }
         await ConfirmAsync(orderId);
+        await LeaveEveryTextAsync(orderId); // the order waits for the texts beside its records (B8)
         return orderId;
     }
 

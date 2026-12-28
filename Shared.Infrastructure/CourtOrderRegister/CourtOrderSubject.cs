@@ -28,7 +28,13 @@ internal sealed record CourtOrderSubject(
     /// <summary>The order itself, whose lines of a mistaken identity are asked about again. Null for a removal repeated, which asks nobody.</summary>
     public CourtOrder? Asked { get; private init; }
 
-    public static CourtOrderSubject Of(CourtOrder order, bool onlyLook) => new(
+    /// <summary>
+    /// The plan is the look at the texts beside an order that seals (amendment B8): its lines are the records the order seals, read as a removal of the
+    /// same records would be to find what stays and points at them, and no more of a removal is asked. Nothing is deleted, redacted or stopped.
+    /// </summary>
+    public bool BesideSeal { get; private init; }
+
+    public static CourtOrderSubject Of(CourtOrder order, bool onlyLook) => order.Effect == CourtOrders.Seal ? BesideSealOf(order, onlyLook) : new(
         order.Id, order.JurisdictionId, order.AgencyId,
         order.ScopeLines.Where(l => CourtOrders.TakesAway(l.Disposition)).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
             .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, l.Disposition, null)
@@ -45,6 +51,18 @@ internal sealed record CourtOrderSubject(
         ScopeVersion = order.ScopeVersion, ConfirmedAtUtc = order.ConfirmedAtUtc, OnlyLook = onlyLook, SetAside = order.SetAsides.Select(s => s.RecordId).ToHashSet(),
         Asked = order,
     };
+
+    /// <summary>An order that seals is carried out by its marking, never by a removal: this is only ever a look.</summary>
+    private static CourtOrderSubject BesideSealOf(CourtOrder order, bool onlyLook) => !onlyLook
+        ? throw new InvalidOperationException("An order that seals removes nothing.")
+        : new(
+            order.Id, order.JurisdictionId, order.AgencyId,
+            order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
+                .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, CourtOrders.Remove, null)).ToList(),
+            Kept: [], Again: false)
+        {
+            ScopeVersion = order.ScopeVersion, ConfirmedAtUtc = order.ConfirmedAtUtc, OnlyLook = true, BesideSeal = true, Asked = order,
+        };
 }
 
 /// <param name="Disposition">

@@ -303,6 +303,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(DeleteCourtOrderTextRequestCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(KeepCourtOrderFileCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(DeleteCourtOrderFileCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(LeaveCourtOrderTextCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(SealCourtOrderTextRecordCommand)] = Permissions.CourtOrderCarryOut, // and court-order.write, which its handler asks for
         };
         var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
             .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace

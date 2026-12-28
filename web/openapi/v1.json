@@ -10764,6 +10764,13 @@
           "subjectName": {
             "type": "string"
           },
+          "textsLeftAsTheyAre": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "undecidedCandidates": {
             "format": "int32",
             "type": [
@@ -10825,6 +10832,7 @@
           "exemptHelp",
           "confirmedByCustodian",
           "needsCustodian",
+          "textsLeftAsTheyAre",
           "version"
         ],
         "type": "object"

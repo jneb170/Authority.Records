@@ -20,6 +20,12 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
         lines.Where(l => CourtOrders.TakesAway(l.Disposition))
             .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId,
                 !CourtOrders.TakesPersonOut(l.Disposition) ? null : l.PersonNameId is { } person ? [person] : [])).ToList();
+
+    /// <summary>
+    /// The records an order seals, read as a removal of the same records would be to find the texts beside them and the person they are about (B8).
+    /// </summary>
+    public static List<CourtOrderRemovedRecord> OfSealed(IEnumerable<CourtOrderScopeLine> lines) =>
+        lines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
 }
 
 /// <summary>

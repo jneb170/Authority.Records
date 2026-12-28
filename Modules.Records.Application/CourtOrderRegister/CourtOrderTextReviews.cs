@@ -109,6 +109,39 @@ public sealed record DeleteCourtOrderFileCommand(
     [property: AuditRedact(AuditMask.Omit)] string Digest,
     [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
 
+/// <summary>
+/// Beside an order that seals (amendment B8): says that a text stays as it is, though it speaks of the person or may. Nothing is taken out of a text
+/// beside a seal, since a lift could not give it back; the order's page tells a custodian of records how many were left.
+/// </summary>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record LeaveCourtOrderTextCommand(
+    Guid Id,
+    Guid ScopeVersion,
+    [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion) : IRequest, ICourtOrderTextDecision;
+
+/// <summary>
+/// Beside an order that seals (amendment B8): the record a text belongs to is sealed too. It is put on the order as a line that seals, as
+/// <see cref="AddCourtOrderScopeLineCommand"/> puts it there and by the same rules, so the caller also needs <c>court-order.write</c>, and the scope opens
+/// again (D8). What was decided of the order's other texts stands.
+/// </summary>
+/// <param name="RecordType">Which of the records the text belongs to: a report, a case or a field contact.</param>
+/// <param name="Instruction">The adviser's instruction, where the line needs one: a report that carries somebody else's matter (B5).</param>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record SealCourtOrderTextRecordCommand(
+    Guid Id,
+    Guid ScopeVersion,
+    [property: AuditRedact(AuditMask.Omit)] Guid ItemId,
+    [property: AuditRedact(AuditMask.Omit)] string Digest,
+    [property: AuditRedact(AuditMask.Omit)] Guid? DecisionVersion,
+    [property: AuditRedact(AuditMask.Omit)] string RecordType,
+    [property: AuditRedact(AuditMask.Omit)] Guid RecordId,
+    [property: AuditRedact(AuditMask.Omit)] string? Instruction = null,
+    [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest, ICourtOrderTextDecision;
+
 /// <summary>A decision about one text: which order, against which scope, and which text as it was read.</summary>
 public interface ICourtOrderTextDecision
 {
@@ -154,6 +187,23 @@ public sealed class KeepCourtOrderFileValidator : AbstractValidator<KeepCourtOrd
 public sealed class DeleteCourtOrderFileValidator : AbstractValidator<DeleteCourtOrderFileCommand>
 {
     public DeleteCourtOrderFileValidator() => CourtOrderTextReading.Decision(this);
+}
+
+public sealed class LeaveCourtOrderTextValidator : AbstractValidator<LeaveCourtOrderTextCommand>
+{
+    public LeaveCourtOrderTextValidator() => CourtOrderTextReading.Decision(this);
+}
+
+public sealed class SealCourtOrderTextRecordValidator : AbstractValidator<SealCourtOrderTextRecordCommand>
+{
+    public SealCourtOrderTextRecordValidator()
+    {
+        CourtOrderTextReading.Decision(this);
+        RuleFor(x => x.RecordType).NotEmpty().MaximumLength(40);
+        RuleFor(x => x.RecordId).NotEmpty();
+        RuleFor(x => x.Instruction).MaximumLength(CourtOrders.InstructionMaxLength);
+        RuleFor(x => x.Note).MaximumLength(CourtOrders.NoteMaxLength);
+    }
 }
 
 public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading, CourtOrderRecordTrail trail)
@@ -276,6 +326,46 @@ public sealed class DeleteCourtOrderTextRequestHandler(CourtOrderTextReading rea
         }, cancellationToken);
 }
 
+public sealed class LeaveCourtOrderTextHandler(CourtOrderTextReading reading) : IRequestHandler<LeaveCourtOrderTextCommand>
+{
+    public Task Handle(LeaveCourtOrderTextCommand request, CancellationToken cancellationToken) =>
+        reading.DecideAsync(request, CourtOrderTexts.LeftAsItIs, (text, _) =>
+            Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, [])), cancellationToken);
+}
+
+public sealed class SealCourtOrderTextRecordHandler(
+    CourtOrderTextReading reading, IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser,
+    IAgencyModules modules)
+    : IRequestHandler<SealCourtOrderTextRecordCommand>
+{
+    /// <summary>The records a text can belong to that an order to seal can have as a line beside the person's own (B8): a report, a case, a field contact.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Tables = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [CourtOrders.IncidentRecord] = "Incidents", [CourtOrders.CaseRecord] = "Cases", [CourtOrders.FieldContactRecord] = "FieldContacts",
+    };
+
+    public Task Handle(SealCourtOrderTextRecordCommand request, CancellationToken cancellationToken)
+    {
+        // A line is put on an order by whoever works the register, here as there.
+        if (!currentUser.HasPermission(Permissions.CourtOrderWrite))
+            throw PermissionRefusal.For(modules, db.Access.AgencyId, Permissions.CourtOrderWrite);
+        return reading.DecideAsync(request, CourtOrderTexts.JoinScope, (text, _) =>
+            Tables.TryGetValue(request.RecordType, out var table) && text.Records.Contains((table, request.RecordId))
+                ? Task.FromResult<(string, IReadOnlyList<CourtOrderTextSpan>)>((text.Digest, []))
+                : throw new DomainException(CourtOrderTexts.InvalidCode,
+                    "Name the report, the case or the field contact this text belongs to. A text of any other record is read, or left as it is."),
+            cancellationToken, async (order, context) =>
+            {
+                var shown = order.ScopeVersion;
+                await CourtOrderRules.AddLineAsync(context, tenant, zones, currentUser, order, new AddCourtOrderScopeLineCommand(
+                    order.Id, null, request.RecordType, request.RecordId, CourtOrders.Seal, Note: request.Note, Instruction: request.Instruction), cancellationToken);
+                // The line changed the scope, and nothing about any other text: what was decided of those stands against the scope as it is now.
+                foreach (var other in await context.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.ScopeVersion == shown).ToListAsync(cancellationToken))
+                    other.CarryTo(shown, order.ScopeVersion);
+            });
+    }
+}
+
 /// <summary>One text the review found, and whether the caller may read it.</summary>
 internal sealed record CourtOrderReadText(Guid ItemId, CourtOrderText Text, bool Readable);
 
@@ -294,7 +384,8 @@ internal sealed record CourtOrderTextsRead(
 /// read each. A decision names a text by its id on the order and is checked against that same list: a caller cannot name a row.
 /// </summary>
 public sealed class CourtOrderTextReading(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor,
+    IRecordsCustodians custodians)
 {
     internal static void Decision<T>(AbstractValidator<T> v) where T : ICourtOrderTextDecision
     {
@@ -316,11 +407,14 @@ public sealed class CourtOrderTextReading(
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, orderId, cancellationToken);
+        // The texts beside a seal are a custodian's of records to read, as the seal is theirs to carry out (D18, B8). Asked before anything of the order is.
+        if (order.Effect == CourtOrders.Seal)
+            (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireCustodian(db.Access);
         order.EnsureTextsCanBeReviewed(scopeVersion);
         var access = db.Access;
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
         var readableLines = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-        var removed = CourtOrderRemovedRecord.Of(lines);
+        var removed = order.Effect == CourtOrders.Seal ? CourtOrderRemovedRecord.OfSealed(lines) : CourtOrderRemovedRecord.Of(lines);
 
         var state = (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).State;
         CourtOrderRemovalPlan plan;
@@ -360,9 +454,16 @@ public sealed class CourtOrderTextReading(
     /// <param name="check">Refuses the decision, or gives the digest of what it is about and the spans it takes out.</param>
     internal async Task DecideAsync(
         ICourtOrderTextDecision request, string decision, Func<CourtOrderText, CourtOrderPersonTerms, Task<(string Digest, IReadOnlyList<CourtOrderTextSpan> Spans)>> check,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<CourtOrder, IApplicationDbContext, Task>? then = null)
     {
         var read = await ReadAsync(request.Id, request.ScopeVersion, cancellationToken);
+        // Beside a seal nothing is taken out of a text or deleted, and only there is a text left as it is (B8).
+        var besideSeal = read.Order.Effect == CourtOrders.Seal;
+        if (besideSeal ? !CourtOrderTexts.DecisionsBesideSeal.Contains(decision) : decision is CourtOrderTexts.JoinScope or CourtOrderTexts.LeftAsItIs)
+            throw new DomainException(CourtOrderTexts.InvalidCode, besideSeal
+                ? "Nothing is taken out of a text beside a seal, since a lift could not give it back. Say that it does not speak of the person, that its "
+                  + "record is sealed too, or that it is left as it is."
+                : "Only beside an order that seals is a text left as it is, or its record put on the order.");
         // One the caller may not open answers as one that is not there.
         var text = read.Texts.FirstOrDefault(t => t.ItemId == request.ItemId && t.Readable)?.Text
                    ?? throw new DomainException(CourtOrderTexts.InvalidCode, "That text is not one this order waits for.");
@@ -382,6 +483,8 @@ public sealed class CourtOrderTextReading(
         if (review is null)
             db.CourtOrderTextReviews.Add(review = new CourtOrderTextReview(order.Id, text.LineId, text.Store, text.RowId, text.Field));
         review.Decide(text.LineId, decision, digest, spans, order.ScopeVersion, tenant.GetUserId(), DateTime.UtcNow);
+        if (then is not null)
+            await then(order, db);
         await db.SaveChangesAsync(cancellationToken);
     }
 

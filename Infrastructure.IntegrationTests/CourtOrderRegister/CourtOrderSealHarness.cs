@@ -51,6 +51,36 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
         return orderId;
     }
 
+    /// <summary>False in the tests of the look at the texts themselves, which answer for each text as they mean to.</summary>
+    protected bool AnswersTexts { get; set; } = true;
+
+    /// <summary>The scope confirmed, and of an order that seals the texts beside its records answered (<see cref="LeaveTextsAsync"/>).</summary>
+    protected new async Task ConfirmAsync(Guid orderId)
+    {
+        await base.ConfirmAsync(orderId);
+        if (AnswersTexts && (await OrderInDbAsync(orderId)).Effect == CourtOrders.Seal)
+            await LeaveTextsAsync(orderId);
+    }
+
+    /// <summary>
+    /// A custodian answers for every text beside the order's records that nobody has answered (B8), the same for all: each is left as it is. The order
+    /// waits for that, so every test that carries one out goes through here; whoever is signed in stays signed in.
+    /// </summary>
+    protected async Task<int> LeaveTextsAsync(Guid orderId)
+    {
+        var acting = Acting;
+        var other = acting.Permissions is { } held && !held.Contains(Permissions.RestrictedSealed);
+        if (other)
+            AsCustodian();
+        var left = await LeaveEveryTextAsync(orderId);
+        if (other)
+        {
+            ActAs(acting.UserId, acting.AgencyId);
+            ActWith(acting.Permissions);
+        }
+        return left;
+    }
+
     protected Task<Guid> SealingAsync(params (string Type, Guid Id)[] records) =>
         SealingAsync(records.Select(r => (r.Type, r.Id, CourtOrders.Seal)).ToArray());
 

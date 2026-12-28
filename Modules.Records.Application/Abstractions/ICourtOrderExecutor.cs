@@ -15,7 +15,10 @@ public interface ICourtOrderExecutor
     /// </summary>
     /// <param name="db">The handler's context: the re-sync of the records that stay and the order's own save run in the same transaction.</param>
     /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
-    /// <param name="onlyLook">Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody.</param>
+    /// <param name="onlyLook">
+    /// Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody. An order that seals is only ever looked
+    /// at here (amendment B8): its plan lists the texts beside the records it seals, as a removal of the same records would, and no obstacle of a removal.
+    /// </param>
     Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
 
     /// <summary>
