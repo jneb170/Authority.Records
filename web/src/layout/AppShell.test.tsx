@@ -273,7 +273,7 @@ describe("AppShell links to the host's pages", () => {
 });
 
 describe('Recent (roadmap 5.1)', () => {
-  it('is in the header of a user who reads records in an agency, and of nobody else', async () => {
+  it('is there for a user who reads records in an agency, and of nobody else', async () => {
     const reader = mountAt('/app/');
     expect(await screen.findByRole('button', { name: 'Recent' })).toBeInTheDocument();
     reader.unmount();

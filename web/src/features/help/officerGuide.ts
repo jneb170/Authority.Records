@@ -13,7 +13,8 @@ export const officerGuide: Guide = {
       steps: [
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
         'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold it or open it. This device remembers how you leave it.',
-        'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
+        'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose the **Go to** box at the top.',
+        'To go back to a record you opened lately, choose it under **Recent**, on the right edge of the screen. On a phone, open Recent with the clock button at the top. A wide screen shows it from the start, and this device remembers whether you leave it open.',
         'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
         'On an incident report, choose **Sections** at the bottom of the screen to jump to a part of it. **Ctrl K** lists the parts too, under **On this screen**.',
         'Sign out when you finish, especially on a shared computer. The button is at the top right.',
