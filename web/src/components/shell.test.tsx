@@ -111,7 +111,10 @@ describe('DataTable', () => {
   it('is cards, with the sort select and a visible label per value, when it has not', async () => {
     const { container } = list();
     const wrapper = wrapperOf(container);
-    resizeTo(wrapper, 543);
+    // 1.5 rem less than the columns ask for is still the table.
+    resizeTo(wrapper, 520);
+    expect(wrapper).toHaveAttribute('data-layout', 'table');
+    resizeTo(wrapper, 519);
     expect(wrapper).toHaveAttribute('data-layout', 'cards');
     resizeTo(wrapper, 400);
     expect(wrapper).not.toHaveAttribute('data-card-columns');

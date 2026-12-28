@@ -1,46 +1,152 @@
-/* The Help page (HelpScreen.tsx): a column of text narrow enough to read. Tokens only (web/src/theme/tokens.css). */
+/* The Help pages (HelpScreen.tsx, HelpTaskScreen.tsx). Tokens only (web/src/theme/tokens.css). */
 .page {
   display: grid;
-  gap: var(--space-5);
-  max-width: 44rem;
-}
-
-.guide {
-  display: grid;
   gap: var(--space-4);
-  line-height: 1.5;
+  max-width: 68rem;
 }
 
-.guide h2,
-.guide p {
+.quiet {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.search {
+  max-width: 30rem;
+}
+
+/* ── The first page: titles by topic ─────────────────────────────── */
+.group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.groupTitle {
   margin: 0;
-}
-
-.guide h2 {
   font-size: var(--font-size-500);
 }
 
-.contents {
+/* As many columns as the page has room for: four at a desk, one on a phone, with no breakpoint of its own. */
+.topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-4) var(--space-5);
+  align-items: start;
+}
+
+.topic,
+.from {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.from {
+  border: var(--border-width) solid var(--color-border);
+  border-left: var(--space-1) solid var(--color-accent);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+}
+
+.from .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+}
+
+.topicTitle {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.titleNote {
+  font-weight: 400;
+}
+
+.links {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.task {
+.links a[aria-current='page'] {
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.others {
+  border-top: var(--border-width) solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.others[open] summary {
+  margin-bottom: var(--space-3);
+}
+
+.found {
   display: grid;
   gap: var(--space-2);
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-4);
 }
 
-.taskTitle {
+.found p {
   margin: 0;
-  font-size: var(--font-size-400);
 }
 
-.taskTitle:focus {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: var(--focus-ring-offset);
+.footnote {
+  margin: 0;
+  max-width: 44rem;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+/* ── One task ────────────────────────────────────────────────────── */
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+}
+
+/* The steps, with the topic's other tasks beside them where the page has room and under them where it has not. */
+.taskLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 44rem) minmax(12rem, 16rem);
+  gap: var(--space-5) var(--space-6);
+  align-items: start;
+}
+
+@container page (max-width: 52rem) {
+  .taskLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.task {
+  display: grid;
+  gap: var(--space-4);
+  line-height: 1.5;
+}
+
+.task p,
+.task h2,
+.beside h2 {
+  margin: 0;
+}
+
+.intro {
+  color: var(--color-text-muted);
 }
 
 .steps {
@@ -48,10 +154,94 @@
   gap: var(--space-2);
   margin: 0;
   padding-left: var(--space-6);
+  font-size: var(--font-size-400);
 }
 
-.note {
+.steps li::marker {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.openLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.openLink:hover {
+  border-color: var(--color-accent);
+}
+
+.openLink svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.notes {
+  display: grid;
+  gap: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.notes h2,
+.beside h2 {
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.notes ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.beside {
+  display: grid;
+  gap: var(--space-1);
+  border-left: var(--border-width) solid var(--color-border);
+  padding-left: var(--space-4);
+}
+
+@container page (max-width: 52rem) {
+  .beside {
+    border-left: 0;
+    border-top: var(--border-width) solid var(--color-border);
+    padding: var(--space-3) 0 0;
+  }
+}
+
+.picture {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.picture img {
+  display: block;
+  /* Smaller than the screen it shows, so it does not push the page's own words away; it opens at full size. */
+  max-width: min(100%, 30rem);
+  height: auto;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.picture figcaption {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
-  font-weight: 400;
+}
+
+/* Only the picture of the theme the page is in is shown, and so loaded: the other is display: none. */
+:global([data-theme='dark']) .picture [data-for-theme='light'],
+:global([data-theme='light']) .picture [data-for-theme='dark'] {
+  display: none;
 }

@@ -64,9 +64,10 @@ test('a module the agency switched off says so on its screens, and the menu leav
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(arrestsEntry).toHaveCount(0);
-    // Nor does the home page show it: no tile, no count.
+    // Nor does the home page show it: no card, no figure. A supervisor's three figures are violent and property offenses
+    // and arrests (home/layout.ts), so the offenses showing says that the figures have come.
     await page.goto('/app/');
-    await expect(page.getByRole('heading', { level: 3, name: 'Incidents' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Violent offenses' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Arrests' })).toHaveCount(0);
     // An address that is no screen is still "Page not found".
     await page.goto('/app/no-such-screen');

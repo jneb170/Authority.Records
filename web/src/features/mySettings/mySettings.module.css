@@ -22,6 +22,10 @@
   font-weight: 400;
 }
 
+.who {
+  margin: 0;
+}
+
 .form {
   display: grid;
   gap: var(--space-3);
@@ -41,6 +45,12 @@
 /* A default beside what this device uses: the two rows in line, whatever each says. */
 .choice {
   grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+}
+
+/* The home page's choices: side by side where there is room, each as wide as its neighbour. */
+.home {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
 }
 
 .device {
