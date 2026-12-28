@@ -272,7 +272,7 @@ export function NameIndexDetail({
             title: isPerson ? 'Address history' : 'Premises and other addresses',
             note: isPerson
               ? undefined
-              : 'A location lists this organization when it is a current Premises, primary or secondary address.',
+              : 'This organization is listed on the location of its primary address, its secondary address and any current Premises address.',
             items: profile.addresses,
             describe: (a) => {
               const text =

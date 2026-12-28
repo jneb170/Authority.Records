@@ -45,7 +45,7 @@ describe('the citation’s header', () => {
     expect(say(noPrimary).headline).toBe('Speeding');
     expect(say(noPrimary, { charges: read([charge('a'), charge('b'), charge('c')]) }).headline).toBe('a + 2 more');
     expect(say(noPrimary, { charges: read([]) }).headline).toBe('No violation listed yet');
-    expect(say(noPrimary, { charges: loading }).headline).toBe('Citation');
+    expect(say(noPrimary, { charges: loading }).headline).toBe('Citation report');
   });
 
   it('says why a violation cannot be named, never that there is none', () => {

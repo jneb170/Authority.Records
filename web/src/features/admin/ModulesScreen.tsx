@@ -181,7 +181,7 @@ export function ModulesScreen() {
       <PageHeader eyebrow="Administration" title="Modules" meta="The parts of the records system the agency uses" />
       <p className={styles.note}>
         Switching a module off hides its screens and records from everyone; nothing is deleted. A module limited to
-        units is used only by their members and the units beneath.
+        units is used only by members of those units and the units beneath them, as far as their roles allow.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem && (

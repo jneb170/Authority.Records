@@ -73,7 +73,7 @@ export function PersonnelScreen({ includeInactive }: { includeInactive: boolean 
         meta={
           data
             ? `${count(people.length, 'person', 'people')}; ${count(withoutUnit, 'active person has', 'active people have')} no primary unit today`
-            : "Each person's primary unit today, in the agency's time zone"
+            : "Each person's primary unit today"
         }
       />
       <p className={styles.note}>

@@ -103,7 +103,7 @@ export function ClassifyOrganizationsScreen({
       <PageHeader
         eyebrow="Master name index"
         title="Classify organizations"
-        meta="Organizations with no type recorded. Check each suggested type, then save."
+        meta="Organizations with no type recorded. Check or choose each type, then save."
       />
       {!canWrite && (
         <StatusMessage kind="info">You can see these organizations but not record their type.</StatusMessage>
