@@ -43,7 +43,7 @@ import styles from './affidavit.module.css';
 import cards from './arrests.module.css';
 
 const headingId = 'arrest-sec-affidavit';
-/** AffidavitForms: with an oath before somebody else, or with the affiant's own declaration. */
+/** AffidavitForms: with an oath before somebody else, or with the affiant's own declaration, which is signed unsworn. */
 const Declaration = 'Declaration';
 
 export interface AffidavitSectionProps {
@@ -181,7 +181,10 @@ export function AffidavitSection({
         {data.title}
       </h2>
       {error && <ProblemMessage error={error} action="Could not refresh the affidavits; showing the last ones read" />}
-      {data.notOffered && <p className={cards.muted}>{data.notOffered}</p>}
+      {/* A draft on what is a juvenile's arrest now says so itself. */}
+      {data.notOffered && standing.every((a) => a.cannotPrint !== data.notOffered) && (
+        <p className={cards.muted}>{data.notOffered}</p>
+      )}
       {said && (
         <StatusMessage kind="success" dismissible onDismiss={() => setSaid(undefined)}>
           {said}
@@ -218,7 +221,11 @@ export function AffidavitSection({
                   setSaid(`Affidavit ${affidavit.number} is deleted.`);
                   focusAfterDialog(() => heading.current);
                 }}
-                onSworn={() => setSaid(`Affidavit ${affidavit.number} is marked as sworn. Its text is locked.`)}
+                onSworn={() =>
+                  setSaid(
+                    `Affidavit ${affidavit.number} is marked as ${isDeclared(affidavit) ? 'signed' : 'sworn'}. Its text is locked.`,
+                  )
+                }
               />
             ) : (
               sworn(affidavit)
@@ -240,6 +247,9 @@ export function AffidavitSection({
   );
 }
 
+/** It ends with a declaration: signed under penalty of perjury, not sworn to. */
+const isDeclared = (affidavit: ArrestAffidavit) => affidavit.form === Declaration;
+
 /** Writing here renews no lock but the statement's own: the arrest's is not asked for. */
 const noActivity = () => {};
 
@@ -259,7 +269,7 @@ function Title({ affidavit, children }: { affidavit: ArrestAffidavit; children?:
         Affidavit {affidavit.number}
       </h3>
       <StatusBadge
-        status={affidavit.state}
+        status={affidavit.state === 'Sworn' && isDeclared(affidavit) ? 'Declared' : affidavit.state}
         looksLike={affidavit.state === 'Sworn' ? 'Closed' : affidavit.state === 'Replaced' ? 'Archived' : 'Draft'}
       />
       {affidavit.replacesNumber && <span className={cards.muted}>Replaces affidavit {affidavit.replacesNumber}</span>}
@@ -511,19 +521,21 @@ function DraftAffidavit({
             note={
               affidavit.printsAsDraft
                 ? 'It is marked DRAFT and is not one to sign.'
-                : 'Have it signed, then mark it as sworn here.'
+                : isDeclared(affidavit)
+                  ? 'Sign it, then mark it as signed here.'
+                  : 'Swear to it aloud before the person who gives the oath, sign it, and have them sign. Then mark it as sworn here.'
             }
             onDownloaded={() => void onChanged(undefined)}
           />
           {toSign.length > 0 && (
             <Button variant="primary" onPress={() => setAsking('sworn')} isDisabled={saving}>
               <Stamp aria-hidden="true" />
-              Mark as sworn
+              {isDeclared(affidavit) ? 'Mark as signed' : 'Mark as sworn'}
             </Button>
           )}
         </div>
       )}
-      {affidavit.prints.length > 0 && hasPermission(user, Permissions.recordsPrint) && (
+      {affidavit.prints.length > 0 && data.canOpenPrints && (
         <ul className={styles.prints} aria-label="Prints">
           {affidavit.prints.map((print) => (
             <li key={print.fileId}>
@@ -549,13 +561,14 @@ function DraftAffidavit({
       </ConfirmDialog>
       <FormDialog
         isOpen={asking === 'sworn'}
-        title={`Mark affidavit ${affidavit.number} as sworn`}
+        title={`Mark affidavit ${affidavit.number} as ${isDeclared(affidavit) ? 'signed' : 'sworn'}`}
         onCancel={() => setAsking(undefined)}
       >
         <AffidavitSigningForm
           arrestId={arrestId}
           affidavit={affidavit}
           titles={data.oathGiverTitles}
+          oathNote={data.oathNote}
           zone={data.timeZoneId}
           settings={settings}
           prints={toSign}
@@ -587,7 +600,6 @@ function SwornAffidavit({
   arrestId,
   data,
   affidavit,
-  user,
   settings,
   onReplace,
   isStarting,
@@ -610,12 +622,13 @@ function SwornAffidavit({
   return (
     <article aria-labelledby={`affidavit-${affidavit.id}`} className={styles.affidavit}>
       <Title affidavit={affidavit}>
-        {hasPermission(user, Permissions.recordsPrint) && (
-          <OpenPrint arrestId={arrestId} fileId={sworn.signedFileId} label="Open the signed print" />
+        {/* The PDF as it was printed: the signatures are on the paper alone. */}
+        {data.canOpenPrints && sworn.signedFileId && (
+          <OpenPrint arrestId={arrestId} fileId={sworn.signedFileId} label="Open the print that was signed" />
         )}
       </Title>
       <dl className={cards.facts}>
-        <dt>{sworn.declarationCounty ? 'Declared' : 'Sworn'}</dt>
+        <dt>{isDeclared(affidavit) ? 'Declared' : 'Sworn'}</dt>
         <Dd>{time(sworn.swornAt)}</Dd>
         {sworn.oathGiverName && (
           <>
@@ -647,6 +660,15 @@ function SwornAffidavit({
         {sworn.correctedAt &&
           ` · corrected by ${sworn.correctedBy ?? 'an unknown user'}, ${time(sworn.correctedAt)}: ${sworn.correctionReason ?? ''}`}
       </p>
+      {sworn.first && (
+        <p className={cards.muted}>
+          First marked: {time(sworn.first.swornAt)}
+          {sworn.first.oathGiverName &&
+            `, before ${[sworn.first.oathGiverName, sworn.first.oathGiverTitle].filter(Boolean).join(', ')}`}
+          {sworn.first.declarationCounty && `, county ${sworn.first.declarationCounty}`}
+        </p>
+      )}
+      {!sworn.signedFileId && <p className={cards.muted}>The print that was signed is no longer kept.</p>}
       {affidavit.state === 'Sworn' && affidavit.replacedByNumber && (
         <p className={cards.muted}>Affidavit {affidavit.replacedByNumber} is being written to replace it.</p>
       )}
@@ -674,6 +696,7 @@ function SwornAffidavit({
           arrestId={arrestId}
           affidavit={affidavit}
           titles={data.oathGiverTitles}
+          oathNote={data.oathNote}
           zone={data.timeZoneId}
           settings={settings}
           onCancel={() => setCorrecting(false)}

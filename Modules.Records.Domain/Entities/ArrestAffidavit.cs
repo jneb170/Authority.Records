@@ -23,12 +23,13 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
 {
     public const string CodePrefix = "arrest.affidavit.";
 
-    public const int MaxNameLength = 100;
+    /// <summary>As long as a display name can be: an account with no name shows its email address.</summary>
+    public const int MaxNameLength = 256;
     public const int MaxTitleLength = 100;
     public const int MaxCountyLength = 100;
     public const int MaxReasonLength = 500;
 
-    /// <summary>How far ahead of the server's clock a sworn time may be typed: clocks differ by a little.</summary>
+    /// <summary>How far ahead of the server's clock, or before the print it was sworn on, a sworn time may be typed: clocks differ by a little.</summary>
     public static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
 
     public Guid JurisdictionId { get; private set; }
@@ -89,6 +90,16 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
 
     public Guid? MarkedSwornByUserId { get; private set; }
     public DateTime? MarkedSwornAtUtc { get; private set; }
+
+    /// <summary>
+    /// What the marking first said, kept when it is first corrected and never changed after: the kept print's lines are blank, so nothing
+    /// else says it. Null while the marking was never corrected.
+    /// </summary>
+    public DateTime? FirstSwornAtUtc { get; private set; }
+
+    public string? FirstOathGiverName { get; private set; }
+    public string? FirstOathGiverTitle { get; private set; }
+    public string? FirstDeclarationCounty { get; private set; }
 
     /// <summary>Why the marking was last corrected (a wrong date typed); the paper and its file never change.</summary>
     public string? CorrectionReason { get; private set; }
@@ -157,7 +168,7 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!AffidavitSignings.All.Contains(signedHow))
             throw new DomainException(CodePrefix + "signing", "Say how it was signed.");
 
-        Apply(Checked(marking, signed.Form, signed.AffiantUserId, signed.AffiantName, nowUtc));
+        Apply(Checked(marking, signed.Form, signed.AffiantUserId, signed.AffiantName, signed.CreatedAtUtc, nowUtc));
         SignedHow = signedHow;
         SwornForm = signed.Form;
         SignedFileId = signed.Id;
@@ -171,9 +182,10 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// Corrects a mistake in the marking (a wrong date typed, a misspelled name), with the reason. The signed paper, its kept file and
-    /// the statement stay as they are, and "sworn" is never taken back.
+    /// the statement stay as they are, and "sworn" is never taken back. What it first said is kept beside it.
     /// </summary>
-    public void CorrectMarking(AffidavitMarking marking, string reason, Guid userId, DateTime nowUtc)
+    /// <param name="printedAtUtc">When the signed print was made; null where its file is no longer kept.</param>
+    public void CorrectMarking(AffidavitMarking marking, string reason, DateTime? printedAtUtc, Guid userId, DateTime nowUtc)
     {
         if (!IsSworn)
             throw new DomainException(CodePrefix + "not-sworn", "This affidavit is not marked as sworn, so there is no marking to correct.");
@@ -183,7 +195,7 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
         if (why.Length > MaxReasonLength)
             throw new DomainException(CodePrefix + "correction.reason.length", $"The reason must not exceed {MaxReasonLength} characters.");
 
-        var corrected = Checked(marking, SwornForm!, AffiantUserId, AffiantName, nowUtc);
+        var corrected = Checked(marking, SwornForm!, AffiantUserId, AffiantName, printedAtUtc, nowUtc);
         string?[] parts =
         [
             corrected.SwornAtUtc != SwornAtUtc ? "the date and time" : null,
@@ -194,6 +206,8 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
         var changed = parts.OfType<string>().ToList();
         if (changed.Count == 0)
             throw new DomainException(CodePrefix + "correction.nothing", "Nothing was changed.");
+        if (FirstSwornAtUtc is null)
+            (FirstSwornAtUtc, FirstOathGiverName, FirstOathGiverTitle, FirstDeclarationCounty) = (SwornAtUtc, OathGiverName, OathGiverTitle, DeclarationCounty);
         Apply(corrected);
         AddDomainEvent(new ArrestAffidavitMarkingCorrectedDomainEvent(Id, ArrestId, JurisdictionId, AgencyId, Number, changed, userId));
         CorrectionReason = why;
@@ -222,11 +236,14 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
     /// What a marking must say for the form that was signed. An oath: the name of who gave it, who is not the affiant (the same
     /// person of the agency where both were chosen from its people, else the same name). A declaration: the county, and nobody else.
     /// </summary>
-    private static AffidavitMarking Checked(AffidavitMarking typed, string form, Guid? affiantUserId, string? affiantName, DateTime nowUtc)
+    private static AffidavitMarking Checked(AffidavitMarking typed, string form, Guid? affiantUserId, string? affiantName, DateTime? printedAtUtc, DateTime nowUtc)
     {
         var swornAt = DateTime.SpecifyKind(typed.SwornAtUtc, DateTimeKind.Utc);
         if (swornAt > nowUtc + ClockTolerance)
             throw new DomainException(CodePrefix + "sworn-at.future", "The date and time it was sworn can't be in the future.");
+        if (printedAtUtc is { } printed && swornAt < printed - ClockTolerance)
+            throw new DomainException(CodePrefix + "sworn-at.before-print",
+                "It can't have been sworn before the paper was printed. Check the date and time.");
 
         var name = Text(typed.OathGiverName);
         var title = Text(typed.OathGiverTitle);

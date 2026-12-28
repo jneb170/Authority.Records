@@ -24,7 +24,8 @@ namespace Modules.Records.Application.Arrests.Affidavits;
 /// <param name="Form">One of <see cref="AffidavitForms"/>: the closing words it has.</param>
 /// <param name="IsDraft">No statement or no affiant: it prints "DRAFT" on every page, keeps no file and can't be marked as sworn.</param>
 /// <param name="Missing">What the writer is told before printing; a warning, never a refusal.</param>
-/// <param name="Fingerprint"><see cref="ArrestAffidavitFile.FingerprintOf"/> of the form and of every word of <paramref name="Sections"/>.</param>
+/// <param name="Fingerprints">Of the form with every word of <paramref name="Sections"/>, and of the parts that can hold a protected name.</param>
+/// <param name="IncidentId">The incident whose number, offense date and place it gives; null where the arrest has none.</param>
 internal sealed record AffidavitDocument(
     ArrestDto Arrest,
     string Title,
@@ -36,7 +37,8 @@ internal sealed record AffidavitDocument(
     string? AffiantName,
     string? AffiantBadge,
     IReadOnlyList<ReportSection> Sections,
-    string Fingerprint);
+    AffidavitFingerprints Fingerprints,
+    Guid? IncidentId);
 
 /// <summary>
 /// Reads an affidavit's parts as the arrest's print reads them (<see cref="ArrestReportBuilder"/>) and lays them out. It reads the
@@ -48,6 +50,13 @@ internal sealed class AffidavitDocumentBuilder(
     ICaseAssigneeDirectory directory, ReportPrinter p)
 {
     public const string ProtectedAccusedCode = ArrestAffidavit.CodePrefix + "protected-accused";
+
+    /// <summary>
+    /// Said where the arrest has an incident, or names a place, that the caller may not open. It does not say which: the arrest's own read
+    /// keeps from such a caller that there is an incident.
+    /// </summary>
+    public const string NotOpenMessage =
+        "An affidavit is printed whole or not at all, and you may not open a part of this one. Ask somebody who may open all of it to print it.";
 
     /// <summary>What printing needs beside writing: each part of the affidavit is one of these to read.</summary>
     private static readonly (string Permission, string What)[] Needs =
@@ -82,17 +91,19 @@ internal sealed class AffidavitDocumentBuilder(
         var pseudonyms = await p.PseudonymsAsync(incidentIds.Select(i => (Guid?)i), cancellationToken);
         var person = arrest.AtTimeOfName;
         var recordedName = ReportPrinter.PersonName(person, arrest.SuspectName);
-        if (pseudonyms.VictimOf(arrest.NameId, recordedName, person?.DateOfBirth) is not null)
-            throw new DomainException(ProtectedAccusedCode,
-                "The arrested person is a victim whose name a pseudonym protects on a linked incident, and an affidavit must name the accused. It can't be printed or marked here.");
+        var protectedAccused = pseudonyms.VictimOf(arrest.NameId, recordedName, person?.DateOfBirth);
 
         // ---- The accused, as at the arrest. No SSN and no licence number. ----
         var label = await ReportParts.LabelsAsync(db, tenant, [person?.SexId, person?.RaceId], cancellationToken);
-        if (string.IsNullOrWhiteSpace(recordedName))
-            missing.Add("The accused's name, or a description: the arrest has neither.");
+        // Code of Criminal Procedure art. 15.05: the accused's name or, where it is not known, "some reasonably definite description".
+        var nameUnknown = (string.IsNullOrWhiteSpace(person?.LastOrBusinessName) && string.IsNullOrWhiteSpace(arrest.SuspectName))
+            || (arrest.NameId is { } nameId
+                && await db.Names.AsNoTracking().AnyAsync(n => n.Id == nameId && n.IsUnidentified, cancellationToken));
+        if (nameUnknown)
+            missing.Add("The accused's name is not known: describe them in the statement, as definitely as you can.");
         var accused = new ReportFields(
         [
-            new("Name", string.IsNullOrWhiteSpace(recordedName) ? "Not recorded" : recordedName),
+            new("Name", recordedName),
             new("Date of birth", ReportPrinter.Date(person?.DateOfBirth)),
             new("Sex", label(person?.SexId)),
             new("Race", label(person?.RaceId)),
@@ -116,16 +127,20 @@ internal sealed class AffidavitDocumentBuilder(
         ]).ToList(), "No charge chosen.");
 
         // ---- The offense's date and place, from the arrest's primary incident: never the arrest's in their place. ----
-        string? offenseOn = null, offensePlace = null, incidentNumber = null;
+        string? offenseOn = null, offensePlace = null, offenseCounty = null, incidentNumber = null;
+        // The arrest's read says nothing of an incident the caller may not open, so whether there is one is asked of the row itself: an
+        // affidavit that says "linked to no incident" because its printer could not see it would be sworn to without the offense's date and place.
+        var storedIncidentId = await db.Arrests.AsNoTracking().Where(a => a.Id == arrest.Id).Select(a => a.PrimaryIncidentId).FirstOrDefaultAsync(cancellationToken);
+        if (storedIncidentId is not null && arrest.PrimaryIncidentId is null)
+            throw new UnauthorizedAccessException(NotOpenMessage);
         if (arrest.PrimaryIncidentId is not { } incidentId)
         {
             missing.Add("The date and place of the offense: the arrest is linked to no incident.");
         }
         else
         {
-            Require(Permissions.IncidentRead, "read incidents");
             var incident = await sender.Send(new GetIncidentByIdQuery(incidentId) { AsRecorded = true }, cancellationToken)
-                ?? throw new UnauthorizedAccessException("The affidavit gives the offense's date and place from the arrest's incident, which you may not open.");
+                ?? throw new UnauthorizedAccessException(NotOpenMessage);
             incidentNumber = arrest.PrimaryIncidentNum;
             if (incident.OccurredOn is null)
                 missing.Add("The date of the offense: the incident does not say when it occurred.");
@@ -134,9 +149,15 @@ internal sealed class AffidavitDocumentBuilder(
             if (incident.LocationId is null)
                 missing.Add("The place of the offense: the incident has no location.");
             else
-                offensePlace = await PlaceAsync(incident.LocationId, incidentId, pseudonyms, cancellationToken);
+                (offensePlace, offenseCounty) = await PlaceAsync(incident.LocationId, incidentId, pseudonyms, cancellationToken);
         }
-        var arrestPlace = await PlaceAsync(arrest.LocationId, arrest.PrimaryIncidentId, pseudonyms, cancellationToken);
+        var (arrestPlace, _) = await PlaceAsync(arrest.LocationId, arrest.PrimaryIncidentId, pseudonyms, cancellationToken);
+        // Said only to one who may read every part, and as the arrest's print says it: that a pseudonym is why, only to one who may open the
+        // incident that has it.
+        if (protectedAccused is not null)
+            throw new DomainException(ProtectedAccusedCode, protectedAccused.ShowsPseudonym
+                ? "The arrested person is a victim whose name a pseudonym protects on a linked incident, and an affidavit must name the accused. It can't be printed or marked here."
+                : "A print of this arrest withholds the arrested person's name, and an affidavit must name the accused. It can't be printed or marked here.");
 
         // ---- The affiant: another officer of the agency who writes it, else the arresting officer the arrest names. ----
         Guid? affiantUserId;
@@ -159,6 +180,8 @@ internal sealed class AffidavitDocumentBuilder(
         affiantBadge = string.IsNullOrWhiteSpace(affiantBadge) ? null : affiantBadge.Trim();
         if (affiantName is null)
             missing.Add("An affiant: the arrest names no arresting officer. Name one on the arrest, or make yourself the affiant.");
+        else if (affiantName.Contains('@', StringComparison.Ordinal))
+            missing.Add("The affiant's full name: the account has none, so the affidavit would show an email address.");
         var affiant = affiantName is null ? null : affiantBadge is null ? affiantName : $"{affiantName}, badge {affiantBadge}";
 
         var text = pseudonyms.Text(statement.Content)?.Trim() ?? "";
@@ -168,7 +191,7 @@ internal sealed class AffidavitDocumentBuilder(
             missing.Add(rules.ProtectiveOrderReminder!);
 
         var replaces = affidavit.ReplacesAffidavitId is not { } replacedId ? null
-            : await db.ArrestAffidavits.AsNoTracking().Where(a => a.Id == replacedId).Select(a => new { a.Number, a.SwornAtUtc }).FirstOrDefaultAsync(cancellationToken);
+            : await db.ArrestAffidavits.AsNoTracking().Where(a => a.Id == replacedId).Select(a => new { a.Number, a.SwornAtUtc, a.SwornForm }).FirstOrDefaultAsync(cancellationToken);
         var number = string.IsNullOrWhiteSpace(arrest.ArrestNum) ? $"#{arrest.RecordNumber}" : arrest.ArrestNum;
         var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
         var form = AffidavitFormChoice.For(settings.Effective(ConfigurationKeys.AffidavitForm), affidavit.Form);
@@ -181,6 +204,7 @@ internal sealed class AffidavitDocumentBuilder(
                 new ReportFields([
                     new("Date of offense", offenseOn ?? "Not recorded"),
                     new("Place of offense", offensePlace ?? "Not recorded"),
+                    new("County", offenseCounty),
                     new("Incident", incidentNumber),
                 ]),
             ]),
@@ -192,7 +216,7 @@ internal sealed class AffidavitDocumentBuilder(
                     new("Affiant", affiant ?? "Not named"),
                     .. replaces is null ? [] : new ReportField[]
                     {
-                        new("Replaces", $"Affidavit {replaces.Number}{(replaces.SwornAtUtc is { } at ? $", sworn {p.Time(at)}" : "")}"),
+                        new("Replaces", $"Affidavit {replaces.Number}{(replaces.SwornAtUtc is { } at ? $", {AffidavitLines.SwornWord(replaces.SwornForm)} {p.Time(at)}" : "")}"),
                     },
                 ]),
             ]),
@@ -210,7 +234,11 @@ internal sealed class AffidavitDocumentBuilder(
         return new AffidavitDocument(
             arrest, rules.Title, $"Arrest {number}", form, IsDraft: text.Length == 0 || affiantName is null, missing,
             affiantUserId, affiantName, affiantBadge, sections,
-            ArrestAffidavitFile.FingerprintOf(form, [rules.Title, affiantUserId?.ToString(), .. Words(sections)]));
+            new AffidavitFingerprints(
+                ArrestAffidavitFile.FingerprintOf(form, [rules.Title, affiantUserId?.ToString(), .. Words(sections)]),
+                ArrestAffidavitFile.FingerprintOf("statement", [recordedName, text]),
+                ArrestAffidavitFile.FingerprintOf("places", [offensePlace, arrestPlace])),
+            arrest.PrimaryIncidentId);
     }
 
     /// <summary>
@@ -245,22 +273,25 @@ internal sealed class AffidavitDocumentBuilder(
     /// as a filing packet does (<see cref="Release.Pseudonyms.ScreenPseudonyms.ForFilingAsync"/>), and not only for a printer whose
     /// screens hide it (<see cref="ReportPrinter.PlaceCellAsync"/>).
     /// </summary>
-    private async Task<string?> PlaceAsync(Guid? locationId, Guid? incidentId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    /// <returns>The place, and its county where nothing of the place was left out (art. 15.05: the place "as definitely as can be done").</returns>
+    private async Task<(string? Text, string? County)> PlaceAsync(Guid? locationId, Guid? incidentId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
     {
         if (locationId is not { } id)
-            return null;
+            return (null, null);
         Require(Permissions.LocationRead, "read locations");
         var place = await sender.Send(new Locations.Queries.GetLocationById.GetLocationByIdQuery(id) { AsRecorded = true }, cancellationToken);
         var stored = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (place is null || stored is null)
-            throw new UnauthorizedAccessException("The affidavit names a place that you may not open.");
+            throw new UnauthorizedAccessException(NotOpenMessage);
         var recorded = PrintedPlace.Of(place);
         var cell = pseudonyms.PlaceCell(id, recorded);
         var words = await Release.Pseudonyms.ScreenPseudonyms.ForFilingAsync(db, incidentId ?? Guid.Empty, [stored], cancellationToken);
         return cell == recorded.Text
-            ? pseudonyms.PlaceCell(id, PrintedPlace.Of(Locations.LocationAddressFormatter.Shown(place, words)))
-            : words.Address(id, cell);
+            ? (pseudonyms.PlaceCell(id, PrintedPlace.Of(Locations.LocationAddressFormatter.Shown(place, words))), Blank(place.County))
+            : (words.Address(id, cell), null);
     }
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private void Require(string permission, string what)
     {

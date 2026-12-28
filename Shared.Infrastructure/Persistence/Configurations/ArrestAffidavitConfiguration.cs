@@ -23,6 +23,9 @@ internal sealed class ArrestAffidavitConfiguration : IEntityTypeConfiguration<Ar
         builder.Property(x => x.OathGiverName).HasMaxLength(ArrestAffidavit.MaxNameLength);
         builder.Property(x => x.OathGiverTitle).HasMaxLength(ArrestAffidavit.MaxTitleLength);
         builder.Property(x => x.DeclarationCounty).HasMaxLength(ArrestAffidavit.MaxCountyLength);
+        builder.Property(x => x.FirstOathGiverName).HasMaxLength(ArrestAffidavit.MaxNameLength);
+        builder.Property(x => x.FirstOathGiverTitle).HasMaxLength(ArrestAffidavit.MaxTitleLength);
+        builder.Property(x => x.FirstDeclarationCounty).HasMaxLength(ArrestAffidavit.MaxCountyLength);
         builder.Property(x => x.AffiantName).HasMaxLength(ArrestAffidavit.MaxNameLength);
         builder.Property(x => x.AffiantBadge).HasMaxLength(ArrestAffidavit.MaxNameLength);
         builder.Property(x => x.CorrectionReason).HasMaxLength(ArrestAffidavit.MaxReasonLength);
@@ -49,6 +52,8 @@ internal sealed class ArrestAffidavitFileConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.Content).IsRequired();
         builder.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.StatementFingerprint).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.PlacesFingerprint).HasMaxLength(64).IsRequired();
         builder.Property(x => x.Form).HasMaxLength(AffidavitForms.MaxLength).IsRequired();
         builder.Property(x => x.AffiantName).HasMaxLength(ArrestAffidavit.MaxNameLength).IsRequired();
         builder.Property(x => x.AffiantBadge).HasMaxLength(ArrestAffidavit.MaxNameLength);

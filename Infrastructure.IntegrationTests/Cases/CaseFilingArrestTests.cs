@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
@@ -103,6 +104,30 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
     /// Post-MVP item 12: a narrative's kind goes with the packet. One with no kind is as it was before kinds existed, so nothing
     /// sent before waits again; one given a kind, or another kind, since it was sent is told to the prosecutor with the next disclosure.
     /// </summary>
+    /// <summary>The prosecutor gets an affidavit's statement as every narrative of the arrest, and is told whether anybody swore to it.</summary>
+    [Fact]
+    public async Task An_affidavit_in_the_packet_says_whether_it_was_sworn()
+    {
+        var s = await CaseAsync();
+        await Send(new StartArrestAffidavitCommand(s.ArrestId, null));
+        var filingId = await DraftAsync(s);
+        Assert.Equal(("Not sworn", "Probable cause affidavit 1"), await SentAsync(filingId));
+        await using (var db = CreateDb())
+        {
+            await db.ArrestAffidavits.ExecuteUpdateAsync(a => a.SetProperty(x => x.SignedHow, AffidavitSignings.Paper)
+                .SetProperty(x => x.SwornAtUtc, DateTime.UtcNow).SetProperty(x => x.SwornForm, AffidavitForms.Oath));
+        }
+
+        Assert.Equal(("Sworn", "Probable cause affidavit 1"), await SentAsync(filingId));
+
+        async Task<(string?, string)> SentAsync(Guid id)
+        {
+            var packet = await PacketAsync(id, null);
+            var narrative = Assert.Single(packet.Narratives, n => n.Record is not null);
+            return (narrative.Kind, narrative.Title);
+        }
+    }
+
     [Fact]
     public async Task A_narratives_kind_goes_with_the_packet_and_a_kind_given_since_it_was_sent_is_disclosed()
     {

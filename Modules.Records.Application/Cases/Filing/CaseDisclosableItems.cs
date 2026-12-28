@@ -321,6 +321,8 @@ public static class CaseDisclosableItems
             .Select(n => new { n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy, n.ModifiedAt, n.KindId })
             .ToListAsync(cancellationToken);
         var kinds = await Narratives.NarrativeKindChoice.LabelsAsync(db, rows.Select(n => n.KindId), cancellationToken);
+        // An affidavit has no kind; whether it was sworn stands in its place.
+        var affidavits = await Arrests.Affidavits.AffidavitLines.StatesAsync(db, rows.ConvertAll(n => n.Id), cancellationToken);
         return rows
             .OrderBy(n => n.CreatedAt)
             .ThenBy(n => n.RecordNumber)
@@ -330,7 +332,7 @@ public static class CaseDisclosableItems
                 NarrativeFingerprint(n.Title, n.Content, n.KindId))
             {
                 KindId = n.KindId,
-                Kind = n.KindId is { } kind ? kinds.GetValueOrDefault(kind) : null,
+                Kind = affidavits.GetValueOrDefault(n.Id) ?? (n.KindId is { } kind ? kinds.GetValueOrDefault(kind) : null),
             })
             .ToList();
     }

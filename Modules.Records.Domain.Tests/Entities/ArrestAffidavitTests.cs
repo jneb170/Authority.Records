@@ -15,12 +15,15 @@ public class ArrestAffidavitTests
     private static readonly DateTime Now = new(2026, 12, 20, 18, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Sworn = new(2026, 12, 20, 9, 30, 0, DateTimeKind.Utc);
 
+    /// <summary>When every print here was made: half an hour before it was sworn to.</summary>
+    private static readonly DateTime Printed = Sworn.AddMinutes(-30);
+
     private static ArrestAffidavit New(int number = 1, ArrestAffidavit? replaces = null) =>
         new(Jurisdiction, Agency, Arrest, Guid.NewGuid(), number, replaces);
 
     private static ArrestAffidavitFile Print(ArrestAffidavit affidavit, string form = AffidavitForms.Oath, Guid? affiantUserId = null) =>
-        ArrestAffidavitFile.For(affidavit, Guid.NewGuid(), "2026-000123", [1, 2, 3], ArrestAffidavitFile.FingerprintOf(form, ["statement"]), form,
-            affiantUserId ?? Affiant, "Rosa Morales", "4127", Marker, Now);
+        ArrestAffidavitFile.For(affidavit, Guid.NewGuid(), "2026-000123", [1, 2, 3], new AffidavitFingerprints(ArrestAffidavitFile.FingerprintOf(form, ["statement"]), "S", "P"), form, null,
+            affiantUserId ?? Affiant, "Rosa Morales", "4127", Marker, Printed);
 
     private static AffidavitMarking Oath(string name = "Dana Whitfield", string? title = "Magistrate", Guid? userId = null, DateTime? at = null) =>
         new(at ?? Sworn, userId, name, title, null);
@@ -162,7 +165,7 @@ public class ArrestAffidavitTests
         var print = affidavit.SignedFileId;
         var later = Now.AddHours(2);
 
-        affidavit.CorrectMarking(Oath(at: Sworn.AddHours(1)), " Wrong hour typed ", Marker, later);
+        affidavit.CorrectMarking(Oath(at: Sworn.AddHours(1)), " Wrong hour typed ", Printed, Marker, later);
 
         Assert.Equal(Sworn.AddHours(1), affidavit.SwornAtUtc);
         Assert.Equal("Wrong hour typed", affidavit.CorrectionReason);
@@ -172,14 +175,42 @@ public class ArrestAffidavitTests
     }
 
     [Fact]
+    public void WhatTheMarkingFirstSaid_IsKept_HoweverOftenItIsCorrected()
+    {
+        var affidavit = SwornOne();
+        Assert.Null(affidavit.FirstSwornAtUtc);
+
+        affidavit.CorrectMarking(Oath(name: "Dana Whitman", at: Sworn.AddHours(1)), "Wrong name", Printed, Marker, Now);
+        affidavit.CorrectMarking(Oath(name: "Dana Whitmore", title: "Judge", at: Sworn.AddHours(2)), "Wrong again", Printed, Marker, Now);
+
+        Assert.Equal((Sworn, "Dana Whitfield", "Magistrate"), (affidavit.FirstSwornAtUtc!.Value, affidavit.FirstOathGiverName, affidavit.FirstOathGiverTitle));
+        Assert.Equal("Dana Whitmore", affidavit.OathGiverName);
+    }
+
+    [Fact]
+    public void ATimeBeforeThePrintWasMade_IsRefused_BeyondWhatClocksDiffer()
+    {
+        var affidavit = New();
+
+        Assert.Equal("arrest.affidavit.sworn-at.before-print",
+            CodeOf(() => affidavit.MarkSworn(Print(affidavit), AffidavitSignings.Paper, Oath(at: Printed.AddMinutes(-6)), Marker, Now)));
+        affidavit.MarkSworn(Print(affidavit), AffidavitSignings.Paper, Oath(at: Printed.AddMinutes(-4)), Marker, Now);
+
+        Assert.Equal("arrest.affidavit.sworn-at.before-print",
+            CodeOf(() => affidavit.CorrectMarking(Oath(at: Printed.AddDays(-1)), "Wrong day", Printed, Marker, Now)));
+        // Its file is gone (a court order took it): nothing is left to compare with.
+        affidavit.CorrectMarking(Oath(at: Printed.AddDays(-1)), "Wrong day", null, Marker, Now);
+    }
+
+    [Fact]
     public void ACorrection_NeedsAReason_AChange_AndASwornAffidavit()
     {
         var affidavit = SwornOne();
 
-        Assert.Equal("arrest.affidavit.correction.reason", CodeOf(() => affidavit.CorrectMarking(Oath(at: Sworn.AddHours(1)), " ", Marker, Now)));
-        Assert.Equal("arrest.affidavit.correction.nothing", CodeOf(() => affidavit.CorrectMarking(Oath(), "Checked again", Marker, Now)));
-        Assert.Equal("arrest.affidavit.oath-giver.affiant", CodeOf(() => affidavit.CorrectMarking(Oath(name: "Rosa Morales"), "Wrong name", Marker, Now)));
-        Assert.Equal("arrest.affidavit.not-sworn", CodeOf(() => New().CorrectMarking(Oath(), "Wrong date", Marker, Now)));
+        Assert.Equal("arrest.affidavit.correction.reason", CodeOf(() => affidavit.CorrectMarking(Oath(at: Sworn.AddHours(1)), " ", Printed, Marker, Now)));
+        Assert.Equal("arrest.affidavit.correction.nothing", CodeOf(() => affidavit.CorrectMarking(Oath(), "Checked again", Printed, Marker, Now)));
+        Assert.Equal("arrest.affidavit.oath-giver.affiant", CodeOf(() => affidavit.CorrectMarking(Oath(name: "Rosa Morales"), "Wrong name", Printed, Marker, Now)));
+        Assert.Equal("arrest.affidavit.not-sworn", CodeOf(() => New().CorrectMarking(Oath(), "Wrong date", Printed, Marker, Now)));
     }
 
     [Fact]
@@ -255,6 +286,11 @@ public class ArrestAffidavitTests
             texas.Wording.Select(w => (w.Where, w.Law)));
         Assert.Equal(texas.StatementHeading, texas.Wording[1].Text);
         Assert.Contains(texas.OathLine, texas.Wording[2].Text);
+        // The affiant swears to no more than every affiant can: a clerk who may edit arrests is not a peace officer.
+        Assert.DoesNotContain("peace officer", texas.StatementHeading);
+        Assert.Contains("art. 15.052", texas.ProtectiveOrderReminder);
+        Assert.Contains("art. 14.06(a-1)", texas.ProtectiveOrderReminder);
+        Assert.Contains("602.002(18)", texas.OathNote);
         Assert.Contains("I declare under penalty of perjury that the foregoing is true and correct. Executed in", texas.Wording[3].Text);
     }
 

@@ -39,6 +39,22 @@ public sealed class ArrestAffidavitFile : IMultiTenant, IAgencyOwned
     /// </summary>
     public string Fingerprint { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The incident whose number, and whose offense's date and place, this print gives: a reader who may not open it does not open the
+    /// print, whatever incident the arrest has today. Null where the arrest had none.
+    /// </summary>
+    public Guid? IncidentId { get; private set; }
+
+    /// <summary>
+    /// Fingerprints of the two parts that can hold the name or a detail of a protected victim: the accused's name with the statement, and
+    /// the places. While they are those of a print of today, everybody who may print it may open this one; otherwise it can hold what has
+    /// been replaced or left out since, and only a reader who may see those names opens it.
+    /// </summary>
+    public string StatementFingerprint { get; private set; } = string.Empty;
+
+    /// <inheritdoc cref="StatementFingerprint"/>
+    public string PlacesFingerprint { get; private set; } = string.Empty;
+
     /// <summary>One of <see cref="AffidavitForms"/>: the closing words this print has.</summary>
     public string Form { get; private set; } = AffidavitForms.Oath;
 
@@ -55,7 +71,7 @@ public sealed class ArrestAffidavitFile : IMultiTenant, IAgencyOwned
 
     /// <summary>The file of a print of <paramref name="affidavit"/>, written once when it is made.</summary>
     public static ArrestAffidavitFile For(
-        ArrestAffidavit affidavit, Guid outputId, string outputNumber, byte[] content, string fingerprint, string form,
+        ArrestAffidavit affidavit, Guid outputId, string outputNumber, byte[] content, AffidavitFingerprints fingerprints, string form, Guid? incidentId,
         Guid? affiantUserId, string affiantName, string? affiantBadge, Guid printedByUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(affidavit);
@@ -78,7 +94,10 @@ public sealed class ArrestAffidavitFile : IMultiTenant, IAgencyOwned
             Content = content.ToArray(),
             Sha256 = HashOf(content),
             Length = content.Length,
-            Fingerprint = fingerprint,
+            Fingerprint = fingerprints.Whole,
+            StatementFingerprint = fingerprints.Statement,
+            PlacesFingerprint = fingerprints.Places,
+            IncidentId = incidentId,
             Form = form,
             AffiantUserId = affiantUserId,
             AffiantName = affiantName.Trim(),
@@ -102,3 +121,6 @@ public sealed class ArrestAffidavitFile : IMultiTenant, IAgencyOwned
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 }
+
+/// <summary>What a print's words were (<see cref="ArrestAffidavitFile.FingerprintOf"/>): all of them, and the two parts that can hold a protected name.</summary>
+public sealed record AffidavitFingerprints(string Whole, string Statement, string Places);

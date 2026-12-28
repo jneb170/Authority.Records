@@ -32,7 +32,7 @@ import { formatWallClock, toWallInput } from './wallClock';
 import styles from './arrests.module.css';
 
 /** ArrestAffidavit.MaxNameLength, MaxTitleLength, MaxCountyLength and MaxReasonLength. */
-const limits = { name: 100, title: 100, county: 100, reason: 500 } as const;
+const limits = { name: 256, title: 100, county: 100, reason: 500 } as const;
 const typedTitle = 'typed';
 
 type Field = 'print' | 'swornAt' | 'which' | 'name' | 'title' | 'county' | 'reason';
@@ -42,6 +42,7 @@ type Errors = Partial<Record<Field, string>>;
 const byCode: Record<string, Field> = {
   'arrest.affidavit.print.missing': 'print',
   'arrest.affidavit.sworn-at.future': 'swornAt',
+  'arrest.affidavit.sworn-at.before-print': 'swornAt',
   'arrest.affidavit.oath-giver': 'name',
   'arrest.affidavit.oath-giver.length': 'name',
   'arrest.affidavit.oath-giver.affiant': 'name',
@@ -79,6 +80,7 @@ export function AffidavitSigningForm({
   arrestId,
   affidavit,
   titles,
+  oathNote,
   zone,
   settings,
   prints,
@@ -89,6 +91,8 @@ export function AffidavitSigningForm({
   affidavit: ArrestAffidavit;
   /** The titles the state's law suggests for who gave the oath; none are listed for some states. */
   titles: readonly string[];
+  /** What the state's law says of who may give it. */
+  oathNote: string | null | undefined;
   /** The arrest's zone, whose clock the time is on. */
   zone: string;
   settings: AgencySettings;
@@ -99,7 +103,7 @@ export function AffidavitSigningForm({
 }) {
   const was = affidavit.sworn;
   const correcting = prints === undefined;
-  const isDeclaration = correcting ? Boolean(was?.declarationCounty) : affidavit.form === 'Declaration';
+  const isDeclaration = affidavit.form === 'Declaration';
   const only = prints?.length === 1 ? prints[0] : undefined;
   const [print, setPrint] = useState(only?.fileId ?? '');
   const [swornAt, setSwornAt] = useState(toWallInput(was?.swornAt.at));
@@ -223,7 +227,7 @@ export function AffidavitSigningForm({
             label="Sworn before"
             isRequired
             placeholder="Name"
-            help="Who gave the oath and signed under it. Not the affiant."
+            help={['Who gave the oath and signed under it. Not the affiant.', oathNote].filter(Boolean).join(' ')}
             maxLength={limits.name}
             autoCapitalize="words"
             spellCheck={false}
@@ -269,7 +273,11 @@ export function AffidavitSigningForm({
       {problem !== undefined && (
         <ProblemMessage
           error={problem}
-          action={correcting ? 'Could not correct the marking' : 'Could not mark the affidavit as sworn'}
+          action={
+            correcting
+              ? 'Could not correct the marking'
+              : `Could not mark the affidavit as ${isDeclaration ? 'signed' : 'sworn'}`
+          }
           onDismiss={() => setProblem(undefined)}
         />
       )}
@@ -279,7 +287,7 @@ export function AffidavitSigningForm({
         </Button>
         <Button type="submit" variant="primary" isPending={busy}>
           {correcting ? <Save aria-hidden="true" /> : <Stamp aria-hidden="true" />}
-          {correcting ? 'Save the correction' : 'Mark as sworn'}
+          {correcting ? 'Save the correction' : isDeclaration ? 'Mark as signed' : 'Mark as sworn'}
         </Button>
       </div>
     </form>

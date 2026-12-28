@@ -135,6 +135,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceDispositionRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
+            + await CountSince(_db.ArrestAffidavits, userId, cutoff, cancellationToken)
+            + await AffidavitPrintsKeptSince(userId, cutoff, cancellationToken)
             + await ResponsesLoadedSince(userId, cutoff, cancellationToken)
             + await ScansRecordedSince(userId, cutoff, cancellationToken)
             + await ContactHoldsPlacedSince(userId, cutoff, cancellationToken);
@@ -176,6 +178,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.EvidenceHoldReleases, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceDispositionRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.ArrestAffidavits, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddAffidavitPrintsByPrinter(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddContactHoldsByPlacer(jurisdictionId, cutoff, perCreator, cancellationToken);
@@ -265,6 +269,24 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
             perCreator[row.PlacedBy] = perCreator.GetValueOrDefault(row.PlacedBy) + row.Count;
+    }
+
+    /// <summary>
+    /// The prints of affidavits the user made that are kept (post-MVP item 12, PR 2): each stores its PDF. Read through the tenant and agency
+    /// filters, as the responses are.
+    /// </summary>
+    private Task<int> AffidavitPrintsKeptSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        _db.ArrestAffidavitFiles.CountAsync(f => f.PrintedByUserId == userId && f.CreatedAtUtc >= cutoff, cancellationToken);
+
+    private async Task AddAffidavitPrintsByPrinter(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.ArrestAffidavitFiles
+            .Where(f => f.JurisdictionId == jurisdictionId && f.CreatedAtUtc >= cutoff)
+            .GroupBy(f => f.PrintedByUserId)
+            .Select(g => new { PrintedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.PrintedBy] = perCreator.GetValueOrDefault(row.PrintedBy) + row.Count;
     }
 
     private static Task<int> CountSince<T>(

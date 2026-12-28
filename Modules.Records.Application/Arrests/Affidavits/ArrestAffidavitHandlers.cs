@@ -7,6 +7,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Narratives;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing;
@@ -49,6 +50,18 @@ internal static class AffidavitAccess
             throw new InvalidOperationException(NotFound);
         return affidavit;
     }
+
+    /// <summary>None is started, printed or marked on a juvenile's arrest: a birth date can be entered after one was started.</summary>
+    public static async Task EnsureNotJuvenileAsync(IApplicationDbContext db, AgencySettings settings, Arrest arrest, CancellationToken cancellationToken)
+    {
+        if (await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken))
+            throw new DomainException(ArrestAffidavit.CodePrefix + "juvenile", settings.State.Affidavit.JuvenileNote);
+    }
+
+    /// <summary>The caller as the affiant, or null where they are the arrest's arresting officer, who is the affiant without being chosen.</summary>
+    public static async Task<Guid?> WriterAsAffiantAsync(IApplicationDbContext db, Guid arrestId, Guid caller, CancellationToken cancellationToken) =>
+        (await OfficersOfRecordReader.ForArrestsAsync(db, [arrestId], cancellationToken)).GetValueOrDefault(arrestId, [])
+            .FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting)?.UserId == caller ? null : caller;
 
     /// <summary>What was typed of the signing, read in the arrest's zone; a time that was not retyped keeps its instant.</summary>
     public static async Task<AffidavitMarking> MarkingAsync(
@@ -122,12 +135,14 @@ public sealed class GetArrestAffidavitsHandler(
         static string? Named(string? name, string? badge) =>
             string.IsNullOrWhiteSpace(name) ? null : string.IsNullOrWhiteSpace(badge) ? name.Trim() : $"{name.Trim()}, badge {badge.Trim()}";
 
+        var juvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
+        var writerChooses = AffidavitFormChoice.WriterMayChoose(setting);
         var affidavits = new List<ArrestAffidavitDto>();
         foreach (var a in rows)
         {
             AffidavitDocument? document = null;
-            string? cannotPrint = null;
-            if (!a.IsSworn && mayPrint)
+            var cannotPrint = juvenile && !a.IsSworn ? rules.JuvenileNote : null;
+            if (!a.IsSworn && mayPrint && cannotPrint is null)
             {
                 // What a print would say now. A part the reader may not open leaves the list unknown; the print itself would be refused.
                 try { document = await builder.BuildAsync(a, cancellationToken); }
@@ -150,19 +165,22 @@ public sealed class GetArrestAffidavitsHandler(
                     : a.AffiantUserId is { } writer ? Named(Person(writer), badges.GetValueOrDefault(writer))
                     : Named(arresting?.Name, arresting?.BadgeNumber),
                 a.IsSworn ? a.SwornForm! : AffidavitFormChoice.For(setting, a.Form),
-                a.Form,
+                // A choice from when the agency let the writer choose no longer counts, so no screen sends it back.
+                writerChooses ? a.Form : null,
                 document?.Missing,
                 cannotPrint,
                 PrintsAsDraft: document?.IsDraft ?? false,
                 [.. kept.Select(f => new AffidavitPrintDto(f.Id, f.OutputNumber, Time(f.CreatedAtUtc), Person(f.PrintedByUserId), f.Form,
-                    a.IsSworn ? true : document is null ? null : !document.IsDraft && document.Fingerprint == f.Fingerprint && document.Form == f.Form))],
+                    a.IsSworn ? true : document is null ? null : !document.IsDraft && document.Fingerprints.Whole == f.Fingerprint && document.Form == f.Form))],
                 !a.IsSworn ? null : new AffidavitSwornDto(
-                    a.SignedHow!, Time(a.SwornAtUtc!.Value), a.OathGiverName, a.OathGiverTitle, a.DeclarationCounty, a.SignedFileId!.Value,
+                    a.SignedHow!, Time(a.SwornAtUtc!.Value), a.OathGiverName, a.OathGiverTitle, a.DeclarationCounty,
+                    files.Any(f => f.Id == a.SignedFileId) ? a.SignedFileId : null,
                     Person(a.MarkedSwornByUserId), Time(a.MarkedSwornAtUtc!.Value), a.CorrectionReason,
-                    a.CorrectedByUserId is null ? null : Person(a.CorrectedByUserId), a.CorrectedAtUtc is { } corrected ? Time(corrected) : null)));
+                    a.CorrectedByUserId is null ? null : Person(a.CorrectedByUserId), a.CorrectedAtUtc is { } corrected ? Time(corrected) : null,
+                    a.FirstSwornAtUtc is not { } first ? null
+                        : new AffidavitFirstMarkingDto(Time(first), a.FirstOathGiverName, a.FirstOathGiverTitle, a.FirstDeclarationCounty))));
         }
 
-        var juvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
         var canWrite = currentUser.HasPermission(Permissions.RecordsWrite);
         if (canWrite)
         {
@@ -173,11 +191,21 @@ public sealed class GetArrestAffidavitsHandler(
             : [.. (await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken)).Where(c => c.ArrestLine is not null)
                 .Select(c => new AffidavitChargeLineDto(c.ArrestLine!.LineId, c.OffenseName, c.StatuteLabel, c.LevelLabel))];
 
+        // What GetArrestAffidavitFileQuery asks before it opens one, but for a pseudonym recorded since.
+        var canOpen = mayPrint && (arrest.LocationId is null && arrest.PrimaryIncidentId is null || currentUser.HasPermission(Permissions.LocationRead))
+            && (arrest.PrimaryIncidentId is not { } incident || await IsIncidentOpenAsync(db, currentUser, incident, cancellationToken));
+
         return new ArrestAffidavitsDto(
-            rules.Title, canWrite, juvenile ? rules.JuvenileNote : null, AffidavitFormChoice.WriterMayChoose(setting),
-            AffidavitFormChoice.For(setting, null), rules.OathGiverTitles, rules.OathLaw, rules.DeclarationLaw, lines,
+            rules.Title, canWrite, juvenile ? rules.JuvenileNote : null, writerChooses,
+            AffidavitFormChoice.For(setting, null), rules.OathGiverTitles, rules.OathNote, canOpen, lines,
             Named(arresting?.Name, arresting?.BadgeNumber), AgencyTimeZone.IanaId(zone), affidavits);
     }
+
+    /// <summary>Whether the caller may read incidents, and this one.</summary>
+    internal static async Task<bool> IsIncidentOpenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken) =>
+        user.HasPermission(Permissions.IncidentRead)
+        && await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == incidentId, cancellationToken);
 }
 
 public sealed class StartArrestAffidavitHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
@@ -188,8 +216,7 @@ public sealed class StartArrestAffidavitHandler(IApplicationDbContext db, ITenan
         var arrest = await AffidavitAccess.WritableArrestAsync(db, currentUser, request.ArrestId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
         var rules = settings.State.Affidavit;
-        if (await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken))
-            throw new DomainException(ArrestAffidavit.CodePrefix + "juvenile", rules.JuvenileNote);
+        await AffidavitAccess.EnsureNotJuvenileAsync(db, settings, arrest, cancellationToken);
 
         ArrestAffidavit? replaces = null;
         var text = "";
@@ -217,7 +244,10 @@ public sealed class StartArrestAffidavitHandler(IApplicationDbContext db, ITenan
             ? replaces.ChargeLines
             : await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrest.Id).OrderBy(l => l.Sequence).Select(l => l.Id).ToListAsync(cancellationToken);
         var stillThere = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrest.Id).Select(l => l.Id).ToListAsync(cancellationToken);
-        affidavit.SetChoices([.. lines.Where(stillThere.Contains)], replaces?.AffiantUserId == tenant.GetUserId() ? replaces.AffiantUserId : null, replaces?.Form);
+        var affiant = replaces?.AffiantUserId == tenant.GetUserId()
+            ? await AffidavitAccess.WriterAsAffiantAsync(db, arrest.Id, tenant.GetUserId(), cancellationToken) : null;
+        var mayChoose = AffidavitFormChoice.WriterMayChoose(settings.Effective(ConfigurationKeys.AffidavitForm));
+        affidavit.SetChoices([.. lines.Where(stillThere.Contains)], affiant, mayChoose ? replaces?.Form : null);
 
         db.Narratives.Add(narrative);
         db.NarrativeLinks.Add(new NarrativeLink(jurisdictionId, narrative.Id, NarrativeOwnerTypes.Arrest, arrest.Id, tenant.GetUserId(), displayOrder));
@@ -243,7 +273,8 @@ public sealed class SaveArrestAffidavitChoicesHandler(IApplicationDbContext db, 
             throw new DomainException(ArrestAffidavit.CodePrefix + "form.agency", "This agency's affidavits are sworn before somebody: the closing words are not chosen for one document.");
 
         // The affiant is the arresting officer, or the writer who says so; whoever made themselves one before stays until somebody else does.
-        var affiant = !request.AffiantIsWriter ? (Guid?)null : affidavit.AffiantUserId ?? tenant.GetUserId();
+        var affiant = !request.AffiantIsWriter ? null
+            : affidavit.AffiantUserId ?? await AffidavitAccess.WriterAsAffiantAsync(db, arrest.Id, tenant.GetUserId(), cancellationToken);
         if (affidavit.SetChoices(request.ChargeLineIds, affiant, request.Form))
             await db.SaveChangesAsync(cancellationToken);
     }
@@ -258,7 +289,8 @@ public sealed class PrintArrestAffidavitHandler(
     ICaseAssigneeDirectory directory,
     IUserLookupService users,
     IMugshotStorageService storage,
-    IAffidavitRenderer renderer) : IRequestHandler<PrintArrestAffidavitCommand, AffidavitFileDto>
+    IAffidavitRenderer renderer,
+    TimeProvider? clock = null) : IRequestHandler<PrintArrestAffidavitCommand, AffidavitFileDto>
 {
     /// <summary>The handling line in place of the agency's internal-copy marking: the affidavit is written for the court.</summary>
     public const string Marking = "For the court.";
@@ -269,15 +301,23 @@ public sealed class PrintArrestAffidavitHandler(
         var affidavit = await AffidavitAccess.FindAsync(db, arrest.Id, request.AffidavitId, cancellationToken);
         if (affidavit.IsSworn)
             throw new DomainException(ArrestAffidavit.CodePrefix + "sworn.print",
-                "This affidavit is sworn: what is kept is the paper that was signed. Open its signed print instead of printing it again.");
+                "This affidavit is sworn: what is kept is the print that was signed. Open it instead of printing it again.");
+        await AffidavitAccess.EnsureNotJuvenileAsync(db, await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken), arrest, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         var document = await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken);
 
+        // Marked as the arrest's own print is (PrintArrestReportHandler): an adult arrested for what they did as a child has a juvenile's record.
+        var facts = new LinkedRecordFacts(db);
+        await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
+        var containsJuvenile = facts.IsRestrictedAsJuvenile(arrest.Id) || ExportContext.WasJuvenile(
+            [document.Arrest.AtTimeOfName?.DateOfBirth, facts.BirthOf(arrest.NameId)],
+            [document.Arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, printer.Zone)], printer.AdultCriminalAge);
+
         // The number first, in its own save: nothing else has changed on the context yet.
-        var log = new RecordOutputLog(db, tenant, timeZones);
+        var log = new RecordOutputLog(db, tenant, timeZones, clock);
         var reservation = await log.ReserveAsync(cancellationToken);
-        var header = await printer.HeaderAsync(reservation, request.Recipient, containsJuvenile: false, cancellationToken, marking: Marking,
+        var header = await printer.HeaderAsync(reservation, request.Recipient, containsJuvenile, cancellationToken, marking: Marking,
             restricted: await NondisclosureMarking.ForRecordAsync(db, arrest.Id, cancellationToken));
         var report = new RecordReport(header, document.Title, document.RecordLabel, document.IsDraft ? "DRAFT" : null, document.Sections, []);
 
@@ -288,7 +328,7 @@ public sealed class PrintArrestAffidavitHandler(
         ArrestAffidavitFile? file = null;
         if (!document.IsDraft)
         {
-            file = ArrestAffidavitFile.For(affidavit, output.Id, reservation.DisplayNumber, content, document.Fingerprint, document.Form,
+            file = ArrestAffidavitFile.For(affidavit, output.Id, reservation.DisplayNumber, content, document.Fingerprints, document.Form, document.IncidentId,
                 document.AffiantUserId, document.AffiantName!, document.AffiantBadge, reservation.UserId, reservation.AtUtc);
             db.ArrestAffidavitFiles.Add(file);
         }
@@ -316,13 +356,18 @@ public sealed class MarkArrestAffidavitSwornHandler(
         var arrest = await AffidavitAccess.WritableArrestAsync(db, currentUser, request.ArrestId, cancellationToken);
         var affidavit = await AffidavitAccess.FindAsync(db, arrest.Id, request.AffidavitId, cancellationToken);
         affidavit.EnsureNotSworn();
+        await AffidavitAccess.EnsureNotJuvenileAsync(db, await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken), arrest, cancellationToken);
+        // Read before the document is built and written with the marking: an edit or a delete of the statement that saves in between conflicts
+        // with it, so the text that is locked is the text that was signed.
+        var statement = await db.Narratives.FirstAsync(n => n.Id == affidavit.NarrativeId, cancellationToken);
+        db.TouchConcurrencyToken(statement);
         var signed = await db.ArrestAffidavitFiles.FirstOrDefaultAsync(f => f.Id == request.FileId && f.AffidavitId == affidavit.Id, cancellationToken)
             ?? throw new DomainException(ArrestAffidavit.CodePrefix + "print.missing", "That print is not kept. Print the affidavit and have that print signed.");
 
         // What is kept is what was signed: the affidavit must still say what that print says.
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         var now = await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken);
-        if (now.IsDraft || now.Form != signed.Form || now.Fingerprint != signed.Fingerprint)
+        if (now.IsDraft || now.Form != signed.Form || now.Fingerprints.Whole != signed.Fingerprint)
             throw new DomainException(ChangedCode,
                 "The statement, a charge or another part of the affidavit has changed since that print was made, so the affidavit no longer says what was signed. Put it back as it was printed, or print it again and have that print signed.");
 
@@ -351,7 +396,9 @@ public sealed class CorrectArrestAffidavitMarkingHandler(
         var affidavit = await AffidavitAccess.FindAsync(db, arrest.Id, request.AffidavitId, cancellationToken);
         var marking = await AffidavitAccess.MarkingAsync(db, users, entryPolicies, arrest, affidavit.SwornAtUtc, request.SwornAt, request.EntryTimeZoneId,
             request.OathGiverUserId, request.OathGiverName, request.OathGiverTitle, request.DeclarationCounty, cancellationToken);
-        affidavit.CorrectMarking(marking, request.Reason, tenant.GetUserId(), (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        var printedAt = await db.ArrestAffidavitFiles.AsNoTracking().Where(f => f.Id == affidavit.SignedFileId)
+            .Select(f => (DateTime?)f.CreatedAtUtc).FirstOrDefaultAsync(cancellationToken);
+        affidavit.CorrectMarking(marking, request.Reason, printedAt, tenant.GetUserId(), (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -375,35 +422,33 @@ public sealed class GetArrestAffidavitFileHandler(
             ?? throw new InvalidOperationException(AffidavitAccess.NotFound);
         var affidavit = await AffidavitAccess.FindAsync(db, arrest.Id, file.AffidavitId, cancellationToken);
 
-        // It holds what a print holds, so it is opened by whoever could print it. A print reads the same for everybody; this file reads
-        // as it did on its day, which can be before a victim of a linked incident had a pseudonym. Then it is opened only by a reader
-        // whose screens show them the statement and the accused as recorded.
+        // It holds what a print holds, so it is opened by whoever could print it: the build refuses for a part of today's, and the incident it
+        // was printed for is asked about by itself, since the arrest can have another one now.
+        if (file.IncidentId is { } printedFor && !await GetArrestAffidavitsHandler.IsIncidentOpenAsync(db, currentUser, printedFor, cancellationToken))
+            throw new UnauthorizedAccessException(AffidavitDocumentBuilder.NotOpenMessage);
+
+        // A print of today reads the same for everybody; this file reads as it did on its day, which can be before a victim had a pseudonym, or
+        // before a place was known to be somebody's. What it says is compared, never what the affidavit says now: that can have been put right.
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
-        bool asToday;
-        string? accused = null;
+        AffidavitFingerprints? today = null;
         try
         {
-            var today = await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken);
-            asToday = today.Fingerprint == file.Fingerprint;
-            accused = ReportPrinter.PersonName(today.Arrest.AtTimeOfName, today.Arrest.SuspectName);
+            today = (await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken)).Fingerprints;
         }
         catch (DomainException refused) when (refused.Code == AffidavitDocumentBuilder.ProtectedAccusedCode)
         {
-            asToday = false;
         }
-        if (!asToday)
+        var samePlaces = today?.Places == file.PlacesFingerprint;
+        if (!samePlaces || today?.Statement != file.StatementFingerprint)
         {
-            var incidents = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id].Select(i => (Guid?)i).ToList();
-            var screen = (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents);
-            var statement = await db.Narratives.AsNoTracking().Where(n => n.Id == affidavit.NarrativeId)
-                .Select(n => new { n.Title, n.Content }).FirstAsync(cancellationToken);
-            // With no name of the accused to hand (they are a protected victim now), the file is kept from whoever any name is kept from.
-            var hidden = accused is null
-                ? !currentUser.HasPermission(Permissions.RecordsPseudonym)
-                : new[] { statement.Title, statement.Content, accused }.Any(t => !string.Equals(screen.Text(t), t, StringComparison.Ordinal));
+            var incidents = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id].Select(i => (Guid?)i)
+                .Append(file.IncidentId).ToList();
+            var hidden = !(await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents).SeesTrueName
+                // A place can have the name of somebody protected on any other report.
+                || (!samePlaces && await ScreenPseudonyms.HidesAnyoneAsync(db, currentUser, cancellationToken));
             if (hidden)
                 throw new DomainException(PseudonymCode,
-                    "This print was made before a victim on a linked incident had a pseudonym, so it may hold their name. Only a user who may see the victim's name can open it.");
+                    "This print can hold a name or an address that was protected after it was made. Only a user who may see protected victims' names can open it.");
         }
 
         var number = string.IsNullOrWhiteSpace(arrest.ArrestNum) ? arrest.RecordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) : arrest.ArrestNum;

@@ -147,6 +147,20 @@ public static class IncidentNarrativeGuard
     }
 
     /// <summary>
+    /// Refuses the restore of an affidavit's statement where another affidavit was started since to replace the same sworn one: two would
+    /// correct it, and nothing would say which counts.
+    /// </summary>
+    public static async Task EnsureReplacesAloneAsync(IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
+    {
+        var replaced = await db.ArrestAffidavits.AsNoTracking().Where(a => a.NarrativeId == narrativeId).Select(a => a.ReplacesAffidavitId).FirstOrDefaultAsync(cancellationToken);
+        if (replaced is not { } id)
+            return;
+        var others = db.ArrestAffidavits.AsNoTracking().Where(a => a.ReplacesAffidavitId == id && a.NarrativeId != narrativeId).Select(a => a.NarrativeId);
+        if (await db.Narratives.AsNoTracking().AnyAsync(n => others.Contains(n.Id), cancellationToken))
+            throw new DomainException(Domain.Entities.ArrestAffidavit.CodePrefix + "replaces.already", "Another affidavit was written since to replace the same one, so this one can't be restored.");
+    }
+
+    /// <summary>
     /// Before an affidavit is started, printed or marked on an arrest: the caller may edit arrests at a scope that covers it, and the
     /// arrest is not closed, archived, void or deleted. Its review does not matter (the affidavit never waits for the report).
     /// </summary>

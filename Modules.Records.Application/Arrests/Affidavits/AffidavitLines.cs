@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Arrests.Affidavits;
 
@@ -9,6 +10,16 @@ namespace Modules.Records.Application.Arrests.Affidavits;
 /// </summary>
 internal static class AffidavitLines
 {
+    /// <summary>"Sworn" for an oath; a declaration under penalty of perjury is signed unsworn, so it is "declared".</summary>
+    public static string SwornWord(string? form) => form == AffidavitForms.Declaration ? "declared" : "sworn";
+
+    /// <summary>What stands before the statement of each of <paramref name="narrativeIds"/> that is an affidavit's, where narratives are sent to a prosecutor: their title does not say whether it was sworn.</summary>
+    internal static async Task<IReadOnlyDictionary<Guid, string>> StatesAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken) =>
+        (await db.ArrestAffidavits.AsNoTracking().Where(a => narrativeIds.Contains(a.NarrativeId))
+            .Select(a => new { a.NarrativeId, a.SignedHow, a.SwornForm }).ToListAsync(cancellationToken))
+        .ToDictionary(a => a.NarrativeId, a => a.SignedHow is null ? "Not sworn" : a.SwornForm == AffidavitForms.Declaration ? "Declared" : "Sworn");
+
     /// <summary>One line for each affidavit whose statement is not deleted, e.g. "Probable cause affidavit 1: sworn 12/27/2026 14:05.".</summary>
     /// <param name="title">What the state's law calls the document.</param>
     /// <param name="time">The report's own way to write an instant.</param>
@@ -20,14 +31,14 @@ internal static class AffidavitLines
                 where affidavit.ArrestId == arrestId
                 join narrative in db.Narratives.AsNoTracking() on affidavit.NarrativeId equals narrative.Id
                 orderby affidavit.Number
-                select new { affidavit.Id, affidavit.Number, affidavit.SwornAtUtc, affidavit.SignedHow, affidavit.ReplacesAffidavitId })
+                select new { affidavit.Id, affidavit.Number, affidavit.SwornAtUtc, affidavit.SignedHow, affidavit.SwornForm, affidavit.ReplacesAffidavitId })
             .ToListAsync(cancellationToken);
         return [.. rows.Select(a =>
         {
             var replacedBy = rows.LastOrDefault(r => r.ReplacesAffidavitId == a.Id && r.SignedHow != null);
             var state = a.SignedHow is null || a.SwornAtUtc is not { } at ? "not sworn"
-                : replacedBy is null ? $"sworn {time(at)}"
-                : $"sworn {time(at)}, replaced by affidavit {replacedBy.Number}";
+                : replacedBy is null ? $"{SwornWord(a.SwornForm)} {time(at)}"
+                : $"{SwornWord(a.SwornForm)} {time(at)}, replaced by affidavit {replacedBy.Number}";
             return $"{title} {a.Number}: {state}.";
         })];
     }

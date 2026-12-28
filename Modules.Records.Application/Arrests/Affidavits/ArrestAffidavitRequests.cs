@@ -3,6 +3,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -24,8 +25,8 @@ public sealed record GetArrestAffidavitsQuery(Guid ArrestId) : IRequest<ArrestAf
 /// <param name="WriterChoosesForm">The agency prints the declaration, so the writer may choose the oath for one document.</param>
 /// <param name="AgencyForm">One of <see cref="AffidavitForms"/>: what a document prints with when it does not choose.</param>
 /// <param name="OathGiverTitles">The titles offered for who gave the oath; a title can also be typed.</param>
-/// <param name="OathLaw">The law that says who may give the oath; null where none is on file.</param>
-/// <param name="DeclarationLaw">The law behind the declaration; null where the state has none here.</param>
+/// <param name="OathNote">What whoever records an oath is told about who may give it; null where nothing is on file.</param>
+/// <param name="CanOpenPrints">The reader holds what opening a kept print needs.</param>
 /// <param name="ChargeLines">The arrest's charges to tick; empty for a reader who may not read charges.</param>
 /// <param name="ArrestingOfficer">The affiant unless the writer is: the arresting officer the arrest names, or null.</param>
 /// <param name="TimeZoneId">The zone the times are shown in, the arrest's own: a time sworn is typed in it.</param>
@@ -36,8 +37,8 @@ public sealed record ArrestAffidavitsDto(
     bool WriterChoosesForm,
     string AgencyForm,
     IReadOnlyList<string> OathGiverTitles,
-    string? OathLaw,
-    string? DeclarationLaw,
+    string? OathNote,
+    bool CanOpenPrints,
     IReadOnlyList<AffidavitChargeLineDto> ChargeLines,
     string? ArrestingOfficer,
     string TimeZoneId,
@@ -54,7 +55,7 @@ public sealed record AffidavitChargeLineDto(Guid LineId, string Offense, string?
 /// <param name="Form">One of <see cref="AffidavitForms"/>: what it prints with now; once sworn, what was signed.</param>
 /// <param name="OwnForm">The writer's choice for this document, or null to follow the agency.</param>
 /// <param name="Missing">What is missing before printing; null for a reader who may not print, and once sworn.</param>
-/// <param name="CannotPrint">Why it can't be printed or marked at all (the arrested person is a protected victim); else null.</param>
+/// <param name="CannotPrint">Why it can't be printed or marked at all (the arrested person is a protected victim, or the arrest is a juvenile's now); else null.</param>
 /// <param name="PrintsAsDraft">It would print "DRAFT" on every page and keep no file.</param>
 /// <param name="Prints">The kept prints, newest first; once sworn, the signed one alone.</param>
 public sealed record ArrestAffidavitDto(
@@ -82,10 +83,15 @@ public sealed record AffidavitPrintDto(Guid FileId, string OutputNumber, Custody
 /// <param name="SignedHow">One of <see cref="AffidavitSignings"/>.</param>
 /// <param name="OathGiverName">Who gave the oath; null for a declaration.</param>
 /// <param name="DeclarationCounty">Where a declaration was signed; null for an oath.</param>
+/// <param name="SignedFileId">The signed print; null once its file is no longer kept (a court order took it).</param>
 /// <param name="CorrectionReason">Why the marking was last corrected; null when it never was.</param>
+/// <param name="First">What the marking said before it was ever corrected; null when it never was.</param>
 public sealed record AffidavitSwornDto(
-    string SignedHow, CustodyTimeDto SwornAt, string? OathGiverName, string? OathGiverTitle, string? DeclarationCounty, Guid SignedFileId,
-    string MarkedBy, CustodyTimeDto MarkedAt, string? CorrectionReason, string? CorrectedBy, CustodyTimeDto? CorrectedAt);
+    string SignedHow, CustodyTimeDto SwornAt, string? OathGiverName, string? OathGiverTitle, string? DeclarationCounty, Guid? SignedFileId,
+    string MarkedBy, CustodyTimeDto MarkedAt, string? CorrectionReason, string? CorrectedBy, CustodyTimeDto? CorrectedAt,
+    AffidavitFirstMarkingDto? First);
+
+public sealed record AffidavitFirstMarkingDto(CustodyTimeDto SwornAt, string? OathGiverName, string? OathGiverTitle, string? DeclarationCounty);
 
 /// <summary>
 /// Starts an affidavit on an arrest: the narrative that holds its statement, its link and the row that makes it an affidavit, in one
@@ -96,7 +102,7 @@ public sealed record AffidavitSwornDto(
 /// <returns>The new affidavit's id.</returns>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record StartArrestAffidavitCommand(Guid ArrestId, Guid? ReplacesAffidavitId = null) : IRequest<Guid>, ITargetsRecords
+public sealed record StartArrestAffidavitCommand(Guid ArrestId, Guid? ReplacesAffidavitId = null) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
 {
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
 }
@@ -125,7 +131,7 @@ public sealed record SaveArrestAffidavitChoicesCommand(
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Print, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record PrintArrestAffidavitCommand(Guid ArrestId, Guid AffidavitId, string? Recipient = null)
-    : IRequest<AffidavitFileDto>, ITargetsRecords
+    : IRequest<AffidavitFileDto>, IRateLimitedCommand, ITargetsRecords
 {
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
 }

@@ -42,6 +42,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(Modules.Records.Application.Reports.Facts.VictimFact)] = "a report fact: a copy of the incident's victims, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.ClearanceFact)] = "a report fact: a copy of who cleared the incident, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.CaseFact)] = "a report fact: a copy of the incident's case, written by the fact builder",
+        [typeof(ArrestAffidavitFile)] = "the kept PDF of an arrest's affidavit, which names the incident it was printed for (post-MVP item 12, PR 2): written by the print, never part of the report",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStamp)] = "which beat and district the report was in, worked out from its place and day (roadmap 1.12, D19), never by a user: it follows a corrected location or a re-derive whatever state the report is in, and never changes what it says",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory)] = "what an area said before a re-derive changed it (roadmap 1.12, D22), written with it",
     };

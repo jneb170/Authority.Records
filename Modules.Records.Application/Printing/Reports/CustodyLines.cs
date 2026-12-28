@@ -40,7 +40,7 @@ internal static class CustodyLines
             AddJuvenile(juvenile);
         // Yes when the box is ticked or an affidavit is sworn, and which (post-MVP item 12, PR 2).
         Add(ArrestCustodyFields.Affidavit, custody.SwornAffidavit is { } sworn
-            ? $"Sworn {Time(sworn.SwornAt)} (affidavit {sworn.Number})"
+            ? $"{(sworn.IsDeclaration ? "Declared" : "Sworn")} {Time(sworn.SwornAt)} (affidavit {sworn.Number})"
             : custody.AffidavitWritten ? "Written" : "Not recorded as written");
         Add(ArrestCustodyFields.ForeignNational, custody.ForeignNational switch { true => "Yes", false => "No", null => null });
         Add(ArrestCustodyFields.Country, custody.CountryId is null ? null : pseudonym ? PseudonymSubstitution.WithheldCell : labels(custody.CountryId));

@@ -179,12 +179,18 @@ const sworn = (over: Partial<ArrestAffidavit> = {}) =>
       signedFileId: 'f1',
       markedBy: 'Rosa Morales',
       markedAt: at('2026-12-24T14:20'),
+      first: null,
       correctionReason: null,
       correctedBy: null,
       correctedAt: null,
     },
     ...over,
   });
+/** A sworn one whose marking says something else. */
+const markedAs = (over: Partial<NonNullable<ArrestAffidavit['sworn']>>, also: Partial<ArrestAffidavit> = {}) => {
+  const one = sworn(also);
+  return { ...one, sworn: one.sworn && { ...one.sworn, ...over } };
+};
 const read = (affidavits: ArrestAffidavit[], over: Partial<ArrestAffidavits> = {}): ArrestAffidavits => ({
   title: 'Probable cause affidavit',
   canWrite: true,
@@ -192,8 +198,8 @@ const read = (affidavits: ArrestAffidavit[], over: Partial<ArrestAffidavits> = {
   writerChoosesForm: false,
   agencyForm: 'Oath',
   oathGiverTitles: ['Magistrate', 'Judge', 'Peace Officer'],
-  oathLaw: null,
-  declarationLaw: null,
+  oathNote: 'A peace officer may give it only while on duty.',
+  canOpenPrints: true,
   chargeLines: [
     { lineId: 'l1', offense: 'Theft', statute: 'PC 31.03(e)(4)', level: 'State jail felony' },
     { lineId: 'l2', offense: 'Evading arrest', statute: 'PC 38.04', level: 'Class A' },
@@ -319,7 +325,7 @@ describe('one that is not sworn', () => {
     expect(await screen.findByText(/The place of the offense/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark as sworn' })).toBeNull();
     await userEvent.click(await button('Print to sign'));
-    expect(await screen.findByText(/Have it signed, then mark it as sworn here/)).toBeInTheDocument();
+    expect(await screen.findByText(/Swear to it aloud .* Then mark it as sworn here/)).toBeInTheDocument();
     expect(await screen.findByText(/P-26-000012/, { selector: 'span span' })).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
@@ -330,6 +336,7 @@ describe('one that is not sworn', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as sworn' }));
     expect(within(dialog).getByText('Enter a date and time.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter who gave the oath.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/A peace officer may give it only while on duty/)).toBeInTheDocument();
     expect(called('sworn')).toHaveLength(0);
 
     setDateTime('Sworn on', '2026-12-24T14:05');
@@ -424,13 +431,18 @@ describe('a declaration', () => {
         agencyForm: 'Declaration',
       }),
     );
-    await userEvent.click(await button('Mark as sworn'));
-    const dialog = await screen.findByRole('dialog');
+    // Nobody swears to it, so nothing on the screen says so.
+    expect(await button('Mark as signed')).toBeInTheDocument();
+    expect(screen.queryByText(/sworn|swear/i)).toBeNull();
+    await userEvent.click(await button('Mark as signed'));
+    const dialog = await screen.findByRole('dialog', { name: 'Mark affidavit 1 as signed' });
     expect(within(dialog).queryByLabelText(/Sworn before/)).toBeNull();
+    expect(within(dialog).queryByText(/A peace officer/)).toBeNull();
     setDateTime('Signed on', '2026-12-24T14:05');
     await userEvent.type(within(dialog).getByLabelText(/County/), 'Collin');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as sworn' }));
-    await waitFor(() => expect(called('sworn')).toHaveLength(1));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as signed' }));
+    expect(await screen.findByText('Affidavit 1 is marked as signed. Its text is locked.')).toBeInTheDocument();
+    expect(called('sworn')).toHaveLength(1);
     expect(called('sworn')[0]?.[2]).toEqual({
       fileId: 'f1',
       swornAt: { at: '2026-12-24T14:05:00', choice: null },
@@ -456,6 +468,45 @@ describe('a declaration', () => {
 });
 
 describe('a sworn one', () => {
+  it('that was declared says so, with its county', async () => {
+    const said = { oathGiverName: null, oathGiverTitle: null, declarationCounty: 'Collin' };
+    show(read([markedAs(said, { form: 'Declaration' })]));
+    expect(await screen.findByText('Collin')).toBeInTheDocument();
+    expect(screen.getAllByText('Declared')).toHaveLength(2);
+    expect(screen.queryByText('Sworn')).toBeNull();
+  });
+
+  it('keeps what its marking first said in sight', async () => {
+    const first = {
+      swornAt: at('2026-12-24T14:01'),
+      oathGiverName: 'Anna Whitfeld',
+      oathGiverTitle: 'Magistrate',
+      declarationCounty: null,
+    };
+    show(
+      read([
+        markedAs({
+          correctionReason: 'Misspelled',
+          correctedBy: 'Rosa Morales',
+          correctedAt: at('2026-12-24T15:00'),
+          first,
+        }),
+      ]),
+    );
+    expect(await screen.findByText(/^First marked: .*14:01.*, before Anna Whitfeld, Magistrate$/)).toBeInTheDocument();
+  });
+
+  it('offers no print to a reader who may not open one, and says when the signed one is no longer kept', async () => {
+    const { unmount } = show(read([sworn()], { canOpenPrints: false }));
+    expect(await screen.findByText('Ana Whitfield, Magistrate')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open/ })).toBeNull();
+    expect(screen.queryByText(/no longer kept/)).toBeNull();
+    unmount();
+    show(read([markedAs({ signedFileId: null }, { prints: [] })]));
+    expect(await screen.findByText('The print that was signed is no longer kept.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open/ })).toBeNull();
+  });
+
   it('says when and before whom, opens the signed print, and is corrected with a reason', async () => {
     const { container } = show(read([sworn()]));
     expect(await screen.findByText('Ana Whitfield, Magistrate')).toBeInTheDocument();
@@ -463,7 +514,7 @@ describe('a sworn one', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /Delete|statement/ })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
-    await userEvent.click(await button('Open the signed print'));
+    await userEvent.click(await button('Open the print that was signed'));
     await waitFor(() => expect(called('open')).toEqual([['open', 'f1']]));
 
     await userEvent.click(await button('Correct the marking'));

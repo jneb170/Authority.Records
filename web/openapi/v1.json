@@ -749,6 +749,38 @@
         },
         "type": "object"
       },
+      "AffidavitFirstMarkingDto": {
+        "properties": {
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "swornAt",
+          "oathGiverName",
+          "oathGiverTitle",
+          "declarationCounty"
+        ],
+        "type": "object"
+      },
       "AffidavitPrintDto": {
         "properties": {
           "fileId": {
@@ -814,6 +846,16 @@
               "string"
             ]
           },
+          "first": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AffidavitFirstMarkingDto"
+              }
+            ]
+          },
           "markedAt": {
             "$ref": "#/components/schemas/CustodyTimeDto"
           },
@@ -834,7 +876,10 @@
           },
           "signedFileId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "signedHow": {
             "type": "string"
@@ -854,7 +899,8 @@
           "markedAt",
           "correctionReason",
           "correctedBy",
-          "correctedAt"
+          "correctedAt",
+          "first"
         ],
         "type": "object"
       },
@@ -2594,6 +2640,9 @@
               "string"
             ]
           },
+          "canOpenPrints": {
+            "type": "boolean"
+          },
           "canWrite": {
             "type": "boolean"
           },
@@ -2602,12 +2651,6 @@
               "$ref": "#/components/schemas/AffidavitChargeLineDto"
             },
             "type": "array"
-          },
-          "declarationLaw": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "notOffered": {
             "type": [
@@ -2621,7 +2664,7 @@
             },
             "type": "array"
           },
-          "oathLaw": {
+          "oathNote": {
             "type": [
               "null",
               "string"
@@ -2644,8 +2687,8 @@
           "writerChoosesForm",
           "agencyForm",
           "oathGiverTitles",
-          "oathLaw",
-          "declarationLaw",
+          "oathNote",
+          "canOpenPrints",
           "chargeLines",
           "arrestingOfficer",
           "timeZoneId",
@@ -55220,6 +55263,9 @@
       },
       "SwornAffidavitDto": {
         "properties": {
+          "isDeclaration": {
+            "type": "boolean"
+          },
           "number": {
             "format": "int32",
             "type": "integer"
@@ -55230,7 +55276,8 @@
         },
         "required": [
           "number",
-          "swornAt"
+          "swornAt",
+          "isDeclaration"
         ],
         "type": "object"
       },

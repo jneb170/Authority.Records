@@ -241,7 +241,7 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
       'affidavitWritten',
       // A sworn affidavit is written, whatever the box says (post-MVP item 12).
       record.swornAffidavit
-        ? `Yes, sworn ${clockTime(record.swornAffidavit.swornAt) ?? ''} (affidavit ${record.swornAffidavit.number})`
+        ? `Yes, ${record.swornAffidavit.isDeclaration ? 'declared' : 'sworn'} ${clockTime(record.swornAffidavit.swornAt) ?? ''} (affidavit ${record.swornAffidavit.number})`
         : record.affidavitWritten
           ? 'Yes'
           : 'No',
@@ -675,7 +675,7 @@ function CustodyForm({
               label={labels.affidavitWritten}
               description={
                 base.swornAffidavit
-                  ? `Affidavit ${base.swornAffidavit.number} is sworn, so it counts as written either way.`
+                  ? `Affidavit ${base.swornAffidavit.number} is ${base.swornAffidavit.isDeclaration ? 'signed' : 'sworn'}, so it counts as written either way.`
                   : undefined
               }
               isSelected={typed.affidavitWritten}

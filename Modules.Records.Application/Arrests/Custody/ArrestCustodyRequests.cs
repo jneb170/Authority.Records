@@ -86,7 +86,8 @@ public sealed record ArrestCustodyDto(
 }
 
 /// <param name="Number">Its number among the arrest's affidavits.</param>
-public sealed record SwornAffidavitDto(int Number, CustodyTimeDto SwornAt);
+/// <param name="IsDeclaration">It ends with a declaration under penalty of perjury, so it was declared, not sworn.</param>
+public sealed record SwornAffidavitDto(int Number, CustodyTimeDto SwornAt, bool IsDeclaration);
 
 /// <summary>
 /// A time of the custody record, or of an incident's family violence section: the clock in the record's zone, that zone's label at the time
@@ -226,7 +227,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, ICurrentUs
         // A child's parent can be a victim whom the linked report protects: their name is shown here as in a narrative of the arrest.
         var screen = request.AsRecorded ? ScreenSubstitution.Nothing : await JuvenileCustody.ScreenAsync(db, user, arrest.Id, record.Juvenile, cancellationToken);
         var sworn = await db.ArrestAffidavits.AsNoTracking().Where(a => a.ArrestId == arrest.Id && a.SignedHow != null)
-            .OrderByDescending(a => a.Number).Select(a => new { a.Number, a.SwornAtUtc }).FirstOrDefaultAsync(cancellationToken);
+            .OrderByDescending(a => a.Number).Select(a => new { a.Number, a.SwornAtUtc, a.SwornForm }).FirstOrDefaultAsync(cancellationToken);
         return new ArrestCustodyDto(
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
@@ -240,7 +241,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, ICurrentUs
                     [.. juvenileClocks.Select(Clock)], settings.State, Time)
                 : null)
         {
-            SwornAffidavit = sworn is null ? null : new SwornAffidavitDto(sworn.Number, Time(sworn.SwornAtUtc)!),
+            SwornAffidavit = sworn is null ? null : new SwornAffidavitDto(sworn.Number, Time(sworn.SwornAtUtc)!, sworn.SwornForm == AffidavitForms.Declaration),
         };
     }
 

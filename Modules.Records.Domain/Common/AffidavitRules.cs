@@ -42,7 +42,7 @@ public sealed record AffidavitWords(string Where, string Text, string? Law = nul
 /// <param name="StatementHeading">The line before the statement, in the affiant's voice.</param>
 /// <param name="OathLine">What the person giving the oath signs under; the date is written by hand.</param>
 /// <param name="OathGiverTitles">The titles offered for the person who gave the oath; a title can also be typed. Empty where none is on file.</param>
-/// <param name="OathLaw">The law that says who may give the oath, shown beside the titles; null where none is on file.</param>
+/// <param name="OathLaw">The law that says who may give the oath, shown with the wording in the settings; null where none is on file.</param>
 /// <param name="DeclarationLaw">The law that lets a declaration stand in for an affidavit; null where the state has no such form here.</param>
 /// <param name="ProtectiveOrderSections">
 /// The penal law sections for which the affiant gives the magistrate what an emergency protective order needs, beside any offense
@@ -86,7 +86,8 @@ public sealed record AffidavitRules(
 
     public const string OathGiverSignatureLabel = "Signature of the person giving the oath";
 
-    public const string OathGiverNameLabel = "Printed name and title";
+    /// <summary>A notary authenticates an oath with the seal of office (Texas: Government Code 406.013), so the paper leaves room for it to be asked.</summary>
+    public const string OathGiverNameLabel = "Printed name and title (a notary adds the seal)";
 
     /// <summary>
     /// The words every affidavit of this state prints around its statement, with where each stands and the law on file for it: what an
@@ -104,6 +105,9 @@ public sealed record AffidavitRules(
                 $"{DeclarationText("[the officer]", "[the agency]")} {DeclarationExecutedLine} [{DeclarantLabel}]", DeclarationLaw),
         },
     ];
+
+    /// <summary>What whoever records the oath is told about who may give it; null where nothing is on file.</summary>
+    public string? OathNote { get; init; }
 
     /// <summary>The code of the penal law <see cref="ProtectiveOrderSections"/> are sections of, as a charge cites it ("PC"); null where there is no rule.</summary>
     public string? ProtectiveOrderCode { get; init; }
@@ -131,19 +135,22 @@ public sealed record AffidavitRules(
     /// <summary>
     /// Texas. The oath: Government Code 602.002 (a magistrate or judge, a notary, and under (18) a peace officer engaged in the officer's
     /// duties when the oath relates to them). The declaration: Civil Practice and Remedies Code 132.001(a), (c) and (f). The emergency
-    /// protective order: Code of Criminal Procedure arts. 15.052 and 17.292(a), which lists these Penal Code sections beside family violence.
+    /// protective order: Code of Criminal Procedure arts. 15.052(a) (the complaint includes the information), 14.06(a-1) (whoever made the arrest
+    /// gives it to the magistrate) and 17.292(a), which lists these Penal Code sections beside family violence. The line before the statement
+    /// says no more of the affiant than every affiant can swear to: that they are a peace officer is for the statement to say.
     /// </summary>
     public static AffidavitRules Texas { get; } = new(
         Title: "Probable cause affidavit",
-        StatementHeading: "I, the undersigned affiant, a peace officer, have good reason to believe and do believe that the person named above committed the offense or offenses listed, based on the following facts:",
+        StatementHeading: "I, the undersigned affiant, have good reason to believe and do believe that the person named above committed the offense or offenses listed, based on the following facts:",
         OathLine: "Sworn to and subscribed before me on",
         OathGiverTitles: ["Magistrate", "Judge", "Justice of the Peace", "Notary Public", "Peace Officer"],
         OathLaw: "Texas Government Code sec. 602.002",
         DeclarationLaw: "Texas Civil Practice and Remedies Code sec. 132.001",
         ProtectiveOrderSections: ["20A.02", "20A.03", "22.011", "22.012", "22.021", "42.072"],
-        ProtectiveOrderReminder: "Give the magistrate the information for an emergency protective order (art. 15.052).",
-        JuvenileNote: "A child's detention follows the Family Code, and this affidavit cites the Code of Criminal Procedure, so none is written here on a juvenile's arrest.")
+        ProtectiveOrderReminder: "The information for an emergency protective order: include it with this affidavit (art. 15.052), and give it to the magistrate (art. 14.06(a-1)).",
+        JuvenileNote: "A juvenile court decides whether a child stays in detention (Family Code sec. 54.01), so none is written here on a juvenile's arrest.")
     {
+        OathNote = "A peace officer may give it only while on duty, for a matter of that duty (Government Code sec. 602.002(18)).",
         ProtectiveOrderCode = "PC",
     };
 
@@ -157,5 +164,5 @@ public sealed record AffidavitRules(
         DeclarationLaw: null,
         ProtectiveOrderSections: [],
         ProtectiveOrderReminder: null,
-        JuvenileNote: "A juvenile's detention follows its own law, so no affidavit is written here on a juvenile's arrest.");
+        JuvenileNote: "No affidavit is written here on a juvenile's arrest.");
 }

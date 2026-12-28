@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
@@ -179,6 +180,11 @@ internal static class AuditLogNameRows
     private const string RefusedToTakeAnArrestOff = "\"" + ArrestPseudonyms.HeldCode + "\"";
 
     /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
+    private const string RefusedToPrintAnAffidavit = "\"" + AffidavitDocumentBuilder.ProtectedAccusedCode + "\"";
+
+    /// <summary>A kept print of an affidavit was refused for a name or an address protected since (<see cref="GetArrestAffidavitFileHandler.PseudonymCode"/>).</summary>
+    private const string RefusedToOpenAnAffidavit = "\"" + GetArrestAffidavitFileHandler.PseudonymCode + "\"";
+
     private const string RefusedToTakeACustodyRecordOff = "\"" + JuvenileCustody.LinkHeldCode + "\"";
 
     /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
@@ -251,6 +257,8 @@ internal static class AuditLogNameRows
     /// custody record's names that are withheld from the caller, whoever they are; <see cref="CitationPseudonyms"/>): one on another incident comes off.</item>
     /// <item>Only a warrant or a protection order that goes with such an incident, or that somebody would link to one, is refused a change for it
     /// (<see cref="WarrantPseudonyms"/>, <see cref="ProtectionOrderPseudonyms"/>).</item>
+    /// <item>Only an arrest whose person is such a victim is refused a print of its affidavit for it, and only a kept print from before a name or an
+    /// address was protected is not opened (<see cref="AffidavitDocumentBuilder"/>, <see cref="GetArrestAffidavitFileHandler"/>).</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
@@ -266,7 +274,8 @@ internal static class AuditLogNameRows
         return query.Where(x => !(x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Rejected
                 && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)
                     || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)
-                    || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)))
+                    || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)
+                    || x.Payload.Contains(RefusedToPrintAnAffidavit) || x.Payload.Contains(RefusedToOpenAnAffidavit)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)

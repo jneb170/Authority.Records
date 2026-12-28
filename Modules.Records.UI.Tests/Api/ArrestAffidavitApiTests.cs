@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using UglyToad.PdfPig;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -60,14 +62,15 @@ public sealed class ArrestAffidavitApiTests(ApiTestHost host) : IClassFixture<Ap
         var fileId = prints[^1].GetProperty("fileId").GetGuid();
         Assert.Contains(prints[^1].GetProperty("outputNumber").GetString()!, text);
 
-        var marking = new { fileId, swornAt = new { at = "2026-11-20T18:05:00" }, oathGiverName = "Mara Whitfield", oathGiverTitle = "Magistrate" };
+        // The clock where it was signed, just now: never before the print was made.
+        var signedAt = AgencyLocalTime.FromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)).Local.ToString("yyyy-MM-ddTHH:mm:00", CultureInfo.InvariantCulture);
+        var marking = new { fileId, swornAt = new { at = signedAt }, oathGiverName = "Mara Whitfield", oathGiverTitle = "Magistrate" };
         Assert.Equal("arrest.affidavit.oath-giver.affiant", Problem.Code(await Problem.ReadAsync(
             await officer.PostAsync($"{affidavit}/sworn", marking with { oathGiverName = account.DisplayName }), HttpStatusCode.UnprocessableEntity)));
         var sworn = Only(await JsonAsync(await officer.PostAsync($"{affidavit}/sworn", marking)));
-        Assert.Equal(("Sworn", "Mara Whitfield", "2026-11-20T18:05:00", "CST"),
+        Assert.Equal(("Sworn", "Mara Whitfield", signedAt),
             (sworn.GetProperty("state").GetString(), sworn.GetProperty("sworn").GetProperty("oathGiverName").GetString(),
-                sworn.GetProperty("sworn").GetProperty("swornAt").GetProperty("at").GetString(),
-                sworn.GetProperty("sworn").GetProperty("swornAt").GetProperty("zone").GetString()));
+                sworn.GetProperty("sworn").GetProperty("swornAt").GetProperty("at").GetString()));
 
         // What is opened is the paper that was signed, to the byte; the other print's file is gone, and nothing prints it again.
         var kept = await officer.GetAsync($"{path}/files/{fileId}");

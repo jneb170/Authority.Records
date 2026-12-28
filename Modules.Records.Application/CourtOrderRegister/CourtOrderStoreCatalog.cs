@@ -170,7 +170,9 @@ public static class CourtOrderStoreCatalog
         // print. The arrest's own: they go or stay with it, and with the narrative.
         // The names it holds are the affiant's and the oath giver's, not the arrested person's; the reason for a corrected marking is prose.
         Row("ArrestAffidavits", CourtOrderStoreClass.PartOf, Arrests, "CorrectionReason").GoesWith("ArrestId").GoesWith("NarrativeId", "Narratives"),
-        Row("ArrestAffidavitFiles", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").GoesWith("AffidavitId", "ArrestAffidavits"),
+        // A print gives the incident's number and the offense's date and place, so it goes with the incident too; and with a statement that
+        // was redacted, or a person taken off the arrest (CourtOrderRemoval.TakeAffidavitPrintsAsync).
+        Row("ArrestAffidavitFiles", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").GoesWith("AffidavitId", "ArrestAffidavits").GoesWith("IncidentId", Incidents),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),

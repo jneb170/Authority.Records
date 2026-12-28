@@ -802,7 +802,8 @@ public static class SettingsCatalog
             Description = "Oath: the affidavit prints a line for the person who gives the oath (\"Sworn to and subscribed before me\"). " +
                           "Declaration: it prints the officer's declaration under penalty of perjury instead, with no oath line, and the " +
                           "officer may still choose the oath for one document. Ask your magistrates and your prosecutor before choosing the " +
-                          "declaration: whether a magistrate takes one in place of a sworn affidavit is local practice.",
+                          "declaration: no Texas ruling was found on an unsworn declaration as an officer's probable cause affidavit, and the justice courts' training center says " +
+                          "the affidavit must be sworn. The wording is the one for an employee of a state agency, a city or a county.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AffidavitForms.Oath, "Oath: sworn before somebody who may give one"),
                                     (AffidavitForms.Declaration, "Declaration under penalty of perjury")),

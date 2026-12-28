@@ -210,6 +210,8 @@ public sealed partial class ProtectedNameAuditLogTests
         [
             Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, ArrestPseudonyms.HeldCode),
             Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, JuvenileCustody.LinkHeldCode),
+            Refused("PrintArrestAffidavitCommand", AuditSubjects.Arrest, "arrest.affidavit.protected-accused"),
+            Refused("GetArrestAffidavitFileQuery", AuditSubjects.Arrest, "arrest.affidavit.pseudonym"),
             Refused(nameof(SaveCitationPageCommand), AuditSubjects.Citation, CitationPseudonyms.HeldCode),
             Refused(nameof(LinkWarrantRecordsCommand), AuditSubjects.Warrant, WarrantPseudonyms.HeldCode),
             Refused(nameof(LinkProtectionOrderRecordsCommand), AuditSubjects.ProtectionOrder, ProtectionOrderPseudonyms.HeldCode),

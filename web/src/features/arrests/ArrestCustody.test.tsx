@@ -87,12 +87,23 @@ beforeEach(() => {
 });
 
 describe('the custody record', () => {
+  it('says declared where nobody swore to it', async () => {
+    stored = custodyRecord({
+      version: 'v1',
+      answer: 'Jail',
+      affidavitWritten: false,
+      swornAffidavit: { number: 1, swornAt: at('2026-11-20T18:05'), isDeclaration: true },
+    });
+    mount();
+    expect(await screen.findByText('Yes, declared Nov 20, 2026, 18:05 CST (affidavit 1)')).toBeInTheDocument();
+  });
+
   it('says when the affidavit was sworn, and that the box changes nothing then', async () => {
     stored = custodyRecord({
       version: 'v1',
       answer: 'Jail',
       affidavitWritten: false,
-      swornAffidavit: { number: 2, swornAt: at('2026-11-20T18:05') },
+      swornAffidavit: { number: 2, swornAt: at('2026-11-20T18:05'), isDeclaration: false },
     });
     mount();
     expect(await screen.findByText('Yes, sworn Nov 20, 2026, 18:05 CST (affidavit 2)')).toBeInTheDocument();

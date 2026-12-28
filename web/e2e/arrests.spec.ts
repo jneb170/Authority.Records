@@ -702,7 +702,9 @@ test('a probable cause affidavit is written, printed, signed on paper and marked
 
   await section.getByRole('button', { name: 'Mark as sworn' }).click();
   const dialog = page.getByRole('dialog', { name: 'Mark affidavit 1 as sworn' });
-  await fillDateTime(dialog, 'Sworn on', '2026-11-20T18:05');
+  // Just now: a paper is not sworn to before it was printed.
+  const swornAt = hoursAgo(0);
+  await fillDateTime(dialog, 'Sworn on', swornAt);
   await dialog.getByRole('textbox', { name: /^Sworn before/ }).fill('Mara Whitfield');
   await dialog.getByRole('button', { name: /Their title/ }).click();
   await page.getByRole('option', { name: 'Magistrate', exact: true }).click();
@@ -713,9 +715,9 @@ test('a probable cause affidavit is written, printed, signed on paper and marked
 
   // Read back after a reload: what is opened is the paper that was signed.
   await page.reload();
-  await expect(section.getByText('Nov 20, 2026, 18:05 CST')).toBeVisible();
+  await expect(section.getByText(new RegExp(`^\\w+ \\d+, \\d+, ${swornAt.slice(11)} C[SD]T$`))).toBeVisible();
   const kept = page.waitForEvent('download');
-  await section.getByRole('button', { name: 'Open the signed print' }).click();
+  await section.getByRole('button', { name: 'Open the print that was signed' }).click();
   expect((await readFile(await (await kept).path())).equals(signed)).toBe(true);
   noErrors();
 });

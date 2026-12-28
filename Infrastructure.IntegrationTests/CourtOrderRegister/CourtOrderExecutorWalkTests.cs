@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Affidavits;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -82,7 +83,7 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
         var sworn = await AffidavitAsync(r.ArrestId, null, facts);
         var print = await Send(new PrintArrestAffidavitCommand(r.ArrestId, sworn));
         await Send(new MarkArrestAffidavitSwornCommand(r.ArrestId, sworn, print.FileId!.Value,
-            new CustodyTime(DateTime.UtcNow.Date.AddDays(-2).AddHours(12), null), OathGiverName: "Mara Magistrate", OathGiverTitle: "Magistrate"));
+            new CustodyTime(AgencyLocalTime.FromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)).Local), OathGiverName: "Mara Magistrate", OathGiverTitle: "Magistrate"));
         var correction = await AffidavitAsync(r.ArrestId, sworn, facts + " It was dark.");
         await Send(new PrintArrestAffidavitCommand(r.ArrestId, correction));
 
@@ -102,6 +103,43 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
         Assert.False(await after.ArrestAffidavitFiles.IgnoreQueryFilters().AnyAsync());
         Assert.False(await after.Narratives.IgnoreQueryFilters().AnyAsync(n => ids.Contains(n.Id)));
         Assert.Empty(await TracesAsync([.. ids], MayNameIt));
+    }
+
+    /// <summary>
+    /// The affidavit of an arrest that only pointed at the removed report, for an offense of another one: its statement is redacted and stays, and so
+    /// does the row that says it was sworn, but not the paper, which holds the statement as it was. An affidavit that named nobody keeps its paper.
+    /// </summary>
+    [Fact]
+    public async Task The_prints_of_an_affidavit_go_when_its_statement_is_redacted_and_the_affidavit_stays_sworn()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var alsoFor = await CreateIncidentAsync();
+        await WithoutTextAsync(alsoFor);
+        var partner = await CreateNameAsync("Partner", "Pat", new DateTime(1988, 8, 8));
+        Guid theirs;
+        await using (var db = CreateDb())
+        {
+            var numbers = await db.Incidents.Where(i => i.Id == r.IncidentId || i.Id == alsoFor).ToDictionaryAsync(i => i.Id, i => i.RecordNumber);
+            var arrest = await Send(new CreateArrestCommand(partner, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [numbers[alsoFor], numbers[r.IncidentId]], "AR-26-CO8"));
+            theirs = await db.Arrests.Where(a => a.RecordNumber == arrest).Select(a => a.Id).SingleAsync();
+        }
+        var named = await AffidavitAsync(theirs, null, "Partner ran from the shed with Quillfeather.");
+        var print = await Send(new PrintArrestAffidavitCommand(theirs, named));
+        await Send(new MarkArrestAffidavitSwornCommand(theirs, named, print.FileId!.Value,
+            new CustodyTime(AgencyLocalTime.FromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)).Local), OathGiverName: "Mara Magistrate", OathGiverTitle: "Magistrate"));
+        var other = await AffidavitAsync(theirs, null, "Partner ran from the shed.");
+        var kept = (await Send(new PrintArrestAffidavitCommand(theirs, other))).FileId;
+
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        Assert.Equal(kept, (await after.ArrestAffidavitFiles.SingleAsync()).Id);
+        var affidavit = await after.ArrestAffidavits.SingleAsync(a => a.Id == named);
+        Assert.Equal((true, "Mara Magistrate"), (affidavit.IsSworn, affidavit.OathGiverName));
+        Assert.DoesNotContain("Quillfeather", (await after.Narratives.SingleAsync(n => n.Id == affidavit.NarrativeId)).Content, StringComparison.Ordinal);
     }
 
     /// <summary>An affidavit of the arrest, with its statement written.</summary>
