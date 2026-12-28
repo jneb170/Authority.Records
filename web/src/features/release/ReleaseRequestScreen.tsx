@@ -35,6 +35,7 @@ import {
   type ReleaseRequest,
 } from './api';
 import { CopyStatusBadge, FlagBadge, RequestStatusBadge } from './ReleaseBadges';
+import { FeesCard } from './FeesCard';
 import { LettersCard } from './LettersCard';
 import { daysLeftText } from './ReleaseQueueScreen';
 import { CloseDialog, DutyDialog, ReasonDialog, RecordStepDialog } from './RequestDialogs';
@@ -326,6 +327,21 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
           starting={write.isPending}
           onStart={(kind) => write.mutate(kind)}
         />
+        {request.fees && (
+          <FeesCard
+            request={request}
+            cost={request.fees}
+            today={today}
+            timeZone={timeZone}
+            canWrite={canWrite && !editing}
+            canIssue={hasPermission(user, Permissions.releaseIssue) && !editing}
+            sending={sending}
+            onChanged={async (next, said) => {
+              await changed(next);
+              setNotice(said || undefined);
+            }}
+          />
+        )}
         <EntriesCard request={request} timeZone={timeZone} clock={clock} />
       </div>
 

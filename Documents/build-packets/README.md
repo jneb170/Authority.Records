@@ -106,7 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026).
-Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet. Items 11 and 14 are built, which deleted their packets and wrote `Documents/specs/charge-search.md` and `Documents/specs/records-review.md`.
+Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); each item's first PR wrote its specification from its packet. Items 11, 14 and 17 are built, which deleted their packets and wrote `Documents/specs/charge-search.md`, `Documents/specs/records-review.md` and `Documents/specs/3.4-letters-and-fees.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -519,17 +519,16 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 
 ### Post-MVP items 11, 12, 14 and 17
 
-Not core items. Items 11 and 14 are built ([charge-search](../specs/charge-search.md), [records-review](../specs/records-review.md); their
-packets are gone), and so are item 12's PRs 1 and 2 ([narrative-kinds](../specs/narrative-kinds.md)). 17 has no specification yet: its first PR writes a short one from its packet. Rulings:
+Not core items. Items 11, 14 and 17 are built ([charge-search](../specs/charge-search.md), [records-review](../specs/records-review.md),
+[letters and fees](../specs/3.4-letters-and-fees.md); their packets are gone), and so are item 12's PRs 1 and 2 ([narrative-kinds](../specs/narrative-kinds.md)). Rulings:
 [charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
 [records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
-The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; 17 is left. 12 PR 3 is
-Opus work, after it.
+The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; both lanes are done. 12 PR 3 is
+Opus work, and what is left.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | nothing unmerged |
-| [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |
 
 **What the two lanes share, with each other and with 4.13.** Every one has a records migration: whichever merges second
 regenerates its own (runbook, "Migrations"), and `web/openapi/v1.json`, and re-applies its lines in the other shared files.

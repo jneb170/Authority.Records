@@ -1,0 +1,102 @@
+@using System.Globalization
+@using Modules.Records.Domain.Common
+
+@*
+    The agency's charges for copies of public information (roadmap 3.4), one box a rate in dollars, in place of the stored
+    text "StandardPage=10,…". An agency that has not confirmed any is offered the state's amounts, which count only once
+    somebody saves them. Beside each: the most the state lets the agency charge. The server checks the limit again.
+*@
+<div class="release-fee-rates">
+    @if (_offered)
+    {
+        <p class="small mb-2" id="@($"{InputId}-offered")">The state's amounts are filled in. Check them, then save to confirm them.</p>
+    }
+    @foreach (var rate in ReleaseFees.Rated)
+    {
+        var id = $"{InputId}-{rate.Code}";
+        var error = Error(rate);
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+            <label for="@id" class="small">
+                @rate.Label <span class="text-muted">@(IsPercent(rate) ? rate.Unit : $"$ {rate.Unit}")@(Most(rate) is { } most ? $", up to {most}" : "")</span>
+            </label>
+            <input id="@id" class="form-control form-control-sm text-end" style="max-width: 6rem" inputmode="decimal" autocomplete="off"
+                   value="@_typed[rate.Code]" @oninput="e => TypeAsync(rate.Code, e.Value?.ToString())"
+                   aria-invalid="@(error is null ? null : "true")" aria-describedby="@(error is null ? null : $"{id}-error")"
+                   @onkeydown="KeyAsync" />
+        </div>
+        @if (error is not null)
+        {
+            <div class="text-danger small mb-1 text-end" id="@($"{id}-error")">@error</div>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>The rates as they are stored, in cents; blank when the agency has confirmed none.</summary>
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The state's rules: its amounts, and the most a local body may charge. Null where no law is on file.</summary>
+    [Parameter] public ReleaseFeeRules? Rules { get; set; }
+    [Parameter, EditorRequired] public string InputId { get; set; } = string.Empty;
+
+    /// <summary>Enter saves, as in the page's other settings.</summary>
+    [Parameter] public EventCallback OnEnter { get; set; }
+
+    private readonly Dictionary<string, string> _typed = new(StringComparer.Ordinal);
+    private bool _offered;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var stored = ReleaseFeeRates.TryParse(Value);
+        _offered = stored is null && Rules is not null;
+        var shown = stored ?? Rules?.StateRates;
+        foreach (var rate in ReleaseFees.Rated)
+            _typed[rate.Code] = shown is null ? "" : IsPercent(rate) ? shown[rate.Code].ToString(CultureInfo.InvariantCulture) : Dollars(shown[rate.Code]);
+        if (_offered)
+            await ValueChanged.InvokeAsync(Stored());
+    }
+
+    private async Task TypeAsync(string code, string? text)
+    {
+        _typed[code] = text ?? "";
+        await ValueChanged.InvokeAsync(Stored());
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key == "Enter" ? OnEnter.InvokeAsync() : Task.CompletedTask;
+
+    private static bool IsPercent(ReleaseFeeRate rate) => rate.Code == ReleaseFees.OverheadPercent;
+
+    private static string Dollars(long cents) => (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+
+    private string? Most(ReleaseFeeRate rate) =>
+        Rules is null ? null : IsPercent(rate) ? Rules.Ceiling(rate.Code).ToString(CultureInfo.InvariantCulture) : Dollars(Rules.Ceiling(rate.Code));
+
+    /// <summary>The rate as stored: whole cents, or whole percents. Null when what was typed is neither.</summary>
+    private long? Read(ReleaseFeeRate rate)
+    {
+        var text = _typed[rate.Code].Trim().TrimStart('$');
+        // No thousands separator: "0,10" would read as 10.
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+            return null;
+        var whole = IsPercent(rate) ? amount : amount * 100;
+        return whole == decimal.Truncate(whole) && whole <= (IsPercent(rate) ? 100 : ReleaseFeeRates.MaxCents) ? (long)whole : null;
+    }
+
+    private string? Error(ReleaseFeeRate rate) =>
+        Read(rate) is not { } value ? (IsPercent(rate) ? "Give a whole percent, such as 20." : "Give dollars and cents, such as 0.10. Zero charges nothing.")
+        : Rules is not null && value > Rules.Ceiling(rate.Code) ? $"At most {Most(rate)}."
+        : null;
+
+    /// <summary>What the page saves. A box that holds no amount leaves its rate out, which the server refuses, naming what a full list holds.</summary>
+    private string Stored() =>
+        string.Join(",", ReleaseFees.Rated.Select(r => (r.Code, Cents: Read(r))).Where(r => r.Cents is not null)
+            .Select(r => $"{r.Code}={r.Cents!.Value.ToString(CultureInfo.InvariantCulture)}"));
+
+    /// <summary>The rates in a line, for the settings list: the two that matter on nearly every request, and how many more.</summary>
+    public static string Summary(string value) =>
+        ReleaseFeeRates.TryParse(value) is not { } rates ? value
+        : ReleaseFees.Rated.All(r => rates[r.Code] == 0) ? "Nothing is charged"
+        : $"{ReleaseFees.Money(rates[ReleaseFees.StandardPage])} a page, {ReleaseFees.Money(rates[ReleaseFees.Labor])} an hour of labor, "
+          + $"{rates[ReleaseFees.OverheadPercent]} percent overhead, and {ReleaseFees.Rated.Count - 3} more";
+}

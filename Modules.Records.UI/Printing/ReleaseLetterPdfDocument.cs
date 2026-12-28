@@ -86,8 +86,13 @@ public sealed class ReleaseLetterPdfDocument(ReleaseLetterDocument letter) : IDo
 
         col.Item().PaddingTop(16).Text($"Dear {letter.RecipientName}:");
 
-        foreach (var paragraph in letter.Paragraphs)
+        foreach (var (paragraph, index) in letter.Paragraphs.Select((paragraph, index) => (paragraph, index)))
+        {
             col.Item().PaddingTop(10).Text(paragraph.Text);
+            // A statement of estimated charges: the estimate's lines after the opening, before what the law has the letter say of them.
+            if (index == 0 && letter.Fees is { } fees)
+                col.Item().PaddingTop(12).Element(c => FeeTable(c, fees));
+        }
 
         // Kept on one page: a signature is never alone at the top of the next.
         col.Item().ShowEntire().PaddingTop(18).Column(sign =>
@@ -108,6 +113,43 @@ public sealed class ReleaseLetterPdfDocument(ReleaseLetterDocument letter) : IDo
                 foreach (var line in letter.Enclosures)
                     enclosed.Item().Text(line).FontSize(9.5f);
             });
+    });
+
+    private static void FeeTable(IContainer c, ReleaseLetterFeeTable fees) => c.Column(col =>
+    {
+        col.Item().Text(fees.Title).Bold();
+        col.Item().PaddingTop(4).Table(t =>
+        {
+            t.ColumnsDefinition(cols =>
+            {
+                cols.RelativeColumn(5);
+                cols.RelativeColumn(2);
+                cols.RelativeColumn(3);
+                cols.ConstantColumn(72);
+            });
+            t.Header(h =>
+            {
+                foreach (var (title, right) in new[] { ("Charge", false), ("How many", false), ("Rate", false), ("Amount", true) })
+                {
+                    var cell = h.Cell().BorderBottom(1).BorderColor(Colors.Black).PaddingVertical(3);
+                    (right ? cell.AlignRight() : cell).Text(title).Bold().FontSize(9.5f);
+                }
+            });
+            foreach (var row in fees.Rows)
+            {
+                t.Cell().BorderBottom(0.5f).BorderColor(Rule).PaddingVertical(3).PaddingRight(6).Column(what =>
+                {
+                    what.Item().Text(row.What).FontSize(9.5f);
+                    if (row.Note is { } note)
+                        what.Item().Text(note).FontSize(SmallSize).FontColor(Muted);
+                });
+                t.Cell().BorderBottom(0.5f).BorderColor(Rule).PaddingVertical(3).PaddingRight(6).Text(row.Quantity).FontSize(9.5f);
+                t.Cell().BorderBottom(0.5f).BorderColor(Rule).PaddingVertical(3).PaddingRight(6).Text(row.Rate).FontSize(9.5f);
+                t.Cell().BorderBottom(0.5f).BorderColor(Rule).PaddingVertical(3).AlignRight().Text(row.Amount).FontSize(9.5f);
+            }
+            t.Cell().ColumnSpan(3).PaddingVertical(4).AlignRight().PaddingRight(6).Text("Estimated total").Bold();
+            t.Cell().PaddingVertical(4).AlignRight().Text(fees.Total).Bold();
+        });
     });
 
     private void Footer(IContainer c) => c.BorderTop(1).BorderColor(Rule).PaddingTop(4).Row(row =>

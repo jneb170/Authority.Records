@@ -3,7 +3,7 @@
 // never joins a paragraph itself, and the statements the law fixes are marked as fixed. A draft becomes final once
 // (the PDF is drawn and kept, the output number given), and only "Mark sent" moves the request's dates. Nothing here
 // says a letter was sent before somebody records that it was.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -43,6 +43,7 @@ import { LetterStatusBadge } from './ReleaseBadges';
 import { BoolField, ControlledSelect, date as datePattern, DialogForm, useSend } from './RequestDialogs';
 import { labelOf, sentMethods, unavailabilities } from './labels';
 import styles from './release.module.css';
+import fees from './fees.module.css';
 
 type Dialog = 'final' | 'sent' | 'discard';
 
@@ -428,10 +429,14 @@ function Preview({ letter }: { letter: ReleaseLetter }) {
         </p>
         <p>Dear {p.recipientName}:</p>
         {p.paragraphs.map((para, i) => (
-          <div key={`${i}-${para.source}`} className={para.source === 'Required' ? styles.letterFixed : undefined}>
-            {sourceNote[para.source] && <span className={styles.letterSource}>{sourceNote[para.source]}</span>}
-            <p className={styles.letterText}>{para.text}</p>
-          </div>
+          <Fragment key={`${i}-${para.source}`}>
+            <div className={para.source === 'Required' ? styles.letterFixed : undefined}>
+              {sourceNote[para.source] && <span className={styles.letterSource}>{sourceNote[para.source]}</span>}
+              <p className={styles.letterText}>{para.text}</p>
+            </div>
+            {/* A statement's lines print after its opening (ReleaseLetterDocument.Lines). */}
+            {i === 0 && p.fees && <LetterFees table={p.fees} />}
+          </Fragment>
         ))}
         <p className={styles.letterLines}>
           <span>Sincerely,</span>
@@ -456,6 +461,50 @@ function Preview({ letter }: { letter: ReleaseLetter }) {
             : 'This draft was thrown away. It was never made final, so there is no PDF of it.'}
       </p>
     </section>
+  );
+}
+
+/** The itemized charges as a statement letter prints them. */
+function LetterFees({ table }: { table: NonNullable<ReleaseLetter['preview']['fees']> }) {
+  return (
+    <table className={fees.table}>
+      <caption className={fees.caption}>{table.title}</caption>
+      <thead>
+        <tr>
+          <th scope="col">What</th>
+          <th scope="col" className={fees.number}>
+            How many
+          </th>
+          <th scope="col" className={`${fees.number} ${fees.rate}`}>
+            Rate
+          </th>
+          <th scope="col" className={fees.number}>
+            Amount
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {table.rows.map((row, i) => (
+          <tr key={i}>
+            <td>
+              {row.what}
+              {row.note && <span className={fees.rule}>{row.note}</span>}
+            </td>
+            <td className={fees.number}>{row.quantity}</td>
+            <td className={`${fees.number} ${fees.rate}`}>{row.rate}</td>
+            <td className={`${fees.number} ${fees.amount}`}>{row.amount}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Estimated total</th>
+          <td className={fees.number} />
+          <td className={`${fees.number} ${fees.rate}`} />
+          <td className={`${fees.number} ${fees.amount}`}>{table.total}</td>
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 

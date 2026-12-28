@@ -51,6 +51,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.UI/Demo/DemoNibrsSubmissions.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoAddedFields.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Seeds the demo: asks whether the demo agency ever set its fee rates, before the settings command sets them.",
     };
 
     /// <summary>

@@ -183,6 +183,35 @@ describe('a draft letter', () => {
     expect(screen.queryByRole('button', { name: 'Load the saved draft' })).toBeNull();
   });
 
+  it('shows the itemized charges after its opening', async () => {
+    const base = testLetter();
+    letter = testLetter({
+      kind: 'CostStatement',
+      kindLabel: 'Statement of estimated charges',
+      preview: {
+        ...base.preview,
+        fees: {
+          title: 'Estimate R-2026-000003-C1',
+          rows: [
+            {
+              what: 'Standard paper copies',
+              quantity: '1,100 pages',
+              rate: '$0.10 a page',
+              amount: '$110.00',
+              note: null,
+            },
+          ],
+          total: '$110.00',
+        },
+      },
+    });
+    mount();
+    const table = await screen.findByRole('table', { name: 'Estimate R-2026-000003-C1' });
+    expect(within(table).getByRole('row', { name: /Estimated total \$110\.00/ })).toBeInTheDocument();
+    const opening = screen.getByText(base.preview.paragraphs[0]?.text ?? '');
+    expect(opening.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('says how it has to go out where the law makes that count', async () => {
     letter = testLetter({ delivery: 'Send this letter by certified mail to the requester\u2019s physical address.' });
     mount();
