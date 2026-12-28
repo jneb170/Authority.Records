@@ -127,7 +127,7 @@
                         <span>or</span>
                     </div>
 
-                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
+                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form" data-submit-once>
                         @{ DemoRoleFields("role-card"); }
                         @{ NoticeFields("notice-tick-demo"); }
                         <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
@@ -194,7 +194,7 @@
 
                     @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
                        Above the picture and the lists, so that the button is in view on a phone with the notice over it. *@
-                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
+                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta" data-submit-once>
                         @{ DemoRoleFields("role-about"); }
                         @{ NoticeFields("notice-tick-about"); }
                         <button type="submit" class="btn btn-primary btn-lg" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
@@ -262,5 +262,10 @@
         }
       </div>
     </div>
+    @if (Model.DemoOffered)
+    {
+        @* The demo's button pressed twice is one visit. *@
+        <script src="/js/submitOnce.js"></script>
+    }
 </body>
 </html>

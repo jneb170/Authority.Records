@@ -18,6 +18,12 @@ public sealed class NarrativeReadModel
     public DateTime UpdatedAtUtc { get; private set; }
 
     /// <summary>
+    /// The narrative's kind, as <c>Narrative.KindId</c> (post-MVP item 12). Null for a narrative with none, and on a row written
+    /// before the column existed.
+    /// </summary>
+    public Guid? KindId { get; private set; }
+
+    /// <summary>
     /// The narrative's content version when this row was copied from it (<c>NarrativeReadModelSync</c>). An
     /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
     /// left behind is told by its older version, and a save made from its content is refused rather than written
@@ -56,9 +62,10 @@ public sealed class NarrativeReadModel
         CreatedAtUtc   = narrative.CreatedAt;
         UpdatedAtUtc   = narrative.ModifiedAt ?? narrative.CreatedAt;
         ContentVersion = narrative.ContentVersion;
+        KindId         = narrative.KindId;
     }
 
     public NarrativeDto ToDto() => new(
         Id, RecordNumber, JurisdictionId, Title, Content,
-        IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion };
+        IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion, KindId = KindId };
 }

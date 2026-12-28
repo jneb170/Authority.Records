@@ -36,6 +36,13 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
     /// <summary>The long-form narrative body.</summary>
     public string Content { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// What kind of narrative it is (a report, a statement, a follow-up): the id of an item of the <see cref="PicklistTypes.NarrativeKind"/>
+    /// list of the agency whose record it is on. Null for one written before kinds existed, and where the writer chose none: it is
+    /// never guessed from the title or the record. An item switched off later stays here.
+    /// </summary>
+    public Guid? KindId { get; private set; }
+
     public Guid? DeletedBy { get; private set; }
     public DateTime? DeletedAtUtc { get; private set; }
 
@@ -59,7 +66,7 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
 
     private Narrative() { } // EF Core materialization
 
-    public Narrative(Guid jurisdictionId, string title, string content)
+    public Narrative(Guid jurisdictionId, string title, string content, Guid? kindId = null)
     {
         Validate(title, content);
 
@@ -67,6 +74,7 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
         JurisdictionId = jurisdictionId;
         Title          = title.Trim();
         Content        = content;
+        KindId         = kindId;
 
         AddDomainEvent(new NarrativeCreatedDomainEvent(Id, JurisdictionId, Title));
     }
@@ -80,6 +88,25 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
         Content = content;
 
         AddDomainEvent(new NarrativeContentUpdatedDomainEvent(Id, Title));
+    }
+
+    /// <summary>
+    /// Says what kind of narrative it is, or that it has none. The kind is content as the title is: it needs the narrative's lock,
+    /// and its change is an event of its own, which names both kinds as the agency's list read when it was made (the item may be
+    /// relabelled or switched off later). The caller has checked that the item is one the writer may choose. A save that changes
+    /// nothing records nothing.
+    /// </summary>
+    /// <param name="previousKind">What the list calls the kind it had; null for none.</param>
+    /// <param name="kind">What the list calls <paramref name="kindId"/>; null for none.</param>
+    public void SetKind(Guid? kindId, string? previousKind, string? kind, IModificationContext context)
+    {
+        EnsureCanModify(context);
+        if (KindId == kindId)
+            return;
+
+        var previousKindId = KindId;
+        KindId = kindId;
+        AddDomainEvent(new NarrativeKindChangedDomainEvent(Id, previousKindId, kindId, previousKind, kind));
     }
 
     /// <summary>

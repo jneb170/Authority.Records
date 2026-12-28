@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
@@ -107,5 +108,46 @@ public sealed class IncidentPrintSupplementsTests : MasterIndexHarness
                 ("Supplement 5", "Records note"),
             ],
             labels);
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: on the print the kind takes the place of the word "Narrative", after "Supplement" for a supplement, and a
+    /// narrative with no kind is headed as it always was. A release copy numbers the narratives as before and names no kind.
+    /// </summary>
+    [Fact]
+    public async Task A_print_heads_each_narrative_with_its_kind_and_a_release_copy_stays_as_it_was()
+    {
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-KINDPRINT"));
+        await SetReviewedTypesAsync(ReportApprovalTypes.Incident);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial report", "Text.", KindId: kinds[NarrativeKinds.Report]));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Canvass", "Text."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Callback", "Text.", AsSupplement: true, KindId: kinds[NarrativeKinds.FollowUp]));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Records note", "Text.", AsSupplement: true));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Narratives]));
+
+        Assert.Equal(
+            ["Report: Initial report", "Narrative: Canvass", "Supplement, Follow-up: Callback", "Supplement: Records note"],
+            report.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks.OfType<ReportText>().Select(t => t.Heading));
+
+        using var scope = Provider.CreateScope();
+        var build = await scope.ServiceProvider.GetRequiredService<IncidentReleaseBuilder>().BuildAsync(incidentId, CancellationToken.None);
+        var narratives = build.Elements.Where(e => e.Key.StartsWith("narrative.", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["Narrative 1", "Narrative 2", "Supplement 1", "Supplement 2"], narratives.Select(e => e.Label));
+        Assert.Equal(["Initial report", "Canvass", "Callback", "Records note"], narratives.Select(e => e.Value!.Split('\n')[0]));
+        Assert.All(narratives, e => Assert.DoesNotContain("Follow-up", e.Label + e.Value));
+
+        // The same report with no kind on any narrative gives the same copy, element for element.
+        await using (var db = CreateDb())
+        {
+            await db.Narratives.ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, (Guid?)null));
+            await db.NarrativeReadModels.ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, (Guid?)null));
+        }
+        using var again = Provider.CreateScope();
+        var without = await again.ServiceProvider.GetRequiredService<IncidentReleaseBuilder>().BuildAsync(incidentId, CancellationToken.None);
+        Assert.Equal(
+            build.Elements.Select(e => (e.Key, e.Section, e.Label, e.Value)),
+            without.Elements.Select(e => (e.Key, e.Section, e.Label, e.Value)));
     }
 }

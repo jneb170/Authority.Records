@@ -50,6 +50,9 @@ public static class PicklistTypes
     /// <summary>What a filing packet has to include beyond what the RMS generates: probable cause affidavit, lab results and so on.</summary>
     public const string FilingChecklistItem = "FilingChecklistItem";
 
+    /// <summary>What kind of narrative a text is: a report, an arrest narrative, a statement, a follow-up (post-MVP item 12).</summary>
+    public const string NarrativeKind = "NarrativeKind";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -189,6 +192,7 @@ public static class PicklistTypes
         CaseActivityType,
         ProsecutorOffice,
         FilingChecklistItem,
+        NarrativeKind,
         NameInvolvementRole,
         LocationInvolvementRole,
         VehicleInvolvementRole,

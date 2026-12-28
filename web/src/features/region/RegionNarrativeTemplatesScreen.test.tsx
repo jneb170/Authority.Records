@@ -75,6 +75,7 @@ describe('the region’s narrative templates', () => {
         name: 'Family violence',
         offenseCodes: ['13B'],
         text: 'Relationship: [how they know each other] more',
+        kind: null,
         edition: 2,
       }),
     );
@@ -103,7 +104,7 @@ describe('the region’s narrative templates', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     ask = await screen.findByRole('alertdialog', { name: 'Add it to every agency?' });
     await user.click(within(ask).getByRole('button', { name: 'Add to every agency' }));
-    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Arson', offenseCodes: [], text: 'Origin:' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Arson', offenseCodes: [], text: 'Origin:', kind: null }));
   });
 
   it('switches one off after asking', async () => {

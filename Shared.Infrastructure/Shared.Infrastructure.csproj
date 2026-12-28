@@ -44,6 +44,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Polly" Version="8.9.1" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+    <PackageReference Include="MaxMind.Db" Version="5.3.0" />
   </ItemGroup>
 
   <!-- The banned password list (roadmap 1.5 PR 6a, D13) and its source, licence and date, read once by BannedPasswordList. -->
