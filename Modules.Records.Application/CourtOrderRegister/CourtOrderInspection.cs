@@ -191,16 +191,16 @@ internal static class CourtOrderInspections
     /// after it (B12), whether it was this order that sealed the rest or one lifted before. A record that another sealing order in force still seals stays
     /// sealed, and an inspection order that lists it stays open. The caller has taken the seal off in the context and saves, with the lift.
     /// </summary>
+    /// <param name="onlyLine">The one line whose seal comes off: a record retained and closed whose line ends (D16). Null when the order is lifted whole.</param>
     public static async Task CloseWhereSealLiftedAsync(
-        IApplicationDbContext db, CourtOrder lifted, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, CourtOrder lifted, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken, Guid? onlyLine = null)
     {
-        var marked = lifted.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).Distinct().ToList();
+        var marked = lifted.ScopeLines.Where(l => onlyLine is null ? l.Seals : l.Id == onlyLine).Select(l => l.RecordId).Distinct().ToList();
         if (marked.Count == 0)
             return;
-        var kept = await db.CourtOrders.AsNoTracking()
-            .Where(o => o.Id != lifted.Id && o.AgencyId == lifted.AgencyId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted()
-            .SelectMany(o => o.ScopeLines).Where(l => l.Disposition == CourtOrders.Seal && marked.Contains(l.RecordId))
-            .Select(l => l.RecordId).ToListAsync(cancellationToken);
+        // Whoever else holds the seal keeps it on (B11 (1)): another order that seals, or a record retained and closed whose line has not ended.
+        var kept = await db.CourtOrders.AsNoTracking().Where(o => o.AgencyId == lifted.AgencyId).SealHolders().Except(lifted.Id, onlyLine)
+            .Where(h => marked.Contains(h.RecordId)).Select(h => h.RecordId).ToListAsync(cancellationToken);
         var unsealed = marked.Except(kept).ToHashSet();
         if (unsealed.Count == 0)
             return;

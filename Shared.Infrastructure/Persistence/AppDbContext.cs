@@ -1432,10 +1432,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     };
 
     /// <summary>
-    /// The save changes a court order of another agency than the one the user works in. Only the lift of an order that sealed does, when the other order
-    /// takes over what it kept of a name (<c>CourtOrder.KeepNameField</c>, roadmap 1.20 PR 7b-2). The register is each agency's own (D21), so the row in that
-    /// agency's trail is the system's: no user, address or session, which would say whose order was lifted. The correlation id stays, by which the row
-    /// can be put beside the lift's own, in the trail of the agency that lifted.
+    /// The save changes a court order of another agency than the one the user works in. Only the lift of an order that sealed does, and the end of
+    /// a record's line that kept it closed (PR 7b-3), when the other order takes over what was kept of a name (<c>CourtOrder.KeepNameField</c>, roadmap 1.20
+    /// PR 7b-2). The register is each agency's own (D21), so the row in that agency's trail is the system's: no user, address or session, which would say
+    /// whose order was lifted. The correlation id stays, by which the row can be put beside the lift's own, in the trail of the agency that lifted.
     /// </summary>
     private static bool IsAnotherAgencysOrder(AggregateRoot? aggregate, Guid? actorAgencyId) =>
         aggregate is CourtOrder order && actorAgencyId is { } own && order.AgencyId != own;

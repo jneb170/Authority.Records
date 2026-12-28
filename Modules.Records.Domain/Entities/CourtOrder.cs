@@ -254,6 +254,57 @@ public sealed class CourtOrderScopeLine
     /// </summary>
     public bool WasSealed { get; private set; }
 
+    /// <summary>
+    /// For a record retained and closed (D16): what lifts the retention, as typed from the order or the law it cites (Texas: the person is again arrested
+    /// or charged for the same transaction, Code of Criminal Procedure art. 55A.302(d)(1)). Kept when the line ends as lifted. Never in an event.
+    /// </summary>
+    public string? LiftCondition { get; private set; }
+
+    /// <summary>
+    /// For a record retained and closed: the day a custodian of records looks at the line again (B3), from the order's clause, on the agency's calendar.
+    /// Null where the clause gives none (<see cref="NoReviewDate"/>), before anybody said, and once the line has ended.
+    /// </summary>
+    public DateOnly? ReviewOn { get; private set; }
+
+    /// <summary>For a record retained and closed: somebody read the clause and it gives no day to look again (B3).</summary>
+    public bool NoReviewDate { get; private set; }
+
+    /// <summary>The ending that was asked for and waits for a second person (D16, D32): one of <see cref="CourtOrders.RetainedLineEndings"/>. Null when none waits.</summary>
+    public string? EndAskedAs { get; private set; }
+
+    /// <summary>
+    /// What was typed for the ending: the new arrest or charge, or the later order. It cites that and names nobody. Kept once the line has ended as lifted,
+    /// because the record lives on in ordinary use (D16). Never in an event.
+    /// </summary>
+    public string? EndAuthority { get; private set; }
+
+    public Guid? EndAskedByUserId { get; private set; }
+    public DateTime? EndAskedAtUtc { get; private set; }
+
+    /// <summary>How the retained line ended: one of <see cref="CourtOrders.RetainedLineEndings"/>. Null while it is in force.</summary>
+    public string? EndedAs { get; private set; }
+
+    public DateTime? EndedAtUtc { get; private set; }
+    public Guid? EndedByUserId { get; private set; }
+
+    /// <summary>
+    /// The entry of the carried-out journal (D29) that says the line ended. Set while the line has not ended only after a restored backup lost its ending
+    /// (B6): the check takes no seal off, and a custodian of records ends the line again (<see cref="IsEndToRepeat"/>).
+    /// </summary>
+    public Guid? EndJournalEntryId { get; private set; }
+
+    /// <summary>The order lets the agency keep the record, closed to ordinary use (D16).</summary>
+    public bool IsRetainedClosed => Disposition == CourtOrders.Retain && RetainClosed == true;
+
+    /// <summary>Carrying the line out seals its record: a line of an order that seals, or a record retained and closed inside an order to destroy (D16, D18).</summary>
+    public bool Seals => Disposition == CourtOrders.Seal || IsRetainedClosed;
+
+    /// <summary>A record retained and closed whose line was carried out and has not ended: the line keeps the seal on its record (B11).</summary>
+    public bool KeepsClosed => IsRetainedClosed && DoneAtUtc is not null && EndedAtUtc is null;
+
+    /// <summary>The carried-out journal says that the line ended, and a restored backup has it in force (B6).</summary>
+    public bool IsEndToRepeat => EndedAtUtc is null && EndJournalEntryId is not null;
+
     private CourtOrderScopeLine() { }
 
     internal CourtOrderScopeLine(Guid orderId, string recordType, Guid recordId, long? recordNumber, Guid byUserId, DateTime nowUtc)
@@ -302,6 +353,13 @@ public sealed class CourtOrderScopeLine
         KeepAgain(line.Marked.Cleared ?? []);
     }
 
+    /// <summary>As the carried-out journal has it (<see cref="CourtOrder.NoteRetainedLineSealedAgain"/>): the line keeps its record closed, and what the check emptied of a name again.</summary>
+    internal void KeptClosedAgain(CourtOrderLineRemoval said)
+    {
+        (JournalEntryId, WasRestricted, WasSealed) = (said.JournalEntryId, WasRestricted || said.WasRestricted, true);
+        KeepAgain(said.Cleared ?? []);
+    }
+
     /// <summary>A line that exempts its record, of an order that the check carried out again: the journal has no entry of it, and it is left as the backup has it.</summary>
     internal void LeftAgain(DateTime carriedOutAtUtc) => DoneAtUtc = carriedOutAtUtc;
 
@@ -319,8 +377,12 @@ public sealed class CourtOrderScopeLine
         // Whose a detail is was judged for these people and this mistake: another of any is judged anew.
         if (personNameId != PersonNameId || identity?.Basis != IdentityBasis || identity?.SubstituteNameId != SubstituteNameId)
             _rowDecisions.Clear();
-        if (disposition != CourtOrders.Seal)
+        var seals = disposition == CourtOrders.Seal || (disposition == CourtOrders.Retain && retainClosed == true);
+        if (!seals)
             _nameFields.Clear();
+        // What lifts a retention and when it is looked at again are said of a record retained and closed, and of no other line.
+        if (disposition != CourtOrders.Retain || retainClosed != true)
+            (LiftCondition, ReviewOn, NoReviewDate) = (null, null, false);
         Disposition = disposition;
         PersonNameId = personNameId;
         IdentityBasis = identity?.Basis;
@@ -420,6 +482,45 @@ public sealed class CourtOrderScopeLine
     private void ForgetRows() => _rowDecisions.Clear();
 
     internal void FoundRestricted() => WasRestricted = true;
+
+    /// <returns>False when the line said so already.</returns>
+    internal bool SetTerms(string liftCondition, DateOnly? reviewOn, bool noReviewDate)
+    {
+        if ((LiftCondition, ReviewOn, NoReviewDate) == (liftCondition, reviewOn, noReviewDate))
+            return false;
+        (LiftCondition, ReviewOn, NoReviewDate) = (liftCondition, reviewOn, noReviewDate);
+        return true;
+    }
+
+    /// <returns>False when the line said so already.</returns>
+    internal bool SetReview(DateOnly? reviewOn, bool noReviewDate)
+    {
+        if ((ReviewOn, NoReviewDate) == (reviewOn, noReviewDate))
+            return false;
+        (ReviewOn, NoReviewDate) = (reviewOn, noReviewDate);
+        return true;
+    }
+
+    internal void AskEnd(string endAs, string authority, Guid byUserId, DateTime nowUtc) =>
+        (EndAskedAs, EndAuthority, EndAskedByUserId, EndAskedAtUtc) = (endAs, authority, byUserId, nowUtc);
+
+    /// <summary>Whoever asked takes it back; what the journal says of an ending that a restore lost stays.</summary>
+    internal void TakeEndBack() => (EndAskedAs, EndAuthority, EndAskedByUserId, EndAskedAtUtc) = (null, null, null, null);
+
+    /// <summary>
+    /// The line has ended as was asked (D16). It keeps its clause, what lifted it and what was typed for the ending; it keeps nothing of a name any
+    /// more, and no day to look again.
+    /// </summary>
+    internal void End(Guid byUserId, DateTime nowUtc, Guid journalEntryId)
+    {
+        (EndedAs, EndedAtUtc, EndedByUserId, EndJournalEntryId) = (EndAskedAs, nowUtc, byUserId, journalEntryId);
+        EndAskedAs = null;
+        (ReviewOn, NoReviewDate) = (null, false);
+        GiveBack();
+    }
+
+    /// <summary>The journal says that the line ended, and nobody has ended it again (<see cref="CourtOrder.NoteRetainedLineEndToRepeat"/>).</summary>
+    internal void EndSaidBy(Guid journalEntryId) => EndJournalEntryId = journalEntryId;
 }
 
 /// <summary>
@@ -878,7 +979,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     {
         EnsureBeforeCarryOut();
         var line = Line(lineId);
-        if (line.Disposition != CourtOrders.Seal)
+        if (!line.Seals)
             throw new DomainException(CourtOrders.NameFieldsCode, "Only on a record that is to be sealed is it decided what the names on it keep.");
         if (choices.Count == 0 || choices.Any(c => c.NameId == Guid.Empty || c.Digest.Length != CourtOrders.DigestLength)
             || choices.DistinctBy(c => (c.NameId, c.Field)).Count() != choices.Count)
@@ -977,6 +1078,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
         EnsureCandidatesDecided(undecidedCandidates);
         EnsureIdentitiesSaid();
+        EnsureRetainedTermsSaid();
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;
@@ -1009,6 +1111,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.second-person", "The scope must be confirmed by someone other than the person who declared it complete.");
         EnsureCandidatesDecided(undecidedCandidates);
         EnsureIdentitiesSaid();
+        EnsureRetainedTermsSaid();
         SetStatus(CourtOrders.Confirmed);
         ConfirmedAtUtc = nowUtc;
         ConfirmedByUserId = byUserId;
@@ -1029,6 +1132,8 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
         if (IsOnHold)
             throw new DomainException("court-order.hold", "The order is on hold.");
+        // Asked at confirmation too: an order confirmed before the terms were asked for has none.
+        EnsureRetainedTermsSaid();
         if (!CourtOrders.NeedsFinalDate(Effect))
             return;
         if (FinalOn is not { } final)
@@ -1067,8 +1172,9 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     {
         EnsureReadyToCarryOut(today);
         EnsureScopeAsShown(scopeVersion);
-        // A record kept in ordinary use, or exempt from a seal, is left as it is: nothing was done that a journal could say.
-        if (_scopeLines.Any(l => l.Disposition is not (CourtOrders.Retain or CourtOrders.Exempt) && !removals.ContainsKey(l.Id)))
+        // A record kept in ordinary use, or exempt from a seal, is left as it is: nothing was done that a journal could say. One retained and closed
+        // was sealed (D16), and the journal says so.
+        if (_scopeLines.Any(l => (l.Seals || l.Disposition is not (CourtOrders.Retain or CourtOrders.Exempt)) && !removals.ContainsKey(l.Id)))
             throw new InvalidOperationException("A line that takes a record away, or a person out of one, or marks one, needs its journal entry.");
         foreach (var line in _scopeLines)
             line.Done(removals.GetValueOrDefault(line.Id), nowUtc);
@@ -1093,10 +1199,13 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// As above, and each line says what the journal says it did: a scope that was changed after the backup, to take a person out of a report
-    /// rather than remove it, is not the one that was carried out.
+    /// rather than remove it, is not the one that was carried out. Neither is one that keeps closed a record the journal does not say was sealed, or
+    /// that keeps in ordinary use one it does (PR 7b-3): the register would say that a record is closed which is open, or the other way round.
     /// </summary>
-    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines) =>
-        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition);
+    /// <param name="closedLines">The lines whose record the journal says was sealed when the order was carried out: retained and closed.</param>
+    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines, IReadOnlySet<Guid> closedLines) =>
+        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition)
+        && closedLines.SetEquals(_scopeLines.Where(l => l.IsRetainedClosed).Select(l => l.Id));
 
     /// <summary>
     /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed

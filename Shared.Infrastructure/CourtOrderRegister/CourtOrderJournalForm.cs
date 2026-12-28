@@ -36,6 +36,13 @@ internal static class CourtOrderJournalForm
         content.Mark is { KindCode: { } kind } && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Seal;
 
     /// <summary>
+    /// The entry is of an order to destroy, by its kind. In the seal's form it is the line of a record retained and closed (D16), and as a lift the end of
+    /// such a line: the check after a restore seals again by the one and never takes a seal off by the other (B6).
+    /// </summary>
+    public static bool IsOfRetainedLine(CourtOrderJournalContent content) =>
+        content.Mark is { KindCode: { } kind } && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Remove;
+
+    /// <summary>
     /// It names a record that such an order can mark, or an order that was lifted, with the order's number and kind, and says that nothing went. The order
     /// that was lifted is one of nondisclosure, or one that sealed.
     /// </summary>
@@ -44,20 +51,23 @@ internal static class CourtOrderJournalForm
         && content.RecordId != Guid.Empty
         && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
         && (disposition == CourtOrderJournalEntry.Lifted
-            ? effect is CourtOrders.Restrict or CourtOrders.Seal && content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
+            // Of an order of nondisclosure or one that sealed, the order's lift; of an order to destroy, the end of a retained line as lifted (PR 7b-3).
+            ? effect is CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Remove && content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
             : effect == CourtOrders.Restrict
               && CourtOrders.AllowedDispositions(CourtOrders.Restrict, content.RecordType, returnOnly: false).Contains(disposition)
               && CourtOrders.NeedsPerson(disposition, content.RecordType) == mark.PersonNameId is not null);
 
     /// <summary>
     /// A line that sealed (PR 7b-1b, B6): it names a record that an order to seal can seal, with the order's number and kind, says that nothing went, and
-    /// of what it emptied only fields of name records that a seal can empty (B7), never what they held.
+    /// of what it emptied only fields of name records that a seal can empty (B7), never what they held. So is the line of a record that an order to destroy
+    /// lets the agency keep closed (D16, PR 7b-3): the same form, under an order whose kind removes, of a record such an order can retain.
     /// </summary>
     private static bool IsSeal(CourtOrderJournalContent content, CourtOrderTables tables) =>
         content is { Mark: { Year: > 0, Number: > 0, KindCode: not null, PersonNameId: null }, Texts: null, Identity: null, Rows.Count: 0, Files.Count: 0 }
         && content.RecordId != Guid.Empty
-        && IsOfSealingOrder(content)
-        && CourtOrders.AllowedDispositions(CourtOrders.Seal, content.RecordType, returnOnly: false).Contains(CourtOrders.Seal)
+        && (IsOfSealingOrder(content)
+            ? CourtOrders.AllowedDispositions(CourtOrders.Seal, content.RecordType, returnOnly: false).Contains(CourtOrders.Seal)
+            : IsOfRetainedLine(content) && CourtOrders.AllowedDispositions(CourtOrders.Remove, content.RecordType, returnOnly: false).Contains(CourtOrders.Retain))
         && content.Emptied.All(e => IsEmptied(e) && e!.Table == "Names" && NameFieldOf(tables, e.Column) is not null);
 
     /// <summary>Which of a name's own fields a column of the name records is (<see cref="CourtOrders.NameFields"/>); null for any other column.</summary>

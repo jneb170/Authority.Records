@@ -19,7 +19,11 @@ public interface ICourtOrderExecutor
     /// Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody. An order that seals is only ever looked
     /// at here (amendment B8): its plan lists the texts beside the records it seals, as a removal of the same records would, and no obstacle of a removal.
     /// </param>
-    Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
+    /// <param name="besideClosed">
+    /// With <paramref name="onlyLook"/>, for an order to destroy that lets the agency keep a record closed (D16, PR 7b-3): the plan lists the texts beside the
+    /// closed records as beside a seal, with the records the order removes read as gone. The caller keeps those the removal's own plan does not list.
+    /// </param>
+    Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken, bool besideClosed = false);
 
     /// <summary>
     /// The same for an order that marks its records and deletes nothing (PR 6b, D15): the transaction in which the marks go on, or come off when the
@@ -35,7 +39,8 @@ public interface ICourtOrderExecutor
 public interface ICourtOrderMarking : IAsyncDisposable
 {
     /// <summary>Holds the records the lines name against other writers, and answers what stands in the way of a line.</summary>
-    Task<IReadOnlyList<CourtOrderObstacle>> HoldRecordsAsync(CancellationToken cancellationToken);
+    /// <param name="onlyLine">The one line whose record is held: a record retained and closed whose line ends (PR 7b-3).</param>
+    Task<IReadOnlyList<CourtOrderObstacle>> HoldRecordsAsync(CancellationToken cancellationToken, Guid? onlyLine = null);
 
     /// <summary>Marks the records. The caller saves, with the order.</summary>
     Task<CourtOrderMarkingResult> PutOnAsync(CancellationToken cancellationToken);
@@ -47,7 +52,7 @@ public interface ICourtOrderMarking : IAsyncDisposable
     Task HoldNamesAsync(IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Seals the records of the lines that say so: the mark of each, what the names on them keep (B7), their descriptions that a sealed record gave, and the
+    /// Seals the records of the lines that say so (under an order to destroy, the records it lets the agency keep closed: D16, PR 7b-3): the mark of each, what the names on them keep (B7), their descriptions that a sealed record gave, and the
     /// locks anybody but a custodian holds on them (B15 d). A line that exempts its record does nothing to it. The caller writes the read models of
     /// <see cref="CourtOrderSealResult.Touched"/> again and saves, with the order.
     /// </summary>
@@ -64,7 +69,8 @@ public interface ICourtOrderMarking : IAsyncDisposable
     /// Lifts an order that sealed (PR 7b-2, D20, B11): the seal comes off each of its records but one that another order in force still seals, the names get
     /// back what <paramref name="work"/> says, where the field is still empty, and each name shows again the newest description that no record still sealed
     /// gave. The locks are left alone. A record that is gone since is passed over. The caller holds the records and the names first, writes the read models
-    /// of <see cref="CourtOrderUnsealResult.Touched"/> again and saves, with the order.
+    /// of <see cref="CourtOrderUnsealResult.Touched"/> again and saves, with the order. With <see cref="CourtOrderUnsealWork.OnlyLine"/>, the same for the
+    /// one record retained and closed whose line ends as lifted (D16, PR 7b-3); the order's other lines go on holding their seals.
     /// </summary>
     Task<CourtOrderUnsealResult> LiftSealAsync(CourtOrderUnsealWork work, CancellationToken cancellationToken);
 
@@ -74,7 +80,8 @@ public interface ICourtOrderMarking : IAsyncDisposable
 
 /// <param name="Names">Every name on a record the order sealed, or that one described, and each a line kept a value of, as held.</param>
 /// <param name="PutBack">What the order's lines kept that goes back on its name, where the field holds nothing now (B7).</param>
-public sealed record CourtOrderUnsealWork(IReadOnlyCollection<Guid> Names, IReadOnlyCollection<CourtOrderKeptNameField> PutBack);
+/// <param name="OnlyLine">The retained line that ends, of an order to destroy (PR 7b-3). Null for the lift of an order that sealed, which is lifted whole.</param>
+public sealed record CourtOrderUnsealWork(IReadOnlyCollection<Guid> Names, IReadOnlyCollection<CourtOrderKeptNameField> PutBack, Guid? OnlyLine = null);
 
 /// <summary>A value that a seal took off a name record and the order's line kept.</summary>
 /// <param name="Field">One of <see cref="Domain.Common.CourtOrders.NameFields"/>.</param>
@@ -108,6 +115,13 @@ public sealed record CourtOrderSealResult(
 /// <summary>One order being carried out: planned, deleted, and committed, in that order.</summary>
 public interface ICourtOrderRemoval : IAsyncDisposable
 {
+    /// <summary>
+    /// The seal of the records the order lets the agency keep closed (D16, PR 7b-3), in the removal's own transaction (D31): hold them, hold their names, and
+    /// seal them once the others are deleted. Its <see cref="ICourtOrderMarking.CommitAsync"/> is never called: <see cref="CommitAsync"/> writes the
+    /// journal's entries of both and commits. Null when the order keeps no record closed, or is only looked at.
+    /// </summary>
+    ICourtOrderMarking? Closed { get; }
+
     /// <summary>Finds everything that would go, and everything that stands in the way. Changes nothing.</summary>
     /// <param name="personNames">
     /// For each line of an arrest or a citation, the name records of the person it is about, merged ones included; of one that takes a person out of

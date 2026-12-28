@@ -17,9 +17,9 @@ using Modules.Records.Domain.Entities.Evidence;
 namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
-/// What closes with each report an order seals, for a custodian of records to look at before they confirm its scope (roadmap 1.20; 3.3, amendments B5 (4) and
-/// B15 (g)): a seal closes the whole report, with whoever and whatever else is on it. Null for an order the caller may not see. An order that seals nothing
-/// has nothing in it.
+/// What closes with each report an order seals, or an order to destroy lets the agency keep closed (D16), for a custodian of records to look at before they
+/// confirm its scope (roadmap 1.20; 3.3, amendments B5 (4) and B15 (g)): a seal closes the whole report, with whoever and whatever else is on it. Null for an
+/// order the caller may not see. An order that seals nothing has nothing in it.
 /// </summary>
 /// <remarks>
 /// It shows what the caller could open anyway, record by record, and counts the rest. Audited as a view of the order: the register's rows never name a record
@@ -34,7 +34,7 @@ public sealed record GetCourtOrderClosesWithQuery(Guid Id) : IRequest<CourtOrder
 /// <param name="ReportsNotShown">Incidents the order seals that the caller cannot open.</param>
 /// <param name="FilingsThatStay">
 /// Filings to the prosecutor against the order's subject that name no arrest, on a case the order leaves open: nothing on the order closes them, so they stay
-/// to be read.
+/// to be read. One that goes with a record the order removes is not among them.
 /// </param>
 /// <param name="FilingsThatStayNotShown">How many more there are that the caller cannot open.</param>
 public sealed record CourtOrderClosesWithDto(
@@ -50,8 +50,11 @@ public sealed record CourtOrderClosesWithDto(
 /// the caller may not see the name.
 /// </param>
 /// <param name="OtherPeopleNotShown">How many more there are, or how many there are in all when <paramref name="OtherPeople"/> is null.</param>
-/// <param name="LoseTheirReport">Arrests and citations linked to the report that the order does not seal: they stay open, and no longer show it.</param>
-/// <param name="Case">The case on the report, which is not read without it; null when there is none the caller can open.</param>
+/// <param name="LoseTheirReport">Arrests and citations linked to the report that the order neither seals nor removes: they stay open, and no longer show it.</param>
+/// <param name="Case">
+/// The case on the report, which is not read without it, with its filings but those that go with an arrest or a citation the order removes; null when there is none
+/// the caller can open.
+/// </param>
 /// <param name="Evidence">Items of evidence taken in from the report, by their tag.</param>
 /// <param name="Warrants">Warrants entered from the report or its case. A warrant itself is not sealed.</param>
 /// <param name="NotShown">How many more arrests, citations, cases, items, warrants, vehicles and pieces of property there are that the caller cannot open.</param>
@@ -123,13 +126,14 @@ public sealed class GetCourtOrderClosesWithHandler(
         if (order is null)
             return null;
 
-        var sealing = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
-        if (sealing.Count == 0)
+        if (!order.ScopeLines.Any(l => l.Seals))
             return new CourtOrderClosesWithDto(order.Id, [], 0, [], 0);
+        // What does not stay open as it is: the records it seals, and those an order to destroy removes whole or takes the person out of.
+        var closing = order.ScopeLines.Where(l => l.Seals || CourtOrders.TakesAway(l.Disposition)).ToList();
 
         var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-        var reports = sealing.Where(l => l.RecordType == CourtOrders.IncidentRecord).ToList();
+        var reports = closing.Where(l => l.Seals && l.RecordType == CourtOrders.IncidentRecord).ToList();
         var shown = reports.Where(l => readable.Contains(l.Id)).ToList();
         var incidentIds = shown.Select(l => l.RecordId).ToList();
         // Who is on a report with a victim whose name is kept from the caller, and whether something on it is the subject's, is not theirs to know.
@@ -137,7 +141,7 @@ public sealed class GetCourtOrderClosesWithHandler(
             db, currentUser, access, incidentIds.Select(id => (CourtOrders.IncidentRecord, id)), withArrests: false, cancellationToken);
 
         var people = await PeopleAsync(incidentIds, person, cancellationToken);
-        var linked = await LinkedAsync(incidentIds, sealing, cancellationToken);
+        var linked = await LinkedAsync(incidentIds, closing, cancellationToken);
         var cases = await CasesAsync(incidentIds, cancellationToken);
         var evidence = await EvidenceAsync(incidentIds, cancellationToken);
         var warrants = await WarrantsAsync(incidentIds, cases.IncidentOf, cancellationToken);
@@ -147,9 +151,9 @@ public sealed class GetCourtOrderClosesWithHandler(
         bool? IsSubjects(Guid incidentId, Guid? nameId) =>
             !access.CanReadNames || person.Count == 0 || withheld.Contains(incidentId) ? null : nameId is { } id && person.Contains(id);
 
-        var filingRows = await db.CaseFilings.AsNoTracking().Include(f => f.Disclosures)
+        var filingRows = await WithoutThoseRemovedAsync(await db.CaseFilings.AsNoTracking().Include(f => f.Disclosures)
             .Where(f => f.DiscardedAtUtc == null && (incidentIds.Contains(f.IncidentId) || (f.ArrestId == null && person.Contains(f.DefendantNameId))))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken), order, cancellationToken);
         CourtOrderClosingFilingDto Filing(CaseFiling f) =>
             new(f.CaseId, f.Id, f.Number, f.Status, f.FiledAtUtc, IsSubjects(f.IncidentId, f.DefendantNameId), f.Disclosures.Count);
 
@@ -193,7 +197,7 @@ public sealed class GetCourtOrderClosesWithHandler(
                 propertyOnIt.Select(p => p.Seen).OfType<CourtOrderClosingPropertyDto>().OrderBy(p => p.RecordNumber).ThenBy(p => p.Role, StringComparer.Ordinal).ToList());
         }).OrderBy(r => r.RecordNumber).ThenBy(r => r.IncidentId).ToList();
 
-        var (staying, notShown) = await StayingAsync(filingRows, sealing, person, cancellationToken);
+        var (staying, notShown) = await StayingAsync(filingRows, order, closing, person, cancellationToken);
         await RecordShownAsync(items, cancellationToken);
         return new CourtOrderClosesWithDto(order.Id, items, reports.Count - shown.Count,
             staying.OrderBy(f => f.CaseId).ThenBy(f => f.Number).Select(Filing).ToList(), notShown);
@@ -246,15 +250,15 @@ public sealed class GetCourtOrderClosesWithHandler(
     }
 
     /// <summary>
-    /// The arrests and citations on each report that the order does not seal, with the number of those the caller may open. A deleted one shows nobody its
+    /// The arrests and citations on each report that the order neither seals nor removes, with the number of those the caller may open. A deleted one shows nobody its
     /// report today, so it loses nothing.
     /// </summary>
     private async Task<ILookup<Guid, (string RecordType, Guid RecordId, Guid? NameId, long? RecordNumber)>> LinkedAsync(
-        IReadOnlyList<Guid> incidentIds, IReadOnlyList<CourtOrderScopeLine> sealing, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> incidentIds, IReadOnlyList<CourtOrderScopeLine> closing, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var staying = (await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken))
-            .Where(l => !sealing.Any(s => s.RecordType == l.RecordType && s.RecordId == l.RecordId)).ToList();
+            .Where(l => !closing.Any(c => c.RecordType == l.RecordType && c.RecordId == l.RecordId)).ToList();
         var arrestIds = staying.Where(l => l.RecordType == CourtOrders.ArrestRecord).Select(l => l.RecordId).Distinct().ToList();
         var citationIds = staying.Where(l => l.RecordType == CourtOrders.CitationRecord).Select(l => l.RecordId).Distinct().ToList();
         var numbers = await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
@@ -359,12 +363,18 @@ public sealed class GetCourtOrderClosesWithHandler(
     /// Of <paramref name="filings"/>, the subject's with no arrest whose case neither the order nor another seal closes: those the caller may open and tell
     /// the defendant of, and how many more.
     /// </summary>
+    /// <param name="closing">The lines of <paramref name="order"/> that seal their record, remove it or take the person out of it.</param>
     private async Task<(IReadOnlyList<CaseFiling> Shown, int NotShown)> StayingAsync(
-        IReadOnlyList<CaseFiling> filings, IReadOnlyList<CourtOrderScopeLine> sealing, IReadOnlySet<Guid> person, CancellationToken cancellationToken)
+        IReadOnlyList<CaseFiling> filings, CourtOrder order, IReadOnlyList<CourtOrderScopeLine> closing, IReadOnlySet<Guid> person,
+        CancellationToken cancellationToken)
     {
         var access = db.Access;
-        var closing = sealing.Select(l => l.RecordId).ToHashSet();
-        var staying = filings.Where(f => f.ArrestId is null && person.Contains(f.DefendantNameId) && !closing.Contains(f.IncidentId) && !closing.Contains(f.CaseId)).ToList();
+        var ids = closing.Select(l => l.RecordId).ToHashSet();
+        // The person is taken out of a report with its case, unless the order keeps the case: its filings are left then, by somebody's decision.
+        var takenOutOf = closing.Where(l => CourtOrders.TakesPersonOut(l.Disposition)).Select(l => l.RecordId).ToHashSet();
+        var kept = order.ScopeLines.Where(l => l.RecordType == CourtOrders.CaseRecord && !closing.Contains(l)).Select(l => l.RecordId).ToHashSet();
+        var staying = filings.Where(f => f.ArrestId is null && person.Contains(f.DefendantNameId) && !ids.Contains(f.CaseId)
+            && (!ids.Contains(f.IncidentId) || (takenOutOf.Contains(f.IncidentId) && kept.Contains(f.CaseId)))).ToList();
         if (staying.Count == 0)
             return ([], 0);
         var recordIds = staying.SelectMany(f => new[] { f.IncidentId, f.CaseId }).Distinct().ToList();
@@ -377,5 +387,24 @@ public sealed class GetCourtOrderClosesWithHandler(
         // That the order's subject is the defendant is what the list says, so whoever reads no name records is given the count alone.
         var shown = access.CanReadNames ? staying.Where(f => seen.Contains(f.CaseId) && !withheld.Contains(f.CaseId)).ToList() : [];
         return (shown, staying.Count - shown.Count);
+    }
+
+    /// <summary>
+    /// Of <paramref name="filings"/>, those that go with no arrest or citation the order removes: one that names the arrest goes with it. One that names none, against
+    /// the person of such a record and on a report that record is on, is taken to be for it when the order is carried out: it goes too, or the order waits until
+    /// somebody says on the filing which record it is for. It never just stays.
+    /// </summary>
+    private async Task<List<CaseFiling>> WithoutThoseRemovedAsync(List<CaseFiling> filings, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var removed = order.ScopeLines
+            .Where(l => l.Disposition == CourtOrders.Remove && l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord).ToList();
+        if (filings.Count == 0 || removed.Count == 0)
+            return filings;
+        // Whom each record is of, as the carry-out asks it.
+        var personOf = await CourtOrderRepeat.PersonNamesAsync(db, db.Access, CourtOrderRemovedRecord.Of(removed), cancellationToken);
+        var on = await CourtOrderSealing.LinkedAsync(db, db.Access, filings.Select(f => f.IncidentId).Distinct().ToList(), cancellationToken);
+        var gone = removed.SelectMany(line => on.Where(r => r.RecordType == line.RecordType && r.RecordId == line.RecordId)
+            .SelectMany(r => personOf[line.Id].Select(name => (r.IncidentId, name)))).ToHashSet();
+        return filings.Where(f => f.ArrestId is { } arrest ? !removed.Any(l => l.RecordId == arrest) : !gone.Contains((f.IncidentId, f.DefendantNameId))).ToList();
     }
 }

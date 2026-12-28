@@ -56,6 +56,13 @@ internal sealed partial class CourtOrderRemoval(
     /// <summary>The lines that take their record away, as the order lists them.</summary>
     private readonly IReadOnlyList<CourtOrderSubjectLine> _lines = order.Lines;
 
+    /// <summary>The seal of the records the order keeps closed, in this transaction; its journal entries go out with the removal's own.</summary>
+    private readonly CourtOrderMarking? _closed = order is { Asked.HasClosedRetainedLine: true, OnlyLook: false, Again: false }
+        ? new CourtOrderMarking(db, transaction, order.Asked, scopes, journal, afterCommit, logger, withinRemoval: true)
+        : null;
+
+    public ICourtOrderMarking? Closed => _closed;
+
     /// <summary>The table of each kind of scope line.</summary>
     internal static string TableOf(string recordType) =>
         FindTableOf(recordType) ?? throw new InvalidOperationException("Not a kind of record a scope line names.");
@@ -690,9 +697,14 @@ internal sealed partial class CourtOrderRemoval(
         await StampRestrictionsAsync(cancellationToken);
         await CheckNothingLeftAsync(cancellationToken);
         await CheckTextsStandAsync(cancellationToken);
+        // The records the order keeps closed were sealed in this transaction: the journal says so in the same write (D31), or nothing happens.
+        if (_closed is not null && _closed.Entries.Count == 0)
+            throw new InvalidOperationException("The records the order keeps closed were not sealed. Nothing was carried out.");
         await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.OrderId,
             (epoch, now) => _lines.Select(l => new CourtOrderJournalEntry(
-                _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now)),
+                    _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now))
+                .Concat((_closed?.Entries ?? []).Select(e => new CourtOrderJournalEntry(
+                    e.Id, order.JurisdictionId, order.AgencyId, order.OrderId, e.LineId, e.Disposition, epoch, e.Content, now))),
             "nothing was deleted", cancellationToken);
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);

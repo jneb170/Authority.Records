@@ -64,8 +64,8 @@ public static class CourtOrderStoreRules
             CourtOrders.Restrict => store.Table == RestrictionMarks ? CourtOrderStoreEffect.Marked : CourtOrderStoreEffect.LeftAlone,
             CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
             // A seal marks the record as well (D18), and empties, on the name records that stay in use, the fields a custodian decided they do not keep
-            // (B7): the journal says which. Nothing goes.
-            CourtOrders.Seal => store.Table == RestrictionMarks ? CourtOrderStoreEffect.Marked
+            // (B7): the journal says which. Nothing goes. A record retained and closed is sealed the same way (D16, PR 7b-3).
+            CourtOrders.Seal or CourtOrders.Retain => store.Table == RestrictionMarks ? CourtOrderStoreEffect.Marked
                 : store.Table == NamesOfSealedRecords ? CourtOrderStoreEffect.Stays
                 : CourtOrderStoreEffect.LeftAlone,
             // The court's order does not reach the record (B15 b, e): the line says so, and nothing is written.
@@ -76,7 +76,7 @@ public static class CourtOrderStoreRules
     /// <summary>True when a line with this disposition can be carried out at all.</summary>
     public static bool IsBuilt(string disposition, bool? retainClosed) =>
         CourtOrders.TakesAway(disposition) || disposition is CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Exempt
-        || (disposition == CourtOrders.Retain && retainClosed == false);
+        || (disposition == CourtOrders.Retain && retainClosed is not null);
 
     private static CourtOrderStoreEffect? OfRemove(CourtOrderStore store)
     {

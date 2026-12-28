@@ -36,8 +36,9 @@ internal static class SealedMarking
         if (sealedIds.Count == 0)
             return null;
 
-        var orders = await db.CourtOrders.AsNoTracking().ReadToDecide(db.Access).WhereNotLifted()
-            .Where(o => o.ScopeLines.Any(l => l.Disposition == CourtOrders.Seal && l.DoneAtUtc != null && sealedIds.Contains(l.RecordId)))
+        // Whoever holds the seal: an order that seals, or the order to destroy that lets the agency keep the record closed (D16, PR 7b-3).
+        var orders = await db.CourtOrders.AsNoTracking().ReadToDecide(db.Access).SealHolders()
+            .Where(h => sealedIds.Contains(h.RecordId))
             .Select(o => new { o.KindCode, o.Authority })
             .Distinct()
             .ToListAsync(cancellationToken);

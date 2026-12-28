@@ -280,6 +280,26 @@ public static class CourtOrders
     /// <summary>The refusal of what was typed as the authority for a lift (D20).</summary>
     public const string LiftAuthorityCode = "court-order.lift.authority";
 
+    // ---- A record retained and closed inside an order to destroy, and how its line ends (D16, B3) ----
+
+    /// <summary>The condition came about: the seal comes off, and the record lives on in ordinary use.</summary>
+    public const string EndedAsLifted = "Lifted";
+
+    /// <summary>The reason to retain has passed: the line is carried out as a removal. Not built before roadmap 1.20 PR 7b-4.</summary>
+    public const string EndedAsRemoved = "Removed";
+
+    /// <summary>The two recorded endings of a retained line (D16).</summary>
+    public static readonly IReadOnlyList<string> RetainedLineEndings = [EndedAsLifted, EndedAsRemoved];
+
+    /// <summary>The refusal of what was said of a record retained and closed: what lifts it, its day to look again, or its ending.</summary>
+    public const string RetainedLineCode = "court-order.retained-line";
+
+    /// <summary>The refusal of what was typed as the authority for the end of a retained line (D16).</summary>
+    public const string RetainedLineAuthorityCode = "court-order.retained-line.authority";
+
+    /// <summary>What lifts a retention, as typed (D16).</summary>
+    public const int LiftConditionMaxLength = 300;
+
     // ---- What a name that stays visible keeps of a sealed record (B7) ----
 
     public const string NameFbiNumber = "FbiNumber";

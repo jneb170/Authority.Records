@@ -366,7 +366,11 @@ public sealed class SealCourtOrderTextRecordHandler(
 }
 
 /// <summary>One text the review found, and whether the caller may read it.</summary>
-internal sealed record CourtOrderReadText(Guid ItemId, CourtOrderText Text, bool Readable);
+/// <param name="BesideSeal">
+/// It stands beside a record that the order seals, or lets the agency keep closed (B8): it is answered and never changed. False for a text of a record
+/// that stays when the order removes another, which is marked or confirmed (D23).
+/// </param>
+internal sealed record CourtOrderReadText(Guid ItemId, CourtOrderText Text, bool Readable, bool BesideSeal = false);
 
 /// <param name="Screens">For each record a text belongs to, the victims with a pseudonym on its incidents.</param>
 internal sealed record CourtOrderTextsRead(
@@ -388,11 +392,13 @@ public sealed class CourtOrderTextReading(
 {
     /// <summary>
     /// Beside a seal, carries the answers made against the scope as it was, <paramref name="from"/>, to the scope as it is now
-    /// (<see cref="CourtOrderTextReview.CarryTo"/>). Only for a change that says nothing of any other text (B8). The caller saves.
+    /// (<see cref="CourtOrderTextReview.CarryTo"/>). Only for a change that says nothing of any other text (B8). The caller saves. Under an order to
+    /// destroy that keeps a record closed (PR 7b-3) the same, of every answer: what the names on the closed record keep, and what lifts its retention, say
+    /// nothing of which records go or of any text.
     /// </summary>
     internal static async Task CarryAnswersAsync(IApplicationDbContext db, CourtOrder order, Guid from, CancellationToken cancellationToken)
     {
-        if (order.Effect != CourtOrders.Seal || order.ScopeVersion == from)
+        if (!CourtOrderCustody.SealsARecord(order) || order.ScopeVersion == from)
             return;
         foreach (var review in await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.ScopeVersion == from).ToListAsync(cancellationToken))
             review.CarryTo(from, order.ScopeVersion);
@@ -436,22 +442,59 @@ public sealed class CourtOrderTextReading(
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken);
             plan = await removal.PlanAsync(personNames, cancellationToken);
         }
+        // Beside the records an order to destroy keeps closed (D16, B8): a second look, of which the texts the removal does not list itself are kept.
+        var beside = await BesideClosedAsync(db, executor, order, plan.Texts, cancellationToken);
+        if (beside.Texts.Count > 0)
+        {
+            removed = [.. removed, .. CourtOrderRemovedRecord.OfSealed(lines)];
+            using (SystemAccess.Begin())
+                personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, removed, cancellationToken);
+        }
         // A mark on a number says that it is the person's: made only of what the caller may open of them.
         var terms = await CourtOrderPersonTerms.ReadAsync(
             db, access, order, removed.Where(r => readableLines.Contains(r.LineId)).ToList(), personNames, state, cancellationToken);
-        if (plan.Texts is not { } texts)
+        if (plan.Texts is not { } texts || beside.Obstacles.Count > 0)
         {
-            await CarryOutCourtOrderHandler.RefuseAsync(db, access, lines, readableLines, plan.Obstacles, "The texts cannot be listed.", cancellationToken);
+            await CarryOutCourtOrderHandler.RefuseAsync(
+                db, access, lines, readableLines, plan.Obstacles.Concat(beside.Obstacles), "The texts cannot be listed.", cancellationToken);
             texts = [];
         }
+        var besideSeal = order.Effect == CourtOrders.Seal;
+        var ownCount = texts.Count;
+        texts = [.. texts, .. beside.Texts];
 
         var reviews = await db.CourtOrderTextReviews.AsNoTracking().Where(r => r.OrderId == order.Id).ToDictionaryAsync(r => r.Id, cancellationToken);
         // Outside system mode: what follows is what this caller may open. A text found through a line whose record they may not open is not
         // shown either: it would tell them which report that record is on (D25).
         var (readable, screens) = await ReadableAsync(access, texts, cancellationToken);
+        // A text beside a record that is kept closed is a custodian's of records to read, as the seal is theirs to carry out (D18, B8): to anybody else
+        // it is one of the texts they cannot open.
         return new CourtOrderTextsRead(
             order, texts.Select((t, i) => new CourtOrderReadText(
-                CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms, screens);
+                CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t,
+                readable[i] && readableLines.Contains(t.LineId) && (i < ownCount || !access.SealedRecordsHidden),
+                BesideSeal: besideSeal || i >= ownCount)).ToList(), reviews, terms, screens);
+    }
+
+    /// <summary>
+    /// The texts beside the records that an order to destroy lets the agency keep closed (D16, B8; PR 7b-3), and what stands in the way of listing them:
+    /// those the second look finds through a closed line and the removal's own plan, <paramref name="own"/>, does not list. A text of both is the
+    /// removal's: it is marked or confirmed as any text of a record that stays (D23). None for an order that keeps no record closed. In a transaction of
+    /// its own, which ends here.
+    /// </summary>
+    internal static async Task<(IReadOnlyList<CourtOrderText> Texts, IReadOnlyList<CourtOrderObstacle> Obstacles)> BesideClosedAsync(
+        IApplicationDbContext db, ICourtOrderExecutor executor, CourtOrder order, IReadOnlyList<CourtOrderText>? own, CancellationToken cancellationToken)
+    {
+        if (order.Effect != CourtOrders.Remove || !order.HasClosedRetainedLine)
+            return ([], []);
+        CourtOrderRemovalPlan plan;
+        await using (var look = await executor.BeginAsync(db, order, onlyLook: true, cancellationToken, besideClosed: true))
+        using (SystemAccess.Begin())
+            plan = await look.PlanAsync(Array.Empty<Guid>().ToLookup(id => id), cancellationToken);
+        var closed = order.ScopeLines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
+        var listed = (own ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
+        return ((plan.Texts ?? []).Where(t => closed.Contains(t.LineId) && !listed.Contains((t.Store, t.RowId, t.Field))).ToList(),
+            plan.Obstacles.Where(o => closed.Contains(o.LineId)).ToList());
     }
 
     /// <summary>Decides about a file. A text is read, and marked or confirmed.</summary>
@@ -468,16 +511,22 @@ public sealed class CourtOrderTextReading(
         CancellationToken cancellationToken, Func<CourtOrder, IApplicationDbContext, Task>? then = null)
     {
         var read = await ReadAsync(request.Id, request.ScopeVersion, cancellationToken);
-        // Beside a seal nothing is taken out of a text or deleted, and only there is a text left as it is (B8).
-        var besideSeal = read.Order.Effect == CourtOrders.Seal;
-        if (besideSeal ? !CourtOrderTexts.DecisionsBesideSeal.Contains(decision) : decision is CourtOrderTexts.JoinScope or CourtOrderTexts.LeftAsItIs)
-            throw new DomainException(CourtOrderTexts.InvalidCode, besideSeal
-                ? "Nothing is taken out of a text beside a seal, since a lift could not give it back. Say that it does not speak of the person, that its "
-                  + "record is sealed too, or that it is left as it is."
-                : "Only beside an order that seals is a text left as it is, or its record put on the order.");
         // One the caller may not open answers as one that is not there.
-        var text = read.Texts.FirstOrDefault(t => t.ItemId == request.ItemId && t.Readable)?.Text
-                   ?? throw new DomainException(CourtOrderTexts.InvalidCode, "That text is not one this order waits for.");
+        var found = read.Texts.FirstOrDefault(t => t.ItemId == request.ItemId && t.Readable)
+                    ?? throw new DomainException(CourtOrderTexts.InvalidCode, "That text is not one this order waits for.");
+        var text = found.Text;
+        // Beside a seal nothing is taken out of a text or deleted, and only there is a text left as it is (B8). It is decided by the text: an order to
+        // destroy that keeps a record closed has texts of both kinds (PR 7b-3), and beside its closed record no record joins the scope from here.
+        var sealing = read.Order.Effect == CourtOrders.Seal;
+        if (found.BesideSeal
+                ? !(sealing ? CourtOrderTexts.DecisionsBesideSeal.Contains(decision) : CourtOrderTexts.AnswersBesideSeal(decision))
+                : decision is CourtOrderTexts.JoinScope or CourtOrderTexts.LeftAsItIs)
+            throw new DomainException(CourtOrderTexts.InvalidCode,
+                !found.BesideSeal ? "Only beside a record that is sealed, or kept closed, is a text left as it is."
+                : sealing ? "Nothing is taken out of a text beside a seal, since a lift could not give it back. Say that it does not speak of the person, that its "
+                            + "record is sealed too, or that it is left as it is."
+                : "Nothing is taken out of a text beside a record that is kept closed, since the end of its retention could not give it back. Say that it "
+                  + "does not speak of the person, or that it is left as it is.");
         if (!string.Equals(text.Digest, request.Digest, StringComparison.OrdinalIgnoreCase))
             throw new DomainException(CourtOrderTexts.InvalidCode, "The text has changed since it was read. Read it again.");
         var (digest, spans) = await check(text, read.Terms);

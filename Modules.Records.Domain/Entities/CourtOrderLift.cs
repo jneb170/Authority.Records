@@ -240,13 +240,13 @@ public sealed partial class CourtOrder
     /// on the name, and this order's lift decides about it in turn. An older value of that field, kept on any of its lines, gives way to it. The caller asks
     /// first which is the later.
     /// </summary>
-    /// <param name="lineId">A line of this order that seals a record.</param>
+    /// <param name="lineId">A line of this order that holds a seal now (<see cref="HoldsSeal"/>): one that seals, or a record retained and closed (PR 7b-3).</param>
     public void KeepNameField(Guid lineId, Guid nameId, string field, string value)
     {
-        if (Effect != CourtOrders.Seal || CarriedOutAtUtc is null || IsLifted || !CourtOrders.NameFields.Contains(field) || string.IsNullOrEmpty(value))
+        if (!CourtOrders.NameFields.Contains(field) || string.IsNullOrEmpty(value))
             throw new InvalidOperationException("Only an order that seals, and is in force, keeps what a name held.");
-        var line = _scopeLines.Find(l => l.Id == lineId && l.Disposition == CourtOrders.Seal)
-                   ?? throw new InvalidOperationException("The order has no such line that seals.");
+        var line = _scopeLines.Find(l => l.Id == lineId && HoldsSeal(l))
+                   ?? throw new InvalidOperationException("The order has no such line that seals, or it is not in force.");
         foreach (var other in _scopeLines.Where(l => l != line))
             other.ForgetNameField(nameId, field);
         line.Keep(nameId, field, value);
