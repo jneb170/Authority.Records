@@ -16,8 +16,9 @@ import type { Area } from '../geofile/api';
 import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
 import type { ReportParameters, ReportResult } from './charts';
+import styles from './analytics.module.css';
 
-type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch };
+type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch; resetScroll?: boolean };
 const navigate = vi.fn<(nav: Nav) => void>();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -52,16 +53,18 @@ vi.mock('../../maps/mapSettings', () => ({
     queryFn: () => Promise.resolve({ mapsApiKey, startLatitude: 33, startLongitude: -96.7 }),
   },
 }));
-// Google's map is not loaded in a test: what matters here is when the page asks for it.
+// Google's map is not loaded in a test: what matters here is when the page asks for it, and to fit itself anew.
 vi.mock('./ActivityMap', () => ({
   ActivityMap: ({
     label,
+    fitKey,
     instead,
   }: {
     label: string;
+    fitKey: string;
     instead?: { onClosed: () => void; onFailed: (reason: string) => void; closeLabel: string };
   }) => (
-    <div role="region" aria-label={label}>
+    <div role="region" aria-label={label} data-fit={fitKey}>
       {instead ? (
         <>
           <button onClick={instead.onClosed}>{instead.closeLabel}</button>
@@ -242,31 +245,36 @@ let hotAsked = 0;
 const hotFlags: boolean[][] = [];
 let mapFails: boolean | Error = false;
 let hotHold = false;
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  analyticsSummaryQuery: (period: string) => ({
-    queryKey: ['analytics', 'summary', period],
-    queryFn: () => Promise.resolve(summary),
-  }),
-  analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
-    queryKey: ['analytics', 'hot-spots', includeArrests, includeCitations],
-    queryFn: () => {
-      hotAsked += 1;
-      hotFlags.push([includeArrests, includeCitations]);
-      return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
-    },
-    enabled,
-  }),
-  analyticsMapQuery: (window: string) => ({
-    queryKey: ['analytics', 'map', window],
-    queryFn: () => {
-      mapsAsked.push(window);
-      return mapFails
-        ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
-        : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
-    },
-  }),
-}));
+let hotFails = false;
+vi.mock('./api', async (original) => {
+  const actual = await original<typeof import('./api')>();
+  return {
+    ...actual,
+    analyticsSummaryQuery: (period: string) => ({
+      queryKey: ['analytics', 'summary', period],
+      queryFn: () => Promise.resolve(summary),
+    }),
+    // The real query's own rules (what stays on screen while another kind is counted), with its read replaced.
+    analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
+      ...actual.analyticsHotSpotsQuery(enabled, includeArrests, includeCitations),
+      queryFn: () => {
+        hotAsked += 1;
+        hotFlags.push([includeArrests, includeCitations]);
+        if (hotFails) return Promise.reject(new Error('no answer'));
+        return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
+      },
+    }),
+    analyticsMapQuery: (window: string) => ({
+      queryKey: ['analytics', 'map', window],
+      queryFn: () => {
+        mapsAsked.push(window);
+        return mapFails
+          ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
+          : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
+      },
+    }),
+  };
+});
 
 const { AnalyticsScreen } = await import('./AnalyticsScreen');
 
@@ -294,6 +302,7 @@ beforeEach(() => {
   hotFlags.length = 0;
   mapFails = false;
   hotHold = false;
+  hotFails = false;
   navigate.mockClear();
 });
 
@@ -372,9 +381,11 @@ it('reads the heat map only when it is switched on, and says what it counts and 
   expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
   expect((await axe(container)).violations).toEqual([]);
 
-  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not offered.
+  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not
+  // offered: its place says which days the squares count.
   const pointsAsked = mapsAsked.length;
   expect(screen.queryByRole('button', { name: /Window/ })).toBeNull();
+  expect(screen.getByText('Window').closest('p')).toHaveTextContent('Window Last 28 days');
   rerender(
     <QueryClientProvider client={client}>
       <AnalyticsScreen search={{ window: 'Last90Days' }} />
@@ -418,7 +429,9 @@ it('counts incidents only by default, and asks for arrests or citations only whe
   hotHold = true;
   await user.click(screen.getByRole('checkbox', { name: 'Arrests' }));
   expect(await screen.findByText(/Arrests and citations are police-initiated/)).toBeInTheDocument();
-  expect(screen.getByText(/Loading the heat map/)).toBeInTheDocument();
+  // The squares counted so far stay until the new ones come, so nothing on the page empties or moves.
+  expect(screen.getByRole('grid', { name: 'Hot-spot squares, most records first' })).toBeInTheDocument();
+  expect(screen.queryByText(/Loading the heat map/)).toBeNull();
   await vi.waitFor(() =>
     expect(hotFlags).toEqual([
       [false, false],
@@ -799,6 +812,30 @@ it('draws the records over the beats where there is no map key, and lists the re
   expect(screen.queryByRole('button', { name: 'Arrest AR-2026-000002' })).toBeNull();
 });
 
+it('stays where the reader is on the page, whatever is chosen under the map or above it', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  const heat = screen.getByRole('checkbox', { name: 'Heat map (hot spots)' });
+  await user.click(heat);
+  await user.click(heat);
+  await user.click(await screen.findByRole('checkbox', { name: /^Arrests/ }));
+  await user.click(screen.getByRole('button', { name: /Window/ }));
+  await user.click(await screen.findByRole('option', { name: 'Last 90 days' }));
+  await user.click(screen.getByRole('button', { name: /Period/ }));
+  await user.click(await screen.findByRole('option', { name: 'Last 28 days' }));
+  // A list's pages stand lower still.
+  await user.click(screen.getByRole('button', { name: /Rows per page/ }));
+  await user.click(await screen.findByRole('option', { name: '25' }));
+  await user.click(heat);
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  await user.click(screen.getByRole('button', { name: /Rows per page/ }));
+  await user.click(await screen.findByRole('option', { name: '25' }));
+  expect(navigate).toHaveBeenCalledTimes(8);
+  // The router goes to the top of the page unless it is told not to.
+  for (const [nav] of navigate.mock.calls) expect(nav.resetScroll).toBe(false);
+});
+
 it('draws no squares over the beats until they are read, and leaves the records behind', async () => {
   const user = userEvent.setup();
   hotHold = true;
@@ -808,7 +845,10 @@ it('draws no squares over the beats until they are read, and leaves the records 
   await screen.findByRole('img', { name: /^Drawing of 3 records/ });
   await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
   expect(await screen.findByText('Loading the heat map…')).toBeInTheDocument();
-  expect(screen.queryByRole('img', { name: /^Drawing of/ })).toBeNull();
+  // The beats stay drawn, so the page keeps its height, with no record and no square on them.
+  expect(screen.queryByRole('img', { name: /^Drawing of 3 records/ })).toBeNull();
+  expect(screen.getByRole('img', { name: 'Drawing of Patrol beats' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /in this square|^Incident|^Arrest/ })).toBeNull();
 });
 
 it('with a map key, opens the street map by itself, and the drawing from its button', async () => {
@@ -909,6 +949,85 @@ it("reads a square's records again where they were read before the squares were 
   await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
   await user.click(await screen.findByRole('button', { name: 'List the 1 incident' }));
   await vi.waitFor(() => expect(mapsAsked).toContain('Last28Days'));
+});
+
+it("lists a square's records anew, and leaves the street map as it is, when another kind is counted", async () => {
+  const user = userEvent.setup();
+  mapsApiKey = 'a-key';
+  layers = [beatLayer];
+  areas = twoBeats;
+  hotSpots = { ...oneSquare, cells: [] };
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  const streets = () => screen.getByRole('region', { name: /^Heat map of/ });
+  await screen.findByRole('region', { name: 'Heat map of 0 hot-spot squares' });
+  const unfitted = streets().dataset.fit;
+  // The first squares to come are fitted, whichever kind brings them.
+  hotSpots = { ...oneSquare, includesCitations: true, recordsInCells: 1 };
+  await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
+  await screen.findByRole('region', { name: 'Heat map of 1 hot-spot square' });
+  const fitted = streets().dataset.fit;
+  expect(fitted).not.toBe(unfitted);
+  await user.click(screen.getByRole('button', { name: 'List the 1 record' }));
+  const chosen = await screen.findByRole('region', { name: /^1 record in the square chosen/ });
+  expect(await within(chosen).findAllByRole('link')).toHaveLength(1);
+
+  // The square holds an arrest too: its count, its list and what is read out follow, and the reader's zoom stays.
+  hotSpots = {
+    ...oneSquare,
+    cells: oneSquare.cells.map((c) => ({ ...c, count: 2 })),
+    includesArrests: true,
+    includesCitations: true,
+    recordsInCells: 2,
+    asOfUtc: '2026-12-01T12:05:00',
+  };
+  const arrests = screen.getByRole('checkbox', { name: 'Arrests' });
+  await user.click(arrests);
+  const more = await screen.findByRole('region', { name: /^2 records in the square chosen/ });
+  await vi.waitFor(() => expect(within(more).getAllByRole('link')).toHaveLength(2));
+  expect(within(more).getByRole('link', { name: 'Arrest AR-2026-000002' })).toBeInTheDocument();
+  expect(screen.getByText(/^2 records in 1 square of at least 1$/)).toHaveAttribute('role', 'status');
+  expect(streets().dataset.fit).toBe(fitted);
+  expect(arrests).toHaveFocus();
+});
+
+it('says the days were not counted when the heat map cannot be read', async () => {
+  const user = userEvent.setup();
+  hotFails = true;
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  expect(await screen.findByText(/Could not load the heat map/)).toBeInTheDocument();
+  expect(screen.getByText('Window').closest('p')).toHaveTextContent('Window Not counted');
+  expect(screen.queryByText(/untick Arrests and Citations/)).toBeNull();
+  // A count refused for another kind may answer without it.
+  await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
+  expect(await screen.findByText(/untick Arrests and Citations/)).toBeInTheDocument();
+});
+
+it('counts every choice of kinds anew after Refresh, so two of them are never of different moments', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  const arrests = screen.getByRole('checkbox', { name: 'Arrests' });
+  await user.click(arrests);
+  await vi.waitFor(() => expect(hotAsked).toBe(2));
+  // A choice counted already is not asked again.
+  await user.click(arrests);
+  await user.click(arrests);
+  expect(hotAsked).toBe(2);
+  await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
+  await vi.waitFor(() => expect(hotAsked).toBe(3));
+  await user.click(arrests);
+  await vi.waitFor(() => expect(hotAsked).toBe(4));
+  expect(hotFlags.at(-1)).toEqual([false, false]);
+});
+
+it('keeps the height under the heat map box when the activity map is refused', async () => {
+  mapFails = true;
+  mount();
+  const refused = await screen.findByText(/Could not load the activity map/);
+  expect(refused.closest(`.${styles.activity}`)).not.toBeNull();
 });
 
 it("says a square's records cannot be listed where the days hold more than the map lists", async () => {
