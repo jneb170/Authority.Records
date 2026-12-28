@@ -2209,9 +2209,9 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.ReleaseFeeRates,
             Area = SettingAreas.RecordsRelease,
             Title = "Charges for copies of public information",
-            Description = "The agency's rates for copies made for a records request, in cents (the overhead in percent of labor), written " +
-                          "Code=cents and separated by commas. Where the state sets the amounts, each may be lower, or higher by no more " +
-                          "than the state allows a local body. An agency that charges nothing saves zeros. Unset: no estimate is made.",
+            Description = "What the agency charges for copies made for a records request. Where the state sets the amounts, each may be " +
+                          "lower, or higher by no more than the state allows a local body. An agency that charges nothing saves zeros. " +
+                          "Until they are saved, no estimate can be made.",
             Kind = SettingKind.Structured,
             UnsetMeans = "Not confirmed: no cost estimate is made",
             DefaultFor = _ => null,
