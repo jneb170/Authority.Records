@@ -131,7 +131,15 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
     set({ pattern: name, group: chosen?.group ?? draft.group, kind: '', openParts: [] });
   };
 
-  const focusPicker = () => focusWhenPresent(() => document.getElementById(pickerId));
+  // Where the keyboard goes when the button pressed is gone: the search, or for a role that cannot search the catalog the
+  // button that follows the state's charges again, else Save.
+  const focusPicker = () =>
+    focusWhenPresent(() =>
+      canSearchCharges
+        ? document.getElementById(pickerId)
+        : (form.current?.querySelector<HTMLElement>('[data-charges="usual"]') ??
+          form.current?.querySelector<HTMLElement>('button[type="submit"]')),
+    );
   const addCharge = (c: Charge) => {
     if (draft.charges.some((x) => x.id === c.id)) return;
     const added: DraftCharge = {
@@ -332,6 +340,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                 <p className={styles.note}>Once saved, this type names the usual charges for this state again.</p>
                 <div className={styles.actions}>
                   <Button
+                    data-charges="own"
                     onPress={() => {
                       set({ followsState: false, charges: original.charges });
                       setSaid('The type keeps its own charges.');
@@ -361,6 +370,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                 )}
                 <div className={styles.actions}>
                   <Button
+                    data-charges="own"
                     onPress={() => {
                       set({ followsState: false, charges: startingCharges(type) });
                       setSaid('The type has its own charges now, starting from the usual ones offered today.');
@@ -422,9 +432,12 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                 {type && mayFollowStateCharges(type) && (
                   <div className={styles.actions}>
                     <Button
+                      data-charges="usual"
                       onPress={() => {
                         set({ followsState: true, charges: [] });
                         setSaid('The type follows the usual charges for this state again, once saved.');
+                        // The button pressed is gone: the keyboard goes to the one that undoes it.
+                        focusWhenPresent(() => form.current?.querySelector<HTMLElement>('[data-charges="own"]'));
                       }}
                       isDisabled={busy}
                     >

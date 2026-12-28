@@ -468,12 +468,27 @@ describe('changing a type', () => {
     expect(mock.update.mock.calls[1]?.[1]).toMatchObject({ chargeIds: ['c1'], edition: 4 });
   });
 
+  it('keeps the keyboard in the form for somebody who may not search the catalog', async () => {
+    mock.permissions = ['admin.picklists'];
+    mock.list.mockResolvedValue(listOf(type({ charges: [charge()] })));
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    // The button pressed goes away and there is no search to go to: the button that undoes it takes the focus.
+    await user.click(within(dialog()).getByRole('button', { name: 'Choose its own charges' }));
+    await waitFor(() =>
+      expect(within(dialog()).getByRole('button', { name: 'Use the usual charges again' })).toHaveFocus(),
+    );
+  });
+
   it('a default with its own charges can use the usual ones again; a type the agency added cannot', async () => {
     const user = userEvent.setup();
     show();
     await user.click(await screen.findByRole('button', { name: 'Change Burglary' }));
     await user.click(within(dialog()).getByRole('button', { name: 'Use the usual charges again' }));
     expect(dialog()).toHaveTextContent('Once saved, this type names the usual charges for this state again.');
+    // The button pressed is gone: the keyboard is on the one that undoes it.
+    await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Keep its own charges' })).toHaveFocus());
     // Its own charges are not shown as the state's, and it can still keep them.
     expect(within(dialog()).queryByRole('list', { name: 'The usual charges for this state' })).toBeNull();
     await user.click(within(dialog()).getByRole('button', { name: 'Keep its own charges' }));
