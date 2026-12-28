@@ -634,10 +634,13 @@ describe('the latest few for a home page', () => {
     expect(await screen.findByRole('complementary', { name: 'Recent' })).toHaveFocus();
   });
 
-  it('say what will be there when nothing has been opened', async () => {
+  it('take no room on the home page when nothing has been opened', async () => {
     items = [];
-    mount('/', <RecentlyOpened />);
-    expect(await screen.findByText(/Nothing here yet/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'See all' })).toBeNull();
+    const { container } = mount('/', <RecentlyOpened />);
+    // Shown once the list is read, and then not at all: the Recent panel is where the list lives.
+    await waitFor(() => expect(requests.some((r) => r.includes('recent'))).toBe(true));
+    await screen.findByRole('button', { name: /Recent/ });
+    expect(screen.queryByRole('heading', { name: 'Recently opened' })).toBeNull();
+    expect(container.querySelector('section')).toBeNull();
   });
 });
