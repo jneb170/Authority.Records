@@ -90,6 +90,39 @@ export function sectionInView(sections: readonly ScreenSection[]): string | unde
   return current?.id;
 }
 
+/** How long a section gone to is held in its place at most, for a page that is slow to load or never stops changing. */
+const holdForMs = 10_000;
+const takeOver = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
+let release: (() => void) | undefined;
+
+/**
+ * Scrolls `card` to the top, and again each time the page's height changes: the parts above may still be loading, and
+ * would leave the heading under the header or far down the screen. Lets go when the person types, clicks or scrolls, when
+ * the focus leaves the heading, or after `holdForMs`.
+ */
+function holdInPlace(id: string, heading: HTMLElement, card: Element) {
+  release?.();
+  const scroll = () => {
+    card.scrollIntoView?.({ block: 'start' });
+    wentTo = { id, scrollY: window.scrollY };
+  };
+  scroll();
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    if (document.activeElement === heading) scroll();
+    else letGo();
+  });
+  const timer = window.setTimeout(() => letGo(), holdForMs);
+  const letGo = () => {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    for (const type of takeOver) window.removeEventListener(type, letGo, true);
+  };
+  for (const type of takeOver) window.addEventListener(type, letGo, true);
+  observer.observe(document.body);
+  release = letGo;
+}
+
 /**
  * Scrolls to a section and focuses its heading, once the menu or palette it was chosen in has closed and given the
  * focus back. The page's scroll padding keeps it clear of the header. A folded section opens first.
@@ -101,7 +134,6 @@ export function goToSection(id: string) {
     if (!heading) return;
     claimFocus(heading);
     // The whole card, with its edge, where the heading names one.
-    (heading.closest(`[aria-labelledby~="${id}"]`) ?? heading).scrollIntoView?.({ block: 'start' });
-    wentTo = { id, scrollY: window.scrollY };
+    holdInPlace(id, heading, heading.closest(`[aria-labelledby~="${id}"]`) ?? heading);
   });
 }
