@@ -9,6 +9,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -508,6 +509,45 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Null((await NameAsync(r.NameId)).FbiNumber);
     }
 
+    /// <summary>
+    /// A name that was taken off the report, and stands only on one that another agency's court sealed, is opened by nobody of this agency: none of them is asked
+    /// about it, or told of it, and the order goes on. What a custodian decided before the other seal holds.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_that_only_another_agency_can_open_does_not_keep_the_order_from_being_carried_out(bool decidedBefore)
+    {
+        var r = await ArrestAsync();
+        var gone = await CreateNameAsync("Harrowgate", "Simone", new DateTime(1984, 2, 9));
+        await SetNameFieldsAsync(gone, Fbi);
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, gone,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")))));
+        ActAs(UserB, AgencyB);
+        var theirs = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, theirs, gone, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        AsCustodian();
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Seal, Instruction: "Adviser: seal it."));
+        var line = Assert.Single((await GetAsync(orderId)).ScopeLines).Id;
+        Assert.Equal(gone, Assert.Single((await Send(new GetCourtOrderNameFieldsQuery(orderId, line)))!.Fields).NameId);
+        if (decidedBefore)
+            await DecideEveryNameFieldAsync(orderId, clear: true);
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(theirs, JurisdictionId, AgencyB, RestrictableRecordTypes.Incident, Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var read = (await Send(new GetCourtOrderNameFieldsQuery(orderId, line)))!;
+        Assert.Equal((0, 0, 0), (read.Fields.Count, read.Hidden, read.HiddenUndecided));
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        Assert.NotNull((await OrderInDbAsync(orderId)).CarriedOutAtUtc);
+        Assert.Equal(decidedBefore ? null : Fbi, (await NameAsync(gone)).FbiNumber);
+    }
+
     [Fact]
     public async Task A_name_shows_the_description_that_no_sealed_record_gave()
     {
@@ -554,6 +594,28 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         AsCustodian();
         Assert.NotNull(await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-1), 75, 200, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId)));
         Assert.Equal((69, 170), await ShownAsync());
+    }
+
+    /// <summary>
+    /// A second order seals the report that gave what the name shows since the first. The newest descriptions came from a record that was sealed before, one of
+    /// them recorded after that seal, and do not hide that the name shows something of the report.
+    /// </summary>
+    [Fact]
+    public async Task A_second_seal_takes_the_description_its_record_gave_off_the_name_too()
+    {
+        var r = await ArrestAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-400), 70, 160, null, null, null));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-60), 72, 170, null, null, null, InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-30), 71, 185, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        async Task<(int? Height, int? Weight)> ShownAsync() => ((await NameAsync(r.NameId)).HeightInches, (await NameAsync(r.NameId)).WeightLbs);
+        await CarryOutAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-1), 75, 200, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        Assert.Equal((72, 170), await ShownAsync());
+
+        await CarryOutAsync(await SealingAsync((CourtOrders.IncidentRecord, r.IncidentId)));
+
+        Assert.Equal((70, 160), await ShownAsync());
     }
 
     /// <summary>

@@ -32,11 +32,13 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -186,9 +188,10 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         AsCustodian();
         Assert.Null((await Send(new ExportFilingPacketCommand(third, null))).RefilesFilingNumber);
 
-        // Asked for with a permission that is not agency-wide, the scope is judged first: it answers as of a filing nobody made.
+        // Asked for with a permission that is not agency-wide, the scope is judged first: it answers as of a filing nobody made. (Their own, since a unit's or
+        // a division's is the agency's where an agency has no units.)
         ActAs(UserB, AgencyA);
-        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Division));
+        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Own));
         var closed = await Assert.ThrowsAnyAsync<Exception>(() => Send(new DiscardCaseFilingCommand(second)));
         var never = await Assert.ThrowsAnyAsync<Exception>(() => Send(new DiscardCaseFilingCommand(Guid.NewGuid())));
         Assert.Equal((never.GetType(), never.Message), (closed.GetType(), closed.Message));
@@ -352,7 +355,7 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         }
 
         // Nor by the scope of a permission that is not agency-wide, which is judged before the entry is read.
-        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Division));
+        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Own));
         Assert.Equal((await Assert.ThrowsAnyAsync<Exception>(() => Send(new RefreshReportPersonCommand(Guid.NewGuid())))).Message,
             (await Assert.ThrowsAnyAsync<Exception>(() => Send(new RefreshReportPersonCommand(entry)))).Message);
 
@@ -360,5 +363,38 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         AsCustodian();
         var mine = await Xunit.Record.ExceptionAsync(() => Send(new RefreshReportPersonCommand(entry)));
         Assert.True(mine is null || !mine.Message.Contains("not found", StringComparison.OrdinalIgnoreCase), mine?.Message);
+    }
+
+    /// <summary>
+    /// A narrative and a pseudonym of a sealed report, by an id kept from before the seal, are what an id that nothing has is, also where the scope of the
+    /// permission is judged before either is read.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionScope.Agency)]
+    [InlineData(PermissionScope.Own)]
+    public async Task A_narrative_and_a_pseudonym_of_a_sealed_report_answer_by_their_ids_as_what_was_never_there(PermissionScope scope)
+    {
+        var r = await ArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        Guid narrative;
+        var victim = await CreateNameAsync("Harrowgate", "Simone", new DateTime(1984, 2, 9));
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var pseudonym = await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+        async Task AnsweredAsync(Func<Guid, Task> act, Guid of, string answer)
+        {
+            foreach (var id in new[] { Guid.NewGuid(), of })
+                Assert.Equal(answer, (await Assert.ThrowsAnyAsync<InvalidOperationException>(() => act(id))).Message);
+        }
+        await using (var db = CreateDb())
+        {
+            narrative = await db.NarrativeLinks.Where(l => l.OwnerId == r.IncidentId).Select(l => l.NarrativeId).SingleAsync();
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(r.IncidentId, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(UserB, AgencyA);
+        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => scope));
+        await AnsweredAsync(id => Send(new AcquireNarrativeLockCommand(id)), narrative, "Narrative record not found.");
+        await AnsweredAsync(id => Send(new WithdrawVictimPseudonymCommand(id, Guid.NewGuid(), "Recorded in error.")), pseudonym, "Pseudonym not found.");
     }
 }

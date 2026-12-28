@@ -69,12 +69,24 @@ internal static class EvidenceHoldFacts
         public EvidenceHoldSource SourceType { get; init; }
         public Guid SourceId { get; init; }
 
-        /// <summary>The order that gives a <see cref="EvidenceHoldReason.CourtOrder"/> hold; the source again for any other.</summary>
+        /// <summary>
+        /// The order that gives a <see cref="EvidenceHoldReason.CourtOrder"/> hold, and the arrest of a filing that a court's seal took with it
+        /// (<see cref="ToldOf"/>); the source again for any other.
+        /// </summary>
         public Guid CauseId { get; init; }
 
         /// <summary>The report that lists the item: the source, or one linked to it.</summary>
         public string ListedOnType { get; init; } = string.Empty;
         public Guid ListedOnId { get; init; }
+
+        /// <summary>
+        /// The report a reader is told the hold of. A filing whose arrest a court sealed goes with it (roadmap 1.20; 3.3 B15 g): its hold is told as the
+        /// arrest's, so that whoever the seal is closed to reads a legal hold and not a prosecution of a report whose case lists none
+        /// (EvidenceHoldViews). What decides by the hold, and does not tell of it, asks the source, which stays the incident: what a removal or the end of a
+        /// link would let go is the same after a seal as before it (<see cref="ThroughLinksAsync"/>, CourtOrderEvidence).
+        /// </summary>
+        public (EvidenceHoldSource Type, Guid Id) ToldOf() =>
+            Reason == EvidenceHoldReason.ProsecutionPending && CauseId != SourceId ? (EvidenceHoldSource.Arrest, CauseId) : (SourceType, SourceId);
     }
 
     /// <summary>A report on a property item, and the report that lists the item through which it is: itself, or one linked to it.</summary>
@@ -189,8 +201,7 @@ internal static class EvidenceHoldFacts
                     SourceType = EvidenceHoldSource.Citation, SourceId = c.Id, CauseId = c.Id,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
-        // A filing whose arrest a court sealed goes with it (roadmap 1.20; 3.3 B15 g): the hold stands, and is the arrest's, so that whoever the seal is
-        // closed to reads a legal hold and not a prosecution of a report whose case lists none (EvidenceHoldViews).
+        // A filing whose arrest a court sealed goes with it: the hold stands, the incident's, and its cause is that arrest (DerivedHold.ToldOf).
         var sealedRecords = SealedRecords.Ids(db);
         var filed = incidentsOf
             .Join(PendingFilings(db).Select(f => new { f.IncidentId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null }),
@@ -198,8 +209,7 @@ internal static class EvidenceHoldFacts
                 (p, f) => new DerivedHold
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
-                    SourceType = f.SealedArrestId == null ? EvidenceHoldSource.Incident : EvidenceHoldSource.Arrest,
-                    SourceId = f.SealedArrestId ?? f.IncidentId, CauseId = f.SealedArrestId ?? f.IncidentId,
+                    SourceType = EvidenceHoldSource.Incident, SourceId = f.IncidentId, CauseId = f.SealedArrestId ?? f.IncidentId,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
@@ -398,8 +408,8 @@ internal static class EvidenceHoldFacts
                 .Where(h => h.EvidenceItemId == item.Id || (h.OwnerType is not null && on.Contains((h.OwnerType, h.OwnerId!.Value))))
                 .Select(EvidenceHoldFact.Of)
                 .Concat(derived.Where(d => d.PropertyItemId == item.PropertyItemId)
-                    .GroupBy(d => (d.Reason, d.SourceType, d.SourceId, d.CauseId))
-                    .Select(d => new EvidenceHoldFact(d.Key.Reason, true, null, d.Key.SourceType.ToString(), d.Key.SourceId,
+                    .GroupBy(d => (d.Reason, Of: d.ToldOf(), d.CauseId))
+                    .Select(d => new EvidenceHoldFact(d.Key.Reason, true, null, d.Key.Of.Type.ToString(), d.Key.Of.Id,
                         d.Key.Reason == EvidenceHoldReason.CourtOrder ? d.Key.CauseId : null,
                         d.Select(x => (x.ListedOnType, x.ListedOnId)).ToList())))
                 .ToList();

@@ -101,7 +101,7 @@ public sealed class GetCourtOrderNameFieldsHandler(IApplicationDbContext db, ITe
         await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(line.RecordType, line.RecordId)], cancellationToken);
 
         var read = await CourtOrderNameFieldReading.ReadAsync(db, access, order, line, cancellationToken);
-        var hidden = read.ToDecide.Where(f => !read.Numbers.ContainsKey(f.NameId)).ToList();
+        var hidden = read.ToDecide.Where(f => !read.Numbers.ContainsKey(f.NameId) && !f.IsNobodysHere).ToList();
         var shown = read.ToDecide.Where(f => read.Numbers.ContainsKey(f.NameId)).ToList();
         if (shown.Count > 0)
             await RecordShownAsync(line, shown.Select(f => f.NameId).Distinct().ToList(), cancellationToken);
@@ -164,7 +164,9 @@ public sealed class DecideCourtOrderNameFieldsHandler(
 }
 
 /// <summary>One field of a name on a record that is to be sealed, as it is now.</summary>
-internal sealed record CourtOrderNameFieldRead(Guid NameId, string Field, string Value, string Digest);
+/// <param name="IsNobodysHere">The name was taken off the record and stands only on records that are closed in another agency, so nobody of the order's own can
+/// open it: a decision made before that holds, and none is waited for, or the order could never be confirmed.</param>
+internal sealed record CourtOrderNameFieldRead(Guid NameId, string Field, string Value, string Digest, bool IsNobodysHere);
 
 /// <param name="ToDecide">Every such field that holds something, on whichever name record, whoever may open it.</param>
 /// <param name="Numbers">The name records the caller may open, with the number of each.</param>
@@ -193,7 +195,7 @@ internal static class CourtOrderNameFieldReading
     {
         IReadOnlyList<CourtOrderNameFieldRead> fields;
         using (SystemAccess.Begin())
-            fields = (await ReadAsync(db, order.JurisdictionId, [line], cancellationToken)).GetValueOrDefault(line.Id) ?? [];
+            fields = (await ReadAsync(db, order, [line], cancellationToken)).GetValueOrDefault(line.Id) ?? [];
         var ids = fields.Select(f => f.NameId).Distinct().ToList();
         var numbers = !access.CanReadNames || ids.Count == 0
             ? []
@@ -213,12 +215,12 @@ internal static class CourtOrderNameFieldReading
         var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
         IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>> fields;
         using (SystemAccess.Begin())
-            fields = await ReadAsync(db, order.JurisdictionId, lines, cancellationToken);
-        var decided = lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Select(f => (f.NameId, f.Field, Clear: DecisionOn(l, f)))).ToList();
-        if (decided.Any(d => d.Clear is null))
+            fields = await ReadAsync(db, order, lines, cancellationToken);
+        var decided = lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Select(f => (f.NameId, f.Field, Clear: DecisionOn(l, f), f.IsNobodysHere))).ToList();
+        if (decided.Any(d => d.Clear is null && !d.IsNobodysHere))
             throw new DomainException(CourtOrders.NameFieldsCode, UndecidedMessage);
         // A person on two of the order's records has one name record: what it keeps is one decision, and nothing is emptied on a contradiction.
-        if (decided.GroupBy(d => (d.NameId, d.Field)).Any(g => g.Select(d => d.Clear).Distinct().Count() > 1))
+        if (decided.Where(d => d.Clear is not null).GroupBy(d => (d.NameId, d.Field)).Any(g => g.Select(d => d.Clear).Distinct().Count() > 1))
             throw new DomainException(CourtOrders.NameFieldsCode, ContradictionMessage);
     }
 
@@ -232,7 +234,7 @@ internal static class CourtOrderNameFieldReading
     {
         await RequireDecidedAsync(db, order, cancellationToken);
         var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
-        var fields = await ReadAsync(db, order.JurisdictionId, lines, cancellationToken);
+        var fields = await ReadAsync(db, order, lines, cancellationToken);
         return (await NamesAsync(db, order, cancellationToken),
             lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Where(f => DecisionOn(l, f) == true)
                 .Select(f => new CourtOrderNameFieldToClear(l.Id, f.NameId, f.Field))).ToList());
@@ -259,17 +261,24 @@ internal static class CourtOrderNameFieldReading
 
     /// <summary>For each line, the fields that hold something on the names on its record. In system mode: the answer is for everybody.</summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>> ReadAsync(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+        IApplicationDbContext db, CourtOrder order, IReadOnlyCollection<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
         var on = await NamesOnAsync(db, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
         var ids = on.Values.SelectMany(n => n).Distinct().ToList();
         // Deleted name records too: one still holds its number, and can be restored.
         var names = ids.Count == 0
             ? []
-            : await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(n => ids.Contains(n.Id) && n.JurisdictionId == jurisdictionId)
+            : await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(n => ids.Contains(n.Id) && n.JurisdictionId == order.JurisdictionId)
                 .Where(n => n.FbiNumber != null || n.LocalNumber != null || n.FingerprintClassification != null || n.ModusOperandi != null)
                 .Select(n => new { n.Id, n.FbiNumber, n.LocalNumber, n.FingerprintClassification, n.ModusOperandi })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
+        // A name has rows here only while every record it is on is closed (JuvenileOnlyNameRecord), and a reader opens it by one of their own agency. One on a
+        // removed entry alone can have none of this agency; its own row, of a record disposed of, opens it to nobody.
+        var holding = names.Keys.ToList();
+        var closedOn = holding.Count == 0
+            ? []
+            : await db.JuvenileOnlyNameRecords.AsNoTracking().Where(j => holding.Contains(j.NameId)).Select(j => new { j.NameId, j.AgencyId, j.RecordType }).ToListAsync(cancellationToken);
+        var nobodys = closedOn.GroupBy(j => j.NameId).Where(g => g.All(j => j.AgencyId != order.AgencyId || j.RecordType == CourtOrders.NameRecord)).Select(g => g.Key).ToHashSet();
         var read = new Dictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>();
         foreach (var line in lines)
             read[line.Id] = (on.GetValueOrDefault(line.RecordId) ?? []).Order().Where(names.ContainsKey).Select(id => names[id])
@@ -277,15 +286,16 @@ internal static class CourtOrderNameFieldReading
                 {
                     (CourtOrders.NameFbiNumber, n.FbiNumber), (CourtOrders.NameLocalNumber, n.LocalNumber),
                     (CourtOrders.NameFingerprintClassification, n.FingerprintClassification), (CourtOrders.NameModusOperandi, n.ModusOperandi),
-                }.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => new CourtOrderNameFieldRead(n.Id, f.Field, f.Value!, DigestOf(n.Id, f.Field, f.Value!))))
+                }.Where(f => !string.IsNullOrEmpty(f.Value))
+                    .Select(f => new CourtOrderNameFieldRead(n.Id, f.Field, f.Value!, DigestOf(n.Id, f.Field, f.Value!), nobodys.Contains(n.Id))))
                 .ToList();
         return read;
     }
 
     /// <summary>
-    /// The names on each of <paramref name="recordIds"/> (reports, arrests, citations, field contacts), by every way a record names one, removed entries
-    /// included, and the records merged with it: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>). A case names nobody by itself: its report,
-    /// which the order seals with it, does. Read past deleted rows and marks, within the agency.
+    /// The names on each of <paramref name="recordIds"/> (reports, arrests, citations, field contacts), by every way a record names one, and the records merged
+    /// with it: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>), and by a removed entry too, which the stamper
+    /// does not count. A case names nobody by itself: its report, which the order seals with it, does. Read past deleted rows and marks, within the agency.
     /// </summary>
     private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
     {

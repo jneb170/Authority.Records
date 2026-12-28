@@ -49,9 +49,9 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
     }
 
     /// <summary>
-    /// A name shows the height, weight, hair, eyes and skin tone of its newest description. Where a record sealed now gave that one, the name shows the newest
-    /// that no sealed record gave, or nothing where there is none. The descriptions themselves stay, each closed with the record it came from, so a lift
-    /// can set the name from them again.
+    /// A name shows the height, weight, hair, eyes and skin tone of the newest description that no sealed record gave. Where a record sealed now gave the one
+    /// it shows, also under a newer one of a record that was sealed before, the name shows the newest that is left, or nothing where there is none. The
+    /// descriptions themselves stay, each closed with the record it came from, so a lift can set the name from them again.
     /// </summary>
     /// <param name="names">The names on the records that are sealed, and those the records described that are not on them any more.</param>
     /// <param name="sealedNow">The records that carry the seal as of this transaction: their marks are not saved yet.</param>
@@ -67,16 +67,17 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
         var sources = history.Select(e => e.SourceOwnerId).OfType<Guid>().Distinct().ToList();
         var closed = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => sources.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
-        closed.UnionWith(sealedNow);
+        // What was closed before this order: the name shows nothing of it already.
+        closed.ExceptWith(sealedNow);
 
         var table = tables["Names"];
         foreach (var of in history.GroupBy(e => e.SubjectId).OrderBy(g => g.Key))
         {
-            var entries = of.OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).ToList();
-            // Only a name whose newest description a record sealed now gave shows something of it.
-            if (entries[^1].SourceOwnerId is not { } source || !sealedNow.Contains(source))
+            var entries = of.Where(e => !From(e, closed)).OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).ToList();
+            // The last of these is what the name shows: only where a record sealed now gave it does the name show something of one.
+            if (entries.Count == 0 || !From(entries[^1], sealedNow))
                 continue;
-            var open = entries.LastOrDefault(e => e.SourceOwnerId is not { } from || !closed.Contains(from))?.Descriptors;
+            var open = entries.LastOrDefault(e => !From(e, sealedNow))?.Descriptors;
             var set = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 [table.Column(nameof(Name.HeightInches))] = open?.HeightInches,
@@ -90,6 +91,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             changed.Add(of.Key);
         }
         return changed;
+
+        static bool From(NameDescriptorEntry entry, IReadOnlySet<Guid> records) => entry.SourceOwnerId is { } source && records.Contains(source);
     }
 
     /// <summary>
