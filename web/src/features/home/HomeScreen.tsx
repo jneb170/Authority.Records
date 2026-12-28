@@ -44,6 +44,7 @@ import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
 import { TourStartPanel } from '../tour/TourStartPanel';
 import { leadOf } from './workCards';
+import { sentBackByRecordsQuery, type RecordsCheckItem } from './workQueries';
 import { WorkWaiting } from './WorkWaiting';
 import styles from './home.module.css';
 
@@ -115,6 +116,7 @@ export function HomeScreen() {
         <ReviewQueues
           user={user}
           incidents={can(Permissions.incidentRead)}
+          recordsReview={settings?.recordsReviewOn === true}
           timeZone={settings?.timeZoneId}
           clock={settings?.timeDisplayFormat}
         />
@@ -142,7 +144,8 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
  * (incident.approve), supplements awaiting this reviewer (incident.approve, 1.1 PR 6: each opens its report, whose narratives
- * carry its review; post-MVP item 3 wrote supplements on reports with no case), reports returned to this author (incident.write), the supplements this
+ * carry its review; post-MVP item 3 wrote supplements on reports with no case), reports returned to this author (incident.write), approved reports
+ * Records sent back to this author for a correction (incident.write, only while the agency has Records check reports: post-MVP item 14), the supplements this
  * writer still owes, not submitted or returned (records.write with incident.read, post-MVP item 3 PR 2), arrest reports awaiting this reviewer
  * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
  * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
@@ -150,12 +153,15 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 function ReviewQueues({
   user,
   incidents,
+  recordsReview,
   timeZone,
   clock,
 }: {
   user: CurrentUser;
   /** The user reads incidents: only then are the incident queues asked for. */
   incidents: boolean;
+  /** The agency has Records check approved reports. */
+  recordsReview: boolean;
   timeZone: string | undefined;
   clock: string | undefined;
 }) {
@@ -164,6 +170,7 @@ function ReviewQueues({
   const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
   const supplements = useQuery({ ...awaitingSupplementReviewQuery, enabled: approver });
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
+  const sentBack = useQuery({ ...sentBackByRecordsQuery, enabled: author && recordsReview });
   // A supplement's writer need not write reports (a case's investigator, a named officer): records.write is what
   // submitting one asks, and the server lists only the reports the user can read.
   const supplementWriter = incidents && hasPermission(user, Permissions.recordsWrite);
@@ -179,6 +186,7 @@ function ReviewQueues({
   const awaitingItems = awaiting.data?.items ?? [];
   const supplementItems = supplements.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
+  const sentBackItems = sentBack.data?.items ?? [];
   const toFinishItems = toFinish.data?.items ?? [];
   const arrestItems = arrests.data?.items ?? [];
   const returnedArrestItems = returnedArrests.data?.items ?? [];
@@ -187,6 +195,7 @@ function ReviewQueues({
     awaiting.error ??
     supplements.error ??
     returned.error ??
+    sentBack.error ??
     toFinish.error ??
     arrests.error ??
     returnedArrests.error ??
@@ -195,6 +204,7 @@ function ReviewQueues({
     awaitingItems.length === 0 &&
     supplementItems.length === 0 &&
     returnedItems.length === 0 &&
+    sentBackItems.length === 0 &&
     toFinishItems.length === 0 &&
     arrestItems.length === 0 &&
     returnedArrestItems.length === 0 &&
@@ -234,6 +244,19 @@ function ReviewQueues({
     { id: 'toFix', header: 'To fix', width: 14, cell: (i) => i.returnComments || '—' },
     { id: 'returnedBy', header: 'Returned by', width: 9, cell: (i) => i.returnedByName || '—' },
     { id: 'returned', header: 'Returned', width: 11.5, cell: (i) => when(i.returnedAtUtc) },
+  ];
+  const sentBackColumns: DataColumn<RecordsCheckItem>[] = [
+    {
+      id: 'report',
+      header: 'Report',
+      width: 7,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}`,
+    },
+    { id: 'toCorrect', header: 'What to correct', width: 14, cell: (i) => i.lastNote || '—' },
+    { id: 'sentBackBy', header: 'Sent back by', width: 9, cell: (i) => i.lastByName || '—' },
+    { id: 'sentBack', header: 'Sent back', width: 11.5, cell: (i) => when(i.lastAtUtc) },
   ];
   const toFinishColumns: DataColumn<SupplementToFinish>[] = [
     {
@@ -364,6 +387,20 @@ function ReviewQueues({
             columns={returnedColumns}
             rows={returnedItems}
             rowKey={(i) => i.reviewId}
+            rowHref={(i) => `/app/incidents/${i.incidentId}`}
+          />
+        </div>
+      )}
+      {sentBackItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            Sent back by Records <span className={styles.badge}>{sentBack.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="Reports sent back by Records"
+            columns={sentBackColumns}
+            rows={sentBackItems}
+            rowKey={(i) => i.incidentId}
             rowHref={(i) => `/app/incidents/${i.incidentId}`}
           />
         </div>

@@ -181,7 +181,7 @@ Shown for `charge.read` (the search's permission). A combobox labelled "Add an o
 a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
 record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
 (the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
-the charge carries. The server lists the charges that cite a statute first; one that cites none (`citesStatute`
+the charge carries. The server finds and orders them ([charge-search](charge-search.md)); one that cites no statute (`citesStatute`
 false: no section recorded, or a DPS generic Class C code's `X CLASS C`) says "no statute". Enter adds the charge to the list and clears the box for the next one; a charge already on the
 report is marked and not added twice.
 
@@ -349,7 +349,8 @@ As built (`features/incidents/nibrs/`):
     the findings about it; an arrestee from a record the reader cannot open shows its line without the record, as the
     API withholds it. The meanings of DE 44, DE 45 and DE 52 are the server's (`IncidentArresteeDto`'s
     `MultipleArresteeMeaning`, `ArrestOffenseLabel`, `TypeOfArrestMeaning`), so no list is held here. The section's
-    check lists the other findings, without those shown under an arrestee.
+    check lists the other findings, without those shown under an arrestee; while the section is one closed line (roadmap 4.13,
+    PR 5) no arrestee is drawn and it lists them all.
   - *Texas segments*, shown only when the view carries `texas` and the lists carry their Texas part: the family
     violence indicator (`FamilyViolencePanel.tsx`; the derived answer and its reason, and the override for an editor,
     with "clear the override" where only the override keeps Segment 8), sexual assault lines (Segment 9,

@@ -109,6 +109,8 @@ public interface IApplicationDbContext
     DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
+    DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
     /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
     DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
     /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
@@ -331,6 +333,10 @@ public interface IApplicationDbContext
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
+
+    /// <summary>Records' check of approved incident reports (post-MVP item 14): rows beside the report, added and never changed.</summary>
+    DbSet<IncidentRecordsCheck> IncidentRecordsChecks
+        => throw new NotSupportedException("This context has no records checks.");
 
     /// <summary>The officers named on incidents (post-MVP item 1): reporting and assisting officers.</summary>
     DbSet<OfficerOfRecord> OfficersOfRecord { get; }

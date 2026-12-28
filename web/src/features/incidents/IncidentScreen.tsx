@@ -95,6 +95,7 @@ import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
+import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
@@ -1193,17 +1194,16 @@ function IncidentEditor({
     nibrs: (
       <>
         {/* NIBRS (web-incidents PR 6): the segments change while the report is edited, each saved by itself under the
-            report's lock; the exceptional clearance takes none. A deleted report has no NIBRS view. */}
+            report's lock; the exceptional clearance takes none. While the report is read it is one line that opens
+            (roadmap 4.13, D5). A deleted report has no NIBRS view. */}
         {!incident.isDeleted && (
           <section className={styles.card} aria-labelledby="sec-nibrs">
-            <h2 id="sec-nibrs" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-              NIBRS
-            </h2>
             <NibrsSection
               incident={incident}
               user={user}
               settings={settings}
               editing={editing}
+              reading={reading}
               canChange={editability.sections.nibrs && !lock.takenOver}
               headingId="sec-nibrs"
               onActivity={() => lock.noteActivity()}
@@ -1326,6 +1326,8 @@ function IncidentEditor({
             {!reviewBelow && reviewSlot}
             {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
             <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
+            {/* Records' check after approval (post-MVP item 14), where the agency has it on: the plain mark and its steps. */}
+            <RecordsCheck incident={incident} zone={zone} clock={clock} editing={lock.mode !== 'view' || unsaved} />
 
             <LockBanner
               form={formId}

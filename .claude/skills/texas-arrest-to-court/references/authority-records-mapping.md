@@ -93,8 +93,9 @@ catalog row needs"). Migration approach:
   seed now has 55 rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
   earlier gets the change only when the seed is run again (a demo reset; the Test Data page's Seed button went with classic A3).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
-  rows not effective on the offense date. For a picker the search lists the rows that cite
-  a statute first (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
+  rows not effective on the offense date. For a picker the search also reads shorthand and a value and
+  orders by the agency's use (`Documents/specs/charge-search.md`); rows that cite a statute come before those that
+  cite none only where nothing else parts them (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
   and the picker (React `ChargePicker`; the classic `ChargeSearchModal` went in classic retirement B11b) say "no statute" on a
   row that cites none: one with no section, such as the seed's generic "Burglary" (Felony,
   degree per statute) or an agency row typed without one, or a DPS generic Class C code,

@@ -66,10 +66,10 @@ detained driver's refusal on 2026-11-26); the owner can change them:
 
 ## Not in this PR
 
-- Patrol shorthand ("TC 545.351", "FTMSL", "DWLI") and ranking: post-MVP item 11. Of the review's example,
-  "545.351" and "TRC 545.351" now find the speeding rows; "TC 545.351" does not (TC is the Tax Code's abbreviation
-  on the DPS list), and neither does "545.352": that section sets the prima facie limits, the offense is 545.351, and
-  no row cites 545.352. Item 11's statute match should send 545.352 to the speeding rows.
+- Patrol shorthand ("TC 545.351", "DWLI") and ranking: built since as post-MVP item 11
+  ([charge-search](charge-search.md)). "TC 545.351" is tried as the Transportation Code when no Tax Code row matches,
+  and "545.352" (the prima facie limits) leads to the 545.351 rows. "FTMSL" is not on the supplied list: an agency
+  adds it on the Charges screen.
 - Loading the Texas seed into a real agency's catalog (an import of starter rows on the Charges screen, or a step of
   agency setup). Today only the demo loads it.
 - A fine-only attribute apart from the level, and the agency's cite-and-release list for the Class A and B offenses
