@@ -1,7 +1,7 @@
 // Recently opened records (roadmap 5.1) at a desk: a new demo visitor's list starts with the burglary and what belongs to it,
-// opening one puts it at the top, and the panel stays beside the page. On a phone and a tablet: field-recent.spec.ts.
+// opening one puts it at the top, and the panel stays beside the page; on a wide screen it stands open from the start. On a phone and a tablet: field-recent.spec.ts.
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { signInAsVisitor, standsStill, watchForErrors } from './helpers';
 
 test('the Recent panel opens a record, which then leads it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -29,8 +29,10 @@ test('on a computer whose screen can be touched, a finger on the time opens the 
   await page.setViewportSize({ width: 1366, height: 768 });
   await signInAsVisitor(page);
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
-  const rows = page.getByRole('complementary', { name: 'Recent' }).locator('[data-recent-link]');
+  const panel = page.getByRole('complementary', { name: 'Recent' });
+  const rows = panel.locator('[data-recent-link]');
   await expect(rows).toHaveCount(6);
+  await standsStill(panel);
   const pickup = rows.filter({ hasText: 'F-150' });
   const box = (await pickup.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
   // The browser says "hover: hover", as it does where the main pointer is a mouse, and the finger comes all the same.
@@ -46,6 +48,70 @@ test('on a computer whose screen can be touched, a finger on the time opens the 
   await page.getByRole('button', { name: 'Take Carter, Marcus off the list' }).click();
   await expect(rows).toHaveCount(5);
 });
+
+test('on a wide screen the panel stands open from the start, and stays shut once it is shut', async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 900 });
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const panel = page.getByRole('complementary', { name: 'Recent' });
+  await expect(panel.locator('[data-recent-link]')).toHaveCount(6);
+  // The list beside it keeps its table.
+  await expect(page.locator('[data-layout]').first()).toHaveAttribute('data-layout', 'table');
+  // It takes nothing from the page: the first Tab is the page's own.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to Recent' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeFocused();
+
+  await panel.getByRole('button', { name: 'Close Recent' }).click();
+  const tab = page.getByRole('button', { name: 'Recent', exact: true });
+  await expect(tab).toBeFocused();
+  // The tab is the window's right edge, from the header down.
+  const box = await tab.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeGreaterThanOrEqual(1639);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThanOrEqual(899);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await expect(tab).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  noErrors();
+});
+
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'with a touch screen' : 'with a mouse alone', () => {
+    test.use({ hasTouch });
+
+    test('the shut panel leaves the lists their tables in a 1280 px window with a scroll bar', async ({ page }) => {
+      await signInAsVisitor(page);
+      // What a scroll bar of 17 px leaves of 1280.
+      await page.setViewportSize({ width: 1263, height: 800 });
+      const tab = page.getByRole('button', { name: 'Recent', exact: true });
+      await expect(tab).toBeVisible();
+      if (hasTouch) expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(43);
+      for (const list of ['incidents', 'arrests', 'citations', 'names']) {
+        await page.goto(`/app/${list}`);
+        await expect(page.locator('[data-layout]').first(), list).toHaveAttribute('data-layout', 'table');
+      }
+    });
+
+    test('the tab covers no control of the calls, whose filters are the widest', async ({ page }) => {
+      await signInAsVisitor(page);
+      await page.goto('/app/calls');
+      const search = page.getByRole('search').getByRole('button', { name: 'Search', exact: true });
+      for (const width of [1080, 1110, 1135, 1165, 1200]) {
+        await page.setViewportSize({ width, height: 800 });
+        const room = async () => {
+          const button = await search.boundingBox();
+          const tab = await page.locator('#recent-button').boundingBox();
+          return (tab?.x ?? 0) - (button?.x ?? 0) - (button?.width ?? 0);
+        };
+        await expect.poll(room, { message: `at ${width} px` }).toBeGreaterThanOrEqual(8);
+      }
+    });
+  });
+}
 
 test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {
   await signInAsVisitor(page);

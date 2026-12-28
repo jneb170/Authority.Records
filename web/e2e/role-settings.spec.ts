@@ -32,7 +32,7 @@ async function give(page: Page, role: string, value: string, setting = 'Starting
   await expect(dialog).toBeHidden();
 }
 
-async function exploreTheDemo(page: Page, from = '/app/sign-in') {
+async function exploreTheDemo(page: Page, from = '/account/login') {
   await page.goto(from);
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
 }
@@ -80,7 +80,7 @@ test('a role’s people start on the screen it was given, unless they choose the
 
     const other = await browser.newContext();
     const asked = await other.newPage();
-    await exploreTheDemo(asked, `/app/sign-in?returnTo=${encodeURIComponent('/app/names')}`);
+    await exploreTheDemo(asked, `/account/login?returnUrl=${encodeURIComponent('/app/names')}`);
     await expect(h1(asked, 'Names')).toBeVisible();
     await other.close();
   } finally {

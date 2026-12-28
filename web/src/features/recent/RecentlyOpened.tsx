@@ -1,5 +1,6 @@
 // "Recently opened" for the home page (roadmap 5.1): the latest five, each a link to its record, and the way to the whole list.
-// It stands by itself, after the pinned records: it reads its own data, and folds to one line with nothing opened yet.
+// It stands by itself, after the pinned records: it reads its own data, and takes no room with nothing opened yet. Beside
+// the open Recent panel, which starts with the same records, it is not there and asks for nothing.
 import { useQuery } from '@tanstack/react-query';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
@@ -15,12 +16,13 @@ const shown = 5;
 
 export function RecentlyOpened() {
   const panel = useRecentPanel();
-  const list = useQuery(latestRecentQuery(shown));
+  const inPanel = panel?.isOpen === true && panel.place === 'column';
+  const list = useQuery({ ...latestRecentQuery(shown), enabled: !inPanel });
   const { data: settings } = useAgencySettings();
-  if (!settings || (!list.data && !list.error)) return null;
+  if (inPanel || !settings || (!list.data && !list.error)) return null;
   const zone = { timeZone: settings.timeZoneId, clock: settings.timeDisplayFormat };
   const items = list.data?.items ?? [];
-  // Nothing opened yet: no room taken. The Recent button in the header is where the list lives.
+  // Nothing opened yet: no room taken. The Recent panel is where the list lives.
   if (list.data !== undefined && items.length === 0) return null;
   return (
     <section className={home.section} aria-labelledby="home-recent-title">

@@ -29,7 +29,8 @@ Checklist:
 - [ ] The demo was reset last night. Home should show, under Waiting for you, a **Review** group (reports
   to review, field contacts, calls that need a report) and a **Cases** group (to screen, with no investigator, requests to
   approve, and one line of cases to watch), then the New buttons, and **The agency's numbers** at the foot.
-- [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
+- [ ] Sign in fresh: sign out, press "Explore the live demo" to reach the first page, and stop there: step 1
+  presses its button. Each press of that button is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
 - [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
 - [ ] For step 15: **Incoming review** in the sidebar shows a number of 3 or more. The simulated dispatch system fills it within a minute of a start.
@@ -57,7 +58,7 @@ Q&A cheat sheet (six likely questions):
 ## The walk
 
 ### 1. Start (1 min)
-1. Press "Explore the live demo". You land on the React home (`/app/`).
+1. On the first page, press "Explore the live demo". You land on the React home (`/app/`).
 2. Point at **Waiting for you** (a card for each queue of a supervisor's job that holds something: reports to
    review, the case queues), **The agency's numbers** at the foot (three counts, the last 28 days against last year), and
    the line under them, **Show them**, which opens the records unit's queues for whoever covers that desk. **My recent

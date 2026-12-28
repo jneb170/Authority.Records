@@ -1057,6 +1057,10 @@ async function runAxe(page) {
           if (p.notices) await showNotices(t.page);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.asksPassword) await askForPassword(t.page);
+          // An entry that opens the Recent panel leaves it open for the next pages (roadmap 5.1): each starts with it shut.
+          if (react) await t.page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) if (key.startsWith('ar.recent.')) localStorage.removeItem(key);
+          });
           if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's

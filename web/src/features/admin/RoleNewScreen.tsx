@@ -141,7 +141,7 @@ export function RoleNewScreen() {
           <SelectField
             label="Starts with"
             isRequired
-            help="A copy starts with what that role grants now, and does not follow it afterwards. You choose its permissions once it is made."
+            help="A copy doesn’t follow that role afterwards. You choose its permissions next."
             placeholder="Choose"
             options={[
               { id: nothing, label: 'Nothing' },

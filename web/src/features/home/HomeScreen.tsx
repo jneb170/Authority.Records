@@ -158,7 +158,7 @@ export function HomeScreen() {
           {chosen.newButtons === 'lower' && start}
           {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
           {can(Permissions.recordsRead) && <PinnedRecords />}
-          {/* The latest five the user opened, by the same rules; the Recent button in the header has them all (roadmap 5.1). */}
+          {/* The latest five the user opened, by the same rules; the Recent panel has them all (roadmap 5.1). */}
           {can(Permissions.recordsRead) && <RecentlyOpened />}
           {readsRecords && (
             <MyRecentWork

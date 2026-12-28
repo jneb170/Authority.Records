@@ -22,6 +22,10 @@
   font-weight: 400;
 }
 
+.who {
+  margin: 0;
+}
+
 .form {
   display: grid;
   gap: var(--space-3);
