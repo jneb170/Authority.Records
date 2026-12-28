@@ -435,7 +435,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// The engine is to answer it itself (D17), with a draft or by changing the report: asked by each applied message of the call that proposes it,
     /// in an agency that has drafts made or on a connection that accepts by itself, so one left to a person is looked at again once dispatch
     /// says something new. Nothing changes while a person's accept of it runs, which a write here would end: that accept answers it, and if it
-    /// is refused, what was asked before still stands.
+    /// is refused, what was asked before still stands. A wait for a report's lock goes on counting (<see cref="LockedSinceUtc"/>): a message that
+    /// proposes the same is no reason to wait longer.
     /// </summary>
     /// <param name="saidBy">
     /// The message that asks. One the connected system sent itself stands behind what is proposed from then on, also where a file proposed the same
@@ -452,7 +453,6 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         DraftTries = 0;
         NoDraftReason = null;
         LeftReason = null;
-        LockedSinceUtc = null;
     }
 
     /// <summary>True when the engine may answer it now: it is to, and no person's accept of it is running.</summary>

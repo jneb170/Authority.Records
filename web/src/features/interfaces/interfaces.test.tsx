@@ -6,6 +6,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
 import type { Acceptance, Connection, ConnectionActivity, MappingVersion } from './api';
 import type { ConnectionKeys } from './connectionKeys';
 import {
@@ -300,14 +301,16 @@ describe('a connection', () => {
 
     await userEvent.clear(box);
     await userEvent.type(box, '48');
+    expect(unsavedChanges.any()).toBe(true);
     acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 4, options: [timeOption(48)] })] });
     setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
-    await userEvent.click(save);
+    await userEvent.type(box, '{Enter}');
     expect(setAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-correction', 'On', 3, {
       'largest-time-change-hours': 48,
     });
     expect(await screen.findByText(`${corrections}: saved.`)).toBeInTheDocument();
     expect(await within(section).findByRole('textbox', { name: 'Largest change of a time (hours)' })).toHaveValue('48');
+    expect(unsavedChanges.any()).toBe(false);
   });
 
   const waiting = (change: Partial<NonNullable<ReturnType<typeof draftRule>['proposal']>> = {}) =>
@@ -400,7 +403,8 @@ describe('a connection', () => {
     expect(within(section).getByText('Carried over by the upgrade')).toBeInTheDocument();
     expect(section).toHaveTextContent('A correction of a restricted report');
     expect(section).toHaveTextContent('a second draft for one officer at one address within 30 minutes');
-    expect(section).toHaveTextContent('tried again for 15 minutes');
+    expect(section).toHaveTextContent('moves a time by more than the hours set below');
+    expect(section).toHaveTextContent('tried again for as long as your agency has set');
     expect((await axe(container)).violations).toEqual([]);
 
     acceptance = anAcceptance({
@@ -429,7 +433,10 @@ describe('a connection', () => {
     expect(within(section).queryByRole('textbox')).toBeNull();
     expect(within(section).getByText('On: clean ones are accepted automatically')).toBeInTheDocument();
     expect(section).toHaveTextContent('Largest change of a time: 36 hours');
+    // Carried over from the agency's setting, which started drafts and never wrote a correction.
     expect(within(section).getByText('Carried over by the upgrade')).toBeInTheDocument();
+    expect(section).toHaveTextContent('by a setting for the whole agency');
+    expect(section).not.toHaveTextContent('A correction of a restricted report');
     view.unmount();
 
     permissions = everything;

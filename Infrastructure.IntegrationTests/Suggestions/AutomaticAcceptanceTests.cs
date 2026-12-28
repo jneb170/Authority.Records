@@ -494,6 +494,35 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal(2, (await ReportsAsync()).Count);
     }
 
+    [Fact]
+    public async Task A_later_message_that_proposes_the_same_does_not_restart_the_wait_for_a_lock()
+    {
+        var (report, connection) = await ReportedAsync();
+        As(Officer);
+        await Send(new AcquireIncidentLockCommand(report));
+        AsAdmin();
+        await ImportAsync(connection, Second);
+        var began = Now;
+
+        // Every fifth minute dispatch sends the call again with another priority only, for far longer than the agency's 15 minutes.
+        var looks = 0;
+        for (; looks < 40 && (await StoredSuggestionAsync()).DraftDueUtc is not null; looks++)
+        {
+            await MakeDraftsAsync();
+            As(Officer);
+            await Send(new AcquireIncidentLockCommand(report));
+            Time.Advance(InterfaceSuggestion.DraftTryWait);
+            if (looks % 5 == 4)
+            {
+                AsAdmin();
+                await ImportAsync(connection, Second with { Seq = $"{3 + looks}", Pri = looks % 2 == 0 ? "3" : "1" });
+            }
+        }
+
+        Assert.InRange(Now - began, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(25));
+        await LeftAsync(report, InterfaceNoDraftReason.ReportLocked);
+    }
+
     private async Task StatusAsync(InterfaceConnection connection, InterfaceConnectionStatus status)
     {
         await using var db = CreateDb();

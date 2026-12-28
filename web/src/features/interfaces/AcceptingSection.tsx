@@ -2,7 +2,7 @@
 // brings, whether a person answers it in Incoming review (Off) or the clean ones go in by themselves (On). Someone who may
 // turn connections on sets it. Turning a kind on asks first, since nobody then looks before a report changes; turning it off
 // does not. Where the agency requires a second person, a change that accepts more waits until someone else confirms it.
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import {
   acceptanceQuery,
   confirmAcceptance,
@@ -87,6 +88,8 @@ export function AcceptingSection({
   const canReview = hasPermission(user, Permissions.interfaceReview);
   const anyOn = data.kinds.some((k) => k.position === 'On');
   const carried = data.kinds.some((k) => k.carriedOverFrom !== null);
+  // The agency setting only started drafts: what is stricter for corrections is news to the checkbox's connections alone.
+  const carriedCorrections = data.kinds.some((k) => k.carriedOverFrom === 'Checkbox');
   const id = connection.id;
 
   const set = (rule: AcceptanceRule, position: AcceptanceRule['position'], options?: Record<string, number>) =>
@@ -136,25 +139,35 @@ export function AcceptingSection({
             ) : undefined
           }
         >
-          <p>
-            This connection accepted incoming data automatically before the upgrade, and still does, by the kinds below.
-            Three things are stricter now:
-          </p>
-          <ul>
-            <li>
-              A correction of a restricted report, of a report under a nondisclosure order, or of the report of a call
-              about a child waits for a person or is left. Before, a connected system’s went in.
-            </li>
-            <li>
-              A correction that moves a time by more than a day, a fourth correction of one report in a day, a corrected
-              number that is in use, and a second draft for one officer at one address within 30 minutes wait for a
-              person.
-            </li>
-            <li>
-              A report that is being edited is tried again for 15 minutes before it waits. Before, it waited at the
-              first look.
-            </li>
-          </ul>
+          {carriedCorrections ? (
+            <>
+              <p>
+                This connection accepted incoming data automatically before the upgrade, and still does, by the kinds
+                below. Three things are stricter now:
+              </p>
+              <ul>
+                <li>
+                  A correction of a restricted report, of a report under a nondisclosure order, or of the report of a
+                  call about a child waits for a person or is left. Before, a connected system’s went in.
+                </li>
+                <li>
+                  A correction that moves a time by more than the hours set below, a fourth correction of one report in
+                  a day, a corrected number that is in use, and a second draft for one officer at one address within 30
+                  minutes wait for a person.
+                </li>
+                <li>
+                  A correction of a report that is being edited is tried again for as long as your agency has set before
+                  it waits. Before, it waited at the first look.
+                </li>
+              </ul>
+            </>
+          ) : (
+            <p>
+              Your agency had draft reports started from calls before the upgrade, by a setting for the whole agency.
+              This connection still starts them, and it is set here now. One thing is stricter: a second draft for one
+              officer at one address within 30 minutes waits for a person.
+            </p>
+          )}
         </StatusMessage>
       )}
       {!anyOn && !data.stopped && data.kinds.length > 0 && (
@@ -345,6 +358,8 @@ function OptionBox({
   onSave: (value: number) => void;
 }) {
   const [text, setText] = useState(String(option.value));
+  const changed = text.trim() !== String(option.value);
+  useReportUnsaved(canChange && changed);
   if (!canChange)
     return (
       <p>
@@ -353,9 +368,12 @@ function OptionBox({
     );
   const typed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
   const fits = typed !== undefined && typed >= option.minimum && typed <= option.maximum;
-  const changed = text.trim() !== String(option.value);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!isBusy && changed && fits) onSave(typed);
+  };
   return (
-    <div className={styles.ruleOption}>
+    <form aria-label={option.name} className={styles.ruleOption} onSubmit={submit} noValidate>
       <TextField
         label={`${option.name} (${option.unit})`}
         description={`${option.minimum} to ${option.maximum}. ${option.default} unless changed. A larger change waits for a person.`}
@@ -366,9 +384,9 @@ function OptionBox({
         spellCheck={false}
         error={changed && !fits ? `Enter a whole number from ${option.minimum} to ${option.maximum}.` : undefined}
       />
-      <Button isDisabled={isBusy || !changed || !fits} onPress={() => typed !== undefined && onSave(typed)}>
+      <Button type="submit" isDisabled={isBusy || !changed || !fits}>
         Save
       </Button>
-    </div>
+    </form>
   );
 }

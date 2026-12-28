@@ -79,7 +79,7 @@ const noDraftLabels: Record<NoDraft, string> = {
   DecidedBefore: 'Not changed: a person decided before',
   UploaderCannotChange: 'Not changed automatically',
   ReportRestricted: 'Not changed: report is restricted',
-  CallAboutChild: 'Not changed: a call about a child',
+  CallAboutChild: 'Not changed: call may be about a child',
   LargeChange: 'Not changed: a large change of a time',
   NumberInUse: 'Not changed: the number is in use',
   CorrectedOften: 'Not changed: corrected often',
@@ -111,7 +111,7 @@ const noDraftReasons: Record<NoDraft, string> = {
   ReportRestricted:
     'The report is restricted, so nothing from dispatch goes into it by itself. Someone who may see it decides.',
   CallAboutChild:
-    'The call is of a kind your agency marks as about a child, so a person decides what goes into its report.',
+    'The call’s type is about a child, or is not answered in the connection’s codes any more, so a person decides what goes into its report.',
   LargeChange:
     'The corrected time is further from the report’s than this connection lets through by itself. That is more often a wrong date than a correction: check it before you accept.',
   NumberInUse:
