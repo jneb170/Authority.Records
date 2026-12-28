@@ -75,6 +75,21 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
     }
 
+    /// <summary>The backup holds the digest of the request the report was saved from (4.13 entry by type, E22), made with the person in it.</summary>
+    [Fact]
+    public async Task The_digest_a_backup_brings_back_goes_again_with_the_person()
+    {
+        var key = Guid.Empty;
+        var (r, _) = await TakenOutAsync(r => [r.Suspect, r.Witness], async r => key = await SavedByOneRequestAsync(r.IncidentId));
+        Assert.Equal((key, null), await StartOfAsync(r.IncidentId));
+        await RestoreAsync();
+        Assert.NotNull((await StartOfAsync(r.IncidentId)).Digest);
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 2, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal((key, null), await StartOfAsync(r.IncidentId));
+    }
+
     /// <summary>The journal has no entry of theirs to go by: the arrest that is back says who they were.</summary>
     [Fact]
     public async Task A_person_whom_only_their_arrest_put_on_the_report_is_taken_out_of_it_again()

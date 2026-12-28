@@ -410,6 +410,35 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Empty(await PlacesOfPersonAsync(r, offenders[1]));
     }
 
+    /// <summary>
+    /// A report saved whole by one request keeps a digest of it (4.13 entry by type, E22), which a guess at the person could be held
+    /// against. The key stays, so the request that comes again finds the report and does not make a second one with the person on it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // only their arrest is on the order, and the report is not
+    public async Task The_digest_of_the_request_the_report_was_saved_from_goes_and_its_key_stays(bool offTheReport)
+    {
+        var r = await SharedReportAsync();
+        var key = await SavedByOneRequestAsync(r.IncidentId);
+        var another = await CreateIncidentAsync();
+        var anotherKey = await SavedByOneRequestAsync(another);
+        Guid orderId;
+        if (offTheReport)
+            orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        else
+        {
+            orderId = await LogAsync(Today.AddDays(-5));
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            await ConfirmAsync(orderId);
+        }
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal((key, null), await StartOfAsync(r.IncidentId));
+        Assert.Equal((anotherKey, $"{anotherKey:N}{anotherKey:N}"), await StartOfAsync(another));
+    }
+
     /// <summary>An offender can be listed before anybody knows who it is. While the person is on the report as one and none is linked to them, it can be them.</summary>
     [Fact]
     public async Task An_offender_the_crime_data_names_nobody_for_is_not_left_there_unsaid()

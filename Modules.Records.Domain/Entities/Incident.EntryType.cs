@@ -60,7 +60,11 @@ public sealed partial class Incident
     /// </summary>
     public Guid? StartKey { get; private set; }
 
-    /// <summary>A digest of the request the report was saved from (E22), compared when its key comes again. Written with <see cref="StartKey"/>.</summary>
+    /// <summary>
+    /// A digest of the request the report was saved from (E22), compared when its key comes again. Written with <see cref="StartKey"/>.
+    /// It covers everything the report said then, so a court order that takes something out of the report empties it (roadmap 1.20):
+    /// a report with a key and no digest was saved, and no request that comes with the key is the one it was saved from.
+    /// </summary>
     public string? StartDigest { get; private set; }
 
     /// <summary>
