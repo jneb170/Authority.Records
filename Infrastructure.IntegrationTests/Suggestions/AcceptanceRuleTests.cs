@@ -257,7 +257,7 @@ public sealed class AcceptanceRuleTests : SuggestionHarness
         await Send(new SaveInterfaceMappingDraftCommand(connection.Id, mapping, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")], draft.Version.Revision));
         draft = await Send(new GetInterfaceMappingQuery(connection.Id, mapping));
         AsSecondAdmin();
-        await Send(new PutInterfaceMappingLiveCommand(connection.Id, mapping, draft.Version.Revision));
+        await Send(new PutInterfaceMappingLiveCommand(connection.Id, mapping, draft.Version.Revision, AcceptanceGoesOn: true));
         Assert.True((await ShownAsync(connection, Correction)).Proposal!.MatchingChanged);
         Assert.Equal(InterfaceConnection.ProposalStaleCode, (await Assert.ThrowsAsync<DomainException>(
             () => Send(new ConfirmInterfaceAcceptanceCommand(connection.Id, Correction, 1)))).Code);

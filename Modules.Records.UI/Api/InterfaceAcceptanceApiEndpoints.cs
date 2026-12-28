@@ -23,8 +23,60 @@ public static class InterfaceAcceptanceApiEndpoints
             .WithDescription("Needs interface.read. kinds lists the kinds the connection's connector offers, each with the connection's rule: "
                 + "position Off (a person decides; also a kind nobody set, at revision 0) or On (what is clean is accepted, the rest waits in the "
                 + "review queue), its options with their bounds, and a proposal that waits for a second person, if any. stopped says that "
-                + "nothing is accepted whatever the rules say. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox "
+                + "nothing is accepted whatever the rules say; stop then says what stopped it (TooMany, OftenOverruled, OurErrors, "
+                + "MappingChanged, AgreementDue, or a word a later version stored), since when, how many changes the engine found clean "
+                + "since and left for a person, and the reasons a person may give to start it again. limits holds the two numbers that stop "
+                + "acceptance, their bounds and a proposal that waits. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox "
                 + "or agency setting.");
+
+        acceptance.MapPut("/limits", async (Guid id, SetAcceptanceLimitsRequest body, ISender sender, CancellationToken ct) =>
+            {
+                // A number left out is refused as one out of its bounds, never taken for a default.
+                var outcome = await sender.Send(
+                    new SetInterfaceAcceptanceLimitsCommand(id, body.HourlyLimit ?? 0, body.OverruledLimit ?? 0, body.ExpectedRevision), ct);
+                return new InterfaceAcceptanceSetDto(outcome, await sender.Send(new GetInterfaceAcceptanceQuery(id), ct));
+            })
+            .Produces<InterfaceAcceptanceSetDto>()
+            .WithSummary("Set the limits that stop a connection's automatic acceptance")
+            .WithDescription("Needs interface.activate. hourlyLimit: more automatic acceptances of live data than this within 60 minutes "
+                + "stop acceptance (5 to 1,000). overruledLimit: this many of the latest 20 undone or overruled by a person stop it (1 to 10). "
+                + "outcome is Set when the limits stand as asked, and Proposed when one is higher and the agency requires a second person: "
+                + "what is lower holds at once and what is higher waits for someone else to confirm it, for 7 days. Where the agency "
+                + "requires no second person every change holds at once. Refused (400) for a number out of its bounds, (422) for a retired "
+                + "connection (interface.connection.retired); 409 concurrency when the limits changed since expectedRevision "
+                + "(limits.revision of GET).");
+
+        acceptance.MapPost("/limits/confirm", async (Guid id, AcceptanceRevisionRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ConfirmInterfaceAcceptanceLimitsCommand(id, body.ExpectedRevision), ct);
+                return await sender.Send(new GetInterfaceAcceptanceQuery(id), ct);
+            })
+            .Produces<InterfaceAcceptanceDto>()
+            .WithSummary("Confirm, as the second person, the limits that were proposed")
+            .WithDescription("Needs interface.activate. Refused (422) to the person who proposed them (interface.second-person), and when "
+                + "nothing waits or the proposal is older than 7 days (interface.acceptance.no-proposal).");
+
+        acceptance.MapDelete("/limits/proposal", async (Guid id, int expectedRevision, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new TakeBackInterfaceAcceptanceLimitsProposalCommand(id, expectedRevision), ct);
+                return await sender.Send(new GetInterfaceAcceptanceQuery(id), ct);
+            })
+            .Produces<InterfaceAcceptanceDto>()
+            .WithSummary("Take back the limits that were proposed")
+            .WithDescription("Needs interface.activate. The proposer or anyone else who may set the limits; they stand as they were. "
+                + "expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).");
+
+        acceptance.MapPost("/resume", async (Guid id, ResumeAcceptanceRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ResumeInterfaceAcceptanceCommand(id, body.Reason ?? string.Empty), ct);
+                return await sender.Send(new GetInterfaceAcceptanceQuery(id), ct);
+            })
+            .Produces<InterfaceAcceptanceDto>()
+            .WithSummary("Start a connection's automatic acceptance again after a stop")
+            .WithDescription("Needs interface.activate. reason is one of stop.resumeReasons. The stop is cleared and the limits count from "
+                + "now; what waited meanwhile stays in the review queue for a person. It takes no second person. Refused (422) when "
+                + "acceptance is not stopped (interface.acceptance.not-stopped), while the review date of the connection's agreement is "
+                + "past (interface.acceptance.agreement-due: record the review first), and for a retired connection.");
 
         acceptance.MapPut("/{kind}", async (Guid id, string kind, SetAcceptanceRequest body, ISender sender, CancellationToken ct) =>
             {
@@ -89,6 +141,13 @@ public static class InterfaceAcceptanceApiEndpoints
 /// <param name="ExpectedRevision">The rule's revision, as read; 0 for a kind with no rule yet.</param>
 public sealed record SetAcceptanceRequest(
     InterfaceAcceptancePosition? Position, IReadOnlyDictionary<string, int>? Options, [property: JsonRequired] int ExpectedRevision);
+
+/// <summary>The body of <c>PUT /interfaces/connections/{id}/acceptance/limits</c>.</summary>
+/// <param name="ExpectedRevision">The limits' revision, as read (<c>limits.revision</c>).</param>
+public sealed record SetAcceptanceLimitsRequest(int? HourlyLimit, int? OverruledLimit, [property: JsonRequired] int ExpectedRevision);
+
+/// <summary>The body of <c>POST /interfaces/connections/{id}/acceptance/resume</c>.</summary>
+public sealed record ResumeAcceptanceRequest(string? Reason);
 
 /// <summary>The body of a change that names only the rule's revision, as read.</summary>
 public sealed record AcceptanceRevisionRequest([property: JsonRequired] int ExpectedRevision);

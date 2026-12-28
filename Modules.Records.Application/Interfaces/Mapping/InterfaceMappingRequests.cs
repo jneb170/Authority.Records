@@ -6,6 +6,7 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common;
@@ -195,9 +196,16 @@ public sealed record SaveInterfaceMappingDraftCommand(
 /// Puts a draft live (D35): the live version before it becomes an earlier one, and the sample of its message type is
 /// deleted (D32). Refused while it is incomplete, and to its last editor when the agency requires a second person.
 /// </summary>
+/// <param name="AcceptanceGoesOn">
+/// The person putting it live says that the connection's automatic acceptance goes on under the new matching (roadmap 1G.0 PR 23,
+/// automatic acceptance, A16). Without it, a connection with a kind that is on stops accepting until someone starts it again: a
+/// matching is where a field shifts, and a shifted field is a thousand clean-looking corrections. Where the agency requires a second
+/// person, whoever puts a matching live is never its last editor, so this is said by a second person there too.
+/// </param>
 [RequiresPermission(Permissions.InterfaceActivate)]
 [Audited(AuditKind.Admin)]
-public sealed record PutInterfaceMappingLiveCommand(Guid ConnectionId, Guid MappingId, long ExpectedRevision) : IRequest<long>;
+public sealed record PutInterfaceMappingLiveCommand(Guid ConnectionId, Guid MappingId, long ExpectedRevision, bool AcceptanceGoesOn = false)
+    : IRequest<long>;
 
 /// <summary>Gives a draft up; it is kept, discarded.</summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
@@ -495,6 +503,20 @@ public sealed class PutInterfaceMappingLiveHandler(
             .Where(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId && s.MessageTypeKey == type.Key && s.MessageTypeVersion == type.Version)
             .ToListAsync(cancellationToken);
         db.InterfaceMappingSamples.RemoveRange(samples);
+
+        // A16: a new matching stops the connection's acceptance unless the person putting it live said that it goes on. In the save
+        // that puts it live, so no message is read with the new matching and accepted before the stop. A kind on trial accepts nothing
+        // and stops nothing.
+        if (!request.AcceptanceGoesOn && !connection.AcceptanceIsStopped)
+        {
+            var rules = await db.InterfaceConnectionAcceptances
+                .Where(r => r.ConnectionId == connection.Id && r.AgencyId == agencyId).ToListAsync(cancellationToken);
+            // Only a kind that reads this message type: a matching of another type shifts no field its rule reads.
+            if (rules.Exists(r => r.IsOn && InterfaceAcceptanceRegistry.Find(r.Kind) is { } kind && InterfaceAcceptanceRegistry.MessageTypeOf(kind) == type.Key))
+                connection.StopAcceptance(
+                    rules, InterfaceAcceptanceStopReasons.MappingChanged,
+                    $"a new matching of {type.Name} was put live, and nobody said that acceptance goes on under it", now);
+        }
 
         await db.SaveChangesAsync(cancellationToken);
         return mapping.Revision;

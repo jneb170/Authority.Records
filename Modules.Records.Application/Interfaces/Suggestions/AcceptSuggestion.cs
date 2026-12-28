@@ -106,11 +106,51 @@ public sealed class AcceptSuggestionHandler(
             await ReleaseAsync(suggestion.Id, me, ex);
             // The save went through, and only something after it failed: it is accepted, whatever this request met.
             if (ex is not OperationCanceledException && await AnsweredAsync(suggestion.Id, me, CancellationToken.None) is { } made)
+            {
+                await NoteWhatThePersonDidAsync(suggestion, values);
                 return made;
+            }
             throw;
         }
 
-        return await AnsweredAsync(suggestion.Id, me, CancellationToken.None) ?? throw new InvalidOperationException("The accept ended without a report.");
+        var answer = await AnsweredAsync(suggestion.Id, me, CancellationToken.None) ?? throw new InvalidOperationException("The accept ended without a report.");
+        await NoteWhatThePersonDidAsync(suggestion, values);
+        return answer;
+    }
+
+    /// <summary>
+    /// Where the engine decided about the suggestion and wrote nothing (a trial, or acceptance was stopped), its decision takes what the
+    /// reviewer did: accepted it as it came, or with a value of their own (roadmap 1G.0 PR 23, automatic acceptance, A10). A save of its
+    /// own after the accept's: the accept stands whatever becomes of this one, and a trial's result that lacks one row is not worth
+    /// telling a reviewer that their accept failed.
+    /// </summary>
+    private async Task NoteWhatThePersonDidAsync(InterfaceSuggestion suggestion, SuggestedReportValues values)
+    {
+        try
+        {
+            await EngineAnswer.PersonAnsweredAsync(db, suggestion, WhatThePersonDid(suggestion, values), Now, CancellationToken.None);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "What the reviewer did with suggestion {SuggestionId} could not be written on the engine's decision.", suggestion.Id);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="InterfaceAcceptancePersonDid.Same"/> when the reviewer took every value as dispatch sent it, to the minute;
+    /// <see cref="InterfaceAcceptancePersonDid.Changed"/> when they typed another number or time, or kept the report's place. The place
+    /// they chose for an address is not compared: no rule sets a place yet (PR 24).
+    /// </summary>
+    internal static string WhatThePersonDid(InterfaceSuggestion suggestion, SuggestedReportValues values)
+    {
+        var proposed = suggestion.Proposed.ToDictionary(v => v.Field, v => v.Value);
+        var ownNumber = values.CallNumber?.Trim() is { } number
+                        && !(proposed.TryGetValue(CallForServiceMessage.CallNumber, out var sent) && string.Equals(sent, number, StringComparison.Ordinal));
+        var ownTime = values.ReportedOn is { } reported
+                      && !(proposed.TryGetValue(CallForServiceMessage.ReceivedAt, out var received) && received is not null
+                           && SuggestedValues.Minute(received) == SuggestedValues.ToTheMinute(reported.ToUniversalTime()));
+        return ownNumber || ownTime || values.KeepPlace ? InterfaceAcceptancePersonDid.Changed : InterfaceAcceptancePersonDid.Same;
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;

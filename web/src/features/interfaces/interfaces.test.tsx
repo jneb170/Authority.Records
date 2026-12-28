@@ -2,7 +2,7 @@
 // change asks first and sends the version on screen, and that a refusal is told in the server's words.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -13,6 +13,8 @@ import {
   aCadConnection,
   aConnection,
   anAcceptance,
+  aStop,
+  theLimits,
   cadFile,
   correctionRule,
   draftRule,
@@ -61,6 +63,10 @@ const setAcceptance = vi.fn();
 const confirmAcceptance = vi.fn();
 const takeBackAcceptanceProposal = vi.fn();
 const putAwayAcceptanceNote = vi.fn();
+const setAcceptanceLimits = vi.fn();
+const confirmAcceptanceLimits = vi.fn();
+const takeBackAcceptanceLimits = vi.fn();
+const resumeAcceptance = vi.fn();
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   const answers = (queryKey: readonly unknown[], answer: () => unknown) => ({
@@ -103,6 +109,10 @@ vi.mock('./api', async (original) => {
     confirmAcceptance: (...args: unknown[]) => confirmAcceptance(...args) as unknown,
     takeBackAcceptanceProposal: (...args: unknown[]) => takeBackAcceptanceProposal(...args) as unknown,
     putAwayAcceptanceNote: (...args: unknown[]) => putAwayAcceptanceNote(...args) as unknown,
+    setAcceptanceLimits: (...args: unknown[]) => setAcceptanceLimits(...args) as unknown,
+    confirmAcceptanceLimits: (...args: unknown[]) => confirmAcceptanceLimits(...args) as unknown,
+    takeBackAcceptanceLimits: (...args: unknown[]) => takeBackAcceptanceLimits(...args) as unknown,
+    resumeAcceptance: (...args: unknown[]) => resumeAcceptance(...args) as unknown,
   };
 });
 
@@ -486,6 +496,138 @@ describe('a connection', () => {
     expect(putAwayAcceptanceNote).toHaveBeenCalledExactlyOnceWith(connection.id);
     expect(await screen.findByText('The note is put away.')).toBeInTheDocument();
     expect(within(section).queryByText('Carried over by the upgrade')).toBeNull();
+  });
+
+  it('says what stopped acceptance and how many wait, and starts it again with a reason', async () => {
+    acceptance = anAcceptance({
+      stopped: true,
+      stoppedUtc: '2026-12-20T15:00:00Z',
+      stop: aStop({ leftWaiting: 4 }),
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+    });
+    const { container } = await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent(
+      'More changes arrived within an hour than this connection may accept automatically.',
+    );
+    expect(section).toHaveTextContent('4 that would have been accepted wait there now.');
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Start again' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Start automatic acceptance again?' });
+    expect(question).toHaveTextContent('Starting again accepts none of it.');
+    // The reason that most often follows this stop is chosen already.
+    expect(question).toHaveTextContent('That much data was expected, and what was accepted is right');
+    expect(resumeAcceptance).not.toHaveBeenCalled();
+    resumeAcceptance.mockResolvedValue(anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] }));
+    await userEvent.click(within(question).getByRole('button', { name: 'Start again' }));
+    expect(resumeAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'VolumeWasRight');
+    expect(await screen.findByText(/Automatic acceptance is started again/)).toBeInTheDocument();
+    expect(within(section).queryByText('Automatic acceptance is stopped')).toBeNull();
+  });
+
+  it('does not offer to start again while the agreement is due for review, or to one who may not', async () => {
+    acceptance = anAcceptance({
+      stopped: true,
+      stoppedUtc: '2026-12-20T15:00:00Z',
+      stop: aStop({ reason: 'AgreementDue', agreementDue: true, agreementReviewDue: '2026-12-01' }),
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+    });
+    let view = await open(aCadConnection({ status: 'Live' }));
+    let section = await incoming();
+    expect(section).toHaveTextContent('The review date of the agreement this connection runs under has passed.');
+    expect(section).toHaveTextContent('Record the agreement’s review and its next date under Agreement.');
+    expect(within(section).queryByRole('button', { name: 'Start again' })).toBeNull();
+    view.unmount();
+
+    permissions = ['interface.read', 'interface.configure'];
+    acceptance = anAcceptance({ stopped: true, stop: aStop(), kinds: [draftRule({ position: 'On', revision: 1 })] });
+    view = await open(aCadConnection({ status: 'Live' }));
+    section = await incoming();
+    expect(within(section).queryByRole('button', { name: 'Start again' })).toBeNull();
+    // The limits are read, not set.
+    expect(section).toHaveTextContent('More than 30 automatic changes in an hour, or 3 of the latest 20');
+    expect(within(section).queryByRole('button', { name: 'Save the limits' })).toBeNull();
+    view.unmount();
+  });
+
+  it('puts a kind on trial at once, and keeps the limits out of the way until something is tried or on', async () => {
+    acceptance = anAcceptance({ kinds: [draftRule()] });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(within(section).queryByRole('heading', { name: 'When acceptance stops by itself' })).toBeNull();
+
+    acceptance = anAcceptance({ kinds: [draftRule({ position: 'Trial', revision: 1 })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(section).getByRole('button', { name: `Try ${drafts} first` }));
+    // No question is asked: a trial accepts nothing.
+    expect(setAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 'Trial', 0, undefined);
+    expect(await screen.findByText(`${drafts} is on trial.`)).toBeInTheDocument();
+    expect(section).toHaveTextContent('On trial: decided, and left for a person');
+    expect(section).toHaveTextContent('Incoming review does not show what was decided');
+    expect(within(section).getByRole('heading', { name: 'When acceptance stops by itself' })).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: `Turn on ${drafts}` })).toBeEnabled();
+    expect(within(section).getByRole('button', { name: `Turn off ${drafts}` })).toBeEnabled();
+  });
+
+  it('saves the limits, proposes a higher one where a second person is required, and lets another confirm it', async () => {
+    acceptance = anAcceptance({ secondPersonRequired: true, kinds: [draftRule({ position: 'On', revision: 1 })] });
+    const { container } = await open(aCadConnection({ status: 'Live' }));
+    let section = await incoming();
+    const hourly = within(section).getByRole('textbox', { name: /Most automatic changes in an hour/ });
+    const save = () => within(section).getByRole('button', { name: /the limits$/ });
+    expect(save()).toBeDisabled();
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '1001');
+    expect(section).toHaveTextContent('Enter a whole number from 5 to 1,000.');
+    expect(save()).toBeDisabled();
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '200');
+    expect(section).toHaveTextContent('A higher limit waits for a second person. A lower one holds at once.');
+    expect((await axe(container)).violations).toEqual([]);
+
+    const proposal = {
+      hourlyLimit: 200,
+      overruledLimit: 3,
+      proposedBy: 'Ada Admin',
+      proposedByMe: true,
+      proposedAtUtc: '2026-12-20T15:00:00Z',
+      lapsesUtc: '2026-12-27T15:00:00Z',
+    };
+    acceptance = anAcceptance({
+      secondPersonRequired: true,
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+      limits: theLimits({ revision: 1, proposal }),
+    });
+    setAcceptanceLimits.mockResolvedValue({ acceptance, outcome: 'Proposed' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Propose the limits' }));
+    expect(setAcceptanceLimits).toHaveBeenCalledExactlyOnceWith(connection.id, 200, 3, 0);
+    expect(await screen.findByText(/The limits are proposed/)).toBeInTheDocument();
+    expect(section).toHaveTextContent('Waiting for a second person: more than 200 in an hour, or 3 of the latest 20');
+    expect(section).toHaveTextContent('You proposed them, so someone else confirms them.');
+    // The proposer takes it back and cannot confirm it.
+    expect(within(section).queryByRole('button', { name: 'Confirm the limits' })).toBeNull();
+    expect(within(section).getByRole('button', { name: 'Take back the limits' })).toBeEnabled();
+
+    // Someone else reads the same proposal and confirms it.
+    cleanup();
+    acceptance = anAcceptance({
+      secondPersonRequired: true,
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+      limits: theLimits({ revision: 1, proposal: { ...proposal, proposedByMe: false } }),
+    });
+    await open(aCadConnection({ status: 'Live' }));
+    section = await incoming();
+    const confirmed = anAcceptance({
+      secondPersonRequired: true,
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+      limits: theLimits({ revision: 2, hourlyLimit: 200 }),
+    });
+    confirmAcceptanceLimits.mockResolvedValue(confirmed);
+    await userEvent.click(within(section).getByRole('button', { name: 'Confirm the limits' }));
+    expect(confirmAcceptanceLimits).toHaveBeenCalledExactlyOnceWith(connection.id, 1);
+    expect(await screen.findByText(/The limits are confirmed/)).toBeInTheDocument();
+    expect(within(section).getByRole('textbox', { name: /Most automatic changes in an hour/ })).toHaveValue('200');
   });
 
   it('shows what is set to one who may not change it, and nothing where nothing comes in', async () => {

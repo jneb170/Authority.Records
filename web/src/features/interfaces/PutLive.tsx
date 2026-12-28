@@ -1,11 +1,12 @@
 // Putting a draft of a mapping live (interface.activate): asked first, because the next message is read by it and the sample
 // goes with it. What still stands in its way is the server's list. Used by the field mapper and by the sample test.
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { interfaceKeys, type Connection } from './api';
+import { CheckboxField } from '../../components/fields';
+import { acceptanceQuery, interfaceKeys, type Connection } from './api';
 import { mappingChanged, mappingKeys, putLive, type Mapping } from './mappingApi';
 import { inTestMode } from './labels';
 import styles from './matching.module.css';
@@ -34,14 +35,21 @@ export function PutLiveButton({
   // The revision the question was asked about: a draft changed meanwhile is refused, never put live unseen.
   const [asking, setAsking] = useState<Mapping['version']>();
   const [busy, setBusy] = useState(false);
+  // A connection that accepts a kind automatically stops accepting when a new version goes live, unless the person putting it
+  // live says that acceptance goes on (roadmap 1G.0 PR 23): a version is where a field shifts.
+  const acceptance = useQuery(acceptanceQuery(connection.id));
+  const accepts = acceptance.data?.stopped === false && acceptance.data.kinds.some((k) => k.position === 'On');
+  const [goesOn, setGoesOn] = useState(false);
 
   const confirm = async (version: Mapping['version']) => {
     setAsking(undefined);
     if (busy) return;
     setBusy(true);
     try {
-      const live = await putLive(connection.id, version.id, version.revision);
+      const live = await putLive(connection.id, version.id, version.revision, accepts && goesOn);
       await mappingChanged(queryClient, connection.id, live);
+      void queryClient.invalidateQueries({ queryKey: interfaceKeys.acceptance(connection.id) });
+      void queryClient.invalidateQueries({ queryKey: interfaceKeys.history(connection.id) });
       onDone(live);
     } catch (e) {
       onRefused(e);
@@ -61,6 +69,7 @@ export function PutLiveButton({
         isDisabled={isDisabled}
         onPress={() => {
           onStart();
+          setGoesOn(false);
           setAsking(mapping.version);
         }}
       >
@@ -83,6 +92,21 @@ export function PutLiveButton({
           {inTestMode(connection.status) && ' The connection stays in test mode until it is turned on.'}
         </p>
         <p>The sample file is deleted. Upload one again to test a later version.</p>
+        {accepts && (
+          <>
+            <p>
+              This connection accepts incoming data automatically. A new version can shift a field, so automatic
+              acceptance stops when this one goes live, and incoming data waits for a person until someone starts it
+              again on the connection’s page.
+            </p>
+            <CheckboxField
+              label="Keep accepting automatically under this version"
+              description="Tick it only when this version was tested against real messages."
+              isSelected={goesOn}
+              onChange={setGoesOn}
+            />
+          </>
+        )}
       </ConfirmDialog>
     </>
   );
