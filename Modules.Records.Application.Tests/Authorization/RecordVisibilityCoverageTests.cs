@@ -183,6 +183,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
+        // When a filing that is closed to the reader was sent and answered, to leave what the product wrote then off a case they were shown (1.20).
+        ["Cases/Filing/CaseFilingSeals.cs"] = 1,
         // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
         ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
@@ -227,8 +229,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
         // The items of a sealed report, by rules of their own beside WhereVisibleTo (roadmap 1.20): WhereTagOnlyTo and
         // WhereVisibleOrTagOnlyTo, for who may be told the tag, the shelf and "legal hold" (whoever reads one answers with no more), and
-        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none.
-        ["Evidence/Items/EvidenceItemRules.cs"] = 6,
+        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none. And OfSealedReports, asked for a
+        // paper alone: whether a request has an item of a sealed report, whoever prints, so that what was typed for both stays off it (3.3 B9).
+        ["Evidence/Items/EvidenceItemRules.cs"] = 7,
         ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
         ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
         // A count of a storage location (1.11 PR 6, D19) compares every item the system places there, whoever may see it: one left

@@ -11,6 +11,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -397,6 +398,32 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.DoesNotContain("LocalNumber", entry.Content);
         Assert.DoesNotContain(Fbi, entry.Content);
         Assert.DoesNotContain("back window", entry.Content);
+    }
+
+    /// <summary>A name record retired by a merge can still be opened and keeps the number it had: it is asked about, and cleared, with the one that stands.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_name_merged_with_the_one_on_the_record_is_decided_and_cleared_with_it(bool onTheRetired)
+    {
+        var r = await ArrestAsync();
+        var other = await CreateNameAsync("Quillfeather", "Marlo", new DateTime(1990, 4, 12));
+        await Send(new MergeNamesCommand(onTheRetired ? other : r.NameId, onTheRetired ? r.NameId : other, [], "Same person: fingerprints match"));
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        await SetNameFieldsAsync(other, Fbi, local: "L-4471");
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Seal, Instruction: "Adviser: seal it."));
+        var line = Assert.Single((await GetAsync(orderId)).ScopeLines).Id;
+
+        var fields = (await Send(new GetCourtOrderNameFieldsQuery(orderId, line)))!.Fields;
+        Assert.Equal(new[] { (r.NameId, CourtOrders.NameFbiNumber), (other, CourtOrders.NameFbiNumber), (other, CourtOrders.NameLocalNumber) }.Order(), fields.Select(f => (f.NameId, f.Field)).Order());
+        await DecideEveryNameFieldAsync(orderId, clear: true);
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        foreach (var id in new[] { r.NameId, other })
+            Assert.Equal((null, null), ((await NameAsync(id)).FbiNumber, (await NameAsync(id)).LocalNumber));
+        Assert.Equal(3, Assert.Single((await OrderInDbAsync(orderId)).ScopeLines).NameFields.Count(f => f.Kept is not null));
     }
 
     [Fact]

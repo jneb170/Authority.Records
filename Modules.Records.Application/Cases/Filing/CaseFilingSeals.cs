@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
@@ -33,5 +34,22 @@ internal static class CaseFilingSeals
     {
         var sealedRecords = SealedRecords.Ids(db);
         return filings.Where(f => f.ArrestId == null || !sealedRecords.Contains(f.ArrestId.Value));
+    }
+
+    /// <summary>
+    /// When each filing of <paramref name="caseIds"/> that is closed to the reader with its arrest was sent and answered, with its case. What the product wrote on
+    /// the case in that moment tells of the filing: why the case's status changed, and what the task a returned filing gave asks for.
+    /// </summary>
+    public static async Task<IReadOnlySet<(Guid CaseId, DateTime OnUtc)>> MomentsOfClosedAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> caseIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (SystemAccess.IsActive || access.SeesEverySeal)
+            return new HashSet<(Guid, DateTime)>();
+        var closed = access.RestrictedRecords!.SealsClosedTo(access);
+        var moments = await db.CaseFilings.AsNoTracking().Where(f => caseIds.Contains(f.CaseId) && f.ArrestId != null && closed.Contains(f.ArrestId.Value))
+            .Select(f => new { f.CaseId, f.FiledAtUtc, f.DecidedAtUtc }).ToListAsync(cancellationToken);
+        return moments.SelectMany(m => new[] { (m.CaseId, On: m.FiledAtUtc), (m.CaseId, On: m.DecidedAtUtc) })
+            .Where(m => m.On is not null).Select(m => (m.CaseId, m.On!.Value)).ToHashSet();
     }
 }

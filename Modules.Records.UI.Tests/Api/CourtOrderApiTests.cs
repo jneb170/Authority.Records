@@ -332,6 +332,9 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var decision = new { expectedVersion = nameFields.GetProperty("version").GetString(), fields = new[] { new { nameId = Guid.NewGuid(), field = "FbiNumber", digest = new string('0', 64), clear = true } } };
         var notShown = await custodian.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", decision);
         Assert.Equal("court-order.name-fields", Problem.Code(await Problem.ReadAsync(notShown, HttpStatusCode.UnprocessableEntity)));
+        // A decision that does not say whether the field is cleared is none: it is not taken for one to keep it.
+        var silent = new { decision.expectedVersion, fields = new[] { new { nameId = Guid.NewGuid(), field = "FbiNumber", digest = new string('0', 64) } } };
+        Assert.Contains("cleared or kept", (await Problem.ReadAsync(await custodian.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", silent), HttpStatusCode.BadRequest)).ToString());
         var notACustodian = await clerk.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", decision);
         Assert.Equal("court-order.custodian", Problem.Code(await Problem.ReadAsync(notACustodian, HttpStatusCode.UnprocessableEntity)));
 

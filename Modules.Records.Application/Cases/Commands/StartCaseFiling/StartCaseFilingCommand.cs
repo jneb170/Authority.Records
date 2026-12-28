@@ -82,7 +82,8 @@ public sealed class StartCaseFilingHandler(
 
         var now = DateTime.UtcNow;
         var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);
-        var alreadyRefiled = refiles is not null && await db.CaseFilings.AnyAsync(
+        // One that a court's seal closed with its arrest is no refiling any more, for anybody (3.3 B15 g): the case's page offers the refile, and a refusal would tell of it.
+        var alreadyRefiled = refiles is not null && await db.CaseFilings.WhereArrestNotSealed(db).AnyAsync(
             f => f.RefilesFilingId == refiles.Id && f.Status != CaseFilings.Discarded, cancellationToken);
         var filing = caseRecord.StartFiling(number, details, userId, now, refiles, alreadyRefiled);
 

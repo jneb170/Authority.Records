@@ -415,7 +415,7 @@ public static class CourtOrderApiEndpoints
     private static Task<IResult> DecideLineNameFieldsAsync(Guid id, Guid lineId, DecideCourtOrderNameFieldsBody body, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new DecideCourtOrderNameFieldsCommand(
             id, body.ExpectedVersion, lineId,
-            (body.Fields ?? []).Select(f => new CourtOrderNameFieldInput(f?.NameId ?? Guid.Empty, f?.Field ?? string.Empty, f?.Digest ?? string.Empty, f?.Clear ?? false))
+            (body.Fields ?? []).Select(f => new CourtOrderNameFieldInput(f?.NameId ?? Guid.Empty, f?.Field ?? string.Empty, f?.Digest ?? string.Empty, f?.Clear))
                 .ToList()), sender, ct);
 
     private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>

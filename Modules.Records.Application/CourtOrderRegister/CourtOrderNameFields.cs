@@ -39,8 +39,8 @@ public sealed record CourtOrderNameFieldsDto(string Version, int Hidden, int Hid
 /// <param name="Clear">True when it is emptied as the order is carried out, false when it is kept; null while nobody has decided it, or since it changed.</param>
 public sealed record CourtOrderNameFieldDto(Guid NameId, long NameRecordNumber, string Field, string Label, string Value, string Digest, bool? Clear);
 
-/// <param name="Clear">True to empty the field when the order is carried out, false to keep it.</param>
-public sealed record CourtOrderNameFieldInput(Guid NameId, string Field, string Digest, bool Clear);
+/// <param name="Clear">True to empty the field when the order is carried out, false to keep it. Not given it is refused: silence is no decision to keep.</param>
+public sealed record CourtOrderNameFieldInput(Guid NameId, string Field, string Digest, bool? Clear);
 
 /// <summary>
 /// Decides, for a line that seals, what the names on its record keep in their own fields (B7). Nothing changes before the order is carried out; then each
@@ -80,6 +80,7 @@ public sealed class DecideCourtOrderNameFieldsValidator : AbstractValidator<Deci
             f.RuleFor(x => x.Digest).NotEmpty().Length(CourtOrders.DigestLength);
             f.RuleFor(x => x.Field).Must(field => CourtOrders.NameFields.Contains(field))
                 .WithMessage($"Use one of: {string.Join(", ", CourtOrders.NameFields)}.");
+            f.RuleFor(x => x.Clear).NotNull().WithMessage("Say of each field whether it is cleared or kept.");
         });
     }
 }
@@ -157,7 +158,7 @@ public sealed class DecideCourtOrderNameFieldsHandler(
                     throw new DomainException(CourtOrders.NameFieldsCode, "A field has changed since it was shown. Read them again before deciding.");
             }
         }
-        order.DecideNameFields(request.LineId, request.Fields.Select(f => new CourtOrderNameFieldChoice(f.NameId, f.Field, f.Digest, f.Clear)).ToList());
+        order.DecideNameFields(request.LineId, request.Fields.Select(f => new CourtOrderNameFieldChoice(f.NameId, f.Field, f.Digest, f.Clear!.Value)).ToList());
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -275,7 +276,7 @@ internal static class CourtOrderNameFieldReading
 
     /// <summary>
     /// The names on each of <paramref name="recordIds"/> (reports, arrests, citations, field contacts), by every way a record names one, removed entries
-    /// included: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>). A case names nobody by itself: its report,
+    /// included, and the records merged with it: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>). A case names nobody by itself: its report,
     /// which the order seals with it, does. Read past deleted rows and marks, within the agency.
     /// </summary>
     private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
@@ -318,6 +319,41 @@ internal static class CourtOrderNameFieldReading
         foreach (var f in await db.CaseFilings.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId))
                      .Select(f => new { f.IncidentId, f.DefendantNameId }).Distinct().ToListAsync(cancellationToken))
             Add(f.IncidentId, f.DefendantNameId);
+
+        var merged = await MergedWithAsync(db, on.Values.SelectMany(n => n).ToHashSet(), cancellationToken);
+        foreach (var names in on.Values)
+            foreach (var name in names.ToList())
+                names.UnionWith(merged.GetValueOrDefault(name) ?? []);
         return on;
+    }
+
+    /// <summary>
+    /// For each of <paramref name="names"/> that was merged with others, every record of that person: the one that stands and those retired into it, each of
+    /// which can still be opened and holds the number it had.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> MergedWithAsync(IApplicationDbContext db, HashSet<Guid> names, CancellationToken cancellationToken)
+    {
+        var known = names.ToHashSet();
+        var frontier = names.ToList();
+        var merges = new HashSet<(Guid Retired, Guid Into)>();
+        while (frontier.Count > 0)
+        {
+            var asked = frontier;
+            var found = await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
+                .Where(n => n.MergedIntoNameId != null && (asked.Contains(n.Id) || asked.Contains(n.MergedIntoNameId.Value)))
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value }).ToListAsync(cancellationToken);
+            merges.UnionWith(found.Select(m => (m.Id, m.Into)));
+            frontier = found.SelectMany(m => new[] { m.Id, m.Into }).Where(known.Add).Distinct().ToList();
+        }
+
+        var people = new Dictionary<Guid, HashSet<Guid>>();
+        foreach (var (retired, into) in merges)
+        {
+            var person = people.GetValueOrDefault(into) ?? [into];
+            person.UnionWith(people.GetValueOrDefault(retired) ?? [retired]);
+            foreach (var id in person)
+                people[id] = person;
+        }
+        return people;
     }
 }

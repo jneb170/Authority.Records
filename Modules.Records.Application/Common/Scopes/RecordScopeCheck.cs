@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 
@@ -28,6 +29,7 @@ namespace Modules.Records.Application.Common.Scopes;
 /// </remarks>
 internal static class RecordScopeCheck
 {
+    private const string InvolvementNotFound = "Involvement not found.";
     private const string AttachmentNotFound = Modules.Records.Application.Attachments.AttachmentReads.NotFound;
 
     /// <summary>
@@ -153,15 +155,24 @@ internal static class RecordScopeCheck
                             ?? await db.LocationInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
                             ?? await db.PropertyInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
                             ?? await db.VehicleInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
-                            ?? throw new InvalidOperationException("Involvement not found.");
-                return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+                            ?? throw new InvalidOperationException(InvolvementNotFound);
+                try
+                {
+                    return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+                }
+                catch (InvalidOperationException)
+                {
+                    // On a record out of the user's sight, a sealed one above all (roadmap 1.20): as of an id that no entry has.
+                    throw new InvalidOperationException(InvolvementNotFound);
+                }
             }
             case RecordTargetKind.CaseTask:
                 return [await PartOfCase(db.CaseTasks.Where(t => t.Id == id).Select(t => (Guid?)t.CaseId).FirstOrDefaultAsync(cancellationToken), "Task")];
             case RecordTargetKind.CaseActivity:
                 return [await PartOfCase(db.CaseActivities.Where(a => a.Id == id).Select(a => (Guid?)a.CaseId).FirstOrDefaultAsync(cancellationToken), "Activity")];
             case RecordTargetKind.CaseFiling:
-                return [await PartOfCase(db.CaseFilings.Where(f => f.Id == id).Select(f => (Guid?)f.CaseId).FirstOrDefaultAsync(cancellationToken), "Filing")];
+                // One whose arrest a court sealed is not there, as its handler answers (roadmap 1.20; CaseFilingSeals).
+                return [await PartOfCase(db.CaseFilings.WhereArrestOpenTo(access).Where(f => f.Id == id).Select(f => (Guid?)f.CaseId).FirstOrDefaultAsync(cancellationToken), "Filing")];
             case RecordTargetKind.Pseudonym:
             {
                 var owner = await db.VictimPseudonyms.Where(p => p.Id == id).Select(p => new { p.OwnerType, p.OwnerId }).FirstOrDefaultAsync(cancellationToken)

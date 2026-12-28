@@ -3,10 +3,17 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.RecordFilingDecision;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -17,6 +24,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
@@ -77,6 +85,79 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
                      () => Send(new ExportFilingPacketCommand(filing, null)),
                  })
             Assert.Equal(OutwardCode, (await Assert.ThrowsAsync<DomainException>(packet)).Code);
+    }
+
+    /// <summary>
+    /// What the product wrote on the case as a filing was sent and answered says nothing of one that went with its sealed arrest: why the status changed, the
+    /// task its return gave, that it refiled another or was refiled, its rows of the audit log, and what a scope check answers of it.
+    /// </summary>
+    [Fact]
+    public async Task What_a_filing_left_on_its_case_does_not_tell_of_it_once_it_went_with_its_sealed_arrest()
+    {
+        var r = await ArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        // On the report too, so that they can be filed on without the arrest.
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        Task<Guid> RefileAsync(Guid? arrest, Guid refiled) => RefilingAsync(caseId, r.NameId, arrest, refiled);
+        async Task ReturnedAsync(Guid filing, string note) => await Send(new RecordFilingDecisionCommand(filing, CaseFilings.Returned, Note: note,
+            TaskTypeCode: "LabSubmission", TaskDueOn: Today.AddDays(20)));
+        // The first names no arrest; the second names it, and refiles the first; the third names none, and refiles the second.
+        var first = await FileAsync(caseId, r.NameId, null);
+        await ReturnedAsync(first, "Zebra: the photo log.");
+        var second = await RefileAsync(r.ArrestId, first);
+        await Send(new FileCaseCommand(second, CaseFilings.Email, Certified: true, "CR-26-0413"));
+        await ReturnedAsync(second, "Walrus: the print comparison.");
+        var third = await RefileAsync(null, second);
+        Assert.Equal(2, (await Send(new ExportFilingPacketCommand(third, null))).RefilesFilingNumber);
+        await CarryOutAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await DeliverOutboxAsync();
+
+        const string sent = "Filed with the prosecutor.";
+        const string returned = "The prosecutor returned the filing for more work.";
+        async Task<(string?[] Reasons, string[] Tasks)> OnCaseAsync()
+        {
+            var shown = (await Send(new GetCaseByIdQuery(caseId)))!;
+            return ([.. shown.History.Where(h => h.Kind == "Status" && h.Title.Contains('→')).Select(h => h.Reason).Order()], [.. shown.Tasks.Select(t => t.Instructions).Order(StringComparer.Ordinal)]);
+        }
+        async Task<HashSet<Guid>> AuditedAsync() =>
+            (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest { PageSize = 200 }))).Items.Select(i => i.AggregateId).ToHashSet();
+        AsCustodian();
+        var whole = await OnCaseAsync();
+        Assert.Equal((2, 2), (whole.Reasons.Count(x => x == sent), whole.Reasons.Count(x => x == returned)));
+        Assert.Equal(["Prosecutor returned filing 1: Zebra: the photo log.", "Prosecutor returned filing 2: Walrus: the print comparison."], whole.Tasks);
+        Assert.Contains(second, await AuditedAsync());
+
+        AsClerk();
+        var told = await OnCaseAsync();
+        Assert.Equal((1, 1, whole.Reasons.Length), (told.Reasons.Count(x => x == sent), told.Reasons.Count(x => x == returned), told.Reasons.Length));
+        Assert.Contains("Prosecutor returned filing 1: Zebra: the photo log.", told.Tasks);
+        Assert.Equal(2, told.Tasks.Length); // the work stays, by what its type says
+        Assert.DoesNotContain(told.Tasks, t => t.Contains("filing 2", StringComparison.Ordinal) || t.Contains("Walrus", StringComparison.Ordinal));
+        ActAs(Supervisor, AgencyA); // whose tasks they are
+        Assert.DoesNotContain(await Send(new GetMyCaseTasksQuery()), t => t.Task.Instructions.Contains("Walrus", StringComparison.Ordinal));
+        AsClerk();
+        var audited = await AuditedAsync();
+        Assert.DoesNotContain(second, audited);
+        Assert.Contains(first, audited);
+
+        // The third refiled one that is not there, and its packet, which the prosecutor reads, names none, whoever prints it.
+        Assert.DoesNotContain((await Send(new GetCaseFilingsQuery(caseId)))!.Filings, f => f.RefilesNumber is not null || f.RefiledByNumber is not null);
+        Assert.Null((await Send(new ExportFilingPacketCommand(third, null))).RefilesFilingNumber);
+        AsCustodian();
+        Assert.Null((await Send(new ExportFilingPacketCommand(third, null))).RefilesFilingNumber);
+
+        // Asked for with a permission that is not agency-wide, the scope is judged first: it answers as of a filing nobody made.
+        ActAs(UserB, AgencyA);
+        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Division));
+        var closed = await Assert.ThrowsAnyAsync<Exception>(() => Send(new DiscardCaseFilingCommand(second)));
+        var never = await Assert.ThrowsAnyAsync<Exception>(() => Send(new DiscardCaseFilingCommand(Guid.NewGuid())));
+        Assert.Equal((never.GetType(), never.Message), (closed.GetType(), closed.Message));
+
+        // The first can be refiled: nothing says that it once was.
+        AsClerk();
+        Assert.NotEqual(Guid.Empty, await RefileAsync(null, first));
     }
 
     /// <summary>
@@ -183,6 +264,18 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         Assert.DoesNotContain("AR-26-CO1", Encoding.UTF8.GetString((await Send(new ExportArrestListCommand(new GetArrestsPageQuery()))).Content));
     }
 
+    /// <summary>A draft that refiles another filing of the case, for the same office and charge.</summary>
+    private async Task<Guid> RefilingAsync(Guid caseId, Guid defendantId, Guid? arrestId, Guid refiles)
+    {
+        Guid officeId, chargeId;
+        await using (var db = CreateDb())
+        {
+            officeId = await db.CaseFilings.IgnoreQueryFilters().Where(f => f.Id == refiles).Select(f => f.ProsecutorOfficeId).SingleAsync();
+            chargeId = await db.Charges.Where(c => c.AgencyId == AgencyA && c.DpsOffenseCode == "22990004").Select(c => c.Id).SingleAsync();
+        }
+        return await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)], refiles));
+    }
+
     /// <summary>An entry of a person on a sealed report, by an id kept from before the seal, answers as an id that nothing has.</summary>
     [Fact]
     public async Task A_person_on_a_sealed_report_is_by_the_id_of_their_entry_no_entry_to_anybody_but_the_custodian()
@@ -205,6 +298,11 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
             var never = await Assert.ThrowsAnyAsync<Exception>(() => act(Guid.NewGuid()));
             Assert.Equal((never.GetType(), never.Message), (closed.GetType(), closed.Message));
         }
+
+        // Nor by the scope of a permission that is not agency-wide, which is judged before the entry is read.
+        ActWith(NoCustodian, NoCustodian.ToDictionary(p => p, _ => PermissionScope.Division));
+        Assert.Equal((await Assert.ThrowsAnyAsync<Exception>(() => Send(new RefreshReportPersonCommand(Guid.NewGuid())))).Message,
+            (await Assert.ThrowsAnyAsync<Exception>(() => Send(new RefreshReportPersonCommand(entry)))).Message);
 
         // The custodian still works on the report.
         AsCustodian();

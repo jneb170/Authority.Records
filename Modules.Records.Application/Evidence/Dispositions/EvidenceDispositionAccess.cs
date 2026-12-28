@@ -147,8 +147,10 @@ internal sealed class EvidenceDispositionAccess
         IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken) =>
         await FindOrDefaultAsync(db, user, agencyId, userId, requestId, cancellationToken) ?? throw new InvalidOperationException(NotFoundMessage);
 
+    /// <param name="forPaper">For a paper that is read outside the agency: an item on it from a sealed report is sealed to whoever prints it, a custodian of
+    /// records too, so that what was typed for both is not on another item's paper (roadmap 1.20; 3.3 B9).</param>
     public static async Task<EvidenceDispositionAccess?> FindOrDefaultAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId, Guid requestId, CancellationToken cancellationToken, bool forPaper = false)
     {
         if (await LoadAsync(db, agencyId, requestId, cancellationToken) is not { } request)
             return null;
@@ -157,6 +159,8 @@ internal sealed class EvidenceDispositionAccess
         var openIds = request.OpenItemIds;
         var open = await db.EvidenceItems.Where(i => i.AgencyId == agencyId && openIds.Contains(i.Id)).ToListAsync(cancellationToken);
         var sealedToThem = await EvidenceItemRules.SealedToCaller(db, agencyId).Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
+        if (forPaper)
+            sealedToThem.UnionWith(await EvidenceItemRules.OfSealedReports(db, agencyId).Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken));
         var tellsWhom = request.Outcomes.Count > 0 && request.Kind is not (EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ConvertToAgencyUse
             or EvidenceDispositionKind.WriteOff or EvidenceDispositionKind.Retain);
         var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, tellsWhom ? [] : openIds, cancellationToken);

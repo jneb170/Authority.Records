@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
@@ -187,12 +188,17 @@ internal static class EvidenceHoldFacts
                     SourceType = EvidenceHoldSource.Citation, SourceId = c.Id, CauseId = c.Id,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
+        // A filing whose arrest a court sealed goes with it (roadmap 1.20; 3.3 B15 g): the hold stands, and is the arrest's, so that whoever the seal is
+        // closed to reads a legal hold and not a prosecution of a report whose case lists none (EvidenceHoldViews).
+        var sealedRecords = SealedRecords.Ids(db);
         var filed = incidentsOf
-            .Join(PendingFilings(db), p => p.ReportId, f => f.IncidentId,
+            .Join(PendingFilings(db).Select(f => new { f.IncidentId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null }),
+                p => p.ReportId, f => f.IncidentId,
                 (p, f) => new DerivedHold
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
-                    SourceType = EvidenceHoldSource.Incident, SourceId = f.IncidentId, CauseId = f.IncidentId,
+                    SourceType = f.SealedArrestId == null ? EvidenceHoldSource.Incident : EvidenceHoldSource.Arrest,
+                    SourceId = f.SealedArrestId ?? f.IncidentId, CauseId = f.SealedArrestId ?? f.IncidentId,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
