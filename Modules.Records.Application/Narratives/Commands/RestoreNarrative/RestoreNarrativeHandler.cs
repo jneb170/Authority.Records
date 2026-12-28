@@ -34,6 +34,8 @@ public sealed class RestoreNarrativeHandler : IRequestHandler<RestoreNarrativeCo
         await IncidentNarrativeGuard.EnsureCanChangeAsync(
             _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Remove, cancellationToken);
 
+        await IncidentNarrativeGuard.EnsureReplacesAloneAsync(_dbContext, narrative.Id, cancellationToken);
+
         narrative.Restore(_tenantProvider.GetUserId());
 
         await _dbContext.SaveChangesAsync(cancellationToken);

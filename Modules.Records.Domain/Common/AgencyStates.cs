@@ -88,6 +88,13 @@ public sealed record StateProfile(string Code)
     public ChargeSearchProfile ChargeSearch => HasDpsOffenseCodeList ? TexasChargeSearch.Profile : ChargeSearchProfile.None;
 
     /// <summary>
+    /// The affidavit written after an arrest (post-MVP item 12, PR 2): its title, closing words, who may give the oath and the
+    /// offenses for which the magistrate is handed more. Texas has its own; every other state the neutral document, with no Texas
+    /// title, citation or declaration form.
+    /// </summary>
+    public AffidavitRules Affidavit => IsTexas ? AffidavitRules.Texas : AffidavitRules.Neutral;
+
+    /// <summary>
     /// The Texas DPS NIBRS addendum (roadmap 1.2): the Texas rules on NIBRS segments 1 to 7, the
     /// family violence indicator (Segment 8) and the sexual assault lines (Segment 9). Commands refuse
     /// them for other states, and the check and the report leave them out.

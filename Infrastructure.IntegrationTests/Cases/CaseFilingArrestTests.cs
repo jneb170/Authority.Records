@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
@@ -99,6 +100,38 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Sent with disclosure 1", "Sent with disclosure 1", "New"], second.Attachments!.Select(a => a.Status));
         Assert.DoesNotContain("except", second.Statement!.Text);
         Assert.Contains(OnEveryCover, second.Notices);
+    }
+
+    /// <summary>
+    /// The prosecutor gets an affidavit's statement as every narrative of the arrest, and is told whether anybody swore to it: also of one sworn to
+    /// since it was sent, whose text is the same.
+    /// </summary>
+    [Fact]
+    public async Task An_affidavit_in_the_packet_says_whether_it_was_sworn()
+    {
+        var s = await CaseAsync();
+        await Send(new StartArrestAffidavitCommand(s.ArrestId, null));
+        var filingId = await DraftAsync(s);
+        Assert.Equal(("Not sworn", "Probable cause affidavit 1"), await SentAsync(null));
+        await FileAsync(filingId);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        await using (var db = CreateDb())
+        {
+            await db.ArrestAffidavits.ExecuteUpdateAsync(a => a.SetProperty(x => x.SignedHow, AffidavitSignings.Paper)
+                .SetProperty(x => x.SwornAtUtc, DateTime.UtcNow).SetProperty(x => x.SwornForm, AffidavitForms.Oath));
+        }
+
+        Assert.Contains("Probable cause affidavit 1", Assert.Single((await FilingAsync(s, filingId)).Undisclosed).Label);
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Sworn", "Probable cause affidavit 1"), await SentAsync(2));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task<(string?, string)> SentAsync(int? disclosure)
+        {
+            var packet = await PacketAsync(filingId, disclosure);
+            var narrative = Assert.Single(packet.Narratives, n => n.Record is not null);
+            return (narrative.Kind, narrative.Title);
+        }
     }
 
     /// <summary>

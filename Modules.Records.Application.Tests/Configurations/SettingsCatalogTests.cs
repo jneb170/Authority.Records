@@ -311,6 +311,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.SupplementWriting, null }, { ConfigurationKeys.SupplementWriting, "Case" }, { ConfigurationKeys.SupplementWriting, " ReportWriters " },
         { ConfigurationKeys.SupplementWriting, "Involved" }, { ConfigurationKeys.SupplementWriting, "case" }, { ConfigurationKeys.SupplementWriting, "Anyone" },
+        { ConfigurationKeys.AffidavitForm, null }, { ConfigurationKeys.AffidavitForm, "Oath" }, { ConfigurationKeys.AffidavitForm, " Declaration " },
+        { ConfigurationKeys.AffidavitForm, "Verbal" },
+        { ConfigurationKeys.AffidavitAddedLine, null }, { ConfigurationKeys.AffidavitAddedLine, " I ask the magistrate to find probable cause. " },
+        { ConfigurationKeys.AffidavitAddedLine, " " }, { ConfigurationKeys.AffidavitAddedLine, new string('A', 501) },
         { ConfigurationKeys.OwnNarrativeTemplates, null }, { ConfigurationKeys.OwnNarrativeTemplates, " Off " }, { ConfigurationKeys.OwnNarrativeTemplates, "On" },
         { ConfigurationKeys.OwnNarrativeTemplates, "Some" },
         { ConfigurationKeys.FamilyViolenceLethality, null }, { ConfigurationKeys.FamilyViolenceLethality, " On " }, { ConfigurationKeys.FamilyViolenceLethality, "off" },
@@ -795,6 +799,10 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case ConfigurationKeys.SupplementWriting:
                 return await Modules.Records.Application.Narratives.SupplementWriting.ChoiceAsync(db, agencyId, ct);
+            case ConfigurationKeys.AffidavitForm:
+                return await Modules.Records.Application.Arrests.Affidavits.AffidavitFormChoice.SettingAsync(db, agencyId, ct);
+            case ConfigurationKeys.AffidavitAddedLine:
+                return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(ConfigurationKeys.AffidavitAddedLine);
             case ConfigurationKeys.OwnNarrativeTemplates:
                 return await Modules.Records.Application.Narratives.Templates.TemplateLayers.OwnAllowedAsync(db, agencyId, ct)
                     ? AttachmentSettingValues.On : AttachmentSettingValues.Off;

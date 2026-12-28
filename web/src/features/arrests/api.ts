@@ -17,6 +17,10 @@ export type ArrestCustodyRecord = components['schemas']['ArrestCustodyDto'];
 export type SaveArrestCustody = components['schemas']['ArrestCustodyRequest'];
 /** A juvenile's own parts of the custody record (post-MVP item 6). */
 export type JuvenileCustody = components['schemas']['JuvenileCustodyDto'];
+/** The arrest's probable cause affidavits (post-MVP item 12), and one of them. */
+export type ArrestAffidavits = components['schemas']['ArrestAffidavitsDto'];
+export type ArrestAffidavit = components['schemas']['ArrestAffidavitDto'];
+export type AffidavitSworn = components['schemas']['AffidavitSwornRequest'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
 export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
@@ -79,6 +83,8 @@ export const arrestKeys = {
   tracking: (id: string) => ['arrests', 'detail', id, 'tracking'] as const,
   /** The custody record: under the detail key, so a change of the arrest's time, type or charges reads its clocks again. */
   custody: (id: string) => ['arrests', 'detail', id, 'custody'] as const,
+  /** The probable cause affidavits: under the detail key, since each reads the arrest's charges, officer and incident. */
+  affidavits: (id: string) => ['arrests', 'detail', id, 'affidavits'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
   /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
@@ -178,6 +184,58 @@ export const arrestCustodyQuery = (id: string) =>
 /** Saves the whole custody record by itself, over the version it was read with; no lock is taken (D12). */
 export const saveArrestCustody = (id: string, body: SaveArrestCustody) =>
   unwrap(() => api.PUT('/api/v1/arrests/{id}/custody', { params: { path: { id } }, body }));
+
+export const arrestAffidavitsQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.affidavits(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/affidavits', { signal, params: { path: { id } } })),
+  });
+
+// Each change of an affidavit answers with the arrest's affidavits as they now stand, or undefined (204) for a role that
+// may write but not read them.
+type AffidavitsNow = Promise<ArrestAffidavits | undefined>;
+
+/** Starts an affidavit, every charge of the arrest ticked; `replaces` names the sworn one it corrects. */
+export const startAffidavit = (id: string, replaces?: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/arrests/{id}/affidavits', {
+      params: { path: { id } },
+      body: { replacesAffidavitId: replaces ?? null },
+    }),
+  ) as AffidavitsNow;
+
+export const saveAffidavitChoices = (
+  id: string,
+  affidavitId: string,
+  body: components['schemas']['AffidavitChoicesRequest'],
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/arrests/{id}/affidavits/{affidavitId}', { params: { path: { id, affidavitId } }, body }),
+  ) as AffidavitsNow;
+
+/** The affidavit to sign on paper; its file is kept, unless it is a draft. */
+export const printAffidavit = (id: string, affidavitId: string) => () =>
+  api.POST('/api/v1/arrests/{id}/affidavits/{affidavitId}/print', {
+    params: { path: { id, affidavitId } },
+    body: null,
+    parseAs: 'blob',
+  });
+
+/** One kept print, as it was printed: of a sworn affidavit, the paper that was signed. */
+export const affidavitPrintFile = (id: string, fileId: string) => () =>
+  api.GET('/api/v1/arrests/{id}/affidavits/files/{fileId}', { params: { path: { id, fileId } }, parseAs: 'blob' });
+
+export const markAffidavitSworn = (id: string, affidavitId: string, body: AffidavitSworn) =>
+  unwrap(() =>
+    api.POST('/api/v1/arrests/{id}/affidavits/{affidavitId}/sworn', { params: { path: { id, affidavitId } }, body }),
+  ) as AffidavitsNow;
+
+/** Corrects what was recorded of the signing, with the reason; the signed paper and the text stay. */
+export const correctAffidavitMarking = (id: string, affidavitId: string, body: AffidavitSworn) =>
+  unwrap(() =>
+    api.PUT('/api/v1/arrests/{id}/affidavits/{affidavitId}/sworn', { params: { path: { id, affidavitId } }, body }),
+  ) as AffidavitsNow;
 
 export const arrestIncidentsQuery = (id: string) =>
   queryOptions({

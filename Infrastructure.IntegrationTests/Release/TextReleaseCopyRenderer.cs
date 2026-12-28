@@ -9,7 +9,7 @@ namespace Infrastructure.IntegrationTests.Release;
 /// footer included, as UTF-8, so a test can look for what a copy holds and for what it must never hold. The UI tests
 /// extract the text of a real PDF (D18).
 /// </summary>
-public sealed class TextReleaseCopyRenderer : IReleaseCopyRenderer
+public sealed class TextReleaseCopyRenderer : IReleaseCopyRenderer, Modules.Records.Application.Arrests.Affidavits.IAffidavitRenderer
 {
     public byte[] Render(RecordReport report)
     {
@@ -38,6 +38,10 @@ public sealed class TextReleaseCopyRenderer : IReleaseCopyRenderer
                         break;
                     case ReportNote note:
                         text.AppendLine(note.Text);
+                        break;
+                    case ReportSigning signing:
+                        foreach (var part in signing.Parts)
+                            text.AppendLine(part.Text).AppendLine(part.Line is null ? null : $"__________ {part.Line}");
                         break;
                     case ReportImage image:
                         text.AppendLine(image.Caption);

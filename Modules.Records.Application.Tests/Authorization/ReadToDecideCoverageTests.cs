@@ -205,6 +205,10 @@ public sealed class ReadToDecideCoverageTests
             ["Names/Profile/ClosedNameDetails.cs"] = (1,
                 "The names whose details were learned from a report closed to the reader: which of those details no search or duplicate check "
                 + "uses for them (roadmap 1.20; 3.3 D18)."),
+            ["Arrests/Affidavits/AffidavitDocument.cs"] = (2,
+                "Whether the arrest's incident was deleted, so that an affidavit counts it as none for every printer (the missing line then says what it says of an arrest with none), and which of its incidents were, whose victims' names are withheld from everybody."),
+            ["Arrests/Affidavits/ArrestAffidavitHandlers.cs"] = (1,
+                "Whether the arrest's incident was deleted: it then closes no kept print that was made for another. Only yes or no leaves it, in whether a print is offered."),
             ["Arrests/Custody/JuvenileCustody.cs"] = (1,
                 "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
                 + "has and whether the list's filter names it (post-MVP item 6, D2)."),

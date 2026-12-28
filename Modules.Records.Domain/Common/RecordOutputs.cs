@@ -57,6 +57,8 @@ public static class RecordOutputs
     public const string IncidentReport = "IncidentReport";
     public const string ArrestReport = "ArrestReport";
     public const string CaseReport = "CaseReport";
+    /// <summary>The probable cause affidavit of an arrest, printed to be signed (post-MVP item 12, PR 2). Each print keeps its PDF.</summary>
+    public const string ProbableCauseAffidavit = "ProbableCauseAffidavit";
     /// <summary>The name record print: a PDF since classic retirement B10, a browser-printed page before it.</summary>
     public const string NamePrint = "NamePrint";
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
@@ -96,6 +98,7 @@ public static class RecordOutputs
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
         EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
+        ProbableCauseAffidavit,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -176,6 +179,7 @@ public static class RecordOutputs
         MediaBlotter => "Media blotter",
         PublicStatistics => "Public statistics",
         ArrestReport => "Arrest report",
+        ProbableCauseAffidavit => "Arrest affidavit",
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.CourtOrderRegister;
@@ -314,7 +315,7 @@ internal sealed class FilingRecords
         {
             Title = title,
             Content = content,
-            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content, narrative.KindId),
+            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content, narrative.KindId, narrative.Affidavit),
             WholeFingerprint = narrative.Fingerprint,
         };
         // The text as it was sent, with fewer details replaced: nothing in it has changed since, and it says all that the text would say now. To offer it
@@ -404,7 +405,8 @@ internal sealed class FilingRecords
     /// <summary>
     /// The narratives of <paramref name="missing"/> that were sent whole as they read now, told from the fingerprint alone: a court order took the packet, or
     /// it is from before packets said which narrative each is. Such a one can have been given another kind since, which its fingerprint holds too, so
-    /// each kind there is, and none, is tried. An item of a list is switched off and never deleted, so the kind it was sent with is among them.
+    /// each kind there is, and none, is tried. An item of a list is switched off and never deleted, so the kind it was sent with is among them. An affidavit has
+    /// no kind, and can have been sworn to since.
     /// </summary>
     private async Task AddSentWholeAsync(
         IApplicationDbContext db, IReadOnlyCollection<CaseFiling> filings, IReadOnlyList<(Guid FilingId, int Disclosure, Guid NarrativeId)> missing,
@@ -418,8 +420,10 @@ internal sealed class FilingRecords
         {
             var filing = filings.First(f => f.Id == key.FilingId);
             var whole = _records.SelectMany(r => r.Narratives).First(n => n.Narrative.Id == key.NarrativeId).Narrative;
-            if (kinds.Append(null).Any(kind => filing.LastDisclosureOf(CaseFilings.NarrativeItem, whole.Id,
-                    CaseDisclosableItems.NarrativeFingerprint(whole.Title, whole.Content, kind)) is { Unchanged: true }))
+            var fingerprints = whole.Affidavit is null
+                ? kinds.Append(null).Select(kind => CaseDisclosableItems.NarrativeFingerprint(whole.Title, whole.Content, kind))
+                : AffidavitLines.States.Select(state => CaseDisclosableItems.NarrativeFingerprint(whole.Title, whole.Content, affidavit: state));
+            if (fingerprints.Any(sentAs => filing.LastDisclosureOf(CaseFilings.NarrativeItem, whole.Id, sentAs) is { Unchanged: true }))
                 sent[key] = (whole.PacketTitle, whole.Content);
         }
     }

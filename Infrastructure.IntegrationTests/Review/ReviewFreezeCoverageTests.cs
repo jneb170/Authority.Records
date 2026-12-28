@@ -42,6 +42,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(Modules.Records.Application.Reports.Facts.VictimFact)] = "a report fact: a copy of the incident's victims, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.ClearanceFact)] = "a report fact: a copy of who cleared the incident, written by the fact builder",
         [typeof(Modules.Records.Application.Reports.Facts.CaseFact)] = "a report fact: a copy of the incident's case, written by the fact builder",
+        [typeof(ArrestAffidavitFile)] = "the kept PDF of an arrest's affidavit, which names the incident it was printed for (post-MVP item 12, PR 2): written by the print, never part of the report",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStamp)] = "which beat and district the report was in, worked out from its place and day (roadmap 1.12, D19), never by a user: it follows a corrected location or a re-derive whatever state the report is in, and never changes what it says",
         [typeof(Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory)] = "what an area said before a re-derive changed it (roadmap 1.12, D22), written with it",
     };
@@ -78,6 +79,8 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(ArrestContributor)] = "written by the freeze, a record of who changed the arrest",
         [typeof(ArrestTracking)] = "the booking and state numbers, typed from the jail's or the Livescan station's paper after the report is approved or closed (post-MVP item 5, D4): no part of what the report says",
         [typeof(ArrestCustody)] = "what became of the person, known from the jail hours after the report and corrected as it changes (post-MVP item 5, D12): no part of what the report says",
+        [typeof(ArrestAffidavit)] = "the probable cause affidavit, written and sworn while the report waits for review and after it is approved: the magistrate's clock does not stop for a review (post-MVP item 12, PR 2)",
+        [typeof(ArrestAffidavitFile)] = "the kept PDF of an affidavit's print, written by the print itself",
         [typeof(ArrestAmendment)] = "who took the approved arrest for editing and why (#501), opened with its lock and noted by the freeze",
         [typeof(CaseFiling)] = "part of the case, which names the arrests it files, not the arrest report",
         [typeof(ProtectionOrder)] = "a court's order the agency received, its own record: naming a record it arose from never changes that record (roadmap 1.18)",

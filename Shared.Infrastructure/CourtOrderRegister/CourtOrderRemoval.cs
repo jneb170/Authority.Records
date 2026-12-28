@@ -110,6 +110,7 @@ internal sealed partial class CourtOrderRemoval(
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
+            await TakeAffidavitPrintsAsync(cancellationToken);
             // The narratives of a cleared report with them: an event of theirs that was not delivered yet goes below.
             _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
                 .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line)))

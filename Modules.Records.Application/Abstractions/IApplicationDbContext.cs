@@ -66,6 +66,10 @@ public interface IApplicationDbContext
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
     DbSet<ArrestTracking> ArrestTrackings { get; }
     DbSet<ArrestCustody> ArrestCustodies { get; }
+
+    /// <summary>An arrest's probable cause affidavits and the kept PDF of each print (post-MVP item 12, PR 2).</summary>
+    DbSet<ArrestAffidavit> ArrestAffidavits { get; }
+    DbSet<ArrestAffidavitFile> ArrestAffidavitFiles { get; }
     DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
