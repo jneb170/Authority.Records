@@ -45,18 +45,21 @@ describe('goToSection', () => {
     expect(scrolled).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['keydown', 'pointerdown', 'wheel', 'touchstart'])('lets go on %s', (type) => {
+  it.each(['keydown', 'pointerdown', 'click', 'wheel', 'touchstart'])('lets go on %s', (type) => {
     const scrolled = go();
+    resize?.();
     window.dispatchEvent(new Event(type));
     resize?.();
-    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
   it('lets go when the focus has moved, and after ten seconds', () => {
     let scrolled = go();
+    resize?.();
+    expect(scrolled).toHaveBeenCalledTimes(2);
     document.querySelector<HTMLButtonElement>('button')?.focus();
     resize?.();
-    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(2);
 
     scrolled = go();
     vi.advanceTimersByTime(10_000);

@@ -251,15 +251,15 @@ test('a section gone to stays in place while the report above it is still loadin
   await expect(heading).toBeFocused();
   release();
   await page.waitForLoadState('networkidle');
-  // At the top of the screen, just clear of the header.
+  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header.
   await expect
     .poll(() =>
       heading.evaluate((h) => {
-        const header = [...document.querySelectorAll('header')].find((e) => !e.closest('main'));
-        const gap = h.getBoundingClientRect().top - (header?.getBoundingClientRect().bottom ?? 0);
-        return gap >= 0 && gap < 60;
+        const card = h.closest(`[aria-labelledby~="${h.id}"]`) ?? h;
+        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+        return Math.abs(card.getBoundingClientRect().top - padding);
       }),
     )
-    .toBe(true);
+    .toBeLessThan(2);
   noErrors();
 });

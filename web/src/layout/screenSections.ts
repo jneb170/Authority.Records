@@ -92,7 +92,7 @@ export function sectionInView(sections: readonly ScreenSection[]): string | unde
 
 /** How long a section gone to is held in its place at most, for a page that is slow to load or never stops changing. */
 const holdForMs = 10_000;
-const takeOver = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
+const takeOver = ['keydown', 'pointerdown', 'click', 'wheel', 'touchstart'] as const;
 let release: (() => void) | undefined;
 
 /**
@@ -119,7 +119,8 @@ function holdInPlace(id: string, heading: HTMLElement, card: Element) {
     for (const type of takeOver) window.removeEventListener(type, letGo, true);
   };
   for (const type of takeOver) window.addEventListener(type, letGo, true);
-  observer.observe(document.body);
+  // The columns around it too: in a grid, the body keeps its height while the taller column is another one.
+  for (let around = card.parentElement; around; around = around.parentElement) observer.observe(around);
   release = letGo;
 }
 
