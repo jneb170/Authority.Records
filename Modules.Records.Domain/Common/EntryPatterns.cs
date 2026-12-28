@@ -177,9 +177,6 @@ public static class ReportEntryTypes
     /// <summary>The charge ids, space-separated without hyphens, as stored.</summary>
     public const int ChargeIdsMaxLength = MaxCharges * 33;
 
-    /// <summary>The default's offense codes, space-separated, as stored.</summary>
-    public const int ChargeCodesMaxLength = MaxCharges * 9;
-
     /// <summary>The optional parts, space-separated, as stored.</summary>
     public const int PartsMaxLength = 200;
 

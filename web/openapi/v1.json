@@ -12259,6 +12259,13 @@
               "string"
             ]
           },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "title": {
             "type": [
               "null",
@@ -12432,6 +12439,13 @@
       "CreateRecordNarrativeRequest": {
         "properties": {
           "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -13335,6 +13349,81 @@
           "key",
           "name",
           "description"
+        ],
+        "type": "object"
+      },
+      "DemoVisitDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastActiveUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "type": "string"
+          },
+          "startedUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "startedUtc",
+          "lastActiveUtc",
+          "roles",
+          "address",
+          "city",
+          "region",
+          "country"
+        ],
+        "type": "object"
+      },
+      "DemoVisitsDto": {
+        "properties": {
+          "automaticChecks": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visitorsLastSevenDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/PagedResultOfDemoVisitDto"
+          }
+        },
+        "required": [
+          "visits",
+          "visitorsLastSevenDays",
+          "automaticChecks"
         ],
         "type": "object"
       },
@@ -14367,6 +14456,9 @@
           "pattern": {
             "type": "string"
           },
+          "putsChargeOn": {
+            "type": "boolean"
+          },
           "sentencesStartNarrative": {
             "type": "boolean"
           }
@@ -14380,6 +14472,7 @@
           "kind",
           "openParts",
           "sentencesStartNarrative",
+          "putsChargeOn",
           "charges"
         ],
         "type": "object"
@@ -21231,6 +21324,12 @@
           },
           "id": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
             "type": [
               "null",
               "string"
@@ -31179,6 +31278,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -34429,6 +34534,16 @@
       },
       "NarrativeDto": {
         "properties": {
+          "changedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
+          },
           "content": {
             "type": "string"
           },
@@ -34460,6 +34575,19 @@
           "jurisdictionId": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lockedByUserId": {
             "format": "uuid",
@@ -34504,6 +34632,16 @@
           "version": {
             "format": "uuid",
             "type": "string"
+          },
+          "writtenBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
           }
         },
         "required": [
@@ -34529,6 +34667,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "name": {
             "type": "string"
@@ -34583,6 +34727,12 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastChangedUtc": {
             "format": "date-time",
@@ -34653,6 +34803,31 @@
         "required": [
           "role",
           "name"
+        ],
+        "type": "object"
+      },
+      "NarrativeWriterDto": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "type": "boolean"
+          },
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "badgeNumber"
         ],
         "type": "object"
       },
@@ -38010,6 +38185,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfDemoVisitDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DemoVisitDto"
             },
             "type": "array"
           },
@@ -46141,6 +46357,12 @@
           "isActive": {
             "type": "boolean"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -51748,6 +51970,12 @@
               "integer"
             ]
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -51850,6 +52078,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "name": {
@@ -57271,6 +57505,10 @@
       },
       "UpdateNarrativeRequest": {
         "properties": {
+          "changeKind": {
+            "default": false,
+            "type": "boolean"
+          },
           "content": {
             "type": [
               "null",
@@ -57278,6 +57516,13 @@
             ]
           },
           "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
             "format": "uuid",
             "type": [
               "null",
@@ -72089,7 +72334,7 @@
     },
     "/api/v1/entry-types/for-entry": {
       "get": {
-        "description": "Needs incident.write. The types that are on, in the agency's order, each with the charges an officer is offered today: active, of the agency's state and in effect. A charge that is off, out of effect or gone from the catalog is left out. A type with exactly one charge puts it on the report; two or more are a list the officer chooses from. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each pattern and each of its kinds files. With every type off, the list is empty and a new report starts blank.",
+        "description": "Needs incident.write. The types that are on, in the agency's order, each with the charges an officer is offered today: active, of the agency's state and in effect. A charge that is off, out of effect or gone from the catalog is left out. putsChargeOn is true where the type names exactly one charge, the one listed, and puts it on the report; otherwise the officer chooses from the list, also where one of several is left on it. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each pattern and each of its kinds files. With every type off, the list is empty and a new report starts blank.",
         "responses": {
           "200": {
             "content": {
@@ -77350,7 +77595,7 @@
     },
     "/api/v1/incidents/{id}/entry-type": {
       "put": {
-        "description": "Needs incident.write at the report's scope. Only a draft's type changes: past Draft it is a 422 incident.entry-type.not-draft, and while somebody else holds the draft's lock a 409 record.lock.ownership. expectedVersion is the report's version the change was made from (400 without it, 409 concurrency on an older one). entryTypeId is one of the agency's types that is on (404 for another agency's, 422 incident.entry-type.off for one switched off). removeOffenseIds and removeChargeIds name what the old type put on that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in keptOffenseIds and keptChargeIds. addOffenseCodes are the NIBRS offense codes the new type puts on, each one of its pattern's, or its kind's where one is chosen ahead (422 incident.entry-type.offense otherwise); a code the report already has is not added a second time. addChargeIds is the one charge the new type puts on, only where the type names exactly one an officer is offered today (422 incident.entry-type.charge otherwise). What is added is listed as filled in from the type, never as the officer's own answer. version is the report's version after the change.",
+        "description": "Needs incident.write at the report's scope. Only a draft's type changes: past Draft it is a 422 incident.entry-type.not-draft, and while somebody else holds the draft's lock a 409 record.lock.ownership. expectedVersion is the report's version the change was made from (400 without it, 409 concurrency on an older one). entryTypeId is one of the agency's types that is on (404 for another agency's, 422 incident.entry-type.off for one switched off). removeOffenseIds and removeChargeIds name what the old type put on that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in keptOffenseIds and keptChargeIds. addOffenseCodes are the NIBRS offense codes the new type puts on, each one of its pattern's, or its kind's where one is chosen ahead (422 incident.entry-type.offense otherwise); a code the report already has is not added a second time. addChargeIds is the one charge the new type puts on, only where the type names exactly one and an officer is offered it today (422 incident.entry-type.charge otherwise). What is added is listed as filled in from the type, never as the officer's own answer. version is the report's version after the change.",
         "parameters": [
           {
             "in": "path",
@@ -80382,6 +80627,55 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/installation/demo-visits": {
+      "get": {
+        "description": "Needs super.audit-read (the Super role), which no agency role and so no visitor of the demo holds. Each visit: when it began, when its visitor was last active, the roles they took, the address they came from and roughly where that is (city, region and country, each null when not known or not looked up yet). Never what they opened. automatic=true lists the project's own checks of the site instead. Kept a year, through every reset of the demo's data. Empty on a server that never offered the demo. Audited.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "automatic",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoVisitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: who has tried the public demo, the newest first",
+        "tags": [
+          "Installation"
         ]
       }
     },
@@ -88533,7 +88827,7 @@
         ]
       },
       "put": {
-        "description": "Replaces both. The title is required; text left out is cleared.",
+        "description": "Replaces the title and the text. The title is required; text left out is cleared. The kind changes only where changeKind is true: to kindId, an active item of the agency's Narrative Kind list, or to none. A kind that is not offered is a 400 validation naming KindId.",
         "parameters": [
           {
             "in": "path",
@@ -88570,7 +88864,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Save the narrative's title and text (requires the lock while someone else may hold it)",
+        "summary": "Save the narrative's title and text, and its kind where asked (requires the lock while someone else may hold it)",
         "tags": [
           "Narratives"
         ]

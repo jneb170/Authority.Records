@@ -49,12 +49,16 @@ internal static class EntryTypeDefaults
                 .AnyAsync(t => t.JurisdictionId == jurisdictionId && t.AgencyId == agencyId, cancellationToken))
             return [];
 
+        // Rows are saved in the order of their ids. Ascending in the list's order, two first reads at once write the same keys in the
+        // same order: the second waits for the first and is refused. With ids in any order each could hold a key the other waits
+        // for, and PostgreSQL would end one of them as a deadlock.
+        var ids = All.Select(_ => Guid.NewGuid()).Order().ToList();
         var added = new List<ReportEntryType>();
         foreach (var d in All)
         {
             // The narrative starts from sentences (E17) and no optional part starts open, until the agency says otherwise.
             var content = EntryTypeContent.Of(d.Name, d.Hint, group: null, d.Pattern, kind: null, openParts: null, sentencesStartNarrative: true);
-            var type = ReportEntryType.Default(jurisdictionId, agencyId, d.Key, content, added.Count);
+            var type = ReportEntryType.Default(ids[added.Count], jurisdictionId, agencyId, d.Key, content, added.Count);
             db.ReportEntryTypes.Add(type);
             added.Add(type);
         }
@@ -64,7 +68,7 @@ internal static class EntryTypeDefaults
     /// <summary>
     /// Gives an agency that has no type its defaults and saves, the way a picklist's defaults reach an agency: when its list is
     /// first read. An agency that began before types existed gets them here. Two first reads at once are settled by the unique
-    /// key: the one that loses adds nothing.
+    /// key: the second waits for the first (<see cref="AddMissingAsync"/>), is refused, and adds nothing.
     /// </summary>
     public static async Task EnsureAsync(IApplicationDbContext db, ITenantProvider tenant, CancellationToken cancellationToken)
     {

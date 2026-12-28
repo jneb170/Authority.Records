@@ -271,8 +271,10 @@ public sealed record IncidentWhenRequest(DateTimeOffset? OccurredTo = null, Date
 /// </summary>
 public sealed record OfficerOfRecordRequest(string? Role, Guid? UserId = null, string? Name = null, string? OtherAgency = null, string? BadgeNumber = null);
 
-/// <summary>A narrative to add to the incident. A supplement is the kind still allowed once the report is closed.</summary>
-public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false);
+/// <summary>A narrative to add to the incident. A supplement is the one still allowed once the report is closed.</summary>
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false, Guid? KindId = null);
 
 /// <summary>Who holds a record's lock, sent with a 409 when another user holds it.</summary>
 public sealed record LockHolderResponse(Guid UserId, string? DisplayName);
@@ -798,7 +800,12 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
+/// <param name="KindId">What kind of narrative it is: an active item of the agency's Narrative Kind list, the one it has
+/// already, or null for none. Read only where <paramref name="ChangeKind"/> is true.</param>
+/// <param name="ChangeKind">True for a save that also sets the kind to <paramref name="KindId"/>. Left out, the kind stays
+/// as it is, so a client that does not know kinds never clears one.</param>
+public sealed record UpdateNarrativeRequest(
+    string? Title, string? Content, Guid? ExpectedVersion = null, Guid? KindId = null, bool ChangeKind = false);
 
 /// <summary>
 /// The form an attachment upload sends (roadmap 1.8, D19), described for the OpenAPI document and the client types: the
@@ -1639,7 +1646,9 @@ public sealed record NameSnapshotRequest(
 }
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
-public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateRecordNarrativeRequest(string? Title, string? Content, Guid? KindId = null);
 
 /// <summary>
 /// <see cref="WallClockDateTimeJsonConverter"/> for a field that may be left out or null: a court appearance not yet

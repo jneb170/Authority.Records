@@ -48,11 +48,15 @@ public sealed record EntryTypeListDto(
     IReadOnlyList<EntryTypeDto> Types, string OrderEdition, IReadOnlyList<EntryPatternDto> Patterns, int MaxActive);
 
 /// <summary>A type as an officer is offered it: on, with the charges that are active and in effect today.</summary>
+/// <param name="PutsChargeOn">
+/// The type names exactly one charge, the one in <paramref name="Charges"/>, and puts it on the report (E3). False with one charge
+/// in the list where the type names others that are not offered today: the officer chooses it or not.
+/// </param>
 public sealed record EntryTypeChoiceDto(
     Guid Id, string Name, string Hint, string Group, string Pattern, string? Kind, IReadOnlyList<string> OpenParts,
-    bool SentencesStartNarrative, IReadOnlyList<EntryTypeChoiceChargeDto> Charges);
+    bool SentencesStartNarrative, bool PutsChargeOn, IReadOnlyList<EntryTypeChoiceChargeDto> Charges);
 
-/// <summary>A charge of a type an officer is offered. Exactly one is put on the report; two or more are a list to choose from (E3).</summary>
+/// <summary>A charge of a type an officer is offered: put on the report where the type says so, and otherwise one to choose (E3).</summary>
 /// <param name="OutsidePattern">Choosing it fills in no offense: its NIBRS codes hold none of the pattern's (E3).</param>
 public sealed record EntryTypeChoiceChargeDto(Guid Id, string Name, string? Statute, string? Level, bool OutsidePattern);
 
@@ -155,7 +159,8 @@ public sealed class ReorderEntryTypesCommandValidator : AbstractValidator<Reorde
             .WithMessage($"An agency keeps at most {ReportEntryTypes.MaxPerAgency} types.")
             .Must(ids => ids is null || ids.Distinct().Count() == ids.Count).WithMessage("List each type once.");
         RuleForEach(c => c.Ids).NotEmpty();
-        RuleFor(c => c.OrderEdition).NotEmpty().MaximumLength(64).WithMessage("Say which order of the list was changed (orderEdition).");
+        RuleFor(c => c.OrderEdition).Must(e => !string.IsNullOrWhiteSpace(e) && e.Length <= 64)
+            .WithMessage("Say which order of the list was changed (orderEdition).");
     }
 }
 
@@ -235,7 +240,7 @@ public sealed class GetEntryTypesForEntryHandler(IApplicationDbContext db, ITena
         var charges = await EntryTypeCharges.ReadAsync(db, agencyId, types, clock, cancellationToken);
         return new EntryTypeChoicesDto(
             [.. types.Select(t => new EntryTypeChoiceDto(
-                t.Id, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative,
+                t.Id, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative, charges.PutOnBy(t) is not null,
                 [.. charges.OfferedOf(t).Select(c => new EntryTypeChoiceChargeDto(c.Id!.Value, c.Name ?? string.Empty, c.Statute, c.Level, c.OutsidePattern))]))],
             EntryTypeRules.Patterns);
     }

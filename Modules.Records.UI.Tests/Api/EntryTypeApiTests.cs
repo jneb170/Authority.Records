@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -86,6 +87,9 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(ids, Types(reordered).Select(t => t.GetProperty("id").GetGuid()));
         await Problem.ReadAsync(await admin.PutAsync($"{Route}/order",
             new { ids = ids.Skip(1), orderEdition = reordered.GetProperty("orderEdition").GetString() }), HttpStatusCode.BadRequest);
+        // An order made from no list says what is missing.
+        var unnamed = await Problem.ReadAsync(await admin.PutAsync($"{Route}/order", new { ids }), HttpStatusCode.BadRequest);
+        Assert.Contains("Say which order of the list was changed (orderEdition).", unnamed.GetRawText());
     }
 
     [Fact]
@@ -118,9 +122,10 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     [Fact]
     public async Task TheListIsManagedWithAdminPicklists_AndOfferedWithIncidentWrite()
     {
-        var (admin, officer, agency) = await AgencyAsync();
-        using var _ = admin;
-        using var __ = officer;
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(officerAccount);
         using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
         var theft = Keyed(await JsonAsync(await admin.GetAsync(Route)), "theft");
         var (id, edition) = (theft.GetProperty("id").GetGuid(), theft.GetProperty("edition").GetInt64());
@@ -135,6 +140,9 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
 
         // Nothing changed, and each refusal is on the audit trail as one.
         Assert.Equal("Theft", Keyed(await JsonAsync(await admin.GetAsync(Route)), "theft").GetProperty("name").GetString());
+        Assert.Equal(
+            ["GetEntryTypesQuery", "ReorderEntryTypesCommand", "SaveEntryTypeCommand", "SaveEntryTypeCommand", "SetEntryTypeActiveCommand"],
+            (await host.AuditRowsForAsync(officerAccount.UserId)).Where(r => r.Outcome == AuditOutcomes.Denied).Select(r => r.RequestName!).Order(StringComparer.Ordinal));
     }
 
     [Fact]

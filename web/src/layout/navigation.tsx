@@ -27,6 +27,7 @@ import {
   FileText,
   FileUp,
   Gavel,
+  Globe,
   Hash,
   Home,
   Inbox,
@@ -465,6 +466,15 @@ export const navigation: NavSection[] = [
         icon: icon(UserX),
         anyOf: [Permissions.superJurisdictions],
         to: '/former-administrators',
+        neverLanding: true,
+      },
+      // Who has tried the public demo (roadmap 0.1), so on its installation only.
+      {
+        label: 'Demo visits',
+        icon: icon(Globe),
+        anyOf: [Permissions.superAuditRead],
+        to: '/demo-visits',
+        demoOnly: true,
         neverLanding: true,
       },
       { label: 'System logs', icon: icon(ScrollText), anyOf: [Permissions.superAuditRead], href: '/super/logs' },

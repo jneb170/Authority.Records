@@ -67,7 +67,7 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
     public static ReportEntryType Create(
         Guid jurisdictionId, Guid agencyId, string key, EntryTypeContent content, int sortOrder, IEnumerable<Guid>? chargeIds, bool isActive = true)
     {
-        var type = New(jurisdictionId, agencyId, key, content, sortOrder, chargeIds, isActive);
+        var type = New(Guid.NewGuid(), jurisdictionId, agencyId, key, content, sortOrder, chargeIds, isActive);
         type.AddDomainEvent(new ReportEntryTypeSavedDomainEvent(
             type.Id, agencyId, type.Name, type.Pattern, Created: true, type.FollowsStateCharges ? null : type.ChargeIdList, Changed: []));
         return type;
@@ -77,11 +77,12 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
     /// One of the default types every agency starts with (E4), following its state's usual charges. It is the product's, given to
     /// the agency and not an administrator's change, so it raises no event.
     /// </summary>
-    public static ReportEntryType Default(Guid jurisdictionId, Guid agencyId, string key, EntryTypeContent content, int sortOrder) =>
-        New(jurisdictionId, agencyId, key, content, sortOrder, chargeIds: null, isActive: true);
+    /// <param name="id">The type's id: the caller gives the whole list ids in its order, so it is always saved in that order.</param>
+    public static ReportEntryType Default(Guid id, Guid jurisdictionId, Guid agencyId, string key, EntryTypeContent content, int sortOrder) =>
+        New(id, jurisdictionId, agencyId, key, content, sortOrder, chargeIds: null, isActive: true);
 
     private static ReportEntryType New(
-        Guid jurisdictionId, Guid agencyId, string key, EntryTypeContent content, int sortOrder, IEnumerable<Guid>? chargeIds, bool isActive)
+        Guid id, Guid jurisdictionId, Guid agencyId, string key, EntryTypeContent content, int sortOrder, IEnumerable<Guid>? chargeIds, bool isActive)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("An entry type belongs to an agency.");
@@ -91,7 +92,7 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
         EnsurePlace(sortOrder);
         return new ReportEntryType
         {
-            Id = Guid.NewGuid(),
+            Id = id,
             JurisdictionId = jurisdictionId,
             AgencyId = agencyId,
             Key = key,

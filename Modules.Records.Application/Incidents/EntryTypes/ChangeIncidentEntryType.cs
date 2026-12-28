@@ -62,7 +62,7 @@ public sealed record IncidentEntryTypeChangeDto(
 /// <param name="RemoveChargeIds">The charges to take off, by the charge's id.</param>
 /// <param name="AddOffenseCodes">The NIBRS offense codes the new type puts on: its pattern's, or its kind's where one is chosen ahead.</param>
 /// <param name="AddChargeIds">
-/// The charge the new type puts on: only where the type names exactly one an officer is offered today (E3). Two or more are a
+/// The charge the new type puts on: only where the type names exactly one, and an officer is offered it today (E3). Two or more are a
 /// list the officer chooses from, and what they choose is theirs, saved with the report as any charge is.
 /// </param>
 [RequiresPermission(Permissions.IncidentWrite)]
@@ -145,13 +145,12 @@ public sealed class ChangeIncidentEntryTypeHandler(
         var alreadyLinked = new List<Guid>();
         if ((request.AddChargeIds ?? []).Distinct().ToList() is { Count: > 0 } addChargeIds)
         {
-            var offered = (await EntryTypeCharges.ReadAsync(db, incident.AgencyId, [type], clock, cancellationToken)).OfferedOf(type);
-            if (offered.Count != 1 || addChargeIds.Any(id => id != offered[0].Id))
-                throw new DomainException(ChangeIncidentEntryTypeCommand.ChargeNotOfTypeCode, offered.Count > 1
-                    ? $"The type \"{type.Name}\" names {offered.Count} charges, so it puts none on by itself. Choose the charge on the report."
+            var charged = await EntryTypeCharges.ReadAsync(db, incident.AgencyId, [type], clock, cancellationToken);
+            if (charged.PutOnBy(type)?.Id is not { } chargeId || addChargeIds.Any(id => id != chargeId))
+                throw new DomainException(ChangeIncidentEntryTypeCommand.ChargeNotOfTypeCode, charged.Of(type).Count is > 1 and var named
+                    ? $"The type \"{type.Name}\" names {named} charges, so it puts none on by itself. Choose the charge on the report."
                     : $"That charge is not the one the type \"{type.Name}\" puts on a report.");
 
-            var chargeId = offered[0].Id!.Value;
             if (links.Any(l => l.ChargeId == chargeId))
             {
                 alreadyLinked.Add(chargeId);

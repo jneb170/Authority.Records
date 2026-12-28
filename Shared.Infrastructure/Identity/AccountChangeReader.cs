@@ -135,6 +135,8 @@ internal sealed class AccountChangeReader(
             .Where(e => e.Entity is not UserSession)
             // Nor is a court order's journal (roadmap 1.20, D29): an audit row would keep, beside it, that rows went and when (D25).
             .Where(e => e.Entity is not CourtOrderRegister.CourtOrderJournalEntry)
+            // Nor is a visit to the demo (roadmap 0.1): its visitor's address must reach nobody who reads the demo agency's log.
+            .Where(e => e.Entity is not DemoVisits.RecordedDemoVisit)
             .ToList());
         if (entries.Count == 0)
             return [];

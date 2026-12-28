@@ -60,7 +60,7 @@ public sealed class ReportEntryTypeTests
     [Fact]
     public void A_default_follows_its_states_charges_and_raises_nothing()
     {
-        var type = ReportEntryType.Default(Jurisdiction, Agency, "theft", Content("Theft"), 0);
+        var type = ReportEntryType.Default(Guid.NewGuid(), Jurisdiction, Agency, "theft", Content("Theft"), 0);
 
         Assert.True(type.FollowsStateCharges);
         Assert.Empty(type.ChargeIdList);

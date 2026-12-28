@@ -314,13 +314,15 @@ internal sealed class FilingRecords
         {
             Title = title,
             Content = content,
-            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content),
+            Fingerprint = CaseDisclosableItems.NarrativeFingerprint(title, content, narrative.KindId),
             WholeFingerprint = narrative.Fingerprint,
         };
         // The text as it was sent, with fewer details replaced: nothing in it has changed since, and it says all that the text would say now. To offer it
-        // again would send two texts that differ only by the name of somebody protected since.
+        // again would send two texts that differ only by the name of somebody protected since, and that holds where its kind is another since too. Where the
+        // text is word for word the one they have, only its kind is another, and that is told.
         return filing.LastDisclosureOf(CaseFilings.NarrativeItem, narrative.Id, shown.Fingerprint) is { Unchanged: false } last
             && _sent.TryGetValue((filing.Id, last.Disclosure.Number, narrative.Id), out var sent)
+            && sent != (shown.PacketTitle, shown.Content)
             && Fills(sent.Title, narrative.PacketTitle) && Fills(sent.Content, narrative.Content)
             && Fills(shown.PacketTitle, sent.Title) && Fills(shown.Content, sent.Content)
             ? shown with { SaysNothingNew = true }
@@ -372,6 +374,7 @@ internal sealed class FilingRecords
         var sent = packets
             .SelectMany(p => p.Packet.Narratives.Where(n => n.Id is not null).Select(n => (Key: (p.FilingId, p.DisclosureNumber, n.Id!.Value), Text: (n.Title, n.Content))))
             .Where(n => differing.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Text);
+        await AddSentWholeAsync(db, filings, differing.Where(key => !sent.ContainsKey(key)).ToList(), sent, cancellationToken);
 
         var people = _records.Where(r => withheld.Values.Any(x => x.Sends.Unnamed.Contains(r.Record.Id))).Select(r => r.Record.PersonNameId).OfType<Guid>().Distinct().ToList();
         // With the name records merged into theirs: a packet from before a merge has the number of then.
@@ -396,6 +399,29 @@ internal sealed class FilingRecords
                     told[(filing.Id, r.Record.Id)] = new FilingRecordTold(person?.Person, person?.NameRecordNumber, place);
             }
         return new FilingRecords(_incidentId, _people, _records, _pseudonyms, sent, told);
+    }
+
+    /// <summary>
+    /// The narratives of <paramref name="missing"/> that were sent whole as they read now, told from the fingerprint alone: a court order took the packet, or
+    /// it is from before packets said which narrative each is. Such a one can have been given another kind since, which its fingerprint holds too, so
+    /// each kind there is, and none, is tried. An item of a list is switched off and never deleted, so the kind it was sent with is among them.
+    /// </summary>
+    private async Task AddSentWholeAsync(
+        IApplicationDbContext db, IReadOnlyCollection<CaseFiling> filings, IReadOnlyList<(Guid FilingId, int Disclosure, Guid NarrativeId)> missing,
+        Dictionary<(Guid, int, Guid), (string, string)> sent, CancellationToken cancellationToken)
+    {
+        if (missing.Count == 0)
+            return;
+        var kinds = await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => p.PicklistType == PicklistTypes.NarrativeKind).Select(p => (Guid?)p.Id).ToListAsync(cancellationToken);
+        foreach (var key in missing)
+        {
+            var filing = filings.First(f => f.Id == key.FilingId);
+            var whole = _records.SelectMany(r => r.Narratives).First(n => n.Narrative.Id == key.NarrativeId).Narrative;
+            if (kinds.Append(null).Any(kind => filing.LastDisclosureOf(CaseFilings.NarrativeItem, whole.Id,
+                    CaseDisclosableItems.NarrativeFingerprint(whole.Title, whole.Content, kind)) is { Unchanged: true }))
+                sent[key] = (whole.PacketTitle, whole.Content);
+        }
     }
 
     public static async Task<FilingRecords> ReadAsync(
@@ -455,7 +481,7 @@ internal sealed class FilingRecords
                 select new { RecordId = link.OwnerId, link.NarrativeId })
             .Distinct().ToListAsync(cancellationToken);
         var seenNarratives = links.Select(l => l.NarrativeId).Distinct().ToList();
-        var narratives = await CaseDisclosableItems.NarrativesAsync(db.Narratives.Where(n => seenNarratives.Contains(n.Id)), cancellationToken);
+        var narratives = await CaseDisclosableItems.NarrativesAsync(db, db.Narratives.Where(n => seenNarratives.Contains(n.Id)), cancellationToken);
         var filesOn = db.Attachments.AsNoTracking().Where(f =>
             (f.OwnerType == AttachmentOwnerTypes.Arrest && arrests.Contains(f.OwnerId))
             || (f.OwnerType == AttachmentOwnerTypes.Citation && citations.Contains(f.OwnerId))

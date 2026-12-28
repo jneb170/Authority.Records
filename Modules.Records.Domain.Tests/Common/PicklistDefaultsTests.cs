@@ -135,6 +135,19 @@ public sealed class PicklistDefaultsTests
     public void LocalLists_HaveTheirDefaults(string type, string value) =>
         Assert.Contains(PicklistDefaults.For(type), d => d.Value == value);
 
+    /// <summary>Post-MVP item 12: what a narrative is. The probable cause affidavit is a document of its own, not a kind of narrative.</summary>
+    [Fact]
+    public void NarrativeKind_HasFiveKindsAndNoAffidavit()
+    {
+        var kinds = PicklistDefaults.For(PicklistTypes.NarrativeKind);
+
+        Assert.Equal(
+            [(NarrativeKinds.Report, "Report"), (NarrativeKinds.ArrestNarrative, "Arrest narrative"), (NarrativeKinds.Statement, "Statement"),
+                (NarrativeKinds.FollowUp, "Follow-up"), (NarrativeKinds.Other, "Other")],
+            kinds.Select(k => (k.Value, k.Label)));
+        Assert.DoesNotContain(kinds, k => k.Label.Contains("affidavit", StringComparison.OrdinalIgnoreCase));
+    }
+
     // NCIC tables the skills only sample: an agency loads them from the Code Manual.
     [Theory]
     [InlineData(PicklistTypes.VehicleMake)]

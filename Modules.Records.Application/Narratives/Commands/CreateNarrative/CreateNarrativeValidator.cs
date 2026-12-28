@@ -13,6 +13,7 @@ public sealed class CreateNarrativeValidator : AbstractValidator<CreateNarrative
             .WithMessage("A supported narrative owner type is required.");
 
         RuleFor(x => x.OwnerId).NotEmpty();
+        RuleFor(x => x.KindId).NotEqual(Guid.Empty).WithMessage(NarrativeKindChoice.NotOffered);
 
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage("Narrative title is required.")

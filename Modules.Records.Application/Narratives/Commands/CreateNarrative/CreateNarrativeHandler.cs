@@ -42,7 +42,15 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
 
         await CheckAsync(request, cancellationToken);
 
-        var narrative = new Narrative(jurisdictionId, request.Title, request.Content);
+        // The kind is one the owner's agency offers now (post-MVP item 12); none is none.
+        if (request.KindId is not null)
+        {
+            var ownerAgency = await NarrativeKindChoice.AgencyOfOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+            await NarrativeKindChoice.EnsureOfferedAsync(
+                _dbContext, ownerAgency is { } agency ? [agency] : [], request.KindId, stored: null, nameof(request.KindId), cancellationToken);
+        }
+
+        var narrative = new Narrative(jurisdictionId, request.Title, request.Content, request.KindId);
         _dbContext.Narratives.Add(narrative);
 
         var displayOrder = await _dbContext.NarrativeLinks

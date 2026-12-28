@@ -412,6 +412,9 @@ public sealed class IncidentEntryTypeTests
     {
         var incident = Draft();
         var offense = incident.AddOffense("290", new IncidentOffenseDetails { AttemptedCompleted = "C" }, Context);
+        // As the check at submit leaves them (E14). Nothing sets them before that is built.
+        typeof(Incident).GetProperty(nameof(Incident.StateAnswersCheckedOnUtc))!.SetValue(incident, new DateTime(2026, 7, 14, 22, 40, 0, DateTimeKind.Utc));
+        typeof(Incident).GetProperty(nameof(Incident.StateAnswersCheckedByUserId))!.SetValue(incident, Guid.NewGuid());
 
         incident.NoteFilledAnswer("7", offense.Id, "C", FilledAnswerKind.FromType, Context);
 
