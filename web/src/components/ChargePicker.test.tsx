@@ -70,16 +70,17 @@ const answer: Charge[] = [
 async function search(term: string) {
   mock.search.mockResolvedValue(answer);
   const chosen = vi.fn();
+  const onTyping = vi.fn();
   const { container } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChargePicker id="charge" effectiveOn="2026-11-20" onChoose={chosen} />
+      <ChargePicker id="charge" effectiveOn="2026-11-20" onChoose={chosen} onTyping={onTyping} />
     </QueryClientProvider>,
   );
   await userEvent.type(screen.getByRole('combobox', { name: 'Add an offense' }), term);
   // The list says "Searching…" until the answer comes: wait for the answer's first option.
   await screen.findByRole('option', { name: /^BURGLARY OF HABITATION/ });
   const options = screen.getAllByRole('option');
-  return { options, chosen, container };
+  return { options, chosen, onTyping, container };
 }
 
 describe('ChargePicker', () => {
@@ -92,6 +93,13 @@ describe('ChargePicker', () => {
       'THEFT CLASS C',
     ]);
     expect(options[0]).toHaveTextContent('Felony, 2nd degree · PC 30.02(c)(2) · DPS 22990001 · NIBRS 220');
+  });
+
+  it('tells the form it stands in while its box holds text nothing was chosen from, and not once something was', async () => {
+    const { onTyping } = await search('burglary');
+    expect(onTyping.mock.calls).toEqual([[true]]);
+    await userEvent.click(screen.getByRole('option', { name: /^BURGLARY OF HABITATION/ }));
+    expect(onTyping.mock.calls).toEqual([[true], [false]]);
   });
 
   it('says "no statute" on a generic charge, in its line and its accessible name', async () => {

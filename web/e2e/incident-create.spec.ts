@@ -1,7 +1,7 @@
 // Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { fillDateTime, pressModify, signInAsVisitor, watchForErrors } from './helpers';
+import { changePart, fillDateTime, pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 /** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */
 async function openEditableIncident(page: Page) {
@@ -87,6 +87,10 @@ test('a report started with its time, place and an offense lands in the editor, 
   await page.keyboard.press('Alt+s');
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}$/);
   await expect(page.getByText('You are editing')).toBeVisible();
+  // Nothing the form asks for is missing, so it is read as text, and each part opens to its fields (roadmap 4.13, D6).
+  await expect(page.getByRole('region', { name: 'Description' })).toContainText(description);
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveCount(0);
+  for (const part of ['Description', 'Report numbers', 'When and where']) await changePart(page, part);
   await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(description);
   await expect(page.getByRole('textbox', { name: /Incident number/ })).not.toHaveValue('');
   await expect(page.getByLabel('Occurred from, date', { exact: true })).toHaveValue(when.slice(0, 10));
@@ -156,6 +160,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   const offenses = page.getByRole('region', { name: 'Offenses', exact: true });
   await expect(offenses.getByText('Loading the offenses…')).toHaveCount(0);
   const before = await offenses.getByRole('listitem').count();
+  await changePart(page, 'Offenses');
   const box = page.getByRole('combobox', { name: 'Add an offense' });
   await box.focus();
   await page.keyboard.type('assault');
@@ -179,6 +184,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
 
   await pressModify(page);
+  await changePart(page, 'Offenses');
   await offenses
     .getByRole('listitem')
     .last()

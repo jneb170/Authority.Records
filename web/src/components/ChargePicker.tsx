@@ -16,6 +16,7 @@ import { chargeSearchQuery, type Charge } from '../api/lookups';
 import { SearchComboBox } from './SearchComboBox';
 import { formatWallDate } from '../time/wallClock';
 import { useDebounced } from './useDebounced';
+import { useReportTyping } from './useReportTyping';
 import styles from './pickers.module.css';
 
 /** "Felony 2 · PC 22.02 · DPS 13150008 · NIBRS 13A Aggravated Assault", as ChargeSummary.razor joins it. */
@@ -81,6 +82,8 @@ export interface ChargePickerProps {
   /** Whether a charge is already on the record: marked, and the caller decides what choosing it does. */
   isChosen?: (chargeId: string) => boolean;
   onChoose: (charge: Charge) => void;
+  /** Told whether the box holds text of which nothing is chosen: the part it stands in stays open meanwhile. */
+  onTyping?: ((typing: boolean) => void) | undefined;
 }
 
 export function ChargePicker({
@@ -91,8 +94,10 @@ export function ChargePicker({
   description,
   isChosen = () => false,
   onChoose,
+  onTyping,
 }: ChargePickerProps) {
   const [text, setText] = useState('');
+  useReportTyping(text, onTyping);
   const term = useDebounced(text.trim());
   const search = useQuery({
     ...chargeSearchQuery(term, effectiveOn, citationEligibleOnly),

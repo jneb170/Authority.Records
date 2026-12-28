@@ -192,6 +192,7 @@ export function DateTimeField({
         >
           {/* The text keyboard, on purpose: a time may be typed 14:30 or 2:30p, which a digits keyboard cannot. */}
           <Input
+            id={id && `${id}-time`}
             className={`${styles.control} ${styles.mono}`}
             placeholder="1430"
             autoComplete="off"

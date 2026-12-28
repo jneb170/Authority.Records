@@ -5,6 +5,7 @@ import type { Browser, Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
   agencySetting,
+  changePart,
   displayNameOf,
   openFreeIncident,
   pressModify,
@@ -51,12 +52,14 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
 
   // Meanwhile the holder saves, locks again and types more: the taker's screen has not read that save.
   const savedByHolder = `Holder's saved words ${Date.now()}`;
+  await changePart(holder, 'Description');
   await description.fill(savedByHolder);
   await holder.getByRole('button', { name: /^Save/ }).click();
   await expect(holder.getByText('Saved.')).toBeVisible();
   await pressModify(holder);
   await expect(holder.getByText('You are editing')).toBeVisible();
   const unsaved = `Holder's words, never saved ${Date.now()}`;
+  await changePart(holder, 'Description');
   await description.fill(unsaved);
 
   // Keyboard first: focus the offer, open the dialog, type the reason, Enter.
@@ -75,8 +78,9 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   // The taker holds the lock and edits the newest read.
   await expect(taker.getByText('You are editing')).toBeVisible();
   await expect(taker.getByRole('status').filter({ hasText: `You took over ${holderName}’s lock` })).toBeVisible();
-  // The incident number is read only, so focus goes to the first field that can be edited.
-  await expect(taker.getByRole('textbox', { name: /CFS number/ })).toBeFocused();
+  // No part is open yet, so the focus goes to the bar that says the report is being edited.
+  await expect(taker.getByRole('button', { name: /^Release/ })).toBeFocused();
+  await changePart(taker, 'Description');
   const takerDescription = taker.getByRole('textbox', { name: 'Description' });
   await expect(takerDescription).toHaveValue(savedByHolder); // read again after the take-over
   const newest = `Supervisor's edit ${Date.now()}`;

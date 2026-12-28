@@ -74,13 +74,16 @@ const entry = (over: Partial<ReportProperty>) =>
 
 const evidenceList = (items: unknown[]) => ({ items, pageNumber: 1, pageSize: 200, totalCount: items.length });
 
-function show() {
+/** The Property card with each item's row opened: what may be done with an item stands in its row (roadmap 4.13). */
+async function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
     </QueryClientProvider>,
   );
+  for (const open of await screen.findAllByRole('button', { name: /^Open / })) await userEvent.click(open);
+  return view;
 }
 
 const choose = async (u: ReturnType<typeof userEvent.setup>, label: RegExp, option: string) => {
@@ -109,7 +112,7 @@ beforeEach(() => {
 
 describe('Take into evidence on the Property card', () => {
   it('is offered on a seized item of an approved report, never on a stolen one', async () => {
-    show();
+    await show();
     const seized = await screen.findByRole('listitem', { name: /Item 1/ });
     expect(await within(seized).findByRole('button', { name: /Take into evidence/ })).toBeInTheDocument();
     const stolen = screen.getByRole('listitem', { name: /Item 2/ });
@@ -118,7 +121,7 @@ describe('Take into evidence on the Property card', () => {
 
   it('is still offered when the report’s evidence could not be read (the server refuses an item already held)', async () => {
     answers.set('GET /api/v1/evidence', () => new ApiProblem(500, { code: 'server-error', status: 500 }));
-    show();
+    await show();
     const seized = await screen.findByRole('listitem', { name: /Item 1/ });
     expect(await within(seized).findByRole('button', { name: /Take into evidence/ })).toBeInTheDocument();
   });
@@ -132,7 +135,7 @@ describe('Take into evidence on the Property card', () => {
       );
       return { id: 'ev-item', tagNumber: 'E26-00050', eventId: 'e1', version: 1 };
     });
-    const { container } = show();
+    const { container } = await show();
     await u.click(await screen.findByRole('button', { name: /Take into evidence/ }));
     expect(screen.getByRole('heading', { name: 'Take item 1 into evidence' })).toHaveFocus();
     await choose(u, /Held as/, 'Evidence');
@@ -185,7 +188,7 @@ describe('Take into evidence on the Property card', () => {
           detail: 'Firearms are witnessed at intake: name the witness.',
         }),
     );
-    show();
+    await show();
     await u.click(await screen.findByRole('button', { name: /Take into evidence/ }));
     await choose(u, /Held as/, 'Evidence');
     await choose(u, /Category/, 'Firearm');
@@ -198,7 +201,7 @@ describe('Take into evidence on the Property card', () => {
 
   it('says first what the officer must still choose, and sends nothing', async () => {
     const u = userEvent.setup();
-    show();
+    await show();
     await u.click(await screen.findByRole('button', { name: /Take into evidence/ }));
     await u.click(screen.getByRole('button', { name: 'Take into evidence' }));
     const summary = await screen.findByRole('alert');

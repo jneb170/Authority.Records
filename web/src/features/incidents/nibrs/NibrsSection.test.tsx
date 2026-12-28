@@ -42,6 +42,28 @@ const calls = {
   setDrugPriority: vi.fn(),
 };
 
+// The tests of what the open part holds start with it open; those of the line, and of what opens it, as it is (closed).
+const partStart = vi.hoisted(() => ({ open: false }));
+vi.mock('./NibrsPart', async (original) => {
+  const { useState } = await import('react');
+  const part = await original<typeof import('./NibrsPart')>();
+  return {
+    ...part,
+    usePartOpening: (args: Parameters<typeof part.usePartOpening>[0]) => {
+      const opening = part.usePartOpening(args);
+      const [first, setFirst] = useState(partStart.open);
+      return {
+        ...opening,
+        shown: first || opening.shown,
+        setOpened: (open: boolean) => {
+          setFirst(false);
+          opening.setOpened(open);
+        },
+      };
+    },
+  };
+});
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
     <a href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}`}>{children}</a>
@@ -134,6 +156,7 @@ function show({
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
   const onDraft = vi.fn();
+  partStart.open = editing;
   const ui = (editingNow: boolean) => (
     <QueryClientProvider client={client}>
       <section aria-labelledby="sec-nibrs">
@@ -142,7 +165,6 @@ function show({
           user={user(...permissions)}
           settings={settings}
           editing={editingNow}
-          reading={!editingNow}
           canChange
           headingId="sec-nibrs"
           onActivity={onActivity}
@@ -431,7 +453,7 @@ const everyBlock = () =>
 const card = () => screen.getByRole('region', { name: 'NIBRS' });
 const closedLine = () => screen.findByRole('button', { name: 'Open NIBRS' });
 
-describe('one line while the report is read (roadmap 4.13, D5)', () => {
+describe('one line, read or edited (roadmap 4.13, D5)', () => {
   it('says that the report passes and where it stands with the state, and opens to the rest', async () => {
     view = emptyNibrs({
       offenses: [assault()],
@@ -727,26 +749,20 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     expect(screen.queryByRole('button', { name: 'Open NIBRS' })).not.toBeInTheDocument();
   });
 
-  it('is open while the report is edited, and a line again after it, unless the focus was in it or it was opened', async () => {
+  it('stays one line while the report is edited, and stays as it was opened through Modify and Save', async () => {
     view = emptyNibrs({ offenses: [assault()] });
     const { setEditing } = show();
     await closedLine();
     setEditing(true);
-    expect(screen.getByRole('button', { name: /Add offense/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /(Open|Close) NIBRS/ })).not.toBeInTheDocument();
-    setEditing(false);
     await closedLine();
-
-    setEditing(true);
-    act(() => screen.getByRole('button', { name: /Add offense/ }).focus());
-    setEditing(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Close NIBRS' }));
-    // Closed by its button, it is not opened again by where the focus was.
+    expect(screen.queryByRole('button', { name: /Add offense/ })).not.toBeInTheDocument();
     await openNibrs();
-    act(() => (document.activeElement as HTMLElement).blur());
-    setEditing(true);
+    expect(screen.getByRole('button', { name: /Add offense/ })).toBeInTheDocument();
     setEditing(false);
     expect(screen.getByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close NIBRS' }));
+    setEditing(true);
+    await closedLine();
   });
 
   it('stays open with no button to close it while an entry is half written, and keeps it through the change of layout', async () => {
@@ -754,6 +770,7 @@ describe('one line while the report is read (roadmap 4.13, D5)', () => {
     const { setEditing, onDraft } = show();
     await closedLine();
     setEditing(true);
+    await openNibrs();
     await editAssault();
     act(() => (document.activeElement as HTMLElement).blur());
     setEditing(false);

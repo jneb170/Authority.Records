@@ -4,7 +4,7 @@ import { useAgencySettings } from '../api/agency';
 import type { LockHolder, LockTakenOver } from '../api/problems';
 import { Button } from '../components/Button';
 import { StickyActions } from '../components/StickyActions';
-import { firstEditableField } from '../components/focusAfterDialog';
+import { editingBarButton, firstEditableField } from '../components/focusAfterDialog';
 import { LockBadge } from '../components/LockBadge';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
@@ -42,6 +42,8 @@ export interface LockBannerProps {
    * and puts the newest values back in the form.
    */
   onRelease?: () => void;
+  /** What else the editing bar offers, between Release and Save. */
+  editingActions?: ReactNode;
   /**
    * Modify, where the record needs more than taking its lock (an approved incident report asks for a reason first,
    * 1.1 PR 3). Defaults to `lock.startEditing()`.
@@ -91,6 +93,7 @@ export function LockBanner({
   classicHref,
   shortcuts = {},
   onRelease,
+  editingActions,
   onModify,
   modifyLabel = 'Modify',
   saveBlocked,
@@ -178,13 +181,14 @@ export function LockBanner({
     };
   });
 
-  // After a take-over, focus goes to the form's first field, once the dialog has closed and returned focus.
+  // After a take-over, focus goes to the form's first field, or to the bar's first button where the form opens by part
+  // (components/FormPart.tsx) and none is open, once the dialog has closed and returned focus.
   useEffect(() => {
     if (mode !== 'editing' || !focusFormAfterTakeOver.current) return;
     focusFormAfterTakeOver.current = false;
     let inner = 0;
     const outer = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => firstEditableField(form)?.focus());
+      inner = requestAnimationFrame(() => (firstEditableField(form) ?? editingBarButton())?.focus());
     });
     return () => {
       cancelAnimationFrame(outer);
@@ -252,7 +256,7 @@ export function LockBanner({
               </StatusMessage>
             </div>
           )}
-          <div className={styles.banner} role="group" aria-label="Editing">
+          <div className={styles.banner} role="group" aria-label="Editing" data-editing-bar>
             <div className={styles.text}>
               <span className={`${styles.mode} ${styles.modeEditing}`}>Editing</span>
               <span>
@@ -273,6 +277,7 @@ export function LockBanner({
                 Release
                 {shortcuts.release && <kbd aria-hidden="true">{shortcuts.release}</kbd>}
               </Button>
+              {editingActions}
               <Button
                 variant="primary"
                 type="submit"

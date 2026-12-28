@@ -1,0 +1,59 @@
+/* The heading's line keeps the button's height, so nothing below it moves when the button goes (something was typed). */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--control-height);
+  margin-bottom: var(--space-2);
+}
+
+.title,
+.sideTitle {
+  margin: 0;
+}
+
+.title {
+  font-size: var(--font-size-500);
+}
+
+.sideTitle {
+  font-size: var(--font-size-300);
+}
+
+.title:focus,
+.sideTitle:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.toggle {
+  margin-left: auto;
+}
+
+.unsaved {
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--radius-sm);
+  color: var(--color-warning);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+}
+
+/* While the record is edited, a closed part opens where it is clicked: it says so under the pointer, and when its button
+   has the focus. */
+.opens {
+  cursor: pointer;
+}
+
+.opens:focus-within {
+  outline: var(--border-width) dashed var(--color-focus);
+  outline-offset: var(--space-1);
+}
+
+@media (hover: hover) {
+  .opens:hover {
+    outline: var(--border-width) dashed var(--color-focus);
+    outline-offset: var(--space-1);
+  }
+}

@@ -1,6 +1,6 @@
 // The report's location: search the location index as you type, choose with Enter, or create one from what was
 // typed (search before create; Documents/specs/web-incidents.md, "Location picker"), in the location form's own window.
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
 import { Button } from './Button';
@@ -8,9 +8,11 @@ import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
 import { NewLocationDialog } from '../features/locations/NewLocationDialog';
+import type { RecentRecord } from '../features/recent/api';
 import { recentLabel } from '../features/recent/recentList';
 import { useNoteUsed, useRecordField } from '../features/recent/recordFields';
 import { useDebounced } from './useDebounced';
+import { useReportTyping } from './useReportTyping';
 import styles from './pickers.module.css';
 
 /** The address as the lists show it: the street line, then city and ZIP. */
@@ -45,6 +47,10 @@ export interface LocationPickerProps {
   takesRecent?: boolean | undefined;
   /** The location the record has as saved, where this one is staged until then: Undo of a place from the panel goes with the save. */
   saved?: string | null | undefined;
+  /** Opens with this place, dropped on the closed part it stands in from the Recent panel, or put there with "Use". */
+  startWith?: RecentRecord | undefined;
+  /** Told whether the box holds text of which nothing is chosen: the part it stands in stays open meanwhile. */
+  onTyping?: ((typing: boolean) => void) | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
@@ -74,8 +80,11 @@ function LocationSearch({
   isRequired,
   takesRecent = false,
   saved,
+  startWith,
+  onTyping,
 }: LocationPickerProps) {
   const [text, setText] = useState(initialText);
+  useReportTyping(text, onTyping);
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });
@@ -105,6 +114,8 @@ function LocationSearch({
       return { text: `${label} set to ${place}.`, undo: () => onChange(value) };
     },
   });
+  const startWithPlace = useEffectEvent(() => startWith && recent.put(startWith));
+  useEffect(() => startWithPlace(), []);
 
   return (
     <div {...recent.fieldProps} className={`${styles.picker} ${recent.fieldProps.className}`}>

@@ -3,7 +3,13 @@
 // (PR 6a) and the header stuck to the top, and Ctrl+K to a screen and to a section of the report (PR 6b).
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { changePart, openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+
+/** The parts of the report's own form (components/FormPart.tsx), in the page's order, and their sections. */
+const formParts = ['Description', 'Offenses', 'When and where', 'Report numbers', 'Officers'];
+const partsSelector = ['desc', 'offenses', 'when', 'numbers', 'officers']
+  .map((part) => `section[aria-labelledby="sec-${part}"]`)
+  .join(', ');
 
 /** Modify by its hotkey, answering the approved report's reason dialog if the screen asks (as pressModify does). */
 async function modifyByKey(page: Page) {
@@ -23,7 +29,7 @@ async function modifyByKey(page: Page) {
  * of them or intersects neither. `key` names the element for the sequence the test checks.
  */
 async function focused(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((parts) => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return { key: 'body', covered: '', inForm: false, inSlot: false, text: '' };
     const header = [...document.querySelectorAll('header')].find((h) => !h.closest('main'));
@@ -44,11 +50,10 @@ async function focused(page: Page) {
           : overlaps(slot)
             ? 'the action slot'
             : '';
-    const form = (el as HTMLInputElement).form?.id ?? el.closest('form')?.id;
     const key =
       el.id || `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`;
-    return { key, covered, inForm: form === 'incident' && !inSlot, inSlot, text: el.textContent?.trim() ?? '' };
-  });
+    return { key, covered, inForm: el.closest(parts) !== null && !inSlot, inSlot, text: el.textContent?.trim() ?? '' };
+  }, partsSelector);
 }
 
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
@@ -58,6 +63,7 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
 
   await modifyByKey(page);
+  await page.getByRole('button', { name: 'Change Description' }).press('Enter');
   const description = page.getByRole('textbox', { name: 'Description' });
   const words = `Read back by keyboard ${Date.now() % 100_000}`;
   await description.fill(words);
@@ -125,13 +131,13 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
     await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveCount(0);
-    const heading = page.locator('h2:focus');
+    const heading = page.locator(':is(h2, h3):focus');
     await expect(heading).toContainText(label);
     expect((await focused(page)).covered, label).toBe('');
   }
   // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
-  // lists every section where it stands. The last ones, the Record card and the evidence holds under it, are the side
-  // column, which stands beside the first section at this width; the rest run down the page.
+  // lists every section where it stands. The last ones, from "When and where" on, are the side column, which stands beside
+  // the first section at this width; the rest run down the page.
   await button.focus();
   await page.keyboard.press('Enter');
   const now = await menu.getByRole('menuitem').allTextContents();
@@ -139,21 +145,21 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(menu).toHaveCount(0);
   expect(now).not.toContain('Not on this report');
   expect(now.toSorted()).toEqual(labels.filter((l) => l !== 'Not on this report').toSorted());
-  const beside = now.filter((l) => l === 'Record' || l === 'Evidence holds');
-  expect(beside[0]).toBe('Record');
-  expect(now.slice(-beside.length)).toEqual(beside);
+  const side = now.indexOf('When and where');
+  expect(now.slice(side)).toEqual(['When and where', 'Record', 'Report numbers', 'Officers', 'Evidence holds']);
   const tops: number[] = [];
   for (const label of now)
     tops.push(
       await page
         .getByRole('main')
-        .getByRole('heading', { level: 2, name: new RegExp(`^${label}`) })
+        .locator('h2, h3')
+        .filter({ hasText: new RegExp(`^${label}`) })
         .first()
         .evaluate((h) => h.getBoundingClientRect().top + window.scrollY),
     );
-  const runDown = tops.slice(0, -beside.length);
+  const runDown = tops.slice(0, side);
   expect(runDown).toEqual([...runDown].sort((a, b) => a - b));
-  expect(tops.slice(-beside.length)).toEqual([...tops.slice(-beside.length)].sort((a, b) => a - b));
+  expect(tops.slice(side)).toEqual([...tops.slice(side)].sort((a, b) => a - b));
 
   await page.keyboard.press('Control+K');
   await palette.fill('locations');
@@ -169,25 +175,25 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   await signInAsVisitor(page);
   await openFreeIncident(page, 1);
   await modifyByKey(page);
+  for (const name of formParts) await changePart(page, name);
 
-  // The form's fields as the document orders them: what Tab must visit, in this order.
-  const fields = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        '#incident input, #incident textarea, #incident select, #incident button',
-      ),
-    ]
-      .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
-      .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
-      .map(
-        (el) =>
-          el.id ||
-          `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
-      ),
+  // The parts' fields as the document orders them: what Tab must visit, in this order.
+  const fields = await page.evaluate(
+    (parts) =>
+      [...document.querySelectorAll<HTMLElement>(parts)]
+        .flatMap((part) => [...part.querySelectorAll<HTMLElement>('input, textarea, select, button')])
+        .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
+        .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
+        .map(
+          (el) =>
+            el.id ||
+            `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
+        ),
+    partsSelector,
   );
-  expect(fields.length).toBeGreaterThan(3);
+  expect(fields.length).toBeGreaterThan(10);
 
-  await page.locator('#incident').locator('input, textarea').first().focus();
+  await page.locator(partsSelector).first().getByRole('button').first().focus();
   const visited: string[] = [];
   const covered: string[] = [];
   let first = await focused(page);
@@ -206,9 +212,10 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   expect(covered, 'R6: a focused control under the header or the bar').toEqual([]);
   expect(reachedSave, 'Tab reaches the bar’s Save').toBe(true);
   expect(visited).toEqual(fields);
-  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Save).*/, '$1'))).toEqual([
+  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Open all|Save).*/, '$1'))).toEqual([
     'Sections',
     'Release',
+    'Open all',
     'Save',
   ]);
 

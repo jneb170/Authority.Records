@@ -83,8 +83,6 @@ export interface PlaceRules {
 
 export function placeOf(key: PartKey, state: PartState, rules: PlaceRules): PartPlace {
   if (state !== 'empty' || rules.isDeleted || rules.kept.has(key) || rules.drafts.has(key)) return 'open';
-  // A field of the form being edited, not a list with an Add of its own: it is there to type in.
-  if (key === 'description' && rules.editing) return 'open';
   const part = foldingParts.find((p) => p.key === key);
   if (part && 'requirement' in part) {
     if (!rules.readiness) return 'open';

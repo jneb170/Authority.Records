@@ -97,12 +97,6 @@ export interface IncidentPropertySectionProps {
   approval?: ApprovalState | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
-  /**
-   * The reading layout (roadmap 4.13, D4): each entry is a short row that opens to what the card holds. Left out, the
-   * cards of the report being edited. The entries are the same elements either way, so a form open in one keeps what
-   * was typed when the layout changes.
-   */
-  rows?: boolean | undefined;
 }
 
 export function IncidentPropertySection({
@@ -112,7 +106,6 @@ export function IncidentPropertySection({
   onDraft,
   approval,
   startAdding = false,
-  rows = false,
 }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -158,12 +151,11 @@ export function IncidentPropertySection({
       )}
       {entries && list.length === 0 && <p className={styles.muted}>No property is listed on this report.</p>}
       {list.length > 0 && (
-        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
+        <ul className={openingRowList} aria-labelledby={headingId}>
           {list.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
-              rows={rows}
               incidentId={incident.id}
               rules={rules}
               today={today}
@@ -224,7 +216,6 @@ export function IncidentPropertySection({
 /** One entry: the report's copy of the item, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
-  rows,
   incidentId,
   rules,
   today,
@@ -237,8 +228,6 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportProperty;
-  /** A short row that opens (the reading layout), not a card. */
-  rows: boolean;
   incidentId: string;
   settings: AgencySettings;
   /** The evidence item taken in from this entry's item on this report, where the user may see it. */
@@ -280,8 +269,8 @@ function EntryCard({
   const headingId = `property-entry-${entry.involvementId}`;
   // A form, a question and a refusal are never behind a closed row.
   const kept = mode !== 'view' || confirmUnlink || busy || problem !== undefined;
-  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
-  const closed = rows && !opened && !kept;
+  const [opened, setOpened] = useOpenedRow(headingId, kept);
+  const closed = !opened && !kept;
   const serial = entry.itemWithheld
     ? 'Withheld'
     : serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked });
@@ -292,13 +281,9 @@ function EntryCard({
       headingRef={headingRef}
       heading={heading}
       about={`${heading} (${entry.roleLabel})`}
-      opens={rows}
       open={opened}
       onOpenChange={setOpened}
       held={kept}
-      cardClassName={styles.entry}
-      headClassName={styles.entryHead}
-      titleClassName={styles.entryTitle}
       marks={
         <>
           <span className={styles.badge}>{entry.roleLabel}</span>

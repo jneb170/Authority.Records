@@ -39,6 +39,25 @@ const lists: Record<string, unknown[]> = {
   ],
 };
 
+// The tests of what a row holds start with every row open; those of the rows themselves start with them closed.
+const rowsStart = vi.hoisted(() => ({ open: true }));
+vi.mock('../../components/OpeningRow', async (original) => {
+  const { useState } = await import('react');
+  const row = await original<typeof import('../../components/OpeningRow')>();
+  return {
+    ...row,
+    useOpenedRow: (headingId: string, held: boolean) => {
+      const [opened, setOpened] = row.useOpenedRow(headingId, held);
+      const [first, setFirst] = useState(rowsStart.open);
+      const change = (open: boolean) => {
+        setFirst(false);
+        setOpened(open);
+      };
+      return [first || opened, change] as const;
+    },
+  };
+});
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/vehicles">{children}</a>,
 }));
@@ -144,21 +163,22 @@ const entry = {
 function show(status = 'Open', rows = false, startWith?: ReturnType<typeof recentRecord>) {
   const recent = recentForm();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const ui = (asRows: boolean) => (
+  rowsStart.open = !rows;
+  const ui = (editing: boolean) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-vehicles">Vehicles</h2>
       <IncidentVehiclesSection
         incident={incident(status)}
         settings={settings}
         headingId="sec-vehicles"
-        rows={asRows}
+        takesRecent={editing}
         startAdding={startWith !== undefined}
         startWith={startWith}
       />
     </QueryClientProvider>
   );
-  const view = render(ui(rows), { wrapper: ({ children }) => recent.around(children) });
-  return { ...view, recent, withRows: (asRows: boolean) => view.rerender(ui(asRows)) };
+  const view = render(ui(!rows), { wrapper: ({ children }) => recent.around(children) });
+  return { ...view, recent, withEditing: (editing: boolean) => view.rerender(ui(editing)) };
 }
 
 describe('IncidentVehiclesSection', () => {
@@ -454,10 +474,10 @@ describe('IncidentVehiclesSection', () => {
     });
 
     it('is taken only while the report is edited, by a user who may add one', async () => {
-      const { recent, withRows, unmount } = show('Open', true);
+      const { recent, withEditing, unmount } = show('Open', true);
       await screen.findByRole('heading', { name: /Vehicle 2/ });
       expect(recent.offers('vehicle')).toEqual([]);
-      withRows(false);
+      withEditing(true);
       expect(recent.offers('vehicle')).toEqual(['Vehicles']);
       unmount();
       const archived = show('Archived');
@@ -603,11 +623,11 @@ describe('the vehicles as short rows while the report is read (roadmap 4.13, D4)
 
   it('stays open once a dialog opened from it closes, and gives the focus back to its button', async () => {
     const u = userEvent.setup();
-    // Opened while the vehicles were cards (Modify); the lock then lapses, and they are rows.
-    const { withRows } = show('Open', false);
+    // Opened while the report was edited; the lock then lapses.
+    const { withEditing } = show('Open', false);
     await u.click(await screen.findByRole('button', { name: /Edit the facts of vehicle 2/ }));
     const dialog = await screen.findByRole('dialog');
-    withRows(true);
+    withEditing(false);
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Edit the facts of vehicle 2/ })).toHaveFocus());
   });

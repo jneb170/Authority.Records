@@ -76,10 +76,11 @@
   margin-top: var(--space-2);
 }
 
-/* The editor */
+/* The record: what happened, and beside it a column for when and where, the numbers, the officers and the holds, whose
+   fields and forms open there. */
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 18rem;
+  grid-template-columns: minmax(0, 1fr) 20rem;
   align-items: start;
   gap: var(--space-4);
 }
@@ -88,12 +89,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-/* While the report is read (roadmap 4.13, D4) the side column also holds the times, the numbers, the officers and the
-   evidence holds with their forms, so it is a little wider. */
-.layout.reading {
-  grid-template-columns: minmax(0, 1fr) 20rem;
 }
 
 .side {
@@ -108,11 +103,6 @@
   margin-top: var(--space-4);
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--color-border);
-}
-
-.sideTitle {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-300);
 }
 
 /* Terms one above the other, each over its value: a time with its zone does not fit beside its term here. */
@@ -223,8 +213,7 @@
     grid-column: 1 / -1;
   }
 
-  .layout,
-  .layout.reading {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }
