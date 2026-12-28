@@ -762,7 +762,11 @@ public static class ApiProblems
     /// <c>matches</c>, <c>blocked</c>, <c>reasonRequired</c> and <c>reasonMissing</c> of <c>name.possible-duplicate</c> (answer in
     /// that person's <c>new.reviewedMatchNameIds</c> and <c>new.notDuplicateReason</c>) and <c>sameAsEntries</c>, the other new
     /// entries of the request that may be the same person (answer in <c>differentFromRefs</c>); and <c>reports</c>, as
-    /// <c>POST /incidents/possible-duplicates</c> lists them (answer in <c>notTheSameReportAs</c>). "Use this one" is the same
+    /// <c>POST /incidents/possible-duplicates</c> lists them (answer in <c>notTheSameReportAs</c>); <c>property[]</c> and
+    /// <c>vehicles[]</c> by the page's <c>ref</c>, each with what <c>property.possible-duplicate</c> and
+    /// <c>vehicle.possible-duplicate</c> answer with (answer in that entry's <c>new.reviewedMatchItemIds</c> or
+    /// <c>new.reviewedMatchVehicleIds</c> and <c>new.notDuplicateReason</c>), a vehicle's <c>vinWarnings</c> as codes (answer in
+    /// <c>new.vinOverrideReason</c>) and <c>sameAsEntries</c> as for people. "Use this one" is the same
     /// request with the record's id in place of the new entry. Nothing was saved and no number was taken.
     /// </summary>
     private static IResult PossibleDuplicates(ReportPossibleDuplicatesException questions) =>
@@ -772,11 +776,15 @@ public static class ApiProblems
                 ["place"] = questions.Place is null ? null : new { matches = questions.Place },
                 ["people"] = questions.People,
                 ["reports"] = questions.Reports,
+                ["property"] = questions.Property,
+                ["vehicles"] = questions.Vehicles,
             });
 
     /// <summary>
     /// Names, on a problem, the part of the entry page a refusal of a whole new report came from (E20): <c>part</c> is
-    /// <c>report</c>, <c>place</c>, <c>people[1]</c>, <c>charges</c> or <c>narrative</c>. Any other problem is left as it is.
+    /// <c>report</c>, <c>place</c>, <c>people[1]</c>, <c>charges</c>, <c>property[0]</c>, <c>vehicles[0]</c>, <c>offenses[0]</c>,
+    /// <c>offenders[0]</c> (<c>offenders</c> for the unknown one), <c>victims[0]</c>, <c>familyViolence</c>, <c>filledAnswers[0]</c>
+    /// or <c>narrative</c>. Any other problem is left as it is.
     /// </summary>
     public static IResult WithPart(IResult problem, Exception exception)
     {
