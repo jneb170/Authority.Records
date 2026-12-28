@@ -15,7 +15,7 @@ using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// One narrative over HTTP: read, edit its title and text under its own lock, delete and restore. A narrative is
+/// One narrative over HTTP: read, edit its title, text and kind under its own lock, delete and restore. A narrative is
 /// listed and added through the record it belongs to (<c>/api/v1/incidents/{id}/narratives</c>); these routes are for
 /// the narrative itself. Each endpoint sends the MediatR request the narrative editor sends (see
 /// <c>NarrativeService</c>), so permissions, validation, the closed-report rules and lock ownership are the server's.
@@ -34,8 +34,10 @@ public static class NarrativeApiEndpoints
         narratives.MapGet("/{id:guid}", GetAsync).Produces<NarrativeDto>()
             .WithSummary("One narrative");
         narratives.MapPut("/{id:guid}", SaveAsync).Produces<NarrativeDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Save the narrative's title and text (requires the lock while someone else may hold it)")
-            .WithDescription("Replaces both. The title is required; text left out is cleared.");
+            .WithSummary("Save the narrative's title and text, and its kind where asked (requires the lock while someone else may hold it)")
+            .WithDescription("Replaces the title and the text. The title is required; text left out is cleared. The kind changes only "
+                + "where changeKind is true: to kindId, an active item of the agency's Narrative Kind list, or to none. A kind that is "
+                + "not offered is a 400 validation naming KindId.");
         narratives.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the narrative (it can be restored)");
         narratives.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NarrativeDto>().Produces(StatusCodes.Status204NoContent)
@@ -63,7 +65,10 @@ public static class NarrativeApiEndpoints
             : ApiProblems.NotFound("narrative");
 
     private static Task<IResult> SaveAsync(Guid id, UpdateNarrativeRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChangeAsync(new UpdateNarrativeContentCommand(id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.ExpectedVersion), id, sender, users, user, ct);
+        ChangeAsync(
+            new UpdateNarrativeContentCommand(
+                id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.ExpectedVersion, request.KindId, request.ChangeKind),
+            id, sender, users, user, ct);
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreNarrativeCommand(id), id, sender, users, user, ct);

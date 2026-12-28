@@ -464,7 +464,7 @@ public static class ArrestApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateRecordNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Arrest, id, request.Title ?? string.Empty, request.Content ?? string.Empty), ct);
+            NarrativeOwnerTypes.Arrest, id, request.Title ?? string.Empty, request.Content ?? string.Empty, KindId: request.KindId), ct);
 
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, id), ct));
         return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative

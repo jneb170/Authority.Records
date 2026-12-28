@@ -154,17 +154,20 @@ public static class NarrativeTemplateApiEndpoints
     }
 
     /// <summary>The body of <c>POST</c> and <c>PUT /narrative-templates</c>; a change names the edition it was made from.</summary>
-    public sealed record SaveNarrativeTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, string? Role = null, long? Edition = null)
+    /// <param name="Kind">The kind of narrative the template starts, by the code (<c>value</c>) of an item of the Narrative Kind list; left out, none.</param>
+    public sealed record SaveNarrativeTemplateRequest(
+        string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, string? Role = null, long? Edition = null, string? Kind = null)
     {
-        public SaveNarrativeTemplateCommand ToCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Role, Edition);
+        public SaveNarrativeTemplateCommand ToCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Role, Edition, Kind);
     }
 
     /// <summary>The body of a save of a region's template or of one's own; a change names the edition it was made from.</summary>
-    public sealed record SaveTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, long? Edition = null)
+    /// <param name="Kind">The kind of narrative the template starts, by the code (<c>value</c>) of an item of the Narrative Kind list; left out, none.</param>
+    public sealed record SaveTemplateRequest(string? Name, IReadOnlyList<string>? OffenseCodes, string? Text, long? Edition = null, string? Kind = null)
     {
-        public SaveRegionNarrativeTemplateCommand ToRegionCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition);
+        public SaveRegionNarrativeTemplateCommand ToRegionCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition, Kind);
 
-        public SaveMyNarrativeTemplateCommand ToOwnCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition);
+        public SaveMyNarrativeTemplateCommand ToOwnCommand(Guid? id) => new(id, Name ?? string.Empty, OffenseCodes ?? [], Text ?? string.Empty, Edition, Kind);
     }
 
     /// <summary>The body of <c>PUT /narrative-templates/{id}/hidden</c>.</summary>

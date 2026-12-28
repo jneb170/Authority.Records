@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -32,6 +34,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.DemoVisits;
 using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
@@ -99,6 +102,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Api;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.DemoVisits;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 using Xunit.Abstractions;
@@ -761,6 +765,10 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
         runs++;
 
+        // Who has tried the demo (roadmap 0.1): the list and its counts, and what is done to it every minute.
+        await AssertDemoVisitsRunAsync();
+        runs += 2;
+
         // Which administrators are locked out (roadmap 1.5): one, whom the agency's other administrator could unlock, so who can sign in
         // is read as well.
         await EnsureAccountAsync(LockedAdminEmail, RoleNames.Admin, enrolMfa: false);
@@ -774,6 +782,37 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         runs++;
 
         output.WriteLine($"Audit logs and Super's lists of accounts: {runs} queries.");
+    }
+
+    private async Task AssertDemoVisitsRunAsync()
+    {
+        var scopes = host.Services.GetRequiredService<IServiceScopeFactory>();
+        using var scope = scopes.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var session = await accounts.UserSessions.OrderByDescending(s => s.LastActivityUtc).Select(s => new { s.Id, s.LastActivityUtc }).FirstAsync();
+        var log = host.Services.GetRequiredService<DemoVisitLog>();
+        await log.EnteredAsync("before-" + session.Id[..8], "Supervisor", "10.1.2.3", automatic: false);
+        await log.RoleChangedAsync("before-" + session.Id[..8], "between", "Patrol officer");
+        await log.RoleChangedAsync("between", session.Id, "Supervisor");
+        await accounts.DemoVisits.ExecuteUpdateAsync(set => set.SetProperty(v => v.LastActiveUtc, session.LastActivityUtc.AddMinutes(-5)));
+        accounts.DemoVisits.Add(new RecordedDemoVisit
+        {
+            SessionId = "old", Roles = "Supervisor", StartedUtc = DateTime.UtcNow.AddDays(-400), LastActiveUtc = DateTime.UtcNow.AddDays(-400),
+        });
+        await accounts.SaveChangesAsync();
+
+        var upkeep = new DemoVisitUpkeep(scopes, host.Services.GetRequiredService<IIpPlaces>(), Options.Create(new DemoModeOptions { Enabled = true }),
+            TimeProvider.System, NullLogger<DemoVisitUpkeep>.Instance);
+        await upkeep.CopyActivityAsync(default);
+        await upkeep.FindPlacesAsync(default);
+        await upkeep.RemoveOldAsync(default);
+
+        var visits = await SendAsync(SuperEmail, new GetDemoVisitsQuery());
+        var visit = Assert.Single(visits.Visits.Items);
+        Assert.Equal(("Supervisor, Patrol officer", "10.1.2.3", 1, 0), (visit.Roles, visit.Address, visits.VisitorsLastSevenDays, visits.AutomaticChecks));
+        Assert.True(visit.LastActiveUtc >= session.LastActivityUtc);
+        Assert.Empty((await SendAsync(SuperEmail, new GetDemoVisitsQuery(Automatic: true))).Visits.Items);
+        Assert.Equal(0, await accounts.DemoVisits.CountAsync(v => v.PlaceCheckedUtc == null));
     }
 
     /// <summary>

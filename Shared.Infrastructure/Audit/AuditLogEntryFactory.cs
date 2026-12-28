@@ -714,10 +714,16 @@ internal static partial class AuditLogEntryFactory
                     $"Report code group \"{Scrubbed(groupDeleted.GroupName, tokenizer)}\" deleted{(groupDeleted.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
         }
 
+        // A narrative's kind (post-MVP item 12): both by what the agency's list called them, which is the agency's wording and no
+        // text of the record.
+        if (domainEvent is NarrativeKindChangedDomainEvent narrativeKind)
+            return new AuditLogMetadata("Information", "Narrative", "Updated", Truncate(
+                $"Narrative kind: {narrativeKind.PreviousKind ?? "none"} to {narrativeKind.Kind ?? "none"}.", AuditMessageMaxLength));
+
         // Narrative templates (roadmap 2.4): the name, scrubbed as typed text, and what kind of change; never the template's text.
         if (domainEvent is NarrativeTemplateSavedDomainEvent template)
             return new AuditLogMetadata("Information", "NarrativeTemplate", template.Created ? "Created" : "Updated", Truncate(
-                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
+                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}{(template.Created || !template.KindChanged ? "" : ", kind changed")}).",
                 AuditMessageMaxLength));
         if (domainEvent is NarrativeTemplateActiveChangedDomainEvent templateActive)
             return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
