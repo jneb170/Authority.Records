@@ -103,6 +103,8 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                     ...prev,
                     period: p === 'Last7Days' ? undefined : (p as AnalyticsSearch['period']),
                   }),
+                  // The router starts a new address at the top of the page; a choice made on this page stays where it is.
+                  resetScroll: false,
                 })
               }
             />
@@ -224,6 +226,10 @@ function NotIncluded({ items }: { items: { what: string; reason: string }[] }) {
 function ActivitySection({ search, settings }: { search: AnalyticsSearch; settings: AgencySettings | undefined }) {
   const client = useQueryClient();
   const navigate = useNavigate({ from: '/analytics' });
+  // The router starts a new address at the top of the page. This section is far below it, so a tick or a new page of the
+  // list must not (owner, 27 December 2026: the heat map's checkbox took the reader to another spot on the page).
+  const changeSearch = (change: Partial<AnalyticsSearch>) =>
+    void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, ...change }), resetScroll: false });
   const window = search.window ?? 'Last7Days';
   // The heat map (roadmap 2.8): its own read, made only once it is switched on, since each read is audited. It needs
   // none of the points, so while it is on they are not read, and a points map too large to show does not hide it.
@@ -281,6 +287,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   // The squares, and with them the records of the one chosen, so the two are of one moment.
   const refreshSquares = () => {
     void hot.refetch();
+    // The other answers held are of an earlier moment: beside a newer count, one of fewer kinds could show more.
+    client.removeQueries({ queryKey: analyticsKeys.allHotSpots, type: 'inactive' });
     if (chosenCell && hot.data)
       void client.invalidateQueries({ queryKey: analyticsKeys.map(windowFor(hot.data.windowDays)), type: 'active' });
   };
@@ -323,18 +331,25 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           Activity map
         </h2>
         <div className={styles.controls}>
-          {!heat && (
+          {heat ? (
+            // The squares' days are the agency's setting: said where the window was, which also keeps the checkbox under
+            // it from moving as it is ticked.
+            <p className={`${styles.window} ${styles.fixedWindow}`}>
+              <span className={styles.fixedWindowLabel}>Window</span>{' '}
+              <span className={styles.fixedWindowDays}>
+                {hot.data ? lastDays(hot.data.windowDays) : hot.error ? 'Not counted' : 'Counting…'}
+              </span>
+            </p>
+          ) : (
             <SelectField
               label="Window"
+              className={styles.window}
               options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
               selectedKey={window}
               onSelectionChange={(w) =>
-                void navigate({
-                  search: (prev: AnalyticsSearch) => ({
-                    ...prev,
-                    window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
-                    page: undefined,
-                  }),
+                changeSearch({
+                  window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
+                  page: undefined,
                 })
               }
             />
@@ -349,6 +364,16 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           </Button>
         </div>
       </div>
+      <CheckboxField
+        label="Heat map (hot spots)"
+        isSelected={heat}
+        onChange={(on) => {
+          setHeat(on);
+          setSquare(undefined);
+          // The squares and the records are paged apart: a page left over from one may be past the end of the other.
+          changeSearch({ page: undefined });
+        }}
+      />
       {!heat && (
         <p className={styles.note}>
           Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
@@ -358,16 +383,6 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             : ' Each record is placed by its own date.'}
         </p>
       )}
-      <CheckboxField
-        label="Heat map (hot spots)"
-        isSelected={heat}
-        onChange={(on) => {
-          setHeat(on);
-          setSquare(undefined);
-          // The squares and the records are paged apart: a page left over from one may be past the end of the other.
-          void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
-        }}
-      />
       {heat && (
         <>
           <fieldset className={styles.layers}>
@@ -375,195 +390,210 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             <CheckboxField label="Arrests" isSelected={withArrests} onChange={setWithArrests} />
             <CheckboxField label="Citations" isSelected={withCitations} onChange={setWithCitations} />
           </fieldset>
+          {hot.data && hot.data.cells.length > 0 && (
+            <HeatHint hot={hot.data} hasMap={!!mapSettings?.mapsApiKey || !!outlines} />
+          )}
           {(withArrests || withCitations) && (
             <p className={styles.note}>
               Arrests and citations are police-initiated: they show where police were as much as where harm occurred.
             </p>
           )}
-          {hot.data && hot.data.cells.length > 0 && (
-            <HeatHint hot={hot.data} hasMap={!!mapSettings?.mapsApiKey || !!outlines} />
-          )}
         </>
       )}
-      {!heat && map.error ? (
-        <ProblemMessage error={map.error} action="Could not load the activity map" />
-      ) : !heat && !points ? (
-        <p role="status" className={styles.note}>
-          Loading the map's records…
-        </p>
-      ) : (
-        <div aria-busy={(heat ? hot.isFetching : map.isFetching) || undefined}>
-          {points?.refreshing && (
-            <StatusMessage kind="info" title="The figures are being refreshed">
-              Changes made in the last few minutes may not show yet.
-            </StatusMessage>
-          )}
-          {points && <NotIncluded items={points.notIncluded} />}
-          {points && (
-            <fieldset className={styles.layers}>
-              <legend>Show</legend>
-              {layers.map((t) => (
-                <CheckboxField
-                  key={t}
-                  label={`${typeLabels[t]} (${all.filter((m) => m.recordType === t).length.toLocaleString()})`}
-                  isSelected={!hidden.includes(t)}
-                  onChange={(on) => {
-                    setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
-                    void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
-                  }}
-                />
-              ))}
-            </fieldset>
-          )}
-          {points && (
-            <p className={styles.note}>
-              {formatDate(points.from)} to {formatDate(points.to)} · {shown.length.toLocaleString()}{' '}
-              {shown.length === 1 ? 'record' : 'records'} · as of{' '}
-              {settings
-                ? formatInstant(utcInstant(points.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
-                : '…'}
-            </p>
-          )}
-          {awaitingMap ? (
-            <p role="status" className={styles.note}>
-              Loading the map…
-            </p>
-          ) : mapSettings?.mapsApiKey && (onStreets || !outlines) ? (
-            <ActivityMap
-              apiKey={mapSettings.mapsApiKey}
-              start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
-              areas={outlines}
-              markers={heat ? noMarkers : shown}
-              heat={heat ? (hot.data?.cells ?? noCells) : undefined}
-              chosenCell={chosenCell}
-              label={
-                heat
-                  ? `Heat map of ${squaresText(hot.data?.cells.length ?? 0)}`
-                  : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
-              }
-              // The window the records shown are of: the map refits once the new window's records come.
-              fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : (points?.window ?? window)}
-              onSelect={choose}
-              onSelectCell={chooseSquare}
-              instead={
-                outlines
-                  ? {
-                      onClosed: () => setOnStreets(false),
-                      onFailed: (reason) => {
-                        setStreetFailure(reason);
-                        setOnStreets(false);
-                      },
-                      closeLabel: 'Show the drawing',
-                    }
-                  : undefined
-              }
-            />
-          ) : outlines && outline ? (
-            <>
-              {streetFailure !== undefined && (
-                <StatusMessage kind="warning" title="The street map is not available">
-                  {streetFailure} The drawing below shows the same {heat ? 'squares' : 'records'}.
-                </StatusMessage>
-              )}
-              {/* The squares are drawn once they are read: until then the list's place says they are loading, or failed. */}
-              {(!heat || hot.data) && (
+      <div className={styles.activity} aria-busy={(heat ? hot.isFetching : !!points && map.isFetching) || undefined}>
+        {!heat && map.error ? (
+          <ProblemMessage error={map.error} action="Could not load the activity map" />
+        ) : !heat && !points ? (
+          <p role="status" className={styles.note}>
+            Loading the map's records…
+          </p>
+        ) : (
+          <>
+            {points?.refreshing && (
+              <StatusMessage kind="info" title="The figures are being refreshed">
+                Changes made in the last few minutes may not show yet.
+              </StatusMessage>
+            )}
+            {points && <NotIncluded items={points.notIncluded} />}
+            {points && (
+              <fieldset className={styles.layers}>
+                <legend>Show</legend>
+                {layers.map((t) => (
+                  <CheckboxField
+                    key={t}
+                    label={`${typeLabels[t]} (${all.filter((m) => m.recordType === t).length.toLocaleString()})`}
+                    isSelected={!hidden.includes(t)}
+                    onChange={(on) => {
+                      setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
+                      changeSearch({ page: undefined });
+                    }}
+                  />
+                ))}
+              </fieldset>
+            )}
+            {points && (
+              <p className={styles.note}>
+                {formatDate(points.from)} to {formatDate(points.to)} · {shown.length.toLocaleString()}{' '}
+                {shown.length === 1 ? 'record' : 'records'} · as of{' '}
+                {settings
+                  ? formatInstant(utcInstant(points.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
+                  : '…'}
+              </p>
+            )}
+            {awaitingMap ? (
+              <p role="status" className={styles.note}>
+                Loading the map…
+              </p>
+            ) : mapSettings?.mapsApiKey && (onStreets || !outlines) ? (
+              <ActivityMap
+                apiKey={mapSettings.mapsApiKey}
+                start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
+                areas={outlines}
+                markers={heat ? noMarkers : shown}
+                heat={heat ? (hot.data?.cells ?? noCells) : undefined}
+                chosenCell={chosenCell}
+                label={
+                  heat
+                    ? hot.data
+                      ? `Heat map of ${squaresText(hot.data.cells.length)}`
+                      : 'Heat map'
+                    : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
+                }
+                // The window the records shown are of: the map refits once the new window's records come. The squares are
+                // fitted once, when the first of them come: counting another kind must not undo the reader's own zoom.
+                fitKey={heat ? (hot.data?.cells.length ? 'heat:squares' : 'heat') : (points?.window ?? window)}
+                onSelect={choose}
+                onSelectCell={chooseSquare}
+                instead={
+                  outlines
+                    ? {
+                        onClosed: () => setOnStreets(false),
+                        onFailed: (reason) => {
+                          setStreetFailure(reason);
+                          setOnStreets(false);
+                        },
+                        closeLabel: 'Show the drawing',
+                      }
+                    : undefined
+                }
+              />
+            ) : outlines && outline ? (
+              <>
+                {streetFailure !== undefined && (
+                  <StatusMessage kind="warning" title="The street map is not available">
+                    {streetFailure} The drawing below shows the same {heat ? 'squares' : 'records'}.
+                  </StatusMessage>
+                )}
+                {/* The drawing stays while the squares are read, empty, so the page keeps its height: the list's place says
+                    they are loading, or failed. */}
                 <BeatMap
                   areas={outlines}
                   markers={heat ? noMarkers : shown}
                   heat={heat ? (hot.data?.cells ?? noCells) : undefined}
                   label={
                     heat
-                      ? `Drawing of ${squaresText(hot.data?.cells.length ?? 0)} over ${outline.name}`
+                      ? hot.data
+                        ? `Drawing of ${squaresText(hot.data.cells.length)} over ${outline.name}`
+                        : `Drawing of ${outline.name}`
                       : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
                   }
                   onSelect={choose}
                   chosenCell={chosenCell}
                   onSelectCell={chooseSquare}
                 />
-              )}
-              {mapSettings?.mapsApiKey && (
-                <Button
-                  variant="quiet"
-                  onPress={() => {
-                    setStreetFailure(undefined);
-                    setOnStreets(true);
-                  }}
-                >
-                  <MapPin aria-hidden="true" />
-                  Show on the street map
-                </Button>
-              )}
-            </>
-          ) : mapSettingsError ? (
-            <p className={styles.note}>
-              The map settings could not be read, so the {heat ? 'squares are' : 'records are'} listed without a map.
-            </p>
-          ) : (
-            mapSettings && (
+                {mapSettings?.mapsApiKey && (
+                  <Button
+                    variant="quiet"
+                    onPress={() => {
+                      setStreetFailure(undefined);
+                      setOnStreets(true);
+                    }}
+                  >
+                    <MapPin aria-hidden="true" />
+                    Show on the street map
+                  </Button>
+                )}
+              </>
+            ) : mapSettingsError ? (
               <p className={styles.note}>
-                {noOutlines}, and this jurisdiction has no map key, so the {heat ? 'squares are' : 'records are'} listed
-                without a map.
+                The map settings could not be read, so the {heat ? 'squares are' : 'records are'} listed without a map.
               </p>
-            )
-          )}
-          {heat ? (
-            <>
-              {chosenCell && hot.data && (
-                <SquareRecords
-                  key={`${cellKey(chosenCell)}:${press}`}
-                  cell={chosenCell}
-                  hot={hot.data}
-                  countedAt={hot.dataUpdatedAt}
-                  when={when}
-                  bringIntoViewRef={bringIntoViewRef}
-                />
-              )}
-              <HotSpotPanel hot={hot} settings={settings} search={search} onSelectCell={chooseSquare} />
-            </>
-          ) : (
-            <>
-              {chosenShown.length > 0 && (
-                <ChosenRecords
-                  key={press}
-                  title={
-                    chosenShown.length === 1
-                      ? 'The record chosen on the map'
-                      : `${chosenShown.length} records ${samePlace(chosenShown) ? 'at' : 'near'} the place chosen`
-                  }
-                  records={chosenShown}
-                  when={when}
-                  bringIntoViewRef={bringIntoViewRef}
-                />
-              )}
-              <div className={styles.listCard}>
-                <DataTable
-                  label={`Records on the activity map, ${windowLabels[shownWindow].toLowerCase()}`}
-                  columns={columns}
-                  rows={pageRows}
-                  rowKey={(m) => `${m.recordType}:${m.recordId}`}
-                  rowHref={(m) => `/app/${recordPath(m.recordType)}/${m.recordId}`}
-                  empty="No records to map in this window."
-                />
-                {shown.length > 0 && (
-                  <Pager
-                    label="Records on the activity map pages"
-                    page={page}
-                    pageSize={size}
-                    totalCount={shown.length}
-                    onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
-                    onPageSizeChange={(n) =>
-                      void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
-                    }
+            ) : (
+              mapSettings && (
+                <p className={styles.note}>
+                  {noOutlines}, and this jurisdiction has no map key, so the {heat ? 'squares are' : 'records are'}{' '}
+                  listed without a map.
+                </p>
+              )
+            )}
+            {heat ? (
+              <>
+                {chosenCell && hot.data && (
+                  <SquareRecords
+                    // Listed anew when another kind is counted, so records read before the squares are read again.
+                    key={`${cellKey(chosenCell)}:${press}:${hot.data.includesArrests}:${hot.data.includesCitations}`}
+                    cell={chosenCell}
+                    hot={hot.data}
+                    countedAt={hot.dataUpdatedAt}
+                    when={when}
+                    bringIntoViewRef={bringIntoViewRef}
                   />
                 )}
-              </div>
-            </>
-          )}
-        </div>
-      )}
+                <HotSpotPanel
+                  hot={hot}
+                  settings={settings}
+                  search={search}
+                  changeSearch={changeSearch}
+                  alsoCounting={withArrests || withCitations}
+                  onSelectCell={chooseSquare}
+                />
+              </>
+            ) : (
+              <>
+                {chosenShown.length > 0 && (
+                  <ChosenRecords
+                    key={press}
+                    title={
+                      chosenShown.length === 1
+                        ? 'The record chosen on the map'
+                        : `${chosenShown.length} records ${samePlace(chosenShown) ? 'at' : 'near'} the place chosen`
+                    }
+                    records={chosenShown}
+                    when={when}
+                    bringIntoViewRef={bringIntoViewRef}
+                  />
+                )}
+                <div className={styles.listCard}>
+                  <DataTable
+                    label={`Records on the activity map, ${windowLabels[shownWindow].toLowerCase()}`}
+                    columns={columns}
+                    rows={pageRows}
+                    rowKey={(m) => `${m.recordType}:${m.recordId}`}
+                    rowHref={(m) => `/app/${recordPath(m.recordType)}/${m.recordId}`}
+                    empty="No records to map in this window."
+                  />
+                  {shown.length > 0 && (
+                    <Pager
+                      label="Records on the activity map pages"
+                      page={page}
+                      pageSize={size}
+                      totalCount={shown.length}
+                      onPageChange={(p) => changeSearch({ page: p })}
+                      onPageSizeChange={(n) => changeSearch({ size: n, page: undefined })}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
+
+/** "Last 90 days", as the activity map's own windows are named. */
+const lastDays = (days: number) => `Last ${days.toLocaleString()} days`;
 
 const squaresText = (n: number) => `${n.toLocaleString()} hot-spot ${n === 1 ? 'square' : 'squares'}`;
 
@@ -706,14 +736,18 @@ function HotSpotPanel({
   hot,
   settings,
   search,
+  changeSearch,
+  alsoCounting,
   onSelectCell,
 }: {
   hot: UseQueryResult<AnalyticsHotSpots>;
   settings: AgencySettings | undefined;
   search: AnalyticsSearch;
+  changeSearch: (change: Partial<AnalyticsSearch>) => void;
+  /** Arrests or citations are asked for too: a count refused for them may answer without. */
+  alsoCounting: boolean;
   onSelectCell: (cell: HotSpotCell) => void;
 }) {
-  const navigate = useNavigate({ from: '/analytics' });
   const page = search.page ?? 1;
   const size = search.size ?? 50;
   const cells = hot.data?.cells ?? [];
@@ -742,7 +776,15 @@ function HotSpotPanel({
       ),
     },
   ];
-  if (hot.error) return <ProblemMessage error={hot.error} action="Could not load the heat map" />;
+  if (hot.error)
+    return (
+      <>
+        <ProblemMessage error={hot.error} action="Could not load the heat map" />
+        {alsoCounting && (
+          <p className={styles.note}>To see the squares of incidents alone, untick Arrests and Citations.</p>
+        )}
+      </>
+    );
   if (!hot.data)
     return (
       <p role="status" className={styles.note}>
@@ -761,11 +803,9 @@ function HotSpotPanel({
       <NotIncluded items={d.notIncluded} />
       {cells.length === 0 && (
         <StatusMessage kind="info" title="No hot spots to show">
-          {d.includesArrests || d.includesCitations
-            ? `No square of about ${d.cellMeters.toLocaleString()} m can be shown from ${formatDate(d.from)} to ${formatDate(d.to)}: a square needs ${d.minimumCount.toLocaleString()} or more records, and as many of each kind it holds.`
-            : `No square of about ${d.cellMeters.toLocaleString()} m held ${d.minimumCount.toLocaleString()} or more incidents from ${formatDate(d.from)} to ${formatDate(d.to)}.`}
+          {`No square of about ${d.cellMeters.toLocaleString()} m held ${d.minimumCount.toLocaleString()} or more ${onlyIncidents ? 'incidents' : 'records'} from ${formatDate(d.from)} to ${formatDate(d.to)}.`}
           {d.cellsSuppressed > 0 &&
-            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held ${d.includesArrests || d.includesCitations ? 'too few' : 'fewer'} and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
+            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held fewer and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
           An administrator can choose larger squares or more days in the agency's settings, under Maps.
         </StatusMessage>
       )}
@@ -777,10 +817,13 @@ function HotSpotPanel({
       </details>
       <p className={styles.note}>
         {formatDate(d.from)} to {formatDate(d.to)} · squares of about {d.cellMeters.toLocaleString()} m ·{' '}
-        {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
-        {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
-        {d.minimumCount.toLocaleString()} · {d.cellsSuppressed.toLocaleString()}{' '}
-        {d.cellsSuppressed === 1 ? 'square' : 'squares'} held too few to show ·{' '}
+        {/* Read out when another kind is counted: the squares change in place, with no loading message between. */}
+        <span role="status">
+          {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
+          {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
+          {d.minimumCount.toLocaleString()}
+        </span>{' '}
+        · {d.cellsSuppressed.toLocaleString()} {d.cellsSuppressed === 1 ? 'square' : 'squares'} held too few to show ·{' '}
         {d.recordsWithoutCoordinates.toLocaleString()}{' '}
         {d.recordsWithoutCoordinates === 1 ? 'record has' : 'records have'} no place on the map · as of{' '}
         {settings ? formatInstant(utcInstant(d.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat) : '…'}
@@ -799,10 +842,8 @@ function HotSpotPanel({
             page={page}
             pageSize={size}
             totalCount={cells.length}
-            onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
-            onPageSizeChange={(n) =>
-              void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
-            }
+            onPageChange={(p) => changeSearch({ page: p })}
+            onPageSizeChange={(n) => changeSearch({ size: n, page: undefined })}
           />
         </div>
       )}

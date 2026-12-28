@@ -125,6 +125,7 @@ const DEFAULT_PAGES = [
     { route: '/app/about', who: 'anon' },
     { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
+    { route: '/app/help/officer-start-a-report' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
@@ -149,7 +150,10 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
     // report, and the dialog that sends one back.
-    { route: '/app/', recordsCheck: true, waitFor: 'h3:has-text("Sent back by Records")', as: 'home with a report sent back by records' },
+    // Home's cards open their lists under them (the reports waiting for this reviewer); what Records sent back is on the
+    // line of a reviewer's own work, a link to the report while it is the only one.
+    { route: '/app/', clicks: ['button:has-text("Show all")'], waitFor: '#home-opened-lists [role="grid"]', as: 'home with a list opened from its card' },
+    { route: '/app/', recordsCheck: true, waitFor: '[aria-labelledby="home-work-yours"] a:has-text("returned to you")', as: 'home with a report sent back by records' },
     { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
     { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
     { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
@@ -806,6 +810,22 @@ async function gotoReady(page, route, waitForIdle) {
   }
 }
 
+// Wait until what moves has arrived: the CSS transitions and animations that end (a spinner's does not), such as the Recent
+// panel sliding in, which is outside the window until then.
+async function atRest(page) {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    if (finite.length) {
+      await Promise.race([
+        Promise.allSettled(finite.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  });
+}
+
 // Switch color scheme in place; on React pages wait until preferences.ts updates html[data-theme] and any
 // CSS color/background transitions (e.g. Button.module.css var(--transition-fast)) finish before axe reads contrast.
 async function setColorScheme(page, dark, react) {
@@ -814,17 +834,7 @@ async function setColorScheme(page, dark, react) {
   if (react !== null) {
     // The classic pages follow the system setting too (js/theme.js, roadmap 5.4), so both wait for html[data-theme].
     await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
-    await page.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-      if (finite.length) {
-        await Promise.race([
-          Promise.allSettled(finite.map((a) => a.finished)),
-          new Promise((r) => setTimeout(r, 500)),
-        ]);
-      }
-      await new Promise((r) => requestAnimationFrame(r));
-    });
+    await atRest(page);
   }
 }
 
@@ -978,6 +988,7 @@ async function runAxe(page) {
       return found.length;
     };
     const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await atRest(page);
     let n = await measure(vp, layout.rulesAt(vp.name));
     if (vp.name === 'phone') {
       await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
@@ -1058,6 +1069,10 @@ async function runAxe(page) {
           if (p.notices) await showNotices(t.page);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.asksPassword) await askForPassword(t.page);
+          // An entry that opens the Recent panel leaves it open for the next pages (roadmap 5.1): each starts with it shut.
+          if (react) await t.page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) if (key.startsWith('ar.recent.')) localStorage.removeItem(key);
+          });
           if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's

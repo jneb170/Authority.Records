@@ -224,7 +224,7 @@ change and a screen never reads the agency's keys apart. A save goes through `us
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 
 **The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `paletteItems.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
-and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
+and the header's "Go to" box, which it drops down from. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
 a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands), and the open record's sections (above). An agency hotkey bound to the same key wins.
 
 **Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the

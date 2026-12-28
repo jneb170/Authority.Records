@@ -78,7 +78,10 @@ beforeEach(() => {
     return new Response(null, { status: 204 });
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 /** A field of the form in short: what it holds, as text, and a box beside it. */
 function Field({
@@ -129,7 +132,7 @@ const threeFields = (
 async function open(form: React.ReactNode, { takesPeople = true } = {}) {
   const root = createRootRoute({
     component: () => (
-      <RecentProvider hasPanel takesPeople={takesPeople}>
+      <RecentProvider userId="u1" hasPanel takesPeople={takesPeople}>
         <AppFrame nav={null} header={<RecentButton />} side={<RecentPanel />}>
           {form}
           <UsedRecordLine />
@@ -244,7 +247,7 @@ describe('where no form takes anything', () => {
   it('is a field like any other for a user who has no list', async () => {
     const root = render(
       <QueryClientProvider client={new QueryClient()}>
-        <RecentProvider hasPanel={false} takesPeople>
+        <RecentProvider userId="u1" hasPanel={false} takesPeople>
           <Field kind="place" label="Location" />
         </RecentProvider>
       </QueryClientProvider>,
@@ -537,7 +540,7 @@ describe('over the page, where there is no room beside it', () => {
     expect(screen.getByText('Location: l1')).toBeInTheDocument();
   });
 
-  it('gives the focus back to the button that opens it when the question the form asks first is cancelled', async () => {
+  it('gives the focus back to the tab that opens it when the question the form asks first is cancelled', async () => {
     windowOf(64);
     function AsksFirst() {
       const [asking, setAsking] = useState(false);

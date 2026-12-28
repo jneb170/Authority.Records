@@ -202,6 +202,31 @@ public static class SettingsCatalog
         ResolveWith = (stored, _) => stored ?? defaultValue,
     };
 
+    /// <summary>What every home page setting says of itself: it arranges the page and decides nothing about access.</summary>
+    private const string HomeNote =
+        "It only arranges the page: a card is shown to somebody who may open its queue and never to anybody else, and work a person may do " +
+        "that their page leaves out is one press away at the foot of the page.";
+
+    /// <summary>
+    /// Whether the home page shows one kind of work (Documents/specs/web-home.md, "The page by the person's job"): by the person's
+    /// roles, always, or never. An agency sets it for everyone or for a role, and a person may choose their own.
+    /// </summary>
+    private static SettingDefinition HomeWorkSetting(string key, string title, string what) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Display,
+        Title = title,
+        Description = $"Whether the home page shows {what}. Automatic goes by the person's roles: a standard role's page shows the work of " +
+                      "that job, and a role the agency made shows the work it may act on. " + HomeNote,
+        Kind = SettingKind.Choice,
+        Purpose = SettingPurpose.Experience,
+        Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+        AllowedValues = Choices((HomeWork.Automatic, "Automatic"), (HomeWork.Shown, "Shown"), (HomeWork.Hidden, "Not shown")),
+        DefaultFor = _ => HomeWork.Default,
+        ToCanonical = Trim,
+        Check = ChoiceCheck(key, HomeWork.All),
+    };
+
     /// <summary>
     /// The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>). Not <c>case.read</c>,
     /// which opens none alone: the list of cases asks for <c>incident.read</c> too.
@@ -3009,6 +3034,50 @@ public static class SettingsCatalog
             DefaultFor = _ => StartingScreens.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.StartingScreen, StartingScreens.All),
+        },
+        // ---- The home page (Documents/specs/web-home.md): what it shows of the work a person may do. Permission says what a
+        // person may do; these say what their job is. None opens a queue to anybody: each card is read with its own permission. ----
+        HomeWorkSetting(ConfigurationKeys.HomeReviewWork, "Home page: review queues",
+            "the reports, supplements, arrest reports, field contacts and requests to reopen that wait for a reviewer"),
+        HomeWorkSetting(ConfigurationKeys.HomeCaseQueues, "Home page: case queues",
+            "the cases to screen, to assign and to approve, and those to watch"),
+        HomeWorkSetting(ConfigurationKeys.HomeRecordsWork, "Home page: records queues",
+            "the records unit's work: reports to check, incoming data, records requests, state reports to fix, possible duplicate names and cases ready to file"),
+        new()
+        {
+            Key = ConfigurationKeys.HomeNewButtons,
+            Area = SettingAreas.Display,
+            Title = "Home page: New buttons",
+            Description = "Where the home page has the buttons that start an incident report, arrest, citation or field contact: first on the page, " +
+                          "under what is waiting, or not at all (the menu and each list still start one). Automatic goes by the person's roles: " +
+                          "first for an officer, lower for a patrol supervisor. " + HomeNote,
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (HomeNewButtonPlaces.Automatic, "Automatic"), (HomeNewButtonPlaces.First, "First on the page"),
+                (HomeNewButtonPlaces.Lower, "Under what is waiting"), (HomeNewButtonPlaces.Hidden, "Not shown")),
+            DefaultFor = _ => HomeNewButtonPlaces.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.HomeNewButtons, HomeNewButtonPlaces.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.HomeNumbers,
+            Area = SettingAreas.Display,
+            Title = "Home page: the agency's numbers",
+            Description = "How much of the agency's numbers the foot of the home page shows to somebody who may run reports: the counts with " +
+                          "the trend and the most reported offenses, three counts on one row, or nothing (the Analytics page has them all). " +
+                          "Automatic goes by the person's roles: in full for command staff and analysts, three counts for a supervisor. " + HomeNote,
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (HomeNumberSizes.Automatic, "Automatic"), (HomeNumberSizes.Full, "In full"),
+                (HomeNumberSizes.Brief, "Three counts"), (HomeNumberSizes.Hidden, "Not shown")),
+            DefaultFor = _ => HomeNumberSizes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.HomeNumbers, HomeNumberSizes.All),
         },
         new()
         {
