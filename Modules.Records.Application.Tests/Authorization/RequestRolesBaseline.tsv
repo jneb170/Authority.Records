@@ -310,6 +310,7 @@ Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock.TakeOverInci
 Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails.UpdateIncidentDetailsCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand	Admin,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.EntryTypes.ChangeIncidentEntryTypeCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
+Modules.Records.Application.Incidents.EntryTypes.FollowFilledAnswersCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.EntryTypes.GetEntryTypesForEntryQuery	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.EntryTypes.GetEntryTypesQuery	Admin,Supervisor	administration
 Modules.Records.Application.Incidents.EntryTypes.ReorderEntryTypesCommand	Admin,Supervisor	administration

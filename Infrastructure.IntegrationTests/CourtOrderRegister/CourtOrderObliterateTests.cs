@@ -410,6 +410,25 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Empty(await PlacesOfPersonAsync(r, offenders[1]));
     }
 
+    /// <summary>A victim's relationships are listed as the page filled them in, the person's number and what they were to the victim among them: gone from the list with the answer.</summary>
+    [Theory]
+    [InlineData("01AQ,02ST", "02ST")]
+    [InlineData("01AQ", null)]
+    public async Task A_listed_relationship_to_the_person_goes_with_the_answer_and_what_is_left_stays_listed(string relationships, string? left)
+    {
+        var r = await SharedReportAsync();
+        var victim = await FilledInAsync(r.IncidentId, relationships, ("35", relationships), ("25", "I"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId);
+        Assert.Equal(left ?? string.Empty, Assert.Single(incident.Victims).Relationships);
+        (string, Guid, string)[] listed = left is null ? [("25", victim, "I")] : [("25", victim, "I"), ("35", victim, left)];
+        Assert.Equal(listed, incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value)).Order());
+    }
+
     /// <summary>
     /// A report saved whole by one request keeps a digest of it (4.13 entry by type, E22), which a guess at the person could be held
     /// against. The key stays, so the request that comes again finds the report and does not make a second one with the person on it.

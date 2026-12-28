@@ -186,21 +186,10 @@ public static class IncidentNibrsSupport
         if (details.NameId is not { } nameId)
             return details;
 
-        var organization = NibrsCodes.OrganizationVictimTypes.Contains(details.VictimType);
-        if (!organization && !NibrsCodes.PersonVictimTypes.Contains(details.VictimType))
-            throw new InvalidOperationException(VictimLinksNoNameMessage);
-
-        var linked = await ActiveNames.FindAsync(db, nameId, incident.JurisdictionId, cancellationToken)
-                     ?? throw new InvalidOperationException("That name is not in the name index.");
-        if (organization)
-        {
-            if (linked.NameType != NameTypes.Business)
-                throw new InvalidOperationException(OrganizationVictimMessage);
-            // Nothing is read from an organization: it has no age, sex, race or ethnicity (D17).
+        var linked = await NameOfTypeAsync(db, incident, nameId, details.VictimType, cancellationToken);
+        // Nothing is read from an organization: it has no age, sex, race or ethnicity (D17).
+        if (NibrsCodes.OrganizationVictimTypes.Contains(details.VictimType))
             return details with { NameId = linked.Id };
-        }
-        if (linked.NameType != NameTypes.Person)
-            throw new InvalidOperationException(PersonVictimMessage);
 
         nameId = linked.Id;
         if (!fromName)
@@ -215,6 +204,33 @@ public static class IncidentNibrsSupport
             Race = Fill(details.Race, stored?.Race, relinked, name.Race),
             Ethnicity = Fill(details.Ethnicity, stored?.Ethnicity, relinked, name.Ethnicity),
         };
+    }
+
+    /// <summary>
+    /// Refuses a victim whose type cannot link the name it links, for a change of type that comes without the victim's own save
+    /// (an untouched filled-in answer that follows, roadmap 4.13, E13). It reads the name's kind and fills nothing in.
+    /// </summary>
+    public static async Task EnsureNameFitsTypeAsync(IApplicationDbContext db, Incident incident, IncidentVictim victim, CancellationToken cancellationToken)
+    {
+        if (victim.NameId is { } nameId)
+            await NameOfTypeAsync(db, incident, nameId, victim.VictimType, cancellationToken, keptOnRecord: true);
+    }
+
+    /// <summary>The active record of a victim's linked name, refused where a victim of that type links no name or one of another kind (D17).</summary>
+    private static async Task<Name> NameOfTypeAsync(
+        IApplicationDbContext db, Incident incident, Guid nameId, string victimType, CancellationToken cancellationToken, bool keptOnRecord = false)
+    {
+        var organization = NibrsCodes.OrganizationVictimTypes.Contains(victimType);
+        if (!organization && !NibrsCodes.PersonVictimTypes.Contains(victimType))
+            throw new InvalidOperationException(VictimLinksNoNameMessage);
+
+        var linked = await ActiveNames.FindAsync(db, nameId, incident.JurisdictionId, cancellationToken, keptOnRecord)
+                     ?? throw new InvalidOperationException("That name is not in the name index.");
+        if (organization && linked.NameType != NameTypes.Business)
+            throw new InvalidOperationException(OrganizationVictimMessage);
+        if (!organization && linked.NameType != NameTypes.Person)
+            throw new InvalidOperationException(PersonVictimMessage);
+        return linked;
     }
 
     /// <summary>

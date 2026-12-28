@@ -38,8 +38,15 @@ public sealed partial class Incident
     private static readonly HashSet<string> ReviewColumns =
         [nameof(ReviewStatus), nameof(ApprovedAtUtc), nameof(ApprovedByUserId), nameof(ApprovalWasSelf)];
 
+    /// <summary>
+    /// Who checked the filled-in answers and when (roadmap 4.13, entry by type, E14): written by the submit and the open, and emptied by
+    /// a NIBRS change, neither of which may refuse the editor's own details save.
+    /// </summary>
+    private static readonly HashSet<string> CheckColumns = [nameof(StateAnswersCheckedOnUtc), nameof(StateAnswersCheckedByUserId)];
+
     /// <inheritdoc />
-    public override bool IsSavedSeparately(string column) => NibrsAdministrativeColumns.Contains(column) || ReviewColumns.Contains(column);
+    public override bool IsSavedSeparately(string column) =>
+        NibrsAdministrativeColumns.Contains(column) || ReviewColumns.Contains(column) || CheckColumns.Contains(column);
 
     /// <summary>DE 2A: whether the incident involved a cargo theft. Null until answered.</summary>
     public bool? CargoTheft { get; private set; }
@@ -62,7 +69,8 @@ public sealed partial class Incident
         if (CargoTheft == cargoTheft)
             return;
 
-        CargoTheft = cargoTheft;
+        // The officer's own answer: it is no longer a filled-in one (roadmap 4.13, entry by type, E13).
+        ByTheOfficer(Id, () => CargoTheft = cargoTheft);
         var answer = cargoTheft switch { true => "Y", false => "N", _ => "not answered" };
         RaiseNibrsChanged(IncidentNibrsSegments.Administrative, Id, IncidentNibrsChanges.Updated, $"Cargo theft (DE 2A) {answer}", context);
     }

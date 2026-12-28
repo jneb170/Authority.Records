@@ -19,6 +19,7 @@ public sealed partial class SharedSaveAccessTests
     {
         ["Modules.Records.Application/Abstractions/ISharedSaveScope.cs"] = "Declares it.",
         ["Modules.Records.Application/Incidents/Commands/StartReport/StartReportHandler.cs"] = "The one opener: a whole new report, all of it or none.",
+        ["Modules.Records.Application/Incidents/Commands/StartReport/StartReportHandler.Parts.cs"] = "The other half of the same handler: it saves the report's property, vehicles and state answers inside the save the first half opened.",
         ["Shared.Infrastructure/Persistence/SharedSaveScope.cs"] = "Holds it.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "A save on it keeps its events for after the commit.",
         ["Shared.Infrastructure/DependencyInjection.cs"] = "Hands its context out while one is open.",

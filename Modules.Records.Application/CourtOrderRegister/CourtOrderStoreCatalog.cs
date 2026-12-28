@@ -200,7 +200,8 @@ public static class CourtOrderStoreCatalog
         Row("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         // The answers the entry page filled in on the report (4.13 entry by type, E13): codes and ids, no text anyone typed.
-        // A row goes with the entry its answer is on too: an order can take one person's segment out of a report that stays.
+        // A row goes with the entry its answer is on too: an order can take one person's segment out of a report that stays. One that goes to
+        // somebody else keeps its answers, so their rows are written again for it (CourtOrderRemoval.ReadFilledAnswersAsync).
         Row("IncidentFilledAnswers", CourtOrderStoreClass.PartOf, Incidents)
             .GoesWith("IncidentId").GoesWith("EntryId", "IncidentOffenders", "IncidentVictims", "IncidentOffenses", "IncidentChargeLinks"),
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
