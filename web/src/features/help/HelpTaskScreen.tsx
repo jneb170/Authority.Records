@@ -1,5 +1,5 @@
-// One Help task on its own page (/app/help/officer-write-a-citation): its steps, what else to know, a picture where one
-// helps, a way straight to the screen it starts from, and the other tasks of its topic beside it. The text is the
+// One Help task on its own page (/app/help/officer-write-a-citation): its steps, a way straight to the screen it starts
+// from, what else to know, a picture where one helps, and the other tasks of its topic beside it. The text is the
 // guides' (guides.ts).
 import { Fragment, useEffect } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -66,7 +66,6 @@ function Task({ task }: { task: HelpTask }) {
               </Link>
             </p>
           )}
-          {task.picture && <Picture picture={task.picture} />}
           {task.notes && (
             <section aria-labelledby="help-notes" className={styles.notes}>
               <h2 id="help-notes">Good to know</h2>
@@ -79,6 +78,7 @@ function Task({ task }: { task: HelpTask }) {
               </ul>
             </section>
           )}
+          {task.picture && <Picture picture={task.picture} />}
           {task.guideNote && (
             <p className={styles.footnote}>
               <Labelled text={task.guideNote} />

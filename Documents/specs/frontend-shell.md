@@ -634,14 +634,16 @@ Tests: `Modules.Records.UI.Tests/Demo/DemoRoleTests.cs`, `DemoVisitorAccountsTes
 ## As built: the Help page
 
 `/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).
-The text is the guides listed in `guides.ts`, one file each: officers (`officerGuide.ts`), records clerks
-(`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A step marks a screen label with `**…**`, shown in bold:
-check those when a screen changes.
+The text is the guides listed in `guides.ts`, one file each: officers (`officerGuide.ts`), reviewers
+(`supervisorGuide.ts`), investigators (`investigatorGuide.ts`), evidence (`evidenceGuide.ts`), records clerks
+(`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A guide's name is only the first part of its tasks'
+addresses: whose work a task is never follows it. A step marks a screen label with `**…**`, shown in bold: check those
+when a screen changes.
 
 Help answers "what do you want to do?" with little to read or scroll. The first page (`HelpScreen.tsx`) is a search box
-and the tasks' titles under ten topics, one screen at a desk; each task has a page of its own
-(`/app/help/officer-write-a-citation`, `HelpTaskScreen.tsx`) with its steps, "Good to know", a link that opens the
-screen the task starts from, and the other tasks of its topic beside it. A task's address when every guide was on one
+and the tasks' titles under eleven topics, about a screen at a desk; each task has a page of its own
+(`/app/help/officer-write-a-citation`, `HelpTaskScreen.tsx`) with its steps, a link that opens the screen the task
+starts from, "Good to know", a picture where one helps, and the other tasks of its topic beside it. A task's address when every guide was on one
 page (`/app/help#officer-write-a-citation`) leads to its page.
 
 - **Whose work a task is follows the menu, never a role's name** (`audience.ts`): a task names the menu entry it starts
@@ -655,6 +657,10 @@ page (`/app/help#officer-write-a-citation`) leads to its page.
 - **Search** (`searchHelp.ts`) is over the titles, each task's other `words` (ticket for citation) and its steps, in the
   browser: every word typed must be in the task, and a title that holds them comes first. What is typed goes nowhere.
 - **A picture only where it finds the place on a busy screen faster than words** (`pictures.ts`, a task's `picture`):
-  one file of each theme, and only the theme's own is shown and loaded. No task has one yet.
+  one file of each theme, and only the theme's own is shown and loaded, smaller than the screen it shows; it opens at
+  full size. Two tasks have one: the top of a draft report with the list of what it still needs, and the Supervisor
+  review box. `scripts/demo-browser/help-pictures.js` takes them from a local demo, as a demo visitor: run it when one
+  of those screens changes. None is of a screen that was changing when they were taken (Home, Recent, "Go to", sign-in,
+  the heat map).
 
 The pages show no agency's data.

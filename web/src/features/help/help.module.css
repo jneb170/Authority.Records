@@ -228,7 +228,8 @@
 
 .picture img {
   display: block;
-  max-width: 100%;
+  /* Smaller than the screen it shows, so it does not push the page's own words away; it opens at full size. */
+  max-width: min(100%, 30rem);
   height: auto;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);

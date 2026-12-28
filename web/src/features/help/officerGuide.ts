@@ -1,6 +1,7 @@
 // The officer guide (see guides.ts). Plain words, by task, in the order a patrol officer meets them.
 import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
+import { reportTop } from './pictures';
 
 const writesReports = [Permissions.incidentWrite];
 
@@ -90,6 +91,7 @@ export const officerGuide: Guide = {
         'Your agency may start drafts for you from dispatch calls. Look at your drafts on **Home** before you start one.',
         'If the form lists reports that may be of the same call, open them before you choose **Create anyway**.',
       ],
+      picture: reportTop,
     },
     {
       id: 'add-people',

@@ -2,6 +2,7 @@
 // Nothing here names a role: each task is the work of whoever holds its permission.
 import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
+import { reviewPanel } from './pictures';
 
 export const supervisorGuide: Guide = {
   id: 'supervisor',
@@ -24,6 +25,7 @@ export const supervisorGuide: Guide = {
         'You cannot approve a report you wrote, unless your agency allows it. Where it does, the approval is recorded as your own.',
         'A supplement is reviewed the same way, where your agency reviews them: choose **Approve supplement** or **Return supplement** beside it.',
       ],
+      picture: reviewPanel,
     },
     {
       id: 'review-field-contacts',
