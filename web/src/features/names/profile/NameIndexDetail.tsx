@@ -200,7 +200,7 @@ export function NameIndexDetail({
             title: isPerson ? 'Aliases and other names' : 'Names over time',
             note: isPerson
               ? undefined
-              : 'Its legal name, trade names (DBA) and the names it had before, with the dates each was used. Renaming the organization asks whether to keep the old name here.',
+              : 'Legal, trade (DBA) and former names.',
             items: profile.aliases,
             describe: (a) => {
               const text = aliasText(a);
@@ -272,7 +272,7 @@ export function NameIndexDetail({
             title: isPerson ? 'Address history' : 'Premises and other addresses',
             note: isPerson
               ? undefined
-              : 'An address of the type Premises in force today, and its primary and secondary address, are its premises: the location shows it under Organizations here.',
+              : 'A location lists this organization when it is a current Premises, primary or secondary address.',
             items: profile.addresses,
             describe: (a) => {
               const text =
