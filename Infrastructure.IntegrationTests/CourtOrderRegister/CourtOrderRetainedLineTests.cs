@@ -3,6 +3,8 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Restrictions;
@@ -243,6 +245,126 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order))).Code);
         AsClerk();
         Assert.False((await GetAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).Readable);
+    }
+
+    [Fact]
+    public async Task The_candidates_never_say_which_record_was_the_retained_one_to_anybody_but_a_custodian()
+    {
+        // The order's own person, so that its search finds the retained arrest.
+        var kept = await ArrestAsync("AR-26-RT1");
+        var removed = await ArrestAsync("AR-26-RT2", "Harrowgate", "Linus", new DateTime(1988, 7, 3));
+        await WithoutTextAsync(kept.IncidentId);
+        await WithoutTextAsync(removed.IncidentId);
+        var order = await ConfirmedRetainingAsync(removed, kept);
+        await CarryOutAsync(order.OrderId);
+        async Task<(bool Shown, int Hidden)> SeenAsync()
+        {
+            var read = (await Send(new GetCourtOrderCandidatesQuery(order.OrderId)))!;
+            return (read.Candidates.Any(c => c.RecordId == kept.ArrestId), read.HiddenCount);
+        }
+        AsClerk();
+        var inForce = await SeenAsync();
+        Assert.False(inForce.Shown);
+        AsCustodian();
+        Assert.True((await SeenAsync()).Shown);
+
+        await AskEndAsync(order);
+        await ConfirmEndAsync(order);
+
+        // The arrest is in ordinary use, and a clerk opens it like any other. That it was the one the order let the agency keep is still not theirs to read.
+        Assert.Equal(None, await MarksOfAsync(kept.ArrestId));
+        Assert.True((await SeenAsync()).Shown);
+        AsClerk();
+        Assert.NotNull(await Send(new GetArrestByIdQuery(kept.ArrestId)));
+        Assert.Equal(inForce, await SeenAsync());
+    }
+
+    /// <summary>A case has no mark of its own: it is closed by its report's, so its line cannot be the last one left (default 13).</summary>
+    [Fact]
+    public async Task A_reports_line_does_not_end_while_the_line_of_its_case_keeps_the_case_closed()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        var caseId = await OpenCaseAsync(kept.IncidentId);
+        await SetNameFieldsAsync(kept.NameId, Fbi);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, removed.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        async Task<Retaining> RetainAsync(string type, Guid recordId)
+        {
+            var line = new Retaining(orderId, removed, kept, await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.Retain,
+                Note: Clause, RetainClosed: true, Instruction: "Adviser: as the order says.")));
+            await SayTermsAsync(line);
+            return line;
+        }
+        var report = await RetainAsync(CourtOrders.IncidentRecord, kept.IncidentId);
+        var ofCase = await RetainAsync(CourtOrders.CaseRecord, caseId);
+        await DecideKeptNameFieldsAsync(report, clear: true);
+        await DecideKeptNameFieldsAsync(ofCase, clear: true);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await LeaveEveryTextAsync(orderId);
+        await CarryOutAsync(orderId);
+        async Task<bool> ClerkOpensTheCaseAsync()
+        {
+            AsClerk();
+            var opened = await Send(new GetCaseByIdQuery(caseId));
+            AsCustodian();
+            return opened is not null;
+        }
+        Assert.Equal(Sealed, await MarksOfAsync(kept.IncidentId));
+        Assert.False(await ClerkOpensTheCaseAsync());
+
+        // Ended first, the report's line would open a case that the register says is closed.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(report));
+        Assert.Equal(CourtOrders.CaseAloneCode, refused.Code);
+        Assert.Contains("End the case's line first", refused.Message, StringComparison.Ordinal);
+
+        // The case's line ends, and its case stays closed with its report.
+        await AskEndAsync(ofCase);
+        await ConfirmEndAsync(ofCase);
+        Assert.Equal(Sealed, await MarksOfAsync(kept.IncidentId));
+        Assert.False(await ClerkOpensTheCaseAsync());
+
+        // Then the report's, and both are in ordinary use, with what the seal had emptied of the name.
+        await AskEndAsync(report);
+        await ConfirmEndAsync(report);
+        Assert.Equal((None, Fbi), (await MarksOfAsync(kept.IncidentId), (await NameAsync(kept.NameId)).FbiNumber));
+        Assert.True(await ClerkOpensTheCaseAsync());
+    }
+
+    [Fact]
+    public async Task A_text_left_as_it_is_beside_two_closed_records_is_counted_until_the_last_of_them_is_in_ordinary_use()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        var citation = await CitationAsync(kept.NameId, "CT-26-SAME", kept.IncidentNumber);
+        AsCustodian();
+        var order = await RetainingAsync(removed, kept);
+        var other = order with
+        {
+            LineId = await Send(new AddCourtOrderScopeLineCommand(order.OrderId, null, CourtOrders.CitationRecord, citation, CourtOrders.Retain,
+                Note: Clause, RetainClosed: true, Instruction: "Adviser: as the order says.")),
+        };
+        await SayTermsAsync(order);
+        await SayTermsAsync(other);
+        await DecideKeptNameFieldsAsync(order, clear: false);
+        await DecideKeptNameFieldsAsync(other, clear: false);
+        await SayAsync(kept.IncidentId, "Linus Harrowgate was cited and arrested at the gate.");
+        await ConfirmAsync(order.OrderId);
+        Assert.Equal(1, await LeaveEveryTextAsync(order.OrderId));
+        await CarryOutAsync(order.OrderId);
+        Assert.Equal(1, (await GetAsync(order.OrderId)).TextsLeftAsTheyAre);
+        await using var db = CreateDb();
+        var under = (await db.CourtOrderTextReviews.AsNoTracking().SingleAsync(r => r.OrderId == order.OrderId)).LineId;
+        var (first, last) = under == order.LineId ? (order, other) : (other, order);
+
+        // The report's one text stands beside both: with the line it is stored under ended, it still speaks of the other record's person.
+        await AskEndAsync(first);
+        await ConfirmEndAsync(first);
+        Assert.Equal(1, (await GetAsync(order.OrderId)).TextsLeftAsTheyAre);
+
+        await AskEndAsync(last);
+        await ConfirmEndAsync(last);
+        Assert.Null((await GetAsync(order.OrderId)).TextsLeftAsTheyAre);
+        Assert.False(await db.CourtOrderTextReviews.AsNoTracking().AnyAsync(r => r.OrderId == order.OrderId));
     }
 
     [Fact]

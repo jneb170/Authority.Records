@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 
@@ -72,6 +73,13 @@ public abstract class CourtOrderRetainedLineHarness : CourtOrderSealHarness
         var order = await ConfirmedRetainingAsync(removed, kept, clear);
         await CarryOutAsync(order.OrderId);
         return order;
+    }
+
+    /// <summary>What the report says from here on: a text that speaks of the person.</summary>
+    protected async Task SayAsync(Guid incidentId, string text)
+    {
+        await using var db = CreateDb();
+        await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, text));
     }
 
     protected Task AskEndAsync(Retaining order, string endAs = CourtOrders.EndedAsLifted) =>

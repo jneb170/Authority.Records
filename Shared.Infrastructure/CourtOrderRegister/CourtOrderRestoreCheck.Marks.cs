@@ -237,6 +237,14 @@ public sealed partial class CourtOrderRestoreCheck
         var carriers = ids.Select(id => reports.GetValueOrDefault(id, id)).Distinct().ToList();
         var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().Where(r => carriers.Contains(r.RecordId))
             .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
-        return of.Where(e => e.Records.TrueForAll(id => marks.GetValueOrDefault(reports.GetValueOrDefault(id, id)).HasFlag(e.Flag))).Select(e => e.Id).ToHashSet();
+        var accounted = of.Where(e => e.Records.TrueForAll(id => marks.GetValueOrDefault(reports.GetValueOrDefault(id, id)).HasFlag(e.Flag))).Select(e => e.Id).ToHashSet();
+        // And the record of a retained line whose order the register lacks, and which was entered again since: that order's line says what became of it.
+        var others = entries.Where(e => !accounted.Contains(e.Id) && IsOfRetainedLine(e)).ToList();
+        if (others.Count > 0)
+        {
+            var known = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id)).Select(o => o.Id).ToListAsync(cancellationToken);
+            accounted.UnionWith((await KeptByALaterOrderAsync(db, others.Where(e => !known.Contains(e.Copies[0].OrderId)).ToList(), cancellationToken)).Select(e => e.Id));
+        }
+        return accounted;
     }
 }

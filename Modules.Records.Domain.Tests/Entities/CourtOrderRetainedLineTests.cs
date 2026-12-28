@@ -338,6 +338,12 @@ public class CourtOrderRetainedLineTests
         // Before the order is carried out again nothing is written on its line.
         Assert.Throws<InvalidOperationException>(() => order.NoteRetainedLineSealedAgain(retained, said));
 
+        // It is the order that was carried out only where the journal says that this record, and no other, was sealed with it.
+        var gone = new Dictionary<Guid, string> { [removed] = CourtOrders.Remove };
+        Assert.True(order.WasCarriedOutAs(gone, new HashSet<Guid> { retained }));
+        Assert.False(order.WasCarriedOutAs(gone, new HashSet<Guid>()));
+        Assert.False(order.WasCarriedOutAs(gone, new HashSet<Guid> { retained, removed }));
+
         // The system removes the one record again on the journal's word: the order is carried out, and the closed line is in force with no entry yet.
         order.CarryOutAgain([removed], new Dictionary<Guid, CourtOrderLineRemoval> { [removed] = new(Guid.NewGuid(), false) }, new HashSet<Guid>(), Now);
         var line = order.ScopeLines.Single(l => l.Id == retained);

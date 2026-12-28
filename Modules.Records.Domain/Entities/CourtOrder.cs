@@ -1197,10 +1197,13 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// As above, and each line says what the journal says it did: a scope that was changed after the backup, to take a person out of a report
-    /// rather than remove it, is not the one that was carried out.
+    /// rather than remove it, is not the one that was carried out. Neither is one that keeps closed a record the journal does not say was sealed, or
+    /// that keeps in ordinary use one it does (PR 7b-3): the register would say that a record is closed which is open, or the other way round.
     /// </summary>
-    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines) =>
-        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition);
+    /// <param name="closedLines">The lines whose record the journal says was sealed when the order was carried out: retained and closed.</param>
+    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines, IReadOnlySet<Guid> closedLines) =>
+        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition)
+        && closedLines.SetEquals(_scopeLines.Where(l => l.IsRetainedClosed).Select(l => l.Id));
 
     /// <summary>
     /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed

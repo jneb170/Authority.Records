@@ -50,6 +50,25 @@ public sealed partial class CourtOrderRestoreCheck
         return orders.OrderBy(o => o.Of.WrittenAtUtc).ToList();
     }
 
+    /// <summary>
+    /// Of entries of records retained and closed, whose order the register does not have, those whose record another order to destroy of the agency keeps closed,
+    /// or kept closed until its line ended, and which was logged after the entry was written. Whatever is in the register from after the entry was put there
+    /// after the restore, since a backup from after it would have the entry's order: it is that order, typed again from the paper under a new id. Its
+    /// line says what became of the record, and the entry nothing more.
+    /// </summary>
+    private static async Task<List<CourtOrderJournaled>> KeptByALaterOrderAsync(
+        AppDbContext db, IReadOnlyCollection<CourtOrderJournaled> entries, CancellationToken cancellationToken)
+    {
+        var records = entries.SelectMany(e => e.Records(CourtOrderRemoval.SubjectTables)).Select(r => r.Id).Distinct().ToList();
+        var later = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Effect == CourtOrders.Remove && o.CarriedOutAtUtc != null)
+            .SelectMany(o => o.ScopeLines, (o, l) => new { o.Id, o.JurisdictionId, o.AgencyId, o.LoggedAtUtc, l.RecordId, l.Disposition, l.RetainClosed, l.DoneAtUtc })
+            .Where(l => records.Contains(l.RecordId) && l.Disposition == CourtOrders.Retain && l.RetainClosed == true && l.DoneAtUtc != null)
+            .ToListAsync(cancellationToken);
+        return entries.Where(e => e.Copies.Count > 0 && e.Copies[0] is var of && e.Records(CourtOrderRemoval.SubjectTables).Select(r => r.Id).ToList() is { Count: > 0 } named
+            && named.TrueForAll(id => later.Any(l => l.RecordId == id && l.Id != of.OrderId && l.JurisdictionId == of.JurisdictionId && l.AgencyId == of.AgencyId
+                                                     && l.LoggedAtUtc > of.WrittenAtUtc))).ToList();
+    }
+
     /// <summary>One order: the seals of the records it keeps closed, what they emptied of a name, and what its lines say, in one transaction.</summary>
     /// <returns>Whether something was put right, and whether something is not as it should be.</returns>
     private async Task<(bool Set, bool Left)> SetRetainedLinesAsync(RetainedOrder marked, bool apply, CancellationToken cancellationToken)
@@ -71,6 +90,9 @@ public sealed partial class CourtOrderRestoreCheck
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId, cancellationToken);
         // The register and the records are of one backup: where it says that a line ended, a custodian did that, and the seal is off by it.
         var ended = order?.ScopeLines.Where(l => l.EndedAtUtc is not null).Select(l => l.Id).ToHashSet() ?? [];
+        // An order the backup does not have was entered again from the paper since, as another: its own line keeps the record closed, or ended.
+        if (order is null)
+            ended.UnionWith((await KeptByALaterOrderAsync(db, marked.Lines, cancellationToken)).Select(e => e.Entry!.LineId));
         var lines = all.Where(l => !ended.Contains(l.Id)).ToList();
         var there = lines.Where(l => owners.TryGetValue(l.RecordId, out var owner) && owner == (of.JurisdictionId, of.AgencyId)).ToList();
         if (lines.Count(l => owners.ContainsKey(l.RecordId)) - there.Count is > 0 and var others)
@@ -94,6 +116,9 @@ public sealed partial class CourtOrderRestoreCheck
         // The fields of a name that the journal says each line emptied: emptied again only with the line written, which keeps what they hold.
         var emptied = toWrite.SelectMany(e => e.Content!.Emptied.SelectMany(c => c.Ids.Select(id => new CourtOrderNameFieldToClear(
             e.Entry!.LineId, Guid.Parse(id), CourtOrderJournalForm.NameFieldOf(tables, c.Column)!)))).Distinct().ToList();
+        // Those that no line of the register says, and that cannot be written now. What their seal had emptied of a name is there for everybody to read.
+        var notWritten = marked.Lines.Where(e => there.Any(l => l.Id == e.Entry!.LineId) && !toWrite.Contains(e)
+                                                 && !(isCarriedOut && order!.ScopeLines.Any(l => l.Id == e.Entry!.LineId && l.JournalEntryId == e.Id))).ToList();
         var toRepeat = !isCarriedOut
             ? []
             : marked.Ends.Where(end => there.Any(l => l.Id == end.Key)
@@ -103,9 +128,13 @@ public sealed partial class CourtOrderRestoreCheck
         // What is left for somebody: said once for each order, and again only when it is something else (as for an order that seals).
         var toDo = new List<(string Code, string Says)>();
         if (order is null)
-            toDo.Add(("retained-not-in-register", " The register does not have the order: somebody has to enter it from the paper. Until then nothing there says why the record is closed."));
+            toDo.Add(("retained-not-in-register", " The register does not have the order: enter it from the paper. Until then nothing there says why the record is closed."));
         else if (!isCarriedOut)
             toDo.Add(("retained-not-carried-out", " The register has the order as not carried out. Until it is carried out again, nothing there says why the record is closed."));
+        else if (notWritten.Count > 0)
+            toDo.Add(("retained-not-written", " Its line is not written yet: an entry of the journal cannot be relied on."));
+        if (notWritten.Exists(e => e.Content!.Emptied.Count > 0))
+            toDo.Add(("name-fields", " What it emptied on name records is there again until then."));
         if (marked.Ends.Keys.Any(id => there.Any(l => l.Id == id)))
             toDo.Add(("retained-end-to-repeat", " The journal says that the retention ended since: a custodian of records ends the line again, by the paper."));
         if (marked.IsEndInDoubt)

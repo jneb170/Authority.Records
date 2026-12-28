@@ -184,6 +184,20 @@ internal static class CourtOrderRetainedLines
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, lineId, cancellationToken);
         return order;
     }
+
+    /// <summary>
+    /// Refuses the end of a report's line while the line of one of its cases keeps that case closed. A case has no mark of its own: it is closed by its
+    /// report's (<see cref="CourtOrderRules.RequireReportOfCaseAsync"/>), so with the report's line ended first everybody could open a case that the
+    /// register says is closed. The case's line ends first, and its case stays closed until the report's does.
+    /// </summary>
+    public static async Task RequireCasesEndedAsync(IApplicationDbContext db, CourtOrder order, Guid lineId, CancellationToken cancellationToken)
+    {
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is not { RecordType: CourtOrders.IncidentRecord } line)
+            return;
+        var cases = order.ScopeLines.Where(l => l.RecordType == CourtOrders.CaseRecord && l.KeepsClosed).Select(l => l.RecordId).ToList();
+        if (cases.Count > 0 && await db.Cases.AsNoTracking().ReadToDecide(db.Access).AnyAsync(c => cases.Contains(c.Id) && c.IncidentId == line.RecordId, cancellationToken))
+            throw new DomainException(CourtOrders.CaseAloneCode, "A case of this report is kept closed by the same order, and is closed only while its report is. End the case's line first.");
+    }
 }
 
 public sealed class SetCourtOrderRetainedLineReviewHandler(
@@ -207,6 +221,7 @@ public sealed class EndCourtOrderRetainedLineHandler(
     {
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
         order.AskRetainedLineEnd(request.LineId, request.EndAs, request.Authority, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -241,6 +256,7 @@ public sealed class ConfirmCourtOrderRetainedLineEndHandler(
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.EnsureRetainedLineEndCanBeConfirmed(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser);
+        await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
 
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
             ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was lifted. Try again when that is done.");
@@ -262,9 +278,10 @@ public sealed class ConfirmCourtOrderRetainedLineEndHandler(
         order.ConfirmRetainedLineEnd(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser, done.JournalEntryId, now);
         // B12: an order that lets somebody see this record has nothing sealed left to show, and closes with the end of the line.
         await CourtOrderInspections.CloseWhereSealLiftedAsync(db, order, tenant.GetUserId(), now, cancellationToken, request.LineId);
-        // The texts that were left as they were beside the closed record (B8) are beside nothing now.
-        db.CourtOrderTextReviews.RemoveRange(
-            await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.LineId == request.LineId).ToListAsync(cancellationToken));
+        // The answers that left a text as it was beside a closed record (B8) go with the order's last closed line. A text can stand beside several of its
+        // records and is stored under one of them, so while another line keeps its record closed they all go on being counted: rather one too many than one missed.
+        if (!order.ScopeLines.Any(l => l.KeepsClosed))
+            db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, done.Touched, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await marking.CommitAsync(cancellationToken);

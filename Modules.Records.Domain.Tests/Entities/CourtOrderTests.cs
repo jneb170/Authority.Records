@@ -391,8 +391,8 @@ public sealed class CourtOrderTests
 
         Assert.False(order.WasCarriedOutAs([arrest.Id])); // the journal would have the other line too
         // Decided another way after the backup: the journal's order is not this one.
-        Assert.False(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Remove }));
-        Assert.True(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Obliterate }));
+        Assert.False(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Remove }, None));
+        Assert.True(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Obliterate }, None));
 
         order.CarryOutAgain([arrest.Id, report.Id], Removed(arrest).Concat(Removed(report)).ToDictionary(), None, Now);
 

@@ -614,6 +614,10 @@ public sealed class GetCourtOrderCandidatesHandler(
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         var kept = await CourtOrderRules.KeptSinceCarriedOutAsync(db, currentUser, access, order, cancellationToken);
+        // The record of a line that kept it closed is counted for everybody but a custodian, in force or ended since, as the order's page hides that line:
+        // the record is in ordinary use again after the end, and a row would say that it was the one the court's order let the agency keep (PR 7b-3).
+        if (access.SealedRecordsHidden)
+            kept = kept.Union(order.ScopeLines.Where(CourtOrderRules.IsCustodiansAlone).Select(l => l.RecordId)).ToHashSet();
         bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
                                              && !withheld.Contains(c.RecordId) && !kept.Contains(c.RecordId);
         var shownAll = found.Candidates.Where(Shown).ToList();
