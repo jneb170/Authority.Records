@@ -105,7 +105,7 @@ public sealed class CustomRoleTransferTests : IDisposable
         Assert.Equal((ImportRowKind.Add, $"Supervisor,{added.Key}", "Patrol supervisor, Night sergeant"),
             (takeover.Kind, takeover.IncomingValue, takeover.IncomingNames));
 
-        await Send(new ImportAgencyConfigurationCommand(file, ConfigurationSections.All, preview.BaseFingerprint));
+        await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
 
         var made = Assert.Single(await RolesOfAsync(AgencyB), r => r.RoleName != Volunteer);
         Assert.Equal((added.Key, true, "Night sergeant", "Runs the night shift", RoleNames.Supervisor),
@@ -142,7 +142,7 @@ public sealed class CustomRoleTransferTests : IDisposable
         Assert.Equal((Volunteer, "NIGHT Sergeant", ImportRowKind.Change), (row.Key, row.Title, row.Kind));
         Assert.Contains("your agency's description stays", row.Reason);
 
-        await Send(new ImportAgencyConfigurationCommand(file, ConfigurationSections.All, preview.BaseFingerprint));
+        await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
         var changed = Assert.Single(await RolesOfAsync(AgencyB));
         Assert.Equal((Volunteer, "NIGHT Sergeant", "Ours", null), (changed.RoleName, changed.DisplayName, changed.Description, changed.BasedOn));
         Assert.True(RoleGrants.Stored(RoleGrants.Held(changed)).SetEquals(SergeantGrants));

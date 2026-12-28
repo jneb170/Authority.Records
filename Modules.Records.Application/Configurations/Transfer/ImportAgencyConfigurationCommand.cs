@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.EntryTypes;
 using System.Security.Cryptography;
 using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
@@ -28,8 +29,8 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
 /// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration or its region's values changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 /// <remarks>
-/// Picklists need <see cref="Permissions.AdminPicklists"/> and roles <see cref="Permissions.AdminRoles"/> as well, checked
-/// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold, and
+/// Picklists and entry types need <see cref="Permissions.AdminPicklists"/>, roles <see cref="Permissions.AdminRoles"/> and the charge search
+/// <see cref="Permissions.AdminCharges"/> as well, checked against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold, and
 /// importing confirms the restricted access the preview said the roles or a setting would open (roadmap 1.3R, R10).
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
@@ -121,7 +122,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         await using var serialized = await _administrators.EnterAsync(agencyId, cancellationToken);
 
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
+        // As the preview did: an agency that has no type yet is given its defaults first (E4), so the file's are matched by key.
+        if (ConfigurationImportPlan.Compares(ConfigurationSections.EntryTypes, request.Document, request.Sections, _currentUser))
+            await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document, _clock);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
         // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
         var opened = OpenedBy(plan, target, _modules, agencyId);
@@ -135,12 +139,14 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none.
+        // Roles first, then settings, picklists, the letter wording, the charge search and the entry types, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, opened, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        await ApplyLettersAsync(plan, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyChargeSearchAsync(plan.ChargeSearch, jurisdictionId, agencyId, cancellationToken);
+        await target.EntryTypes.ApplyAsync(_dbContext, plan.EntryTypes, jurisdictionId, agencyId, Changed, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -275,6 +281,30 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             c => new Roles.RolePermissionChange(
                 Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
                 c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal)));
+
+    /// <summary>
+    /// The wording of the letters to records requesters (roadmap 3.4). Setting a kind's text takes the attorney's review mark
+    /// off it, as it does on the wording page; a kind the plan left unchanged is not touched.
+    /// </summary>
+    private async Task ApplyLettersAsync(ConfigurationPlan plan, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (plan.Letters.Count == 0)
+            return;
+        var now = DateTime.UtcNow;
+        var rows = await _dbContext.ReleaseLetterWordings.Where(w => w.AgencyId == agencyId).ToListAsync(cancellationToken);
+        foreach (var change in plan.Letters)
+        {
+            var row = rows.FirstOrDefault(w => w.Kind == change.Kind);
+            if (row is null)
+            {
+                if (change.Opening is null && change.Closing is null)
+                    continue;
+                row = ReleaseLetterWording.For(jurisdictionId, agencyId, change.Kind, userId, now);
+                _dbContext.ReleaseLetterWordings.Add(row);
+            }
+            row.SetText(change.Opening, change.Closing, userId, now);
+        }
+    }
 
     /// <summary>
     /// The agency's shorthand and the charges it moved up, as the plan says (post-MVP item 11): lines set or removed by their

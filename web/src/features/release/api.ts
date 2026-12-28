@@ -21,6 +21,10 @@ export type VictimPseudonym = Schemas['VictimPseudonymDto'];
 export type LogReleaseRequestBody = Schemas['LogReleaseRequestBody'];
 export type UpdateReleaseRequestBody = Schemas['UpdateReleaseRequestBody'];
 export type RecordStepBody = Schemas['RecordReleaseRequestStepBody'];
+export type ReleaseLetter = Schemas['ReleaseLetterDto'];
+export type ReleaseLetterSummary = Schemas['ReleaseLetterSummaryDto'];
+export type ReleaseLetterWording = Schemas['ReleaseLetterWordingDto'];
+export type SaveLetterBody = Schemas['SaveReleaseLetterBody'];
 
 /** The queue's status filter: every request not closed (the server's default), one status, or every status. */
 export type StatusChoice = RequestStatus | 'NotClosed' | 'All';
@@ -40,6 +44,8 @@ export const releaseKeys = {
   list: (params: ReleaseListParams, userId: string | undefined) => ['release', 'list', params, userId] as const,
   request: (id: string) => ['release', 'request', id] as const,
   copy: (id: string) => ['release', 'copy', id] as const,
+  letter: (requestId: string, letterId: string) => ['release', 'letter', requestId, letterId] as const,
+  letterWording: ['release', 'letter-wording'] as const,
   // Under the incident: the incident's own screens may show them too, and a pseudonym changes what a copy shows.
   pseudonyms: (incidentId: string) => ['release', 'pseudonyms', incidentId] as const,
 };
@@ -142,6 +148,82 @@ export const discardCopy = (id: string, body: { reason: string; expectedVersion:
 /** The stored PDF of an issued copy, byte for byte as issued (each download is its own Export row). */
 export const copyFile = (id: string) => () =>
   api.GET('/api/v1/release-copies/{id}/file', { params: { path: { id } }, parseAs: 'blob' });
+
+// ----- Letters to the requester (Documents/specs/3.4-letters-and-fees.md) -------------------------------------------
+
+const letterPath = (requestId: string, letterId: string) => ({ params: { path: { id: requestId, letterId } } });
+
+/** One letter: what was typed, the letter as it prints, what it still needs. */
+export const releaseLetterQuery = (requestId: string, letterId: string) =>
+  queryOptions({
+    queryKey: releaseKeys.letter(requestId, letterId),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/release-requests/{id}/letters/{letterId}', { signal, ...letterPath(requestId, letterId) }),
+      ),
+  });
+
+export const startLetter = (requestId: string, kind: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters', { params: { path: { id: requestId } }, body: { kind } }),
+  );
+
+export const saveLetter = (requestId: string, letterId: string, body: SaveLetterBody) =>
+  unwrap(() =>
+    api.PUT('/api/v1/release-requests/{id}/letters/{letterId}', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const finalizeLetter = (
+  requestId: string,
+  letterId: string,
+  body: { textChecked: boolean; expectedVersion: string; textFingerprint: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/final', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const markLetterSent = (
+  requestId: string,
+  letterId: string,
+  body: { sentOn: string; method: string; certifiedMailNumber?: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/sent', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const discardLetter = (requestId: string, letterId: string, body: { reason: string; expectedVersion: string }) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/discard', { ...letterPath(requestId, letterId), body }),
+  );
+
+/** The stored PDF of a final letter, byte for byte as it was drawn (each download is its own Export row). */
+export const letterFile = (requestId: string, letterId: string) => () =>
+  api.GET('/api/v1/release-requests/{id}/letters/{letterId}/file', {
+    ...letterPath(requestId, letterId),
+    parseAs: 'blob',
+  });
+
+/** The agency's wording of each letter (admin.config). */
+export const letterWordingQuery = () =>
+  queryOptions({
+    queryKey: releaseKeys.letterWording,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/release/letter-wording', { signal })),
+  });
+
+/** The fingerprint is the wording's as it was read: one somebody changed since is refused, not written over. */
+export const setLetterWording = (
+  kind: string,
+  body: { opening: string | null; closing: string | null; fingerprint: string },
+) => unwrap(() => api.PUT('/api/v1/release/letter-wording/{kind}', { params: { path: { kind } }, body }));
+
+/** The review is of the wording with this fingerprint, the one that was read; null only takes the mark off. */
+export const markLetterWordingReviewed = (kind: string, reviewed: boolean, fingerprint: string | null) =>
+  unwrap(() =>
+    api.POST('/api/v1/release/letter-wording/{kind}/review', {
+      params: { path: { kind } },
+      body: { reviewed, fingerprint },
+    }),
+  );
 
 // ----- Pseudonyms ----------------------------------------------------------------------------------------------------
 

@@ -33,6 +33,9 @@ scripts/run-local-demo.sh --stop           # stop it
   with `--fresh` once. The work directory must be your own.
   If the container restarted, the cluster is down again; the script starts it.
 * First run takes ~2-3 min (apt SDK install + restore); later runs take ~20 s.
+* `DEMO_OFFLINE_TRIAL=1` turns the offline unlock trial on (`/app/offline-trial`; roadmap 3.10, PR 4), for
+  `web/e2e/offline-trial.spec.ts`. Open it at `http://localhost:8080`: a browser makes no passkey for `127.0.0.1`. On a Windows
+  computer with neither bash nor PostgreSQL, `scripts/run-offline-trial.ps1` runs the trial alone, on SQLite files.
 * Screenshots: open them with the Read tool (`/tmp/authority-demo/shots/*.png`).
 
 For custom flows, write a small script using the helper:
@@ -62,8 +65,8 @@ time) into `Modules.Records.UI/wwwroot/app/`, so the instance serves it at `http
 Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails). Without the build, `/app/` is
 a 404, and "Explore the live demo" lands there: open a classic page by its address, or sign in from a link to one.
 
-* **Sign in** at `/app/sign-in`: "Explore the live demo" (a new visitor each time), or email and password. The local
-  admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
+* **Sign in** at `/account/login` with "Explore the live demo" (a new visitor each time), or at `/app/sign-in` with email and
+  password (its own "Explore the live demo" is a link to the first). The local admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
   `/account/mfa`; after the a11y crawl has enrolled it, the app asks for the code.
 * **Drive it** with roles and names, as a screen reader would (`getByRole('button', { name: 'Modify' })`). The list
   rows are `[role="row"][data-href]`; pick one with `:has-text("Not locked")` before testing Modify, because the demo

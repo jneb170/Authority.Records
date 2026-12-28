@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // Public outputs (Documents/specs/1.21-reports.md, D37 to D43, "Testing Plan"): prepare a media blotter, be kept from
 // issuing it as its preparer, issue it as a second visitor, find it issued with its file, and prepare a correction of it.
@@ -12,7 +12,7 @@ const day = '2020-01-06';
 test('prepare a blotter, issue it as a second visitor, and prepare a correction of it', async ({ page, browser }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Public outputs' }).click();
+  await followMenu(page, 'Public outputs');
   await expect(page.getByRole('heading', { level: 1, name: 'Public outputs' })).toBeVisible();
   await page.getByRole('link', { name: 'Media blotter' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Prepare the media blotter' })).toBeVisible();

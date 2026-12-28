@@ -3,7 +3,7 @@
 // of incidents, the copy actions only to release.prepare, the outstanding pseudonym duties, and its steps.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -31,6 +31,7 @@ let request: ReleaseRequest;
 let pseudonyms: VictimPseudonym[] = [];
 const listAnswer = vi.fn();
 const createCopy = vi.fn();
+const startLetter = vi.fn();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   releaseListQuery: () => ({ queryKey: ['release', 'list'], queryFn: () => listAnswer() as unknown }),
@@ -43,6 +44,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(pseudonyms),
   }),
   createCopy: (...args: unknown[]) => createCopy(...args) as unknown,
+  startLetter: (...args: unknown[]) => startLetter(...args) as unknown,
 }));
 
 const { ReleaseQueueScreen } = await import('./ReleaseQueueScreen');
@@ -62,6 +64,7 @@ beforeEach(() => {
   request = testRequest();
   pseudonyms = [];
   createCopy.mockReset().mockResolvedValue({ id: 'copy-1' });
+  startLetter.mockReset().mockResolvedValue({ id: 'letter-1' });
   listAnswer.mockReset().mockResolvedValue({ items: [testListItem()], totalCount: 1, pageNumber: 1, pageSize: 50 });
 });
 
@@ -78,6 +81,21 @@ describe('the queue', () => {
     expect(screen.getByText('Response due')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log a request' })).toHaveAttribute('href', '/app/release/new');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('marks a request with a final letter nobody marked sent', async () => {
+    listAnswer.mockResolvedValue({
+      items: [testListItem({ lettersNotSent: 1 })],
+      totalCount: 1,
+      pageNumber: 1,
+      pageSize: 50,
+    });
+    render(
+      <QueryClientProvider client={client()}>
+        <ReleaseQueueScreen params={{ status: 'NotClosed', due: 'All', mine: false, page: 1, size: 50 }} />
+      </QueryClientProvider>,
+    );
+    expect((await screen.findAllByText('Letter not sent')).length).toBeGreaterThan(0);
   });
 
   it('offers no logging without release.write, and says when nothing is open', async () => {
@@ -212,6 +230,62 @@ describe('the request', () => {
     const others = await screen.findByRole('list', { name: 'Copies of incidents the request no longer names' });
     expect(others).toHaveTextContent('Copy 2: Release copy of the report');
     expect(others).toHaveTextContent('of incident record 10001');
+  });
+
+  it('lists its letters, says which is final and not sent, and starts a draft of a kind the state offers', async () => {
+    request = testRequest({
+      letters: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          sequence: 1,
+          number: 'R-2026-000003-L1',
+          kind: 'MoreTime',
+          kindLabel: 'More time needed',
+          status: 'Final',
+          notSent: true,
+          createdAtUtc: '2026-12-01T15:00:00',
+          finalAtUtc: '2026-12-01T16:00:00',
+          sentOn: null,
+          sentMethod: null,
+          outputNumber: 'OUT-2026-000041',
+        },
+      ],
+    });
+    const u = userEvent.setup();
+    mount();
+    const letters = await screen.findByRole('region', { name: 'Letters to the requester' });
+    expect(within(letters).getByRole('link', { name: 'Letter 1: More time needed' })).toHaveAttribute(
+      'href',
+      '/app/release/22222222-2222-4222-8222-222222222222/letters/44444444-4444-4444-8444-444444444444',
+    );
+    expect(within(letters).getByText('Final, not sent')).toBeInTheDocument();
+    expect(within(letters).getByRole('button', { name: 'Start the draft' })).toBeDisabled();
+    await u.click(within(letters).getByRole('button', { name: /Write a letter/ }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      "Request for clarification (Gov't Code 552.222)",
+      "No responsive information (Gov't Code 552.221(f))",
+    ]);
+    await u.click(screen.getByRole('option', { name: /No responsive information/ }));
+    await u.click(within(letters).getByRole('button', { name: 'Start the draft' }));
+    expect(startLetter).toHaveBeenCalledWith(request.id, 'NoRecords');
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/release/$requestId/letters/$letterId',
+      params: { requestId: request.id, letterId: 'letter-1' },
+    });
+
+    // Closing warns of the letter nobody marked sent; it does not refuse.
+    await u.click(screen.getByRole('button', { name: 'Close' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Close the request' });
+    expect(within(dialog).getByText(/A final letter on this request is not marked sent/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Close the request' })).toBeEnabled();
+  });
+
+  it('offers a reader without release.write no letter to start', async () => {
+    permissions = ['release.read'];
+    mount();
+    const letters = await screen.findByRole('region', { name: 'Letters to the requester' });
+    expect(within(letters).getByText('No letter written here yet.')).toBeInTheDocument();
+    expect(within(letters).queryByRole('button')).toBeNull();
   });
 
   it('offers a closed request only a note and reopening', async () => {

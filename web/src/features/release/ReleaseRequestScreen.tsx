@@ -31,9 +31,11 @@ import {
   releaseKeys,
   releaseRequestQuery,
   reopenRequest,
+  startLetter,
   type ReleaseRequest,
 } from './api';
 import { CopyStatusBadge, FlagBadge, RequestStatusBadge } from './ReleaseBadges';
+import { LettersCard } from './LettersCard';
 import { daysLeftText } from './ReleaseQueueScreen';
 import { CloseDialog, DutyDialog, ReasonDialog, RecordStepDialog } from './RequestDialogs';
 import { RequestFields } from './RequestFields';
@@ -149,6 +151,19 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
       await navigate({ to: '/release/copies/$copyId', params: { copyId: created.id } });
     },
     onError: (e) => setProblem({ error: e, action: 'Could not start the copy' }),
+  });
+
+  const write = useMutation({
+    mutationFn: (kind: string) => startLetter(request.id, kind),
+    onMutate: () => setProblem(undefined),
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({ queryKey: releaseKeys.request(request.id) });
+      await navigate({
+        to: '/release/$requestId/letters/$letterId',
+        params: { requestId: request.id, letterId: created.id },
+      });
+    },
+    onError: (e) => setProblem({ error: e, action: 'Could not start the letter' }),
   });
 
   const assignedToMe = request.assignedToUserId === user.userId;
@@ -303,6 +318,14 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
             onRecord={(p) => setDialog({ kind: 'duty', ...p })}
           />
         )}
+        <LettersCard
+          request={request}
+          timeZone={timeZone}
+          clock={clock}
+          canWrite={canWrite && !closed && !editing}
+          starting={write.isPending}
+          onStart={(kind) => write.mutate(kind)}
+        />
         <EntriesCard request={request} timeZone={timeZone} clock={clock} />
       </div>
 

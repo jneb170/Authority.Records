@@ -143,6 +143,7 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var message = MessageBox().Match(html);
         Assert.Contains(LoginModel.FailedSignInMessage, message.Value);
         Assert.InRange(message.Index, html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal), html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(html, "id=\"logon-notice\""));
         Assert.Single(Regex.Matches(html, "id=\"Input_Email\""));
     }
 
@@ -159,15 +160,16 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Matches("<span[^>]*id=\"Input_Email_error\"[^>]*>[^<]+</span>", html);
     }
 
-    /// <summary>The notice is to be read first, so its message stands above it at the top of the page, which does not open on the card.</summary>
-    [Theory]
-    [InlineData("/account/login")]
-    [InlineData("/account/login?handler=Demo")]
-    public async Task A_form_without_the_present_notice_opens_the_page_at_its_top_with_the_message_above_the_notice(string form)
+    /// <summary>
+    /// The notice is in the card, so the page opens on the card, and no field takes the focus: the notice is to be read first. "Read
+    /// it, then sign in" stands above the notice, where a small phone shows it.
+    /// </summary>
+    [Fact]
+    public async Task A_sign_in_without_the_present_notice_opens_the_page_on_the_card_with_the_notice_and_the_message()
     {
         using var client = host.NewClient();
 
-        var response = await SignInPageAuditTests.PostFormAsync(client, form,
+        var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
             ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"), ("NoticeVersion", "0123456789abcdef"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -175,7 +177,8 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var message = MessageBox().Match(html);
         Assert.Contains(LoginModel.NoticeNotShownMessage, message.Value);
         Assert.Contains("role=\"alert\"", message.Value);
-        Assert.True(message.Index < html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal));
+        Assert.InRange(message.Index, html.IndexOf("id=\"sign-in\"", StringComparison.Ordinal), html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal));
+        Assert.True(html.IndexOf("id=\"Input_Email\"", StringComparison.Ordinal) < html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
         Assert.Single(Regex.Matches(html, "id=\"sign-in-message\""));
         Assert.DoesNotContain("autofocus", html);
     }
@@ -312,14 +315,14 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
         using var client = host.NewClient();
 
-        // A page left open since before the notice (roadmap 1.5 PR 4) names none, so its demo button is refused once. The page
-        // that comes back is at the demo form's address.
-        var refused = await SignInPageAuditTests.PostFormAsync(client, demo, ("NoticeVersion", ""));
+        // The page that answers a refused demo button is at the demo form's address.
+        var refused = await SignInPageAuditTests.PostFormAsync(client, demo, ("DemoRole", "chief"));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
         var html = await refused.Content.ReadAsStringAsync();
         // Why it was refused is said once, at the top: on a phone the sign-in card is below the fold.
-        Assert.Equal(2, html.Split(LoginModel.NoticeNotShownMessage).Length);
-        Assert.True(html.IndexOf(LoginModel.NoticeNotShownMessage, StringComparison.Ordinal) < html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal));
+        Assert.Equal(2, html.Split(LoginModel.DemoRoleNotOfferedMessage).Length);
+        Assert.True(html.IndexOf(LoginModel.DemoRoleNotOfferedMessage, StringComparison.Ordinal) < html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("field-validation-error", html); // the empty email and password are not the demo button's
         var response = await SubmitPasswordFormAsync(client, html, demo, officer.Email, ApiTestHost.Password);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -359,13 +362,9 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var token = Antiforgery().Match(form.Groups["body"].Value);
         Assert.True(token.Success, "The demo form has no antiforgery token.");
 
-        var notice = SignInPageAuditTests.NoticeVersionField().Match(form.Groups["body"].Value);
-        Assert.True(notice.Success, "The demo form does not name the notice it shows.");
-
         return await client.Http.PostAsync(WebUtility.HtmlDecode(form.Groups["action"].Value), new FormUrlEncodedContent(
         [
             new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value)),
-            new KeyValuePair<string, string>("NoticeVersion", notice.Groups[1].Value),
         ]));
     }
 
@@ -397,8 +396,18 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
 /// The sign-in card's own demo button, shown when the project panel is hidden, carries the page asked for as the
 /// panel's does, and adds no return address when none was asked for.
 /// </summary>
-public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+public sealed class DemoCardFormTests(DemoCardFormTests.CardHost host) : IClassFixture<DemoCardFormTests.CardHost>
 {
+    /// <summary>The demo on and the project panel hidden.</summary>
+    public sealed class CardHost : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+        }
+    }
+
     [Theory]
     [InlineData("/account/login", null)]
     [InlineData("/account/login?returnUrl=%2Fincidents%3Fq%3D1", "/incidents?q=1")]
@@ -411,8 +420,9 @@ public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestH
         var form = DemoLandingTests.DemoForm().Match(html);
         Assert.True(form.Success, $"{page} rendered no demo form.");
         Assert.Contains("Try the demo", form.Groups["body"].Value);
-        // Without the notice it shows, the server refuses the button (roadmap 1.5 PR 4).
-        Assert.Matches(SignInPageAuditTests.NoticeVersionField(), form.Groups["body"].Value);
+        // The notice above it in the card is the sign-in form's: a visitor acknowledges none.
+        Assert.DoesNotContain("Notice", form.Groups["body"].Value);
+        Assert.DoesNotContain("acknowledges", form.Groups["body"].Value);
         var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
         Assert.Equal("/Account/Login", action.AbsolutePath);
         var query = System.Web.HttpUtility.ParseQueryString(action.Query);
@@ -426,13 +436,29 @@ public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestH
     {
         using var client = host.NewClient();
 
-        // The demo is off on this host, so the page comes back with its message and the demo form again.
-        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo&returnUrl=%2Fincidents");
+        // The demo has no such role, so the page comes back with its message and the demo form again.
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo&returnUrl=%2Fincidents", ("DemoRole", "chief"));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
 
         var form = DemoLandingTests.DemoForm().Match(await refused.Content.ReadAsStringAsync());
         Assert.True(form.Success, "The refused page rendered no demo form.");
         var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
         Assert.Equal("/incidents", System.Web.HttpUtility.ParseQueryString(action.Query)["returnUrl"]);
+    }
+}
+
+/// <summary>A server without the demo, the project panel hidden: its card offers no demo, which its handler would refuse.</summary>
+public sealed class NoDemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Fact]
+    public async Task The_card_has_the_sign_in_form_alone()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        Assert.Contains("name=\"Input.Password\"", html);
+        Assert.DoesNotContain("handler=Demo", html);
+        Assert.DoesNotContain("Try the demo", html);
     }
 }

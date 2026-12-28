@@ -401,7 +401,7 @@ public sealed class CourtOrderTextReading(
         ["ProtectionOrderConditionLines"] = [], ["ProtectionOrderCustodyNotices"] = [], ["ProtectionOrderExpiryChanges"] = [],
         ["ProtectionOrderModifications"] = [], ["ProtectionOrderRelatedOrders"] = [], ["ProtectionOrders"] = [],
         ["ProtectionOrderServiceEntries"] = [], ["ProtectionOrderTerminations"] = [],
-        ["ReleaseRequestEntries"] = [], ["ReleaseRequests"] = [],
+        ["ReleaseLetters"] = [], ["ReleaseRequestEntries"] = [], ["ReleaseRequests"] = [],
         ["WarrantConfirmations"] = [], ["WarrantLocates"] = [], ["Warrants"] = [], ["WarrantSecondPartyChecks"] = [], ["WarrantServiceAttempts"] = [],
         ["WarrantServices"] = [], ["WarrantStateFileEntries"] = [], ["WarrantStatusEntries"] = [], ["WarrantSubjectRelinks"] = [], ["WarrantValidations"] = [],
         // What hangs on a report and has a read of its own.

@@ -13,7 +13,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class CourtOrderSealMigrationTests
 {
-    private const string Before = "AddNarrativeKinds";
+    private const string Before = "AddReleaseLetters";
 
     [PostgresFact]
     public async Task The_previous_image_still_writes_an_order_and_its_line_on_the_new_schema_and_the_line_sealed_nothing()

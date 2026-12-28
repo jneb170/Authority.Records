@@ -1,10 +1,10 @@
 import { expect, test } from './test';
-import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
+import { displayNameOf, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Names', exact: true }).click();
+  await followMenu(page, 'Names');
   await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
 

@@ -46,9 +46,9 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         var keys = document.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).ToList();
         Assert.Contains(ConfigurationKeys.CaseStalledAfterDays, keys);
         Assert.Contains(ConfigurationKeys.AgencyState, keys); // required: always exported
-        // An administrator holds admin.picklists, admin.roles and admin.charges, so the file carries those sections.
+        // An administrator holds admin.picklists, admin.roles and admin.charges, so the file carries the sections they allow.
         var sections = document.GetProperty("sections").EnumerateArray().Select(s => s.GetString()).ToList();
-        Assert.Equal(["settings", "picklists", "roles", "chargeSearch"], sections);
+        Assert.Equal(["settings", "picklists", "roles", "chargeSearch", "entryTypes"], sections);
 
         var preview = await ReadAsync(await b.PostAsync("/api/v1/configuration/import/preview", new { document }));
         Assert.True(preview.GetProperty("canImport").GetBoolean());

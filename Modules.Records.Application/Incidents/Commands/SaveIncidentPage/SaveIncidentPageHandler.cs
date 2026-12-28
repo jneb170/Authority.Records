@@ -101,6 +101,8 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             foreach (var link in linksToRemove)
             {
                 link.Unlink(userId);
+                // An answer the entry page listed for the charge goes with it (4.13 entry by type, E13).
+                incident.ForgetFilledAnswers(link.Id);
             }
 
             _dbContext.IncidentChargeLinks.RemoveRange(linksToRemove);

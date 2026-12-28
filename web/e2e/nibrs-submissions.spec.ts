@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // The NIBRS submissions screens (roadmap 1.15 PR 8) over the demo (Modules.Records.UI/Demo/DemoNibrsSubmissions.cs): the
 // first NIBRS month is the earliest seeded incident's, the demo's Supervisor role, which visitors hold, has nibrs.submit,
@@ -67,10 +67,7 @@ function errorDataSetFor(file: string): { content: string; incidentNumber: strin
 }
 
 async function openSubmissions(page: Page) {
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'NIBRS submissions', exact: true })
-    .click();
+  await followMenu(page, 'NIBRS submissions');
   await expect(page.getByRole('heading', { level: 1, name: 'NIBRS submissions' })).toBeVisible();
 }
 

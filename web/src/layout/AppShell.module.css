@@ -1,9 +1,10 @@
+/* "Go to" before it takes the middle; its words give way before the box's and the agency's. */
 .user {
-  margin-left: auto;
+  flex-shrink: 8;
 }
 
 .navPreferences {
-  margin: var(--space-5) var(--space-2);
+  margin: var(--space-2) var(--space-2) var(--space-4);
   /* Field labels here sit on the navigation's ground, so the muted text token takes the navigation's text colour. */
   --color-text-muted: var(--color-nav-text);
 }

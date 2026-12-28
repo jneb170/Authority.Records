@@ -51,7 +51,7 @@ internal static class IncidentReviewFreeze
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
         typeof(IncidentTexasPrecursor), typeof(Attachment), typeof(OfficerOfRecord),
-        typeof(IncidentFamilyViolence),
+        typeof(IncidentFamilyViolence), typeof(IncidentFilledAnswer),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -196,6 +196,14 @@ internal static class IncidentReviewFreeze
                 case IncidentFamilyViolence familyViolence:
                     content.Add(familyViolence.IncidentId);
                     amended.Add(familyViolence.IncidentId);
+                    break;
+
+                // Which of its state answers were filled in and are not the officer's own yet (roadmap 4.13, entry by type, E13). The
+                // list changes with the entries it names, each a case of its own above, or with the report's type, a change to its
+                // row; this case holds for a row changed without either.
+                case IncidentFilledAnswer filledAnswer:
+                    content.Add(filledAnswer.IncidentId);
+                    amended.Add(filledAnswer.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:

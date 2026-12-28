@@ -20,7 +20,7 @@ vi.mock('@tanstack/react-router', () => ({
     children: React.ReactNode;
     className?: string;
   }) => (
-    <a href={to.replace(/\$(\w+)/g, (_, name: string) => params[name] ?? '')} className={className}>
+    <a href={to.replace(/\$(\w+)/g, (_, name: string) => params[name] ?? '')} className={className} data-in-app>
       {children}
     </a>
   ),
@@ -59,6 +59,17 @@ describe('the features page', () => {
       const image = screen.getByAltText(picture.alt);
       expect(image).toHaveAttribute('width', String(picture.width));
       expect(image).toHaveAttribute('height', String(picture.height));
+    }
+  });
+
+  it("opens the demo at the site's root, outside the app, where the first page has the roles and the button", () => {
+    render(<FeaturesScreen />);
+
+    const links = screen.getAllByRole('link', { name: 'Open the demo' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', '/');
+      expect(link).not.toHaveAttribute('data-in-app');
     }
   });
 
