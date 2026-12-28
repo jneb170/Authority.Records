@@ -410,4 +410,28 @@ public sealed class ReleaseFeeStatementTests
         Assert.Contains("It replaces statement R-2026-000012-C1, sent to you on June 1, 2026, which estimated $100.00.", updated);
         Assert.Contains("552.2615(c)", updated);
     }
+
+    [Fact]
+    public void The_statement_letter_is_started_from_an_estimate_of_its_own_request_and_only_where_the_state_has_the_rules()
+    {
+        var request = Request();
+        var estimate = Draft(request, Pages(500));
+        var letter = ReleaseLetter.StartCostStatement(request, 1, estimate, Texas, Clerk, Now);
+        Assert.Equal((ReleaseLetters.CostStatement, (Guid?)estimate.Id), (letter.Kind, letter.FeeStatementId));
+        Assert.Equal(letter.Id, estimate.LetterId);
+
+        var another = Request();
+        Assert.Throws<ArgumentException>(() => ReleaseLetter.StartCostStatement(another, 1, Draft(request, Pages(500)), Texas, Clerk, Now));
+        Assert.Equal("release.letter.kind",
+            Code(() => ReleaseLetter.StartCostStatement(another, 1, Draft(another, Pages(500)), Oklahoma, Clerk, Now)));
+    }
+
+    [Fact]
+    public void The_statement_letter_is_offered_in_Texas_and_never_among_the_letters_a_clerk_picks()
+    {
+        Assert.True(ReleaseLetters.IsOffered(ReleaseLetters.CostStatement, Texas));
+        Assert.False(ReleaseLetters.IsOffered(ReleaseLetters.CostStatement, Oklahoma));
+        Assert.DoesNotContain(ReleaseLetters.CostStatement, ReleaseLetters.KindsFor(Texas));
+        Assert.All(ReleaseLetters.KindsFor(Texas), kind => Assert.True(ReleaseLetters.IsOffered(kind, Texas)));
+    }
 }
