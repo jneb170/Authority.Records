@@ -41,7 +41,7 @@ public sealed class LogonNoticeOptions
         if (NeedsTick && !Is(CheckboxAcknowledgement))
         {
             yield return $"Authentication:LogonNotice:Acknowledgement is neither {SignInAcknowledgement} nor {CheckboxAcknowledgement}; " +
-                "every sign-in form asks for a tick.";
+                "every password form asks for a tick.";
         }
         if (Text?.Trim().Length > MaxTextLength)
         {

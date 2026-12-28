@@ -51,6 +51,9 @@ test('the public features page is reached from the first page, and a record it n
     const size = [await image.getAttribute('width'), await image.getAttribute('height')].join('x');
     await expect.poll(() => image.evaluate((i: HTMLImageElement) => `${i.naturalWidth}x${i.naturalHeight}`)).toBe(size);
   }
+  await page.getByRole('link', { name: 'Open the demo' }).first().click();
+  await expect(page.getByRole('button', { name: 'Explore the live demo' })).toBeVisible();
+  await page.goBack();
   await page.getByRole('link', { name: 'Arrest 10001', exact: true }).last().click();
   await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
   await page.getByRole('link', { name: 'Explore the live demo' }).click();

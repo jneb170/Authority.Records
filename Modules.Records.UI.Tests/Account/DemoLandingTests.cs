@@ -152,7 +152,10 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Matches("<span[^>]*id=\"Input_Email_error\"[^>]*>[^<]+</span>", html);
     }
 
-    /// <summary>The notice is in the card, so the page opens on the card, and no field takes the focus: the notice is to be read first.</summary>
+    /// <summary>
+    /// The notice is in the card, so the page opens on the card, and no field takes the focus: the notice is to be read first. "Read
+    /// it, then sign in" stands above the notice, where a small phone shows it.
+    /// </summary>
     [Fact]
     public async Task A_sign_in_without_the_present_notice_opens_the_page_on_the_card_with_the_notice_and_the_message()
     {
@@ -166,8 +169,8 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         var message = MessageBox().Match(html);
         Assert.Contains(LoginModel.NoticeNotShownMessage, message.Value);
         Assert.Contains("role=\"alert\"", message.Value);
-        Assert.InRange(message.Index, html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal), html.IndexOf("id=\"Input_Email\"", StringComparison.Ordinal));
-        Assert.True(message.Index < html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
+        Assert.InRange(message.Index, html.IndexOf("id=\"sign-in\"", StringComparison.Ordinal), html.IndexOf("id=\"logon-notice\"", StringComparison.Ordinal));
+        Assert.True(html.IndexOf("id=\"Input_Email\"", StringComparison.Ordinal) < html.IndexOf("id=\"about-title\"", StringComparison.Ordinal));
         Assert.Single(Regex.Matches(html, "id=\"sign-in-message\""));
         Assert.DoesNotContain("autofocus", html);
     }
@@ -385,8 +388,18 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
 /// The sign-in card's own demo button, shown when the project panel is hidden, carries the page asked for as the
 /// panel's does, and adds no return address when none was asked for.
 /// </summary>
-public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+public sealed class DemoCardFormTests(DemoCardFormTests.CardHost host) : IClassFixture<DemoCardFormTests.CardHost>
 {
+    /// <summary>The demo on and the project panel hidden.</summary>
+    public sealed class CardHost : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+        }
+    }
+
     [Theory]
     [InlineData("/account/login", null)]
     [InlineData("/account/login?returnUrl=%2Fincidents%3Fq%3D1", "/incidents?q=1")]
@@ -415,13 +428,29 @@ public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestH
     {
         using var client = host.NewClient();
 
-        // The demo is off on this host, so the page comes back with its message and the demo form again.
-        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo&returnUrl=%2Fincidents");
+        // The demo has no such role, so the page comes back with its message and the demo form again.
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo&returnUrl=%2Fincidents", ("DemoRole", "chief"));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
 
         var form = DemoLandingTests.DemoForm().Match(await refused.Content.ReadAsStringAsync());
         Assert.True(form.Success, "The refused page rendered no demo form.");
         var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
         Assert.Equal("/incidents", System.Web.HttpUtility.ParseQueryString(action.Query)["returnUrl"]);
+    }
+}
+
+/// <summary>A server without the demo, the project panel hidden: its card offers no demo, which its handler would refuse.</summary>
+public sealed class NoDemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Fact]
+    public async Task The_card_has_the_sign_in_form_alone()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        Assert.Contains("name=\"Input.Password\"", html);
+        Assert.DoesNotContain("handler=Demo", html);
+        Assert.DoesNotContain("Try the demo", html);
     }
 }

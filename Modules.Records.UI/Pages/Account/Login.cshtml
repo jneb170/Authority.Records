@@ -13,6 +13,9 @@
     // The card first after a sign-in it refused, a stale notice in it included, so that the reason is in view as the page opens.
     var cardFirst = Model.About.Enabled && (Model.SignInRefused || (Model.NoticeRefused && !noticeAcross));
 
+    // In the card, "Read it, then sign in" stands above the notice it speaks of: below it, a small phone would not show it.
+    var messageAboveNotice = Model.NoticeRefused && !noticeAcross;
+
     // Why the page came back, apart from what is said beside a field. Read out where the page opens at its top; after a refused
     // sign-in the email field has the focus and names it as its description.
     var hasMessage = ViewData.ModelState[string.Empty] is { Errors.Count: > 0 };
@@ -72,6 +75,10 @@
                     <p class="ar-auth-card-text">Use your assigned credentials to enter the records workspace.</p>
                 </div>
 
+                @if (messageAboveNotice)
+                {
+                    <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
+                }
                 @if (!noticeAcross)
                 {
                     LogonNotice();
@@ -79,7 +86,7 @@
 
                 @* Its own address, never the page's: after a refused demo form that is ?handler=Demo, which would open the demo. *@
                 <form method="post" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
-                    @if (!messagesFirst)
+                    @if (!messagesFirst && !messageAboveNotice)
                     {
                         <div asp-validation-summary="ModelOnly" class="ar-auth-validation" id="sign-in-message" role="@messageRole"></div>
                     }
@@ -113,8 +120,8 @@
                     }
                 </form>
 
-                @* The project panel has its own, more prominent demo button. *@
-                @if (!Model.About.Enabled)
+                @* The project panel has its own, more prominent demo button. A server without the demo refuses it, so shows neither. *@
+                @if (Model.DemoOffered && !Model.About.Enabled)
                 {
                     <div class="ar-auth-divider">
                         <span>or</span>
@@ -189,13 +196,16 @@
 
                     @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
                        Above the picture and the lists, so that the button is in view on a phone. *@
-                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
-                        @{ DemoRoleFields("role-about"); }
-                        <button type="submit" class="btn btn-primary btn-lg">
-                            <i class="bi bi-play-circle me-1" aria-hidden="true"></i> Explore the live demo
-                        </button>
-                        <span class="ar-auth-about-cta-note">No sign-up. @(Model.DemoRoles.Count > 0 ? "You can switch role inside the demo. " : "")The agency, its people and its records are made up, so please don't enter anyone's real information.</span>
-                    </form>
+                    @if (Model.DemoOffered)
+                    {
+                        <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
+                            @{ DemoRoleFields("role-about"); }
+                            <button type="submit" class="btn btn-primary btn-lg">
+                                <i class="bi bi-play-circle me-1" aria-hidden="true"></i> Explore the live demo
+                            </button>
+                            <span class="ar-auth-about-cta-note">No sign-up. @(Model.DemoRoles.Count > 0 ? "You can switch role inside the demo. " : "")The agency, its people and its records are made up, so please don't enter anyone's real information.</span>
+                        </form>
+                    }
                 </div>
 
                 @* Taken from the seeded demo by scripts/demo-browser/first-page-pictures.js. *@

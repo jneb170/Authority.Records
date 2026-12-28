@@ -297,7 +297,7 @@ public sealed class LogonNoticeDemoTests(DemoLandingTests.DemoHost host) : IClas
     }
 }
 
-/// <summary>An agency's own server with the project panel left on: the panel has a button above the card, so the notice is above both.</summary>
+/// <summary>An agency's own server with the project panel left on: the notice is across the top, above the panel and the card.</summary>
 public sealed class LogonNoticeWithoutTheDemoTests(BuiltByWithoutTheDemoTests.AgencyHost host) : IClassFixture<BuiltByWithoutTheDemoTests.AgencyHost>
 {
     [Fact]
@@ -310,6 +310,20 @@ public sealed class LogonNoticeWithoutTheDemoTests(BuiltByWithoutTheDemoTests.Ag
         Assert.InRange(html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal), 1, html.IndexOf("<button", StringComparison.Ordinal));
         Assert.Equal(1, html.Split(LogonNotice.Statements).Length - 1);
         Assert.Contains("id=\"about-title\"", html);
+    }
+
+    /// <summary>Such a server refuses the demo's form, and its officers enter real information.</summary>
+    [Fact]
+    public async Task The_panel_has_neither_the_demo_s_button_nor_its_words()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        Assert.Contains("id=\"about-title\"", html);
+        Assert.DoesNotContain("handler=Demo", html);
+        Assert.DoesNotContain("Explore the live demo", html);
+        Assert.DoesNotContain("real information", html);
     }
 
     [Fact]
