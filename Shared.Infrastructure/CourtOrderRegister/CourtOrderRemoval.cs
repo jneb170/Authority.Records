@@ -94,6 +94,7 @@ internal sealed partial class CourtOrderRemoval(
         {
             await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
             await TakeJournaledAsync(cancellationToken);
+            await TakeEvidenceRequestsAsync(cancellationToken);
             await AskIdentitiesAsync(cancellationToken);
             personNames = await TakePersonAsync(personNames, cancellationToken);
             await FindIncidentsAsync(cancellationToken);
@@ -114,6 +115,7 @@ internal sealed partial class CourtOrderRemoval(
             CheckOnlyJournaledRecords();
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
+            await CheckEvidenceCustodyAsync(cancellationToken);
             await CheckNamesAsync(cancellationToken);
             var emptied = await EmptyPointersAsync(cancellationToken);
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
@@ -386,8 +388,6 @@ internal sealed partial class CourtOrderRemoval(
 
     private static string StopReason(string table) => table switch
     {
-        "EvidenceItems" => "Evidence was taken on it. The system cannot remove a chain of custody yet.",
-        "EvidenceHolds" or "EvidenceHoldReleases" => "A hold on its evidence is on file. The system cannot remove one yet.",
         "CaseFilingDisclosedItems" => "Something of it was disclosed under a filing that stays.",
         _ => "Another part of the system still names it, and cannot be cleared yet.",
     };
@@ -603,6 +603,10 @@ internal sealed partial class CourtOrderRemoval(
                     + "of two pieces of digital evidence on one report. Read them again, and leave something of each.");
             }
         var moved = await ReadMovedAsync(cancellationToken);
+        // The database lets a row of evidence go only in a transaction that says it carries out an order, and only once its report is gone
+        // (roadmap 1.11, D6 and D28): said for the deletes alone, and taken back before anything else is written.
+        if (TakesEvidence)
+            await _tables.SayRemovalAsync(order.OrderId, cancellationToken);
         foreach (var table in _tables.InDeleteOrder(_taken.Tables))
         {
             var rows = _taken.In(table.Name).Values;
@@ -617,6 +621,8 @@ internal sealed partial class CourtOrderRemoval(
             foreach (var by in rows.GroupBy(r => r.Column))
                 RowsDeleted += await _tables.DeleteAsync(table, by.Key, by.Select(r => r.Of).Distinct().ToList(), cancellationToken);
         }
+        if (TakesEvidence)
+            await _tables.SayRemovalAsync(null, cancellationToken);
         await WriteMovedAsync(moved, cancellationToken);
         await ForgetReviewsAsync(cancellationToken);
         var emptied = await EmptyAuditAsync(cancellationToken);

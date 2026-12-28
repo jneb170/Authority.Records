@@ -249,9 +249,7 @@ internal sealed partial class CourtOrderRemoval
         foreach (var c in concerned.Where(IsLeftWithThem))
             Refuse(line.Id, "An arrest or a citation of the person that stays is on this report, so they cannot be taken out of it. Take it off the report, "
                             + "put it on the order, or decide the report another way.", (c.RecordType, c.RecordId));
-        foreach (var (store, key) in CourtOrderWalk.Naming("Incidents", CourtOrderKeyRule.Stops).Where(x => x.Store.Table.StartsWith("Evidence", StringComparison.Ordinal)))
-            if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [line.RecordId], [], cancellationToken)).Count > 0)
-                Refuse(line.Id, StopReason(store.Table));
+        await RefuseEvidenceOnAsync(line.Id, "Incidents", line.RecordId, cancellationToken);
     }
 
     /// <summary>Whether the report's crime data lists the person in <paramref name="name"/>, its victims or its offenders.</summary>
