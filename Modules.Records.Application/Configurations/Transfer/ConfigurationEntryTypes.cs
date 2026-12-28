@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges;
 using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -15,9 +16,13 @@ internal sealed record StoredEntryType(
     bool SentencesStartNarrative, bool IsActive, int SortOrder, IReadOnlyList<Guid>? ChargeIds, long Edition);
 
 /// <summary>A row of the agency's charge catalog, as far as a file names a charge by it.</summary>
+/// <param name="IsInEffect">In effect on the agency's date today (<see cref="ChargeEffectivePeriods"/>).</param>
 internal sealed record CatalogCharge(
-    Guid Id, string? DpsOffenseCode, string? StatuteCode, string? StatuteCitation, string Name, string State, bool IsActive,
-    DateOnly? EffectiveFrom, DateOnly? EffectiveTo);
+    Guid Id, string? DpsOffenseCode, string? StatuteCode, string? StatuteCitation, string Name, string State, bool IsActive, bool IsInEffect)
+{
+    /// <summary>What an officer of a state's agency is offered today, for a charge of that state (E3).</summary>
+    public bool IsOffered => IsActive && IsInEffect;
+}
 
 /// <summary>A type the import adds or changes.</summary>
 /// <param name="ChargeIds">The charges it has afterwards; null to follow its state's usual ones.</param>
@@ -28,8 +33,9 @@ internal sealed record EntryTypeChange(
 /// The agency's "What happened?" list as the configuration file carries it (roadmap 4.13, entry by type, E6): a
 /// section, matched by each type's key. A charge means nothing to another agency by its id, so the file names it by its state
 /// offense code, else by its statute and name, and the import finds it again in its own agency's catalog, of its own state.
-/// One it does not find, or finds more than once, is left off and said so; the type is kept. A type the agency has that the file leaves out is left as it
-/// is: a type is never deleted, and an import switches none off that the file does not name.
+/// One it does not find, that an officer is not offered today, or that fits more than one is left off and said so; the type is
+/// kept. A type the agency has that the file leaves out is left as it is: a type is never deleted, and an import switches none
+/// off that the file does not name.
 /// </summary>
 internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Types, IReadOnlyList<CatalogCharge> Catalog)
 {
@@ -39,8 +45,9 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
     /// Reads the agency's types, and of its catalog the charges they name and those <paramref name="file"/> names (none for an
     /// export, which names only the agency's own).
     /// </summary>
+    /// <param name="today">The agency's date now: which rows of the catalog are in effect.</param>
     public static async Task<ConfigurationEntryTypes> ReadAsync(
-        IApplicationDbContext db, Guid agencyId, AgencyConfigurationDocument? file, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, AgencyConfigurationDocument? file, DateOnly today, CancellationToken cancellationToken)
     {
         var types = (await db.ReportEntryTypes.AsNoTracking().Where(t => t.AgencyId == agencyId).ToListAsync(cancellationToken))
             .OrderBy(t => t.SortOrder).ThenBy(t => t.Key, StringComparer.Ordinal)
@@ -60,15 +67,19 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
         if (ids.Count + codes.Count + names.Count > 0)
         {
             // The agency's own catalog only (roadmap 1.3, D32).
-            catalog = await db.Charges.AsNoTracking()
+            var rows = await db.Charges.AsNoTracking()
                 .Where(c => c.AgencyId == agencyId
                     && (ids.Contains(c.Id)
                         || (c.DpsOffenseCode != null && codes.Contains(c.DpsOffenseCode))
                         || names.Contains(c.OffenseName.ToLower())))
                 .OrderBy(c => c.Id)
-                .Select(c => new CatalogCharge(
-                    c.Id, c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.OffenseName, c.State, c.IsActive, c.EffectiveFrom, c.EffectiveTo))
                 .ToListAsync(cancellationToken);
+            var firstListDate = rows.Any(c => c.DpsListVersion is not null)
+                ? await ChargeEffectivePeriods.FirstListDateAsync(db, agencyId, cancellationToken)
+                : null;
+            catalog = [.. rows.Select(c => new CatalogCharge(
+                c.Id, c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.OffenseName, c.State, c.IsActive,
+                ChargeEffectivePeriods.IsEffectiveOn(c, firstListDate, today)))];
         }
         return new ConfigurationEntryTypes(types, catalog);
     }
@@ -93,7 +104,7 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
             yield return ["entry-type", t.Key, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, string.Join(' ', t.OpenParts), t.SentencesStartNarrative,
                 t.IsActive, t.SortOrder, t.ChargeIds is null ? null : string.Join(' ', t.ChargeIds)];
         foreach (var c in Catalog)
-            yield return ["entry-charge", c.Id, c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.Name, c.State, c.IsActive, c.EffectiveFrom, c.EffectiveTo];
+            yield return ["entry-charge", c.Id, c.DpsOffenseCode, c.StatuteCode, c.StatuteCitation, c.Name, c.State, c.IsActive, c.IsInEffect];
     }
 
     /// <summary>The same of a file's section.</summary>
@@ -145,17 +156,12 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
             }
 
             // No charges written: a default follows its state's usual ones, and a type an agency added names none.
-            var (missing, unclear) = (new List<string>(), new List<string>());
+            var left = new LeftOff([], [], []);
             IReadOnlyList<Guid>? chargeIds = incoming.Charges is null
                 ? (EntryTypeDefaults.IsDefaultKey(incoming.Key) ? null : [])
-                : Found(incoming.Charges, state, stored?.ChargeIds ?? [], missing, unclear);
+                : Found(incoming.Charges, state, stored?.ChargeIds ?? [], left);
             var value = Summary(content.Name, content.Pattern, incoming.IsActive, incoming.SortOrder, chargeIds);
-            var reasons = new List<string>();
-            if (missing.Count > 0)
-                reasons.Add($"Not found in this agency's charges, so left off the type: {string.Join("; ", missing)}.");
-            if (unclear.Count > 0)
-                reasons.Add($"More than one of this agency's charges fits, so left off the type: {string.Join("; ", unclear)}. Choose the charge on the type.");
-            var reason = reasons.Count == 0 ? null : string.Join(' ', reasons);
+            var reason = left.InWords();
 
             var same = stored is not null
                 && stored.Name == content.Name && stored.Hint == content.Hint && stored.Group == content.Group && stored.Kind == content.Kind
@@ -185,59 +191,75 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
     /// <summary>
     /// The agency's charges a file's charges name, in the file's order: each by state offense code where the file gives one, else
     /// by statute and name, else by name alone. Only charges that follow the law of <paramref name="state"/>, so no other
-    /// state's charge is put on a type. The state's list keeps superseded rows of one code, and the one in force is meant. A name
-    /// that fits several charges in force names none of them, unless the type has one of them already: a type with one charge puts
-    /// it on reports by itself, so the import never guesses which.
+    /// state's charge is put on a type. One the type has already is kept, offered today or not, as a save of the type keeps it: so
+    /// an agency's own file changes nothing. Any other must be one an officer is offered today, as for a save (E3): the state's
+    /// list keeps rows it replaced, and one loaded ahead has rows not in effect yet. A name that fits several names none of them: a
+    /// type with one charge puts it on reports by itself, so the import never guesses which.
     /// </summary>
-    /// <param name="held">The charges the type has now.</param>
-    /// <param name="missing">Told each charge the catalog does not have.</param>
-    /// <param name="unclear">Told each charge that fits more than one.</param>
-    private List<Guid> Found(
-        IReadOnlyList<ExportedEntryTypeCharge> charges, StateProfile state, IReadOnlyList<Guid> held, List<string> missing, List<string> unclear)
+    /// <param name="held">The charges the type has now, in its order.</param>
+    /// <param name="left">Told each charge left off, by why.</param>
+    private List<Guid> Found(IReadOnlyList<ExportedEntryTypeCharge> charges, StateProfile state, IReadOnlyList<Guid> held, LeftOff left)
     {
-        var here = Catalog.Where(c => string.Equals(c.State, state.Code, StringComparison.Ordinal))
-            .OrderByDescending(c => c.IsActive).ThenByDescending(c => c.EffectiveTo is null)
-            .ThenByDescending(c => c.EffectiveFrom ?? DateOnly.MinValue).ThenBy(c => c.Id).ToList();
-        var ids = new List<Guid>();
+        var here = Catalog.Where(c => string.Equals(c.State, state.Code, StringComparison.Ordinal) || held.Contains(c.Id)).OrderBy(c => c.Id).ToList();
+        var (ids, codes) = (new List<Guid>(), new HashSet<string>(StringComparer.Ordinal));
         foreach (var charge in charges)
         {
             var (code, statute, citation, name) = (charge.DpsOffenseCode?.Trim(), charge.StatuteCode?.Trim(), charge.StatuteCitation?.Trim(), charge.Name?.Trim());
-            List<CatalogCharge> fitting;
-            if (!string.IsNullOrEmpty(code))
-            {
-                fitting = here.Where(c => string.Equals(c.DpsOffenseCode, code, StringComparison.Ordinal)).Take(1).ToList();
-            }
-            else
-            {
-                fitting = here.Where(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)
+            var fitting = here.Where(c => !string.IsNullOrEmpty(code)
+                ? string.Equals(c.DpsOffenseCode, code, StringComparison.Ordinal)
+                : string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)
                     && (string.IsNullOrEmpty(statute) || string.Equals(c.StatuteCode, statute, StringComparison.OrdinalIgnoreCase))
                     && (string.IsNullOrEmpty(citation) || string.Equals(c.StatuteCitation, citation, StringComparison.OrdinalIgnoreCase))).ToList();
-                if (fitting.Exists(InForce))
-                    fitting.RemoveAll(c => !InForce(c));
-                if (fitting.Count > 1 && fitting.Find(c => held.Contains(c.Id) && !ids.Contains(c.Id)) is { } own)
-                    fitting = [own];
-            }
-
-            if (fitting.Count == 1)
+            // Those not taken yet: a name can be two charges' (they differ in their NIBRS code), each named once in the file.
+            var free = fitting.Where(c => !ids.Contains(c.Id)).ToList();
+            if (held.Where(id => free.Exists(c => c.Id == id)).Take(1).ToList() is [var own])
             {
-                if (!ids.Contains(fitting[0].Id))
-                    ids.Add(fitting[0].Id);
+                ids.Add(own);
+                codes.Add(code ?? string.Empty);
+                continue;
+            }
+            // Named again: a code is one charge, however many rows of it the catalog has.
+            if (!string.IsNullOrEmpty(code) ? !codes.Add(code) : free.Count == 0 && fitting.Count > 0)
+                continue;
+
+            var offered = free.Where(c => c.IsOffered).ToList();
+            if (offered.Count == 1)
+            {
+                ids.Add(offered[0].Id);
                 continue;
             }
             var by = !string.IsNullOrEmpty(code) ? $"offense code {code}"
                 : !string.IsNullOrEmpty(statute) ? $"statute {statute}{(string.IsNullOrEmpty(citation) ? "" : $" {citation}")}"
                 : "name";
-            (fitting.Count == 0 ? missing : unclear).Add(string.IsNullOrEmpty(name) ? by : $"{name} ({by})");
+            (offered.Count > 1 ? left.Unclear : free.Count > 0 ? left.NotOffered : left.Missing)
+                .Add(string.IsNullOrEmpty(name) ? by : $"{name} ({by})");
         }
         return ids;
+    }
 
-        static bool InForce(CatalogCharge c) => c.IsActive && c.EffectiveTo is null;
+    /// <summary>The charges of a type an import leaves off, by why.</summary>
+    private sealed record LeftOff(List<string> Missing, List<string> NotOffered, List<string> Unclear)
+    {
+        public string? InWords()
+        {
+            var reasons = new List<string>();
+            if (Missing.Count > 0)
+                reasons.Add($"Not found in this agency's charges, so left off the type: {string.Join("; ", Missing)}.");
+            if (NotOffered.Count > 0)
+                reasons.Add($"Switched off or not in effect today in this agency's charges, so left off the type: {string.Join("; ", NotOffered)}.");
+            if (Unclear.Count > 0)
+                reasons.Add($"More than one of this agency's charges fits, so left off the type: {string.Join("; ", Unclear)}. Choose the charge on the type.");
+            return reasons.Count == 0 ? null : string.Join(' ', reasons);
+        }
     }
 
     private string Summary(string name, string pattern, bool isActive, int sortOrder, IReadOnlyList<Guid>? charges) =>
         $"{name} ({pattern}, {(isActive ? "on" : "off")}, place {sortOrder + 1}, {Summary(charges)})";
 
-    /// <summary>Each charge by name and code: which charge a type names is what an import must show, not how many.</summary>
+    /// <summary>
+    /// Each charge by name and code, and that it is not offered today where it is not: which charge a type names is what an import
+    /// must show, not how many, and two rows of one code differ only in that.
+    /// </summary>
     private string Summary(IReadOnlyList<Guid>? charges)
     {
         if (charges is null)
@@ -246,11 +268,15 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
             return "no charges";
         return $"{charges.Count} {(charges.Count == 1 ? "charge" : "charges")}: {string.Join("; ", charges.Select(Named))}";
 
-        string Named(Guid id) => Catalog.FirstOrDefault(c => c.Id == id) is { } charge
-            ? (string.IsNullOrWhiteSpace(charge.DpsOffenseCode) ? $"{charge.StatuteCode} {charge.StatuteCitation}".Trim() : charge.DpsOffenseCode) is { Length: > 0 } by
-                ? $"{charge.Name} ({by})"
-                : charge.Name
-            : "a charge no longer in the catalog";
+        string Named(Guid id)
+        {
+            if (Catalog.FirstOrDefault(c => c.Id == id) is not { } charge)
+                return "a charge no longer in the catalog";
+            var by = string.IsNullOrWhiteSpace(charge.DpsOffenseCode) ? $"{charge.StatuteCode} {charge.StatuteCitation}".Trim() : charge.DpsOffenseCode;
+            string?[] about = [by.Length == 0 ? null : by, charge.IsActive ? null : "switched off", charge.IsInEffect ? null : "not in effect today"];
+            var known = string.Join(", ", about.Where(a => a is not null));
+            return known.Length == 0 ? charge.Name : $"{charge.Name} ({known})";
+        }
     }
 
     /// <summary>What else of a type the file would change, or a new type says, in words for each side.</summary>

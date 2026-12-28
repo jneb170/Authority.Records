@@ -125,7 +125,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         // As the preview did: an agency that has no type yet is given its defaults first (E4), so the file's are matched by key.
         if (ConfigurationImportPlan.Compares(ConfigurationSections.EntryTypes, request.Document, request.Sections, _currentUser))
             await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document, _clock);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
         // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
         var opened = OpenedBy(plan, target, _modules, agencyId);

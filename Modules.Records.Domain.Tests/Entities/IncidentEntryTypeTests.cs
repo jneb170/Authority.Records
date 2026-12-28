@@ -193,6 +193,53 @@ public sealed class IncidentEntryTypeTests
         Assert.Empty(change.AnswersLeftBehind);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_offense_the_new_type_puts_on_again_keeps_its_own_answers_and_victims_whatever_the_order(bool reversed)
+    {
+        var incident = Draft(Type(EntryPatterns.VehicleBurglary));
+        var fromVehicle = incident.AddOffense("23F", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, fromVehicle.Id, "23F", FilledAnswerKind.FromType, Context);
+        incident.UpdateOffense(fromVehicle.Id, "23F", new IncidentOffenseDetails { AttemptedCompleted = "C", LocationType = "18", BiasMotivations = ["88"] }, Context);
+        var parts = incident.AddOffense("23G", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, parts.Id, "23G", FilledAnswerKind.FromType, Context);
+        incident.UpdateOffense(parts.Id, "23G", new IncidentOffenseDetails { AttemptedCompleted = "A", LocationType = "20", BiasMotivations = ["99"] }, Context);
+        var ofParts = incident.AddVictim(NibrsTestIncident.NonPerson("B", "23G"), Context);
+        var ofVehicle = incident.AddVictim(NibrsTestIncident.NonPerson("B", "23F"), Context);
+        Guid[] both = reversed ? [parts.Id, fromVehicle.Id] : [fromVehicle.Id, parts.Id];
+
+        // From a vehicle burglary to a stolen catalytic converter: the same 23G, put on again.
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Theft, "VehiclePart"), both, ["23G"], incident.ContentVersion, Context);
+
+        var again = Assert.Single(change.AddedOffenses);
+        Assert.Equal(("23G", "A", "20", "99"), (again.OffenseCode, again.AttemptedCompleted, again.LocationType, again.BiasMotivations));
+        Assert.Equal(["23G"], ofParts.OffenseCodeList);
+        // The other one is what went, with its answers and its victim's connection.
+        Assert.Empty(ofVehicle.OffenseCodeList);
+        var left = Assert.Single(change.AnswersLeftBehind);
+        Assert.Equal((fromVehicle.Id, "23F"), (left.OffenseId, left.OffenseCode));
+        Assert.Equal(["7", "8A", "9", "24"], left.Elements);
+    }
+
+    [Fact]
+    public void Beside_an_offense_put_on_again_the_others_are_replaced_in_order()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        foreach (var (code, bias) in new[] { ("23C", "88"), ("23D", "99") })
+        {
+            var offense = incident.AddOffense(code, new IncidentOffenseDetails { BiasMotivations = [bias] }, Context);
+            incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, Context);
+        }
+
+        // The first put on is new and takes over from the first that does not come back.
+        var change = incident.ChangeEntryType(
+            Type(EntryPatterns.Theft), [.. incident.Offenses.OrderBy(o => o.OffenseCode).Select(o => o.Id)], ["23H", "23C"], incident.ContentVersion, Context);
+
+        Assert.Equal([("23H", "99"), ("23C", "88")], change.AddedOffenses.Select(o => (o.OffenseCode, o.BiasMotivations)));
+        Assert.Empty(change.AnswersLeftBehind);
+    }
+
     [Fact]
     public void The_drug_types_not_seized_go_to_the_drug_offense_in_its_place_and_to_no_other()
     {

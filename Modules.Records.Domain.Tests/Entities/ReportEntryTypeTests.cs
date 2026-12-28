@@ -51,7 +51,7 @@ public sealed class ReportEntryTypeTests
         Assert.False(type.FollowsStateCharges);
         Assert.True(type.IsActive);
         var saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
-        Assert.Equal((true, "Shoplifting", EntryPatterns.Theft), (saved.Created, saved.TypeName, saved.Pattern));
+        Assert.Equal((true, "Shoplifting", EntryPatterns.Theft), (saved.Created, saved.EntryTypeName, saved.Pattern));
         // A type with one charge puts it on reports by itself, so the event says which it is.
         Assert.Equal([charge], saved.ChargeIds!);
         Assert.Empty(saved.Changed);
@@ -122,7 +122,7 @@ public sealed class ReportEntryTypeTests
         Guid[] two = [Guid.NewGuid(), Guid.NewGuid()];
         type.Update(Content("Shop theft"), two);
         var saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
-        Assert.Equal((false, "Shop theft", "Shoplifting"), (saved.Created, saved.TypeName, saved.PreviousTypeName));
+        Assert.Equal((false, "Shop theft", "Shoplifting"), (saved.Created, saved.EntryTypeName, saved.PreviousEntryTypeName));
         Assert.Equal([ReportEntryTypeParts.Name, ReportEntryTypeParts.Charges], saved.Changed);
         Assert.Equal(two, saved.ChargeIds!);
         Assert.Empty(saved.PreviousChargeIds!);
@@ -133,7 +133,7 @@ public sealed class ReportEntryTypeTests
         type.Update(Content("Shop theft", kind: "Shoplifting", hint: "In a shop"), two);
         saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
         Assert.Equal([ReportEntryTypeParts.Hint, ReportEntryTypeParts.Kind], saved.Changed);
-        Assert.Null(saved.PreviousTypeName);
+        Assert.Null(saved.PreviousEntryTypeName);
         Assert.Null(saved.PreviousChargeIds);
 
         // One of the two swapped for another is a change of charges, though the count is the same.

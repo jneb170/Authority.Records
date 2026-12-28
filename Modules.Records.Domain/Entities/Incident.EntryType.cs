@@ -140,8 +140,8 @@ public sealed partial class Incident
     /// (<see cref="IsUntouchedChargeOfType"/>).
     /// <para>
     /// What the officer answered on an offense that goes is carried to the offense that replaces it, where that offense asks
-    /// the same question: the first removed to the first put on, the second to the second. Carried, it is still the officer's
-    /// own and is not listed. The victims connected to it are connected to the one that replaces it, as when an offense is
+    /// the same question: to the same code where the new type puts it on again, and otherwise the first removed to the first put
+    /// on, the second to the second. Carried, it is still the officer's own and is not listed. The victims connected to it are connected to the one that replaces it, as when an offense is
     /// reclassified. An answer the entry page filled in on the removed offense goes with it. One of the officer's that no
     /// offense takes over goes too, and the answer names it (<see cref="IncidentEntryTypeChange.AnswersLeftBehind"/>).
     /// </para>
@@ -189,16 +189,18 @@ public sealed partial class Incident
         EntryTypeId = type.Id;
         EntryPattern = type.Pattern;
 
+        var already = codes.Where(c => _offenses.Any(o => o.OffenseCode == c)).ToList();
+        var putOn = codes.Except(already, StringComparer.Ordinal).ToList();
+        // An offense that comes back takes over from itself, and only the others pair in order: by order alone a type that puts
+        // a code back on would hand it another offense's answers and lose its own.
+        var inOrder = new Queue<LeavingOffense>(leavers.Where(l => !putOn.Contains(l.OffenseCode, StringComparer.Ordinal)));
+        var takenOverBy = new Dictionary<Guid, string>();
         var added = new List<IncidentOffense>();
-        var already = new List<string>();
-        foreach (var code in codes)
+        foreach (var code in putOn)
         {
-            if (_offenses.Any(o => o.OffenseCode == code))
-            {
-                already.Add(code);
-                continue;
-            }
-            var replaced = added.Count < leavers.Count ? leavers[added.Count] : null;
+            var replaced = leavers.Find(l => l.OffenseCode == code) ?? (inOrder.TryDequeue(out var next) ? next : null);
+            if (replaced is not null)
+                takenOverBy[replaced.OffenseId] = code;
             var carried = replaced?.Answers.AskedBy(code) ?? OfficersOffenseAnswers.None;
             var offense = AddOffense(code, carried.Details, context);
             if (carried.PropertyLoss is not null)
@@ -210,11 +212,12 @@ public sealed partial class Incident
         }
 
         var leftBehind = new List<IncidentAnswersLeftBehind>();
-        foreach (var (leaver, index) in leavers.Select((l, i) => (l, i)))
+        foreach (var leaver in leavers)
         {
-            var carried = index < added.Count ? leaver.Answers.AskedBy(added[index].OffenseCode) : OfficersOffenseAnswers.None;
+            var isTakenOver = takenOverBy.TryGetValue(leaver.OffenseId, out var by);
+            var carried = isTakenOver ? leaver.Answers.AskedBy(by!) : OfficersOffenseAnswers.None;
             var left = leaver.Answers.Elements().Except(carried.Elements(), StringComparer.Ordinal).ToList();
-            if (index >= added.Count && leaver.Victims.Count > 0)
+            if (!isTakenOver && leaver.Victims.Count > 0)
                 left.Add(VictimConnectionElement);
             if (left.Count > 0)
                 leftBehind.Add(new IncidentAnswersLeftBehind(leaver.OffenseId, leaver.OffenseCode, left));

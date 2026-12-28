@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Picklists.Ncic;
 using Modules.Records.Application.Picklists.Region;
@@ -75,9 +76,10 @@ internal sealed record ConfigurationTarget(
     /// <param name="assignments">The agency's dated role assignments, whose keys count as used (<see cref="HasUsedKey"/>): given by an
     /// import and its preview, which may make roles; null for an export, which makes none.</param>
     /// <param name="file">The file an import or its preview compares, whose entry types name charges to find in the agency's catalog.</param>
+    /// <param name="clock">Says which day it is: a type is given only charges in effect.</param>
     public static async Task<ConfigurationTarget> ReadAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null,
-        AgencyConfigurationDocument? file = null)
+        AgencyConfigurationDocument? file = null, TimeProvider? clock = null)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var items = await db.PicklistItems.AsNoTracking()
@@ -121,7 +123,7 @@ internal sealed record ConfigurationTarget(
             rows,
             usedKeys,
             await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
-            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, cancellationToken));
+            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, EntryTypeCharges.Today(settings, clock), cancellationToken));
     }
 
     /// <summary>

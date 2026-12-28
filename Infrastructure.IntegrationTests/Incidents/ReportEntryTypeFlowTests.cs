@@ -216,6 +216,23 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_types_name_is_masked_on_the_trail_in_the_payload_as_in_the_message()
+    {
+        var type = await AddTypeAsync("Call 214-555-0100", EntryPatterns.Theft);
+        type = await Send(Change(type, "SSN 123-45-6789", []));
+        await Send(new SetEntryTypeActiveCommand(type.Id, false, type.Edition));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == type.Id).ToListAsync();
+        Assert.Equal(["Created", "Deactivated", "Updated"], rows.Select(r => r.ActionType).Order());
+        Assert.All(rows, r =>
+        {
+            Assert.DoesNotContain("214-555-0100", r.Message + r.Payload);
+            Assert.DoesNotContain("123-45-6789", r.Message + r.Payload);
+        });
+    }
+
+    [Fact]
     public async Task A_change_made_from_an_older_copy_is_refused_and_nothing_of_it_is_kept()
     {
         var theft = await TypeAsync("theft");
@@ -676,6 +693,75 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
 
         // A charge named by its code of law alone names none, and the file is refused.
         await Assert.ThrowsAsync<ValidationException>(() => PreviewAsync(Naming(new ExportedEntryTypeCharge(null, "PC", ""))));
+    }
+
+    [Fact]
+    public async Task An_import_takes_the_charge_in_effect_today_and_keeps_the_one_a_type_has()
+    {
+        // The state's next list is loaded ahead: one row of the code is in force and ends, the next has not begun. Years either side of
+        // any day this runs.
+        var begins = new DateOnly(2024, 1, 1);
+        var changes = new DateOnly(DateTime.UtcNow.Year + 2, 1, 1);
+        async Task<(Guid Now, Guid Next)> TwoRowsAsync(Guid agency)
+        {
+            var now = Charge.FromDpsList(JurisdictionId, agency, "29990042", "CRIMINAL MISCHIEF >=$100<$750", "PC", "28.03(b)(2)", OffenseLevel.ClassBMisdemeanor, 20, begins);
+            now.EndEffectivePeriod(changes);
+            var next = Charge.FromDpsList(JurisdictionId, agency, "29990042", "CRIMINAL MISCHIEF >=$100<$750", "PC", "28.03(b)(2)", OffenseLevel.ClassBMisdemeanor, 21, changes);
+            await using var db = CreateDb();
+            db.Charges.AddRange(now, next);
+            await db.SaveChangesAsync();
+            return (now.Id, next.Id);
+        }
+        var mine = await TwoRowsAsync(AgencyA);
+        var type = await AddTypeAsync("Damage", EntryPatterns.Vandalism, mine.Now);
+        var exported = await Send(new ExportAgencyConfigurationQuery());
+        var file = exported with { EntryTypes = [exported.EntryTypes!.Single(t => t.Key == type.Key)] };
+
+        // The agency's own file changes nothing.
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+
+        // Another agency gets the row its officers are offered today, not the one to come.
+        ActAs(UserB, AgencyB);
+        var theirs = await TwoRowsAsync(AgencyB);
+        var plan = await PreviewAsync(file);
+        Assert.Null(RowOf(plan, type.Key).Reason);
+        await Send(new ImportAgencyConfigurationCommand(file, [ConfigurationSections.EntryTypes], plan.BaseFingerprint));
+        var charge = Assert.Single((await TypeAsync(type.Key)).Charges);
+        Assert.Equal((theirs.Now, EntryTypeChargeStatus.Offered), (charge.Id!.Value, charge.Status));
+
+        // A type that has a row no longer offered keeps it, as when it is saved, and the row says so.
+        await using (var db = CreateDb())
+        {
+            var row = await db.Charges.SingleAsync(c => c.Id == theirs.Now);
+            row.Deactivate();
+            await db.SaveChangesAsync();
+        }
+        var again = RowOf(await PreviewAsync(file), type.Key);
+        Assert.Equal(ImportRowKind.Unchanged, again.Kind);
+        Assert.Contains("(29990042, switched off)", again.CurrentValue);
+    }
+
+    [Fact]
+    public async Task An_import_gives_a_type_no_charge_a_save_would_refuse()
+    {
+        var charge = await AddChargeAsync("Graffiti", "290", dps: "29990042");
+        var type = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, charge);
+        var exported = await Send(new ExportAgencyConfigurationQuery());
+        // Named twice, it is still one charge.
+        var tagging = exported.EntryTypes!.Single(t => t.Key == type.Key);
+        var file = exported with { EntryTypes = [tagging with { Charges = [.. tagging.Charges!, .. tagging.Charges!] }] };
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+        // The agency's own file changes nothing on a type whose charge is another state's by now.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+
+        ActAs(UserB, AgencyB);
+        await AddChargeAsync("Graffiti", "290", AgencyB, active: false, dps: "29990042");
+
+        var row = RowOf(await PreviewAsync(file), type.Key);
+        Assert.Contains("no charges", row.IncomingValue);
+        Assert.Contains("Switched off or not in effect today", row.Reason);
+        Assert.Contains("Graffiti (offense code 29990042)", row.Reason);
     }
 
     [Fact]
