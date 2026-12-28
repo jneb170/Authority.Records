@@ -76,6 +76,11 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
             l.Property(x => x.Instruction).HasMaxLength(CourtOrders.InstructionMaxLength);
             l.Property(x => x.IdentityBasis).HasMaxLength(20);
+            // A record retained and closed (PR 7b-3): what lifts it, and how its line ended.
+            l.Property(x => x.LiftCondition).HasMaxLength(CourtOrders.LiftConditionMaxLength);
+            l.Property(x => x.EndAskedAs).HasMaxLength(20);
+            l.Property(x => x.EndAuthority).HasMaxLength(CourtOrders.LiftAuthorityMaxLength);
+            l.Property(x => x.EndedAs).HasMaxLength(20);
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });

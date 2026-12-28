@@ -1,0 +1,158 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// A record that an order to destroy lets the agency keep, closed to ordinary use (roadmap 1.20 PR 7b-3; specification 3.3, D16 and amendment B3). Its line is
+/// carried out with the others of its order and seals its record; it says what lifts the retention and when a custodian of records looks at it again;
+/// and it ends in a recorded step that one person asks for and a second confirms (D32). "Ended as lifted" takes the seal off. "Ended as removed" is
+/// a removal with everything a removal owes, and is built later (PR 7b-4).
+/// </summary>
+public sealed partial class CourtOrder
+{
+    /// <summary>The order lets the agency keep a record closed: carrying it out seals that record, so the whole order waits for a custodian of records (B15 j).</summary>
+    public bool HasClosedRetainedLine => _scopeLines.Any(l => l.IsRetainedClosed);
+
+    /// <summary>
+    /// Says, before the order is carried out, what lifts the retention of a record retained and closed, and the day it is looked at again or that the
+    /// order's clause gives none (B3). It is part of the scope: a scope that was declared complete or confirmed is open again.
+    /// </summary>
+    /// <param name="reviewOn">The day from the clause, for example the day a limitations period ends. Null with <paramref name="noReviewDate"/>.</param>
+    public void SetRetainedLineTerms(Guid lineId, string? liftCondition, DateOnly? reviewOn, bool noReviewDate)
+    {
+        EnsureBeforeCarryOut();
+        var line = Line(lineId);
+        if (!line.IsRetainedClosed)
+            throw new DomainException(CourtOrders.RetainedLineCode, "Only a record that is retained and closed says what lifts its retention.");
+        var condition = Clean(liftCondition, CourtOrders.LiftConditionMaxLength, CourtOrders.RetainedLineCode)
+            ?? throw new DomainException(CourtOrders.RetainedLineCode, "Say what lifts the retention, as the order or the law it cites has it.");
+        EnsureReviewSaid(reviewOn, noReviewDate);
+        if (line.SetTerms(condition, reviewOn, noReviewDate))
+            ScopeChanged("scope line changed");
+    }
+
+    /// <summary>
+    /// Refuses a scope in which a record retained and closed does not say what lifts its retention, or when it is looked at again: a record must not be
+    /// left sealed with nobody able to say why or until when (D16).
+    /// </summary>
+    public void EnsureRetainedTermsSaid()
+    {
+        if (_scopeLines.Any(l => l.IsRetainedClosed && (l.LiftCondition is null || (l.ReviewOn is null && !l.NoReviewDate))))
+            throw new DomainException(CourtOrders.RetainedLineCode,
+                "A record on this order is retained and closed. Say on its line what lifts the retention, and the day it is looked at again or that the order gives none.");
+    }
+
+    /// <summary>
+    /// A custodian of records looked at a record retained and closed and sets the next day to look, or says that there is none (B3). The scope is as it
+    /// was carried out: nothing else on the line changes.
+    /// </summary>
+    public void SetRetainedLineReview(Guid lineId, DateOnly? reviewOn, bool noReviewDate)
+    {
+        var line = KeptClosed(lineId);
+        EnsureReviewSaid(reviewOn, noReviewDate);
+        if (!line.SetReview(reviewOn, noReviewDate))
+            return;
+        MarkContentChanged();
+        AddDomainEvent(Changed("day to look at a retained record again set"));
+    }
+
+    /// <summary>
+    /// Asks for the end of a retained line (D16). Nothing changes until a second person confirms it (<see cref="ConfirmRetainedLineEnd"/>). Asked again
+    /// while one waits, it takes the place of that one.
+    /// </summary>
+    /// <param name="endAs">One of <see cref="CourtOrders.RetainedLineEndings"/>.</param>
+    /// <param name="authority">What brings the ending about: the new arrest or charge, or the later order. It names nobody.</param>
+    public void AskRetainedLineEnd(Guid lineId, string endAs, string authority, Guid byUserId, DateTime nowUtc)
+    {
+        var line = KeptClosed(lineId);
+        if (!CourtOrders.RetainedLineEndings.Contains(endAs))
+            throw new DomainException(CourtOrders.RetainedLineCode, $"Use one of: {string.Join(", ", CourtOrders.RetainedLineEndings)}.");
+        if (endAs == CourtOrders.EndedAsRemoved)
+            throw new DomainException(CourtOrders.RetainedLineCode,
+                "A retained record cannot be removed from here yet. Until it can, the record stays closed.");
+        var text = Clean(authority, CourtOrders.LiftAuthorityMaxLength, CourtOrders.RetainedLineAuthorityCode)
+            ?? throw new DomainException(CourtOrders.RetainedLineAuthorityCode, "Say what lifts the retention: the new arrest or charge, or the later order.");
+        line.AskEnd(endAs, text, byUserId, nowUtc);
+        MarkContentChanged();
+        AddDomainEvent(Changed("end of a retained line asked for"));
+    }
+
+    /// <summary>Takes back the end of a retained line that waits for its confirmation.</summary>
+    public void CancelRetainedLineEnd(Guid lineId)
+    {
+        var line = WithEndWaiting(lineId);
+        line.TakeEndBack();
+        MarkContentChanged();
+        AddDomainEvent(Changed("end of a retained line taken back"));
+    }
+
+    /// <summary>Refuses the confirmation of a retained line's end: none waits, or it is for somebody else to confirm (D32).</summary>
+    public void EnsureRetainedLineEndCanBeConfirmed(Guid lineId, Guid byUserId, bool anotherUserRequired)
+    {
+        var line = WithEndWaiting(lineId);
+        if (anotherUserRequired && byUserId == line.EndAskedByUserId)
+            throw new DomainException("court-order.second-person", "The end of a retained line must be confirmed by someone other than the person who asked for it.");
+    }
+
+    /// <summary>
+    /// A second person confirms the end of a retained line, in the transaction that takes the seal off its record. The line keeps nothing of a name any
+    /// more (B7): each value was put back, went to another order that still seals a record of that name, or gave way to what the name holds since.
+    /// </summary>
+    /// <param name="journalEntryId">The entry of the carried-out journal that says so.</param>
+    public void ConfirmRetainedLineEnd(Guid lineId, Guid byUserId, bool anotherUserRequired, Guid journalEntryId, DateTime nowUtc)
+    {
+        EnsureRetainedLineEndCanBeConfirmed(lineId, byUserId, anotherUserRequired);
+        if (journalEntryId == Guid.Empty)
+            throw new ArgumentException("The end of a retained line has its entry in the carried-out journal.", nameof(journalEntryId));
+        Line(lineId).End(byUserId, nowUtc, journalEntryId);
+        MarkContentChanged();
+        AddDomainEvent(Changed("retained line ended"));
+    }
+
+    /// <summary>
+    /// The carried-out journal says that this retained line ended as lifted, and a restored backup has it in force (B6). Nothing is lifted on the
+    /// journal's word: the record is sealed, the line says that its end is to be done again, and a custodian of records does it by the paper (D16).
+    /// </summary>
+    /// <returns>False when the line says so already.</returns>
+    public bool NoteRetainedLineEndToRepeat(Guid lineId, Guid journalEntryId)
+    {
+        var line = _scopeLines.Find(l => l.Id == lineId);
+        if (line is not { KeepsClosed: true } || CarriedOutAtUtc is null || journalEntryId == Guid.Empty)
+            throw new InvalidOperationException("Only a record retained and closed, whose line is in force, has an end to do again.");
+        if (line.EndJournalEntryId == journalEntryId)
+            return false;
+        line.EndSaidBy(journalEntryId);
+        MarkContentChanged();
+        AddDomainEvent(Changed("the end of a retained line is to be done again after a restored backup"));
+        return true;
+    }
+
+    /// <summary>The line of a record retained and closed, carried out and not ended: the only one that has a day to look again, or an end.</summary>
+    private CourtOrderScopeLine KeptClosed(Guid lineId)
+    {
+        var line = Line(lineId);
+        if (CarriedOutAtUtc is null || Status is not (CourtOrders.CarriedOut or CourtOrders.Verified))
+            throw new DomainException("court-order.status", "Only once the order was carried out does a retained line have an end, or a day to look again.");
+        if (!line.IsRetainedClosed)
+            throw new DomainException(CourtOrders.RetainedLineCode, "Only a record that is retained and closed has an end, or a day to look again.");
+        if (line.EndedAtUtc is not null)
+            throw new DomainException("court-order.status", "The retained line has already ended.");
+        return line;
+    }
+
+    private CourtOrderScopeLine WithEndWaiting(Guid lineId)
+    {
+        var line = KeptClosed(lineId);
+        if (line.EndAskedAtUtc is null)
+            throw new DomainException("court-order.status", "No end of this retained line waits to be confirmed.");
+        return line;
+    }
+
+    private static void EnsureReviewSaid(DateOnly? reviewOn, bool noReviewDate)
+    {
+        if (reviewOn is null != noReviewDate)
+            throw new DomainException(CourtOrders.RetainedLineCode,
+                "Give the day the retained record is looked at again, or say that the order gives none. Not both.");
+    }
+}
