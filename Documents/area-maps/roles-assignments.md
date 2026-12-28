@@ -17,7 +17,7 @@ Under `Modules.Records.Application/Abstractions/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `RoleNames.cs` | 14-113 | `Super` (16), `All` (69), `Agency` (76), `DisplayName` (105) | Role keys, code constants: fourteen agency roles and Super. |
-| `PermissionCatalog.cs` | 4-247 | `AgencyPermissions` (13), `Requires` (177), `Describe` (184), `DescribeRole` (247) | **The catalogue**: each permission's area and text; what it requires (D34; `admin.org` and `admin.roles` need `config.read`, 1.3R PR 4a). |
+| `PermissionCatalog.cs` | 4-249 | `AgencyPermissions` (13), `Requires` (178), `Describe` (185), `DescribeRole` (248) | **The catalogue**: each permission's area and text; what it requires (D34; `admin.org` and `admin.roles` need `config.read`, 1.3R PR 4a). |
 | `IAgencyRolePermissions.cs` | 12-175 | `For` (19), `ActiveRoles` (28), `RetiredRoles` (36), `NameOf` (50), `GrantedBy` (75), `KeptGrantsFor` (95), `ScopesGrantedBy` (118), `RolesIn` (134), `Invalidate` (147), `IsGrantedToUser` (159) | What roles grant in an agency (a retired role's kept grants, for giving it and for what the structure opens, `KeptGrantsFor`); the walks enumerate `Super` and the agency's active roles (`ActiveRoles`, 1.3R PR 3a), not `RoleNames.All`. |
 | `IUserOrganization.cs` | 19-64 | `UserOrganization` (19), `For` (47), `TodayIn` (53), `ScopesByUnit` (61) | A user's units and subtrees on an agency-local date. |
 | `IUserAgencyRoles.cs` | 15-71 | `RolesOf` (24), `RolesNowOrLater` (42), `HoldingsNowOrLater` (52) | **Which roles a user holds in an agency** (1.3R PR 5a, R12): one user, one user on a date, or several; what they hold from later days, each with its days (`HeldRole`, PR 5b); retired roles left out. |

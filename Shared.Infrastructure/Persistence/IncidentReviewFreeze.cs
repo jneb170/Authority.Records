@@ -322,9 +322,18 @@ internal static class IncidentReviewFreeze
 
         var incidents = await db.Incidents.AsNoTracking().IgnoreQueryFilters()
             .Where(i => touched.Contains(i.Id))
-            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId })
+            .Select(i => new
+            {
+                i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId,
+                // The actor changed the report in an amendment since its last approval (post-MVP item 14, below).
+                AmendedByActor = i.Amendments.Any(a => a.UserId == actor && a.FirstChangedAtUtc != null && a.FirstChangedAtUtc >= i.ApprovedAtUtc),
+            })
             .ToListAsync(cancellationToken);
 
+        // The reports changed by one of their writers: not approved when the change was saved. A change to an approved report
+        // is its amender's, and so is what the amender goes on to change once their amendment sent the report back for approval
+        // (post-MVP item 14: who amended a report may check it for Records, who wrote it may not).
+        var written = new HashSet<Guid>();
         foreach (var incident in incidents)
         {
             // The state before this save: a tracked incident may already carry this save's change.
@@ -332,6 +341,8 @@ internal static class IncidentReviewFreeze
             var statusBefore = tracked is null
                 ? incident.ReviewStatus
                 : (string)tracked.Property(nameof(Incident.ReviewStatus)).OriginalValue!;
+            if (statusBefore != ReviewStatuses.Approved && !(statusBefore == ReviewStatuses.Amended && incident.AmendedByActor))
+                written.Add(incident.Id);
 
             if (statusBefore == ReviewStatuses.Pending)
             {
@@ -355,7 +366,7 @@ internal static class IncidentReviewFreeze
         }
 
         await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
-            .Select(i => (i.Id, i.JurisdictionId, i.AgencyId)).ToList(), cancellationToken);
+            .Select(i => (i.Id, i.JurisdictionId, i.AgencyId, written.Contains(i.Id))).ToList(), cancellationToken);
     }
 
     /// <summary>
@@ -418,7 +429,8 @@ internal static class IncidentReviewFreeze
     }
 
     private static async Task RecordContributorsAsync(
-        AppDbContext db, Guid actor, IReadOnlyList<(Guid Id, Guid JurisdictionId, Guid AgencyId)> incidents, CancellationToken cancellationToken)
+        AppDbContext db, Guid actor, IReadOnlyList<(Guid Id, Guid JurisdictionId, Guid AgencyId, bool AsWriter)> incidents,
+        CancellationToken cancellationToken)
     {
         if (incidents.Count == 0)
             return;
@@ -429,12 +441,12 @@ internal static class IncidentReviewFreeze
             .ToListAsync(cancellationToken);
 
         var now = DateTime.UtcNow;
-        foreach (var (id, jurisdictionId, agencyId) in incidents)
+        foreach (var (id, jurisdictionId, agencyId, asWriter) in incidents)
         {
             if (existing.FirstOrDefault(c => c.IncidentId == id) is { } row)
-                row.Touch(now);
+                row.Touch(now, asWriter);
             else
-                db.IncidentContributors.Add(new IncidentContributor(jurisdictionId, agencyId, id, actor, now));
+                db.IncidentContributors.Add(new IncidentContributor(jurisdictionId, agencyId, id, actor, now, asWriter));
         }
     }
 }

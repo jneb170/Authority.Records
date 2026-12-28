@@ -65,6 +65,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext>(sp => new ActorUserContext(sp.GetRequiredService<Actor>()));
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IMugshotStorageService, NoStoredFiles>(); // a release copy's builder reads the agency's logo
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
@@ -74,7 +75,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         services.AddScoped<ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();
         services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
-            (sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AuditInterceptor>()),
+            (sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AuditInterceptor>(), _meanwhile),
             ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         // Attachments (roadmap 1.8, A3): stored in memory, unscanned.

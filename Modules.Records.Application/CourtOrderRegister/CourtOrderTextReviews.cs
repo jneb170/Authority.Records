@@ -397,7 +397,7 @@ public sealed class CourtOrderTextReading(
         ["CaseActivities"] = [], ["CaseAssignments"] = [], ["CaseClosureRequests"] = [], ["CaseFilingChecklistAnswers"] = [], ["CaseFilings"] = [],
         ["CaseStatusChanges"] = [], ["CaseTasks"] = [],
         ["FieldContactActions"] = [], ["FieldContacts"] = [], ["FieldContactStopData"] = [],
-        ["IncidentAmendments"] = [], ["IncidentReopenRequests"] = [], ["IncidentReviews"] = [],
+        ["IncidentAmendments"] = [], ["IncidentRecordsChecks"] = [], ["IncidentReopenRequests"] = [], ["IncidentReviews"] = [],
         ["ProtectionOrderConditionLines"] = [], ["ProtectionOrderCustodyNotices"] = [], ["ProtectionOrderExpiryChanges"] = [],
         ["ProtectionOrderModifications"] = [], ["ProtectionOrderRelatedOrders"] = [], ["ProtectionOrders"] = [],
         ["ProtectionOrderServiceEntries"] = [], ["ProtectionOrderTerminations"] = [],

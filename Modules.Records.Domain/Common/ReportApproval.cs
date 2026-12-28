@@ -282,3 +282,54 @@ public static class ReopenRequestOutcomes
         _         => outcome ?? string.Empty,
     };
 }
+
+/// <summary>
+/// What Records did with an approved incident report in its own check after approval (post-MVP item 14,
+/// <c>Documents/specs/records-review.md</c>), or what the officer answered. Each is one <c>IncidentRecordsCheck</c> row beside the
+/// report, added and never changed: the report's own review state does not move.
+/// </summary>
+public static class RecordsCheckOutcomes
+{
+    /// <summary>Records looked at the report as it stood and found nothing to send back.</summary>
+    public const string Checked = "Checked";
+
+    /// <summary>Records sent the report back to its officer with a note; it stays approved.</summary>
+    public const string SentBack = "SentBack";
+
+    /// <summary>The officer answered a report sent back, which returns it to Records.</summary>
+    public const string Answered = "Answered";
+
+    public const int MaxLength = 20;
+
+    /// <summary>Longest note: what Records asks the officer to correct, or the officer's few words back.</summary>
+    public const int MaxNoteLength = 2000;
+
+    public static string Label(string? outcome) => outcome switch
+    {
+        Checked  => "Checked by Records",
+        SentBack => "Sent back for a correction",
+        Answered => "Answered by the officer",
+        _        => outcome ?? string.Empty,
+    };
+}
+
+/// <summary>What the officer says of a report Records sent back (post-MVP item 14, decision 5).</summary>
+public static class RecordsCheckAnswers
+{
+    /// <summary>The report is right as it stands; the note says why.</summary>
+    public const string NothingToChange = "NothingToChange";
+
+    /// <summary>Corrected somewhere the report's own changes do not show, such as a linked record; the note says where.</summary>
+    public const string Fixed = "Fixed";
+
+    public const int MaxLength = 20;
+
+    public static readonly IReadOnlyList<string> All = [NothingToChange, Fixed];
+
+    public static string Label(string? answer) => answer switch
+    {
+        NothingToChange => "Nothing to change",
+        Fixed           => "Fixed",
+        _               => answer ?? string.Empty,
+    };
+}
