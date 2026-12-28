@@ -68,3 +68,16 @@ test('the open "Go to" stays on its box when the window grows past the width whe
   };
   await expect.poll(off).toBeLessThanOrEqual(2);
 });
+
+test('the open "Go to" ends above an on-screen keyboard on a phone held sideways', async ({ page }) => {
+  // The keyboard leaves 190 of the window's 390 px.
+  await page.addInitScript(() => {
+    if (window.visualViewport) Object.defineProperty(window.visualViewport, 'height', { get: () => 190 });
+  });
+  await signInAsVisitor(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.keyboard.press('Control+K');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  const palette = await page.getByRole('dialog', { name: 'Go to' }).boundingBox();
+  expect((palette?.y ?? 0) + (palette?.height ?? 999)).toBeLessThanOrEqual(190);
+});

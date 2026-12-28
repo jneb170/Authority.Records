@@ -77,16 +77,39 @@ test('on a wide screen the panel stands open from the start, and stays shut once
   noErrors();
 });
 
-test('the shut panel leaves the lists their tables in a 1280 px window with a scroll bar', async ({ page }) => {
-  await signInAsVisitor(page);
-  // What a scroll bar of 17 px leaves of 1280.
-  await page.setViewportSize({ width: 1263, height: 800 });
-  await expect(page.getByRole('button', { name: 'Recent', exact: true })).toBeVisible();
-  for (const list of ['incidents', 'arrests', 'citations', 'names']) {
-    await page.goto(`/app/${list}`);
-    await expect(page.locator('[data-layout]').first(), list).toHaveAttribute('data-layout', 'table');
-  }
-});
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'with a touch screen' : 'with a mouse alone', () => {
+    test.use({ hasTouch });
+
+    test('the shut panel leaves the lists their tables in a 1280 px window with a scroll bar', async ({ page }) => {
+      await signInAsVisitor(page);
+      // What a scroll bar of 17 px leaves of 1280.
+      await page.setViewportSize({ width: 1263, height: 800 });
+      const tab = page.getByRole('button', { name: 'Recent', exact: true });
+      await expect(tab).toBeVisible();
+      if (hasTouch) expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(43);
+      for (const list of ['incidents', 'arrests', 'citations', 'names']) {
+        await page.goto(`/app/${list}`);
+        await expect(page.locator('[data-layout]').first(), list).toHaveAttribute('data-layout', 'table');
+      }
+    });
+
+    test('the tab covers no control of the calls, whose filters are the widest', async ({ page }) => {
+      await signInAsVisitor(page);
+      await page.goto('/app/calls');
+      const search = page.getByRole('search').getByRole('button', { name: 'Search', exact: true });
+      for (const width of [1080, 1110, 1135, 1165, 1200]) {
+        await page.setViewportSize({ width, height: 800 });
+        const room = async () => {
+          const button = await search.boundingBox();
+          const tab = await page.locator('#recent-button').boundingBox();
+          return (tab?.x ?? 0) - (button?.x ?? 0) - (button?.width ?? 0);
+        };
+        await expect.poll(room, { message: `at ${width} px` }).toBeGreaterThanOrEqual(8);
+      }
+    });
+  });
+}
 
 test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {
   await signInAsVisitor(page);

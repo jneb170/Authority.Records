@@ -28,7 +28,7 @@ export interface DataColumn<T> {
   phoneLabel?: string;
   /**
    * The room the column needs in the table, in rem (D16). Defaults: the card's title 12, a badge or a number 6,
-   * anything else 8. The table shows only when the list has room for every column's width.
+   * anything else 8. The table shows only when the list has room for nearly every column's width (`TABLE_SLACK_REM`).
    */
   width?: number;
   /**
@@ -50,6 +50,12 @@ export function columnWidth<T>(column: DataColumn<T>): number {
 /** `auto` (the default) measures; `table` and `cards` force a layout (tests). */
 export type DataTableLayout = 'auto' | 'table' | 'cards';
 
+/**
+ * How much less room than its columns ask for a table still takes, in rem: each column gives a little. A list of 60 rem keeps
+ * its table in a 1280 px window with a scroll bar, a touch screen and the Recent panel's tab, which a finger needs 44 px of.
+ */
+const TABLE_SLACK_REM = 1.5;
+
 /** From this width of its own (in rem) a card sets its detail lines in two columns (D16). */
 const TWO_COLUMN_CARD_REM = 30;
 
@@ -62,7 +68,7 @@ function roomInRem(el: HTMLElement, contentWidth?: number): number | null {
 }
 
 /**
- * The layout the list takes: the table while its wrapper has room for every column's width, the cards otherwise,
+ * The layout the list takes: the table while its wrapper has room for every column's width (nearly), the cards otherwise,
  * measured before paint (so a narrow first render never shows a table that then collapses) and again whenever the
  * wrapper's width changes.
  */
@@ -82,7 +88,8 @@ function useMeasuredLayout(needRem: number, forced: DataTableLayout) {
     return () => observer.disconnect();
   }, [forced]);
   // Before the wrapper is laid out there is nothing to measure: the table, as a desktop shows it.
-  const layout: 'table' | 'cards' = forced !== 'auto' ? forced : room === null || room >= needRem ? 'table' : 'cards';
+  const layout: 'table' | 'cards' =
+    forced !== 'auto' ? forced : room === null || room >= needRem - TABLE_SLACK_REM ? 'table' : 'cards';
   const twoColumnCards = layout === 'cards' && room !== null && room >= TWO_COLUMN_CARD_REM;
   return { ref, layout, twoColumnCards };
 }

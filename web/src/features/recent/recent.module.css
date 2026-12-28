@@ -8,7 +8,7 @@
 
 /* The tab: the whole right edge of the window, so that the mouse finds it by going right. Slim at a desk and half over the page's
    own empty edge, so that the lists keep their tables in a 1280 px window with a scroll bar; the touch size where a touch
-   screen is present. */
+   screen is present (DataTable.tsx, TABLE_SLACK_REM). */
 .tabRoom {
   flex: none;
   width: max(1.5rem, var(--link-target));

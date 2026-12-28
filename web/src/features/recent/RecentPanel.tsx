@@ -95,10 +95,10 @@ function SidePanel({ column, byHand, close }: { column: boolean; byHand: boolean
     if (opened) panelElement()?.focus();
   }, [opened]);
   // Gone without being closed here (the window made narrower, or shut from another tab), it leaves the focus to its tab, not to
-  // nothing.
+  // nothing: the focus was in it, or in the question it was asking.
   useLayoutEffect(
     () => () => {
-      if (!panelElement()?.contains(document.activeElement)) return;
+      if (document.activeElement === document.body) return;
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) button()?.focus();
       });

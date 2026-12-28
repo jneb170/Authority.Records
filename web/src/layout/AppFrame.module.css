@@ -336,7 +336,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 2.25rem;
+  /* The initials and 5 rem of the name. */
+  min-width: 7.75rem;
 }
 
 .avatar {
@@ -440,6 +441,10 @@
 
 /* The initials alone where the name would be two letters and dots: My settings says who is signed in. */
 @media (max-width: 64rem) {
+  .user {
+    min-width: 2.25rem;
+  }
+
   .agency {
     flex-shrink: 1;
   }

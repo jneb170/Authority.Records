@@ -463,6 +463,14 @@ describe('on a screen where the lists keep their tables beside it', () => {
     const tab = await recentButton();
     await waitFor(() => expect(tab).toHaveFocus());
 
+    // The same from the question it asks, which goes with it.
+    act(() => resize(105));
+    await user.click(await screen.findByRole('button', { name: 'Clear list' }));
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
+    act(() => resize(64));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(async () => expect(await recentButton()).toHaveFocus());
+
     act(() => resize(105));
     await user.click(screen.getByRole('button', { name: 'Dismiss the notice' }));
     act(() => resize(64));
