@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -13,14 +14,17 @@ using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
@@ -213,7 +217,8 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
             new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
             [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), Commander, Now);
         var line = order.AddScopeLine(recordType, recordId, null, disposition, disposition == CourtOrders.Obliterate ? Guid.NewGuid() : null,
-            "As the order says.", disposition == CourtOrders.Retain ? true : null, Commander, Now);
+            "As the order says.", disposition == CourtOrders.Retain ? true : null, Commander, Now,
+            involvementIds: disposition == CourtOrders.Obliterate && recordType == CourtOrders.IncidentRecord ? [Guid.NewGuid()] : null);
         await using var db = CreateDb();
         db.CourtOrders.Add(order);
         await db.SaveChangesAsync();
@@ -779,6 +784,107 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
         await using var db = CreateDb();
         change(db);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// The order's page says nothing of a line on a report that keeps a victim's name from the reader, or on an arrest that lists such a victim (roadmap 1.27;
+    /// the owner's yes of 24 December 2026). Nor does the hold: beside the order it would name the report, whose own page then says by elimination whom the
+    /// pseudonym stands for.
+    /// </summary>
+    [Fact]
+    public async Task An_order_on_a_report_that_hides_a_victim_reads_as_a_legal_hold_to_whoever_may_not_know_them()
+    {
+        var drop = await DropLockerAsync();
+        var (hers, plain, booked) = (await FreeItemAsync(drop), await FreeItemAsync(drop), await FreeItemAsync(drop));
+        AsCommander();
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, hers.Incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        // An arrest on her report that lists her, with an item of its own; and one on the same report that does not.
+        var (listing, taken) = (await ArrestAsync(hers.Incident), await ArrestAsync(hers.Incident));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, listing, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await EntryAsync(InvolvementOwnerTypes.Arrest, listing, booked.Property);
+        await EntryAsync(InvolvementOwnerTypes.Arrest, taken, plain.Property);
+        foreach (var arrest in new[] { listing, taken })
+            await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest);
+        var (onReport, _) = await OrderAsync(CourtOrders.IncidentRecord, hers.Incident, CourtOrders.Remove);
+        var (onListing, _) = await OrderAsync(CourtOrders.ArrestRecord, listing, CourtOrders.Remove);
+        var (onTaken, _) = await OrderAsync(CourtOrders.ArrestRecord, taken, CourtOrders.Remove);
+
+        async Task<EvidenceHoldDto> HoldAsync(Held held) =>
+            Assert.Single((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.Reason is EvidenceHoldReason.CourtOrder or EvidenceHoldReason.LegalHold);
+
+        // Whoever may see her name is told which order, and the record it is on.
+        AsCommander();
+        Assert.Equal((EvidenceHoldReason.CourtOrder, onReport, hers.Incident), ((await HoldAsync(hers)).Reason, (await HoldAsync(hers)).CourtOrderId, (await HoldAsync(hers)).OwnerId));
+        Assert.Equal((EvidenceHoldReason.CourtOrder, onListing, listing), ((await HoldAsync(booked)).Reason, (await HoldAsync(booked)).CourtOrderId, (await HoldAsync(booked)).OwnerId));
+
+        // Whoever may not is told of a legal hold and nothing else, on the report and on the arrest that lists her.
+        AsCommander(Permissions.RecordsPseudonym);
+        foreach (var (held, order, record) in new[] { (hers, onReport, hers.Incident), (booked, onListing, listing) })
+        {
+            var hidden = await HoldAsync(held);
+            Assert.Equal(EvidenceHoldReason.LegalHold, hidden.Reason);
+            Assert.Equal((null, null, null, false), (hidden.CourtOrderId, hidden.OwnerType, hidden.OwnerId, hidden.OnUnseenReport));
+            var said = JsonSerializer.Serialize((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds);
+            Assert.DoesNotContain(order.ToString(), said, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(record.ToString(), said, StringComparison.OrdinalIgnoreCase);
+        }
+        // An arrest that lists nobody kept from them is taken as it is, and its order says so, whatever report it is on.
+        var open = await HoldAsync(plain);
+        Assert.Equal((EvidenceHoldReason.CourtOrder, onTaken, taken), (open.Reason, open.CourtOrderId, open.OwnerId));
+
+        // Where the agency's screens show true names nothing is kept from anybody.
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.Off);
+        AsCommander(Permissions.RecordsPseudonym);
+        Assert.Equal((EvidenceHoldReason.CourtOrder, onReport), ((await HoldAsync(hers)).Reason, (await HoldAsync(hers)).CourtOrderId));
+        Assert.Equal((EvidenceHoldReason.CourtOrder, onListing), ((await HoldAsync(booked)).Reason, (await HoldAsync(booked)).CourtOrderId));
+    }
+
+    /// <summary>
+    /// The hold says of an order what the order's page says, by the page's own rule. Once an order took the victim out of a report, her pseudonym went with her and
+    /// the report keeps nobody back, so the page hides the line from whoever may not see every victim; it hides one that names a person from whoever reads no name
+    /// records, and one on a case from whoever reads no cases.
+    /// </summary>
+    [Fact]
+    public async Task An_orders_hold_says_no_more_than_the_orders_page_shows_the_reader()
+    {
+        var drop = await DropLockerAsync();
+        var (hers, named, cased) = (await FreeItemAsync(drop), await FreeItemAsync(drop), await FreeItemAsync(drop));
+        AsCommander();
+        var (takenOut, line) = await OrderAsync(CourtOrders.IncidentRecord, hers.Incident, CourtOrders.Obliterate);
+        // As carrying it out leaves the order; evidence was listed on the report since, or it would have been refused.
+        await using (var db = CreateDb())
+        {
+            var order = await db.CourtOrders.SingleAsync(o => o.Id == takenOut);
+            db.Entry(order).Property(o => o.Status).CurrentValue = CourtOrders.CarriedOut;
+            db.Entry(order.ScopeLines.Single(l => l.Id == line)).Property(l => l.JournalEntryId).CurrentValue = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+        var (onNamed, namedLine) = await OrderAsync(CourtOrders.IncidentRecord, named.Incident, CourtOrders.Obliterate);
+        var caseId = await CaseAsync(cased.Incident, CaseStatus.Closed);
+        var (onCase, caseLine) = await OrderAsync(CourtOrders.CaseRecord, caseId, CourtOrders.Remove);
+
+        foreach (var (held, order, lineId, without) in new[]
+                 {
+                     (hers, takenOut, line, Permissions.RecordsPseudonym), (named, onNamed, namedLine, Permissions.NameRead), (cased, onCase, caseLine, Permissions.CaseRead),
+                 })
+        {
+            async Task<(bool Page, EvidenceHoldDto Hold)> ToldAsync() => (
+                Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == lineId).Readable,
+                Assert.Single((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.Reason is EvidenceHoldReason.CourtOrder or EvidenceHoldReason.LegalHold));
+
+            AsCommander();
+            var (page, hold) = await ToldAsync();
+            Assert.True(page);
+            Assert.Equal((EvidenceHoldReason.CourtOrder, order, held.Incident), (hold.Reason, hold.CourtOrderId, hold.OwnerId));
+
+            AsCommander(without);
+            (page, hold) = await ToldAsync();
+            Assert.False(page);
+            Assert.Equal((EvidenceHoldReason.LegalHold, null, null, null, false), (hold.Reason, hold.CourtOrderId, hold.OwnerType, hold.OwnerId, hold.OnUnseenReport));
+        }
     }
 
     [Fact]
