@@ -95,3 +95,6 @@ export async function answerIndex(
 
 /** The message a page sends to its worker to learn its `PageSource`; the answer comes on the port sent with it. */
 export const pageSourceQuestion = 'ar:how-was-this-page-opened';
+
+/** The message by which a page has its worker see to it that the build's files are on the device; the answer is whether they are. */
+export const keepFilesRequest = 'ar:keep-the-files';

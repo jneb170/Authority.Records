@@ -151,10 +151,25 @@ describe('where the trial is switched off', () => {
     expect(results()).toContain('has switched the trial off');
     await user.click(button('Remove the trial from this device'));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove it' }));
-    expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(await screen.findByText(/^The trial is off this device\./)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(screen.queryByRole('button')).toBeNull();
     expect(device.dropApp).toHaveBeenCalled();
     expect(kept).toBeUndefined();
   });
+});
+
+it('says what the set-up and the removal did, and leaves the focus on the page', async () => {
+  const { user } = await setUp();
+  expect(screen.getByText('This device is set up. Go on with step 1.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  await user.click(button('Remove the trial from this device'));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove it' }));
+  expect(await screen.findByText(/^The trial is off this device\./)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  expect(button('Set up this device')).toBeEnabled();
+  expect(results()).toContain('The trial is not set up on this device.');
+  expect(results()).not.toContain('Set up in a browser tab');
 });
 
 describe('who may set it up', () => {
@@ -186,13 +201,55 @@ describe('who may set it up', () => {
     const user = userEvent.setup();
     await show();
     await user.click(button('Set up this device'));
-    expect(await screen.findByText(/could not keep the app’s files/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not keep the app’s files');
     expect(kept).toBeUndefined();
     expect(button('Set up this device')).toBeEnabled();
+
+    // A refusal is an answer too: it can be copied, with what the browser says of itself, and stays when the next try works.
+    expect(results()).toMatch(/Browser: A browser 1\.0[^]*could not be set up\. Error: The browser could not keep/);
+    vi.mocked(device.keepApp).mockResolvedValue();
+    await user.click(button('Set up this device'));
+    await screen.findByRole('heading', { name: '1. Make a passkey' });
+    expect(results()).toContain('could not keep the app’s files');
+  });
+});
+
+describe('the idle clock', () => {
+  const sessionSays = (nowUtc: string, lockAtUtc: string) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ state: 'active', nowUtc, lockAtUtc }))),
+    );
+
+  it.each([
+    ['counted as activity (the lock moved 20.0 s)', '2026-12-28T12:30:20Z'],
+    ['did NOT count as activity', '2026-12-28T12:30:00Z'],
+  ])('says that opening the page %s', async (said, lockAtUtc) => {
+    sessionSays('2026-12-28T12:00:20Z', lockAtUtc);
+    await show(administrator, { idle: '2026-12-28T12:30:00Z' });
+    expect(await screen.findByText(`Opening the page without the app’s worker ${said}.`)).toBeInTheDocument();
+    expect(results()).toContain(said);
+  });
+
+  it('compares nothing where the session was locked before the page was opened again', async () => {
+    sessionSays('2026-12-28T12:40:00Z', '2026-12-28T13:10:00Z');
+    await show(administrator, { idle: '2026-12-28T12:30:00Z' });
+    expect(await screen.findByText(/^The session had locked before the page was opened again/)).toBeInTheDocument();
+    expect(results()).not.toContain('counted as activity');
   });
 });
 
 describe('locking and unlocking', () => {
+  it.each(['not offered', 'not mentioned'] as const)(
+    'warns of a passkey whose secret the browser has %s',
+    async (prf) => {
+      vi.mocked(passkey.makePasskey).mockResolvedValue({ ...made, prf });
+      const { user } = await setUp();
+      await user.click(button('Make the passkey'));
+      expect(await screen.findByText(/does not say that it gives a secret/)).toBeInTheDocument();
+    },
+  );
+
   it('opens the sentence with the passkey, and keeps only its sealed form', async () => {
     const { user, client } = await setUp();
     await lockSentence(user);

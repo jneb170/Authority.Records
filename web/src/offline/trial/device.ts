@@ -1,6 +1,6 @@
 // What the trial does with this browser: put the app's worker on the device and take it off again, offer the app to the Home Screen,
 // ask the server and the browser what the results say of them (roadmap 3.10, PR 4). The only place that registers the worker.
-import { appPath, cachePrefix, pageSourceQuestion, type PageSource } from '../workerRules';
+import { appPath, cachePrefix, keepFilesRequest, pageSourceQuestion, type PageSource } from '../workerRules';
 
 const workerPath = '/app/sw.js';
 const statusPath = '/app/offline/trial.json';
@@ -11,12 +11,15 @@ const serverLimitMs = 15_000;
 /** Whether the trial is switched on at the server, or the server can't be reached. */
 export type ServerAnswer = { state: 'on'; revision: string | null } | { state: 'off' } | { state: 'unreachable' };
 
-/** "Can't be reached" is D32's: no connection, no answer in time, or a 502, 503 or 504. */
+/**
+ * Off is the switch's own answer, a 404 (ServiceWorkerEndpoints.cs). Any other answer but the switch's yes says nothing of the switch:
+ * a proxy's 502, 503 or 504 (D32), a server's fault, a network's own page. They count as no answer, like no connection.
+ */
 export async function askServer(limitMs = serverLimitMs): Promise<ServerAnswer> {
   try {
     const response = await fetch(statusPath, { cache: 'no-store', signal: AbortSignal.timeout(limitMs) });
-    if ([502, 503, 504].includes(response.status)) return { state: 'unreachable' };
-    if (!response.ok) return { state: 'off' };
+    if (response.status === 404) return { state: 'off' };
+    if (!response.ok) return { state: 'unreachable' };
     return { state: 'on', revision: ((await response.json()) as { revision?: string | null }).revision ?? null };
   } catch {
     return { state: 'unreachable' };
@@ -25,21 +28,44 @@ export async function askServer(limitMs = serverLimitMs): Promise<ServerAnswer> 
 
 export const canKeepApp = () => 'serviceWorker' in navigator;
 
+/** How long the worker has to fetch the app's files again. */
+const filesLimitMs = 60_000;
+
 /** Puts the app on the device, and waits until its files are there and the worker answers for this page. */
-export async function keepApp(): Promise<void> {
+export async function keepApp(limitMs = filesLimitMs): Promise<void> {
   const registration = await navigator.serviceWorker.register(workerPath, { scope: appPath, updateViaCache: 'none' });
-  const installing = registration.installing;
-  await new Promise<void>((resolve, reject) => {
-    if (registration.active) return resolve();
-    const worker = installing ?? registration.waiting;
+  const worker = registration.active ?? (await activated(registration.installing ?? registration.waiting));
+  // A worker that was here already may have lost its files (worker.ts). The worker that removes itself, which the browser gets
+  // where the switch was turned off meanwhile, does not know the question.
+  if ((await askWorker<boolean>(worker, keepFilesRequest, limitMs)) !== true)
+    throw new Error('The browser could not keep the app’s files.');
+}
+
+function activated(worker: ServiceWorker | null): Promise<ServiceWorker> {
+  return new Promise((resolve, reject) => {
     if (!worker) return reject(new Error('The browser installed nothing.'));
     const check = () => {
-      if (worker.state === 'activated') resolve();
-      // The switch was turned off meanwhile, or one of the app's files could not be fetched.
+      if (worker.state === 'activated') resolve(worker);
+      // One of the app's files could not be fetched.
       else if (worker.state === 'redundant') reject(new Error('The browser could not keep the app’s files.'));
     };
     worker.addEventListener('statechange', check);
     check();
+  });
+}
+
+/** What the worker answers, or undefined where it says nothing in time. */
+function askWorker<T>(worker: ServiceWorker, question: string, limitMs: number): Promise<T | undefined> {
+  const { port1, port2 } = new MessageChannel();
+  return new Promise((resolve) => {
+    const answer = (value: T | undefined) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(value);
+    };
+    const timer = setTimeout(() => answer(undefined), limitMs);
+    port1.onmessage = (event: MessageEvent<T>) => answer(event.data);
+    worker.postMessage(question, [port2]);
   });
 }
 
@@ -60,17 +86,7 @@ export const answeredByWorker = () => canKeepApp() && navigator.serviceWorker.co
 /** Where the page now open came from. Undefined without a worker, and where the worker can't say any more. */
 export async function pageSource(limitMs = 2_000): Promise<PageSource | undefined> {
   const worker = canKeepApp() ? navigator.serviceWorker.controller : null;
-  if (!worker) return undefined;
-  const { port1, port2 } = new MessageChannel();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), limitMs);
-    port1.onmessage = (event: MessageEvent<PageSource | null>) => {
-      clearTimeout(timer);
-      port1.close();
-      resolve(event.data ?? undefined);
-    };
-    worker.postMessage(pageSourceQuestion, [port2]);
-  });
+  return worker ? ((await askWorker<PageSource | null>(worker, pageSourceQuestion, limitMs)) ?? undefined) : undefined;
 }
 
 /** Whether the page runs as the installed app (or from the Home Screen) rather than in a browser's tab. */

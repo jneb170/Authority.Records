@@ -1,6 +1,6 @@
 // The trial's results as text, for the tester to copy and send (roadmap 3.10, PR 4). Nothing is sent from the page.
 import type { PageSource } from '../workerRules';
-import type { Trial, TrialEvent, TrialPasskey } from './trialStore';
+import type { TrialEvent, TrialPasskey } from './trialStore';
 
 export const pageSourceText = (source: PageSource | undefined, byWorker: boolean) =>
   !byWorker
@@ -35,14 +35,16 @@ export interface ResultsInput {
   facts: readonly { label: string; value: string }[];
   /** What the page shows of itself now. */
   page: readonly { label: string; value: string }[];
-  trial: Trial | undefined;
+  isSetUp: boolean;
+  /** What happened: as the device keeps it, or, before the set-up, what this page saw since it was opened. */
+  events: readonly TrialEvent[];
 }
 
-export function resultsText({ facts, page, trial }: ResultsInput): string {
+export function resultsText({ facts, page, isSetUp, events }: ResultsInput): string {
   const lines = ['Authority Records offline unlock trial', ''];
   for (const { label, value } of [...page, ...facts]) lines.push(`${label}: ${value}`);
   lines.push('', 'What happened (this device’s own clock)');
-  if (!trial) lines.push('The trial is not set up on this device.');
-  else for (const { at, text } of trial.events) lines.push(`${time(at)}  ${text}`);
+  for (const { at, text } of events) lines.push(`${time(at)}  ${text}`);
+  if (!isSetUp) lines.push('The trial is not set up on this device.');
   return lines.join('\n');
 }

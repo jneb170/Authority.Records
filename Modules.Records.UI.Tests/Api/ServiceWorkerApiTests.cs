@@ -23,7 +23,9 @@ public abstract class ServiceWorkerHost : ApiTestHost
         var offline = Path.Combine(_webRoot, "app", "offline");
         Directory.CreateDirectory(offline);
         File.WriteAllText(Path.Combine(_webRoot, "app", "index.html"), "<!doctype html><title>app shell</title>");
-        File.WriteAllText(Path.Combine(offline, "worker.js"), BuiltWorker);
+        // The compressed and the fingerprinted ones are the published app's (MapStaticAssets). Here ordinary files stand in for them.
+        foreach (var name in new[] { "worker.js", "worker.js.gz", "worker.fh2nrk5hf5.js" })
+            File.WriteAllText(Path.Combine(offline, name), BuiltWorker);
         File.WriteAllText(Path.Combine(offline, "manifest.webmanifest"), """{ "name": "the app" }""");
         builder.UseWebRoot(_webRoot);
         builder.UseSetting(HealthEndpoints.RevisionConfigKey, "abc1234");
@@ -56,6 +58,8 @@ public sealed class ServiceWorkerSwitchedOffTests(ServiceWorkerSwitchedOffTests.
     [InlineData("/app/offline/trial.json")]
     [InlineData("/app/offline/manifest.webmanifest")]
     [InlineData("/app/offline/worker.js")]
+    [InlineData("/app/offline/worker.js.gz")]
+    [InlineData("/app/offline/worker.fh2nrk5hf5.js")]
     [InlineData("/APP/Offline/Manifest.webmanifest")]
     [InlineData("/app//offline/manifest.webmanifest")]
     [InlineData("/app///offline//worker.js")]
@@ -128,8 +132,7 @@ public sealed class ServiceWorkerSwitchedOnTests(ServiceWorkerSwitchedOnTests.Ho
     }
 
     /// <summary>
-    /// Under another name it would have an ordinary file's caching, up to a year. The compressed and the fingerprinted ones are the
-    /// published app's (<c>MapStaticAssets</c>), which this host has none of: here only that they are refused before it.
+    /// Under another name it would have an ordinary file's caching, up to a year.
     /// </summary>
     [Theory]
     [InlineData("/app/offline/worker.js")]

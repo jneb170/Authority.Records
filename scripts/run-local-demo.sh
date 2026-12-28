@@ -36,7 +36,8 @@
 #                       set, so the end-to-end tests see the same records on every run.
 #   DEMO_OFFLINE_TRIAL  1 turns the offline unlock trial on (Offline__Trial; roadmap 3.10, PR 4): the page /app/offline-trial, opened at
 #                       http://localhost:<port> (a browser makes no passkey for 127.0.0.1). Default 0, as on every host, but 1
-#                       when CI is set, for its end-to-end test (web/e2e/offline-trial.spec.ts).
+#                       when CI is set, for its end-to-end test (web/e2e/offline-trial.spec.ts) and the crawl of its page. Not in
+#                       CI's PostgreSQL smoke (the job `smoke` of a11y.yml), which checks the app as a host really runs it.
 #   DEMO_LOG_LEVEL      Logging__LogLevel__Default (default Warning, as in production)
 #   DEMO_POSTGRES       an Npgsql connection string with no database, for a
 #                       role that may create databases (CI sets it from .github/actions/test-postgres).
@@ -270,7 +271,7 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   # The year of history (demo sprint S-c): written in the background after the app listens. Not in CI by default.
   DEMO_HISTORY="${DEMO_HISTORY:-$([[ -n "${CI:-}" ]] && echo 0 || echo 1)}"
   if [[ "$DEMO_HISTORY" == "1" ]]; then export Demo__History__Enabled=true Demo__History__DelaySeconds=0; fi
-  DEMO_OFFLINE_TRIAL="${DEMO_OFFLINE_TRIAL:-$([[ -n "${CI:-}" ]] && echo 1 || echo 0)}"
+  DEMO_OFFLINE_TRIAL="${DEMO_OFFLINE_TRIAL:-$([[ -n "${CI:-}" && "${GITHUB_JOB:-}" != "smoke" ]] && echo 1 || echo 0)}"
   if [[ "$DEMO_OFFLINE_TRIAL" == "1" ]]; then export Offline__Trial=true; fi
   # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
   # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.

@@ -299,6 +299,8 @@ Off on every host unless `app.env` says otherwise (roadmap 3.10, PR 4; `Document
 - **Turn it off**: take the line out, then a deploy or a reset. Check: `trial.json` is a 404, and `/app/sw.js` holds
   `registration.unregister()`. A device that has the app's worker loses it, and the files it kept, the next time it opens the
   app with a connection. The trial's own page then still offers to take the rest off.
+- **Before going back to an image from before the trial** (before #1070), turn it off and let the devices that have it open the app
+  once: an older image answers `/app/sw.js` with a 404, which leaves a worker in place. It still asks the server first for every page.
 - **If a kept copy of the app misbehaves** on a device, turning the switch off is the cure for every device at once; for one
   device, clear the site's data in its browser.
 

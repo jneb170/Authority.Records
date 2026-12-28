@@ -94,13 +94,20 @@ test('a passkey opens the sentence with no connection, and opening the app still
   await page.goto(trial);
   await page.getByRole('button', { name: 'Remove the trial from this device' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove it' }).click();
-  await expect(page.getByRole('button', { name: 'Set up this device' })).toBeVisible();
+  await expect(page.getByText(/^The trial is off this device\./)).toBeVisible();
   const left = await page.evaluate(async () => ({
     workers: (await navigator.serviceWorker.getRegistrations()).length,
     stores: await caches.keys(),
     databases: (await indexedDB.databases()).map(({ name }) => name),
   }));
   expect(left).toEqual({ workers: 0, stores: [], databases: [] });
+
+  // Set up again on the same page: the browser gives the removed worker back without installing it, so its files must come again.
+  await page.getByRole('button', { name: 'Set up this device' }).click();
+  await expect(page.getByRole('heading', { name: '1. Make a passkey' })).toBeVisible();
+  await context.setOffline(true);
+  await page.goto(trial);
+  await expect(page.getByText('this device (not reached)', { exact: true })).toBeVisible();
   noErrors();
 });
 

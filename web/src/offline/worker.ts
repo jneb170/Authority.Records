@@ -10,6 +10,7 @@ import {
   cachePrefix,
   handlingOf,
   indexPath,
+  keepFilesRequest,
   pageSourceQuestion,
   type PageSource,
   type WorkerBuild,
@@ -26,14 +27,15 @@ const store = cacheName(build);
 /** The device's copy of one of this build's files. The host's `Vary` is about compression, which the browser has undone. */
 const kept = (path: string) => caches.match(path, { cacheName: store, ignoreVary: true });
 
-// Whole or not at all: if one file can't be fetched, this worker is not installed and the one before it stays.
+/** Puts this build's files on the device, all of them or none. A redirect to another page is no file, and counts as a failure. */
+async function keepFiles() {
+  const cache = await caches.open(store);
+  await cache.addAll([indexPath, ...build.files].map((path) => new Request(path, { redirect: 'error' })));
+}
+
+// If one file can't be fetched, this worker is not installed and the one before it stays.
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(store);
-      await cache.addAll([indexPath, ...build.files]);
-    })(),
-  );
+  event.waitUntil(keepFiles());
 });
 
 // It takes over when no page of the build before it is open any more (no `skipWaiting`): never under an open form, and never
@@ -80,7 +82,20 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data !== pageSourceQuestion) return;
-  const page = event.source as Client | null;
-  event.ports[0]?.postMessage((page && sources.get(page.id)) ?? null);
+  const port = event.ports[0];
+  if (event.data === pageSourceQuestion) {
+    const page = event.source as Client | null;
+    port?.postMessage((page && sources.get(page.id)) ?? null);
+  } else if (event.data === keepFilesRequest) {
+    // A worker is installed once, and its files can go without it: a page took both off the device, and while another page of the
+    // app was open the browser gave the same worker back at the next `register`. One file tells of all of them.
+    event.waitUntil(
+      (async () => {
+        if (!(await kept(indexPath))) await keepFiles();
+      })().then(
+        () => port?.postMessage(true),
+        () => port?.postMessage(false),
+      ),
+    );
+  }
 });

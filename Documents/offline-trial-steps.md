@@ -19,12 +19,15 @@ The trial holds no record and sends nothing. Type nothing real in it.
    **Look for:** version 147 or higher.
 3. Open **Settings**, **Accounts**, **Sign-in options**.
    **Look for:** a PIN, a fingerprint or a face is set up under Windows Hello.
+4. Have your phone ready, with an authenticator app (the one you use for two-step sign-in, or Microsoft or Google Authenticator).
 
 ### B. Start the trial
 
 1. Press the Windows key, type `PowerShell`, press Enter.
 2. Paste this and press Enter:
    `git clone https://github.com/jneb170/Authority.Records.git "$HOME\offline-trial"`
+   If a window asks you to sign in to GitHub, sign in with your browser. If PowerShell says that `git` is not recognized, run
+   `winget install Git.Git`, close PowerShell, and start again at step 1.
 3. Paste this and press Enter:
    `cd "$HOME\offline-trial"`
 4. Paste this and press Enter:
@@ -46,6 +49,7 @@ The trial holds no record and sends nothing. Type nothing real in it.
 7. Press **Set up this device**.
    **Look for:** "1. Make a passkey" appears.
 8. Leave **This device** chosen and press **Make the passkey**. Windows asks for your finger, face or PIN.
+   If the browser first asks where to save the passkey, choose **Windows Hello**, not a password manager.
    **Look for:** a green box, "The passkey was made".
 9. Type a sentence under step 2 of the page and press **Lock it**. Windows asks again.
 10. Press **Unlock**. Windows asks again.
@@ -68,18 +72,21 @@ The trial holds no record and sends nothing. Type nothing real in it.
 8. Press **Copy the results** and paste them into Notepad.
 9. Switch airplane mode off.
 
-If a step does something else, go on with the next one. The page writes down what happened, and a failure is an answer too.
+If a step does something else, go on with the next one. The page writes down what happened, and a failure is an answer too, also
+when **Set up this device** fails: the results are at the bottom of the page from the start.
 
 ### E. More, if you have the time
 
 Each stands alone. To start the app again: PowerShell, then `cd "$HOME\offline-trial"`, then
 `powershell -ExecutionPolicy Bypass -File scripts\run-offline-trial.ps1 -NoBuild`
 
-1. **Chrome:** do C and D again in Chrome (three dots, Help, About Google Chrome: version 147 or higher).
+1. **Chrome:** do C and D again in Chrome (three dots, Help, About Google Chrome: version 147 or higher). This time the sign-in
+   asks for a code from your authenticator app in place of steps 3 to 5 of C.
 2. **A USB security key:** choose **A USB security key** in step 1 of the page, then lock, unlock, and do D.
 3. **A phone:** choose **A phone or tablet, by QR code**, then lock and unlock, and do D. It is expected to fail with no connection.
 4. **As an app:** in Edge, three dots, **More tools**, **Apps**, **Install this site as an app**. Open it from the Start menu and do D.
-5. **A second Windows account:** sign in to Windows with another account and open the page.
+5. **A second Windows account:** leave the app running, press Ctrl+Alt+Delete, **Switch user**, sign in to Windows with another
+   account and open the page.
    **Look for:** no sentence and no passkey of yours.
 6. **Clear on exit:** in Edge, **Settings**, **Privacy, search, and services**, **Clear browsing data on close**, switch on
    **Cookies and other site data**. Close Edge and open the page.

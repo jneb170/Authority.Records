@@ -19,6 +19,7 @@ import { CheckboxField, TextField } from '../../components/fields';
 import { StatusMessage, type StatusKind } from '../../components/StatusMessage';
 import { Dd } from '../../components/Value';
 import { RootNotFoundScreen } from '../../layout/NotFoundScreen';
+import { utcInstant } from '../../time/zonedTime';
 import {
   answeredByWorker,
   askServer,
@@ -34,7 +35,15 @@ import {
 import { makeSigningKey, open, seal, signingKeyWorks } from './keys';
 import { askPasskey, kindLabel, makePasskey, passkeyKinds, promptProblem, type PasskeyKind } from './passkey';
 import { event, pageSourceText, passkeyText, resultsText } from './results';
-import { changeTrial, readTrial, removeTrial, startTrial, type Trial, type TrialPasskey } from './trialStore';
+import {
+  changeTrial,
+  readTrial,
+  removeTrial,
+  startTrial,
+  type Trial,
+  type TrialEvent,
+  type TrialPasskey,
+} from './trialStore';
 import styles from './OfflineTrialScreen.module.css';
 
 const trialPath = '/app/offline-trial';
@@ -102,8 +111,17 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
     if (changed) setTrial(changed);
   }, []);
 
-  // What opening the page showed before the trial was set up, kept in memory until there is somewhere to write it.
-  const [unwritten, setUnwritten] = useState<string>();
+  // What happened before the trial was set up, a failed set-up included, kept in memory until there is somewhere to write it.
+  const [unwritten, setUnwritten] = useState<readonly TrialEvent[]>([]);
+  const noteUnwritten = useCallback((text: string) => setUnwritten((before) => [...before, event(text)]), []);
+
+  // The set-up and the removal take the button that was pressed off the page: the person is told here what happened, and the focus
+  // goes to the page's heading.
+  const [said, setSaid] = useState<string>();
+  const say = (text: string) => {
+    setSaid(text);
+    heading.current?.focus();
+  };
 
   const installed = runsInstalled();
   const state = server.data?.state;
@@ -139,8 +157,15 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
       </Page>
     );
   }
-  // Nothing here and nothing at the server: this address is no page.
-  if (trial === null && state === 'off') return <RootNotFoundScreen />;
+  // Nothing here and nothing at the server: this address is no page, but for the word that everything is gone.
+  if (trial === null && state === 'off') {
+    if (!said) return <RootNotFoundScreen />;
+    return (
+      <Page heading={heading}>
+        <StatusMessage kind="success">{said}</StatusMessage>
+      </Page>
+    );
+  }
 
   const page = [
     { label: 'Opened as', value: installed ? 'the installed app' : 'a page in a browser tab' },
@@ -160,7 +185,12 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
     { label: 'Address', value: window.location.origin },
   ];
 
-  const results = <Results text={resultsText({ facts: facts ?? [], page, trial: trial ?? undefined })} />;
+  const results = (
+    <Results
+      title={trial ? '5. The results' : 'The results so far'}
+      text={resultsText({ facts: facts ?? [], page, isSetUp, events: trial?.events ?? unwritten })}
+    />
+  );
 
   return (
     <Page heading={heading}>
@@ -176,6 +206,7 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
           </div>
         ))}
       </dl>
+      {said && <StatusMessage kind="success">{said}</StatusMessage>}
       {storeProblem && (
         <StatusMessage kind="error" title="This browser can’t keep the trial">
           It refused its store ({storeProblem}). A private window can do that.
@@ -183,24 +214,29 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
       )}
 
       {trial === null ? (
-        state === 'on' ? (
-          <>
-            <IdleClock step={1} before={idle} onRead={onIdleRead} byWorker={opened?.byWorker} note={setUnwritten} />
-            <SetUp
-              installed={installed}
-              before={unwritten}
-              onSetUp={(started) => {
-                // This opening was the set-up's; the next one is the first to be a line of its own.
-                notedOpening.current = true;
-                setTrial(started);
-              }}
-            />
-          </>
-        ) : (
-          <StatusMessage kind="info" title="Nothing of the trial is on this device">
-            It has to be set up once with a connection. The server can’t be reached now.
-          </StatusMessage>
-        )
+        <>
+          {state === 'on' ? (
+            <>
+              <IdleClock step={1} before={idle} onRead={onIdleRead} byWorker={opened?.byWorker} note={noteUnwritten} />
+              <SetUp
+                installed={installed}
+                before={unwritten}
+                note={noteUnwritten}
+                onSetUp={(started) => {
+                  // This opening was the set-up's; the next one is the first to be a line of its own.
+                  notedOpening.current = true;
+                  setTrial(started);
+                  say('This device is set up. Go on with step 1.');
+                }}
+              />
+            </>
+          ) : (
+            <StatusMessage kind="info" title="Nothing of the trial is on this device">
+              It has to be set up once with a connection. The server can’t be reached now.
+            </StatusMessage>
+          )}
+          {results}
+        </>
       ) : (
         <>
           {state === 'off' ? (
@@ -217,7 +253,13 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
             </>
           )}
           {results}
-          <Remove onRemoved={() => setTrial(null)} />
+          <Remove
+            onRemoved={() => {
+              setUnwritten([]);
+              setTrial(null);
+              say('The trial is off this device. The passkey stays until you delete it yourself.');
+            }}
+          />
         </>
       )}
     </Page>
@@ -257,10 +299,12 @@ type Note = (text: string, change?: (kept: Trial) => Trial) => Promise<void>;
 function SetUp({
   installed,
   before,
+  note,
   onSetUp,
 }: {
   installed: boolean;
-  before: string | undefined;
+  before: readonly TrialEvent[];
+  note: (text: string) => void;
   onSetUp: (trial: Trial) => void;
 }) {
   const session = useQuery(sessionQuery);
@@ -280,7 +324,7 @@ function SetUp({
         signingKey: await makeSigningKey(),
         passkeys: [],
         events: [
-          ...(before ? [event(before)] : []),
+          ...before,
           event(
             `Set up ${installed ? 'in the installed app' : 'in a browser tab'}: the app’s files kept in ${seconds(performance.now() - start)}; ` +
               `storage kept when the disk is full: ${kept === undefined ? 'not said' : kept ? 'yes' : 'no'}`,
@@ -290,7 +334,9 @@ function SetUp({
       await startTrial(trial);
       onSetUp(trial);
     } catch (error) {
-      setSaid({ kind: 'error', text: `This device could not be set up. ${promptProblem(error).said}` });
+      const problem = `This device could not be set up. ${promptProblem(error).said}`;
+      note(problem);
+      setSaid({ kind: 'error', text: problem });
       setBusy(false);
     }
   }
@@ -350,10 +396,10 @@ function MakePasskey({ passkeys, note }: { passkeys: readonly TrialPasskey[]; no
         passkeys: [...kept.passkeys, passkey],
       }));
       setSaid(
-        passkey.prf === 'not offered'
+        passkey.prf === 'not offered' || passkey.prf === 'not mentioned'
           ? {
               kind: 'warning',
-              text: 'The passkey was made, and the browser says that it gives no secret. Try step 2 all the same.',
+              text: 'The passkey was made, and the browser does not say that it gives a secret. Try step 2 all the same.',
             }
           : { kind: 'success', text: 'The passkey was made. Go on with step 2.' },
       );
@@ -564,7 +610,8 @@ function IdleClock({
   note: (text: string) => unknown;
 }) {
   const [said, setSaid] = useState<Said>();
-  // Never counted as activity itself (GET /api/v1/auth/session), and asked again only by hand: each opening is a new page.
+  // Never counted as activity itself (GET /api/v1/auth/session). Asked again when the person comes back to this tab: what they did in
+  // another one moved the clock too, and the comparison starts from the newest reading.
   const status = useQuery({
     queryKey: ['offline-trial', 'idle-clock'],
     queryFn: async () => {
@@ -577,21 +624,26 @@ function IdleClock({
     },
     retry: false,
     staleTime: Infinity,
+    refetchOnWindowFocus: 'always',
   });
+  const now = status.data?.nowUtc;
   const lockAt = status.data?.state === 'active' ? status.data.lockAtUtc : undefined;
 
   const compared = useRef(false);
   useEffect(() => {
-    if (!before || !lockAt || byWorker === undefined || compared.current) return;
+    if (!before || !now || !lockAt || byWorker === undefined || compared.current) return;
     compared.current = true;
-    const moved = Date.parse(lockAt) - Date.parse(before);
-    const text =
-      `Opening the page ${byWorker ? 'with' : 'without'} the app’s worker ` +
-      (moved > 0 ? `counted as activity (the lock moved ${seconds(moved)})` : 'did NOT count as activity');
-    setSaid({ kind: moved > 0 ? 'success' : 'warning', text: `${text}.` });
-    void note(text);
+    // Past already: the session was locked by then, and opening it again with the password is what moved the clock.
+    const wasLocked = utcInstant(before) <= utcInstant(now);
+    const moved = utcInstant(lockAt) - utcInstant(before);
+    const text = wasLocked
+      ? 'The session had locked before the page was opened again, so this says nothing. Press it once more'
+      : `Opening the page ${byWorker ? 'with' : 'without'} the app’s worker ` +
+        (moved > 0 ? `counted as activity (the lock moved ${seconds(moved)})` : 'did NOT count as activity');
+    setSaid({ kind: moved > 0 && !wasLocked ? 'success' : 'warning', text: `${text}.` });
+    if (!wasLocked) void note(text);
     onRead();
-  }, [before, lockAt, byWorker, note, onRead]);
+  }, [before, now, lockAt, byWorker, note, onRead]);
 
   // Before the set-up there is one thing to do first, and it is to sign in, in the step below.
   if (step === 1 && !lockAt) return null;
@@ -622,7 +674,7 @@ function IdleClock({
   );
 }
 
-function Results({ text }: { text: string }) {
+function Results({ title, text }: { title: string; text: string }) {
   const [said, setSaid] = useState<Said>();
   async function copy() {
     try {
@@ -633,7 +685,7 @@ function Results({ text }: { text: string }) {
     }
   }
   return (
-    <Step title="5. The results">
+    <Step title={title}>
       <TextField label="Everything this page saw" value={text} isReadOnly multiline rows={12} mono />
       <Button onPress={() => void copy()}>Copy the results</Button>
       <Outcome said={said} />
