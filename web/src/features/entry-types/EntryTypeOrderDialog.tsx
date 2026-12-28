@@ -1,7 +1,7 @@
 // The order of an agency's "What happened?" list (roadmap 4.13, entry by type, E2). An officer sees the list in its two groups, so a
 // type moves among the types of its group; which group it is in is the type's own form's. Moved by buttons, which a keyboard reaches,
-// and saved once as a whole with the order the list was read in (`orderEdition`): refused because the list changed meanwhile, the
-// order made here stays, laid over the list as it is now, and can be saved again.
+// and saved once as a whole with the order the list had when the dialog opened (`orderEdition`): refused because the list changed
+// meanwhile, the order made here stays, laid over the list as it is now, and can be saved again.
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -16,11 +16,11 @@ import styles from './entryTypes.module.css';
 
 export interface EntryTypeOrderDialogProps {
   types: EntryType[];
-  /** The order the list was read in, sent back with the new one. */
+  /** The order the list was read in, sent back with the new one. The one the dialog opened on counts, not a later read's. */
   orderEdition: string;
   onCancel: () => void;
-  /** Refused: a type was added or the order changed meanwhile, so the list is read again. */
-  onChangedMeanwhile: () => Promise<unknown>;
+  /** Refused: a type was added or the order changed meanwhile, so the list is read again. Answers the order it has now. */
+  onChangedMeanwhile: () => Promise<string | undefined>;
   onSaved: () => Promise<void>;
 }
 
@@ -40,6 +40,9 @@ export function EntryTypeOrderDialog({
   onChangedMeanwhile,
   onSaved,
 }: EntryTypeOrderDialogProps) {
+  // The list is read again by itself (a return to the window), and the dialog shows it. The edition stays the one the order was made
+  // over until a refusal has said that the list changed: else the save would write over somebody's order unseen.
+  const [edition, setEdition] = useState(orderEdition);
   const [moved, setMoved] = useState<string[]>();
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,11 +84,12 @@ export function EntryTypeOrderDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await setEntryTypeOrder(ids, orderEdition);
+      await setEntryTypeOrder(ids, edition);
       await onSaved();
     } catch (err) {
+      const now = await onChangedMeanwhile();
+      if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency && now !== undefined) setEdition(now);
       setProblem(err);
-      await onChangedMeanwhile();
     } finally {
       setBusy(false);
     }

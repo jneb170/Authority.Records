@@ -15,6 +15,7 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { toLocalInput } from '../../time/zonedTime';
 import { EntryTypeDialog } from './EntryTypeDialog';
 import { EntryTypeOrderDialog } from './EntryTypeOrderDialog';
 import { entryTypeCodes, entryTypesQuery, entryTypesRoot, setEntryTypeActive, type EntryType } from './api';
@@ -26,6 +27,9 @@ type Open = { kind: 'new' | 'order' } | { kind: 'change'; type: EntryType };
 
 /** The requirement's code (IncidentReportRequirements) of an agency that asks for a charge on every report. */
 const chargeRequired = 'Charge';
+
+/** The agency's date now, which the server reads a type's charges on. */
+const agencyDate = (timeZone: string) => toLocalInput(Date.now(), timeZone).slice(0, 10);
 
 /** What a saved type's charges still need a look for, said with the save. */
 function savedNotice(type: EntryType, added: boolean) {
@@ -51,15 +55,21 @@ export function EntryTypesScreen() {
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState<string>();
+  /** "Add a type" was pressed with as many on as can be: a new type is switched on, so the server would refuse the whole form. */
+  const [full, setFull] = useState(false);
 
   useEffect(() => {
     document.title = 'Entry types — Authority Records';
   }, []);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: entryTypesRoot });
-  const openDialog = (next: Open) => {
+  const clearMessages = () => {
     setNotice(undefined);
     setProblem(undefined);
+    setFull(false);
+  };
+  const openDialog = (next: Open) => {
+    clearMessages();
     setOpen(next);
   };
   const saved = async (message: string) => {
@@ -70,8 +80,7 @@ export function EntryTypesScreen() {
 
   const toggle = async (type: EntryType) => {
     if (busy) return;
-    setNotice(undefined);
-    setProblem(undefined);
+    clearMessages();
     setBusy(type.id);
     try {
       await setEntryTypeActive(type, !type.isActive);
@@ -92,6 +101,16 @@ export function EntryTypesScreen() {
 
   const types = data?.types ?? [];
   const switchedOn = types.filter((t) => t.isActive).length;
+  const add = () => {
+    if (!data || switchedOn < data.maxActive) {
+      openDialog({ kind: 'new' });
+      return;
+    }
+    clearMessages();
+    setFull(true);
+    // Somebody else may have switched one off since the list was read.
+    void refresh();
+  };
   const patternOf = (type: EntryType) => data?.patterns.find((p) => p.name === type.pattern);
   const asksForCharge = settings.data?.incidentRequiredFields.includes(chargeRequired) ?? false;
   const problemCode = problem instanceof ApiProblem ? problem.code : undefined;
@@ -109,7 +128,7 @@ export function EntryTypesScreen() {
           <p className={`${styles.facts} ${styles.note}`}>
             {[
               ...factsOf(t, patternOf(t)),
-              `${t.followsStateCharges ? 'The usual charges for this state. ' : ''}${chargeRule(t.charges.length, offered)}`,
+              `${t.followsStateCharges && t.charges.length > 0 ? 'The usual charges for this state. ' : ''}${chargeRule(t.charges.length, offered)}`,
             ].join(' · ')}
           </p>
           {t.charges.length > 0 && (
@@ -156,7 +175,7 @@ export function EntryTypesScreen() {
                   Change the order
                 </Button>
               )}
-              <Button variant="primary" onPress={() => openDialog({ kind: 'new' })}>
+              <Button variant="primary" onPress={add}>
                 <Plus aria-hidden="true" />
                 Add a type
               </Button>
@@ -166,6 +185,16 @@ export function EntryTypesScreen() {
       />
       <div className={styles.page}>
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
+        {full && data && switchedOn >= data.maxActive && (
+          <StatusMessage
+            kind="error"
+            title={`${data.maxActive} types are on, the most there can be`}
+            dismissible
+            onDismiss={() => setFull(false)}
+          >
+            A new type is added switched on. Switch one off first.
+          </StatusMessage>
+        )}
         {problemCode === ProblemCodes.concurrency ? (
           <StatusMessage
             kind="error"
@@ -244,6 +273,7 @@ export function EntryTypesScreen() {
         <EntryTypeDialog
           type={open.kind === 'change' ? open.type : undefined}
           patterns={data.patterns}
+          today={settings.data && agencyDate(settings.data.timeZoneId)}
           onCancel={() => setOpen(undefined)}
           onChangedMeanwhile={refresh}
           onSaved={(t) => saved(savedNotice(t, open.kind === 'new'))}
@@ -254,7 +284,10 @@ export function EntryTypesScreen() {
           types={types}
           orderEdition={data.orderEdition}
           onCancel={() => setOpen(undefined)}
-          onChangedMeanwhile={refresh}
+          onChangedMeanwhile={async () => {
+            await refresh();
+            return queryClient.getQueryData(entryTypesQuery.queryKey)?.orderEdition;
+          }}
           onSaved={() => saved('The order is saved.')}
         />
       )}

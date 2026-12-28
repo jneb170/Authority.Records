@@ -107,9 +107,11 @@ export function codeList(codes: readonly string[]) {
 export function filesWords(pattern: EntryPattern) {
   if (pattern.offenseCodes.length === 0) return 'Fills in no offense for the state report.';
   const codes = codeList(pattern.offenseCodes);
-  return pattern.offenseCodes.length === 1
-    ? `Fills in the offense ${codes} for the state report.`
-    : `Fills in one of the offenses ${codes} for the state report${pattern.kinds.length > 0 ? ', by the kind' : ''}.`;
+  if (pattern.offenseCodes.length === 1) return `Fills in the offense ${codes} for the state report.`;
+  // One kind files one code. Without kinds the entries decide, and a report can carry several: 23F and 23G where both were taken.
+  return pattern.kinds.length > 0
+    ? `Fills in one of the offenses ${codes} for the state report, by the kind.`
+    : `Fills in one or more of the offenses ${codes} for the state report, by what the officer enters.`;
 }
 
 /** Why an officer is not offered a charge today; nothing for one that is offered. */

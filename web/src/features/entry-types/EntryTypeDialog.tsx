@@ -93,22 +93,36 @@ export interface EntryTypeDialogProps {
   type: EntryType | undefined;
   /** What a type on each pattern may choose, as the server lists it. */
   patterns: EntryPattern[];
+  /** The agency's date (`yyyy-mm-dd`): the charges in effect then are the ones a type may newly name. None while it is not known. */
+  today: string | undefined;
   onCancel: () => void;
   /** Somebody else changed it first: the list is read again. */
   onChangedMeanwhile: () => Promise<unknown>;
   onSaved: (type: EntryType) => Promise<void>;
 }
 
-export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, onSaved }: EntryTypeDialogProps) {
+export function EntryTypeDialog({
+  type,
+  patterns,
+  today,
+  onCancel,
+  onChangedMeanwhile,
+  onSaved,
+}: EntryTypeDialogProps) {
   const user = useCurrentUser();
   const canSearchCharges = hasPermission(user, Permissions.chargeRead);
   const noteId = useId();
   const pickerId = useId();
   const chargeRuleId = useId();
+  const chargesErrorId = useId();
+  const partsErrorId = useId();
   const form = useRef<HTMLFormElement>(null);
   const focusFirstInvalid = useFocusFirstInvalid(form);
   const [original] = useState(() => draftOf(type));
   const [draft, setDraft] = useState(original);
+  // The type's own charges as they stood when the form went back to the usual ones, for a change of mind.
+  const [ownCharges, setOwnCharges] = useState<DraftCharge[]>();
+  const [groupChosen, setGroupChosen] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -126,8 +140,8 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
 
   const choosePattern = (name: string) => {
     const chosen = patterns.find((p) => p.name === name);
-    // What the old pattern let the type choose is not the new one's to keep.
-    set({ pattern: name, group: chosen?.group ?? draft.group, kind: '', openParts: [] });
+    // What the old pattern let the type choose is not the new one's to keep. The group follows until the administrator chose one.
+    set({ pattern: name, group: groupChosen ? draft.group : (chosen?.group ?? draft.group), kind: '', openParts: [] });
   };
 
   // Where the keyboard goes when the button pressed is gone: the search, or for a role that cannot search the catalog the
@@ -280,7 +294,10 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
             label="Listed under"
             options={groups}
             value={draft.group}
-            onChange={(group) => set({ group })}
+            onChange={(group) => {
+              setGroupChosen(true);
+              set({ group });
+            }}
             error={errorOf('group')}
           />
           {pattern && pattern.kinds.length > 0 && (
@@ -297,7 +314,11 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
             />
           )}
           {pattern && pattern.parts.length > 0 && (
-            <fieldset className={styles.group} data-invalid={errorOf('parts') ? true : undefined}>
+            <fieldset
+              className={styles.group}
+              aria-describedby={errorOf('parts') ? partsErrorId : undefined}
+              data-invalid={errorOf('parts') ? true : undefined}
+            >
               <legend>Parts that start open</legend>
               <div className={styles.parts}>
                 {pattern.parts.map((part) => (
@@ -315,7 +336,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                 The others stay one press away. A type decides what is open, never what is possible.
               </p>
               {errorOf('parts') && (
-                <p role="alert" className={styles.error}>
+                <p id={partsErrorId} role="alert" className={styles.error}>
                   {errorOf('parts')}
                 </p>
               )}
@@ -329,7 +350,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
           />
           <fieldset
             className={styles.group}
-            aria-describedby={chargeRuleId}
+            aria-describedby={errorOf('charges') ? `${chargeRuleId} ${chargesErrorId}` : chargeRuleId}
             data-invalid={errorOf('charges') ? true : undefined}
           >
             <legend>Charges</legend>
@@ -345,7 +366,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                   <Button
                     data-charges="own"
                     onPress={() => {
-                      set({ followsState: false, charges: original.charges });
+                      set({ followsState: false, charges: ownCharges ?? original.charges });
                       setSaid('The type keeps its own charges.');
                       focusPicker();
                     }}
@@ -357,26 +378,30 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
               </>
             ) : draft.followsState && type ? (
               <>
-                <p className={styles.fixed}>The usual charges for this state</p>
                 {type.charges.length === 0 ? (
-                  <p className={styles.note}>
-                    None are on file for this state. The type names no charge until you choose.
-                  </p>
+                  <p className={styles.note}>This type has no usual charge. It names none until you choose.</p>
                 ) : (
-                  <ul className={styles.chosen} aria-label="The usual charges for this state">
-                    {type.charges.map((c, at) => (
-                      <li key={c.id ?? `${c.dpsOffenseCode} ${at}`} className={styles.rank}>
-                        <ChargeWords name={chargeName(c)} detail={chargeDetail(c)} notes={chargeNotes(c)} />
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <p className={styles.fixed}>The usual charges for this state</p>
+                    <ul className={styles.chosen} aria-label="The usual charges for this state">
+                      {type.charges.map((c, at) => (
+                        <li key={c.id ?? `${c.dpsOffenseCode} ${at}`} className={styles.rank}>
+                          <ChargeWords name={chargeName(c)} detail={chargeDetail(c)} notes={chargeNotes(c)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
                 <div className={styles.actions}>
                   <Button
                     data-charges="own"
                     onPress={() => {
-                      set({ followsState: false, charges: startingCharges(type) });
-                      setSaid('The type has its own charges now, starting from the usual ones offered today.');
+                      set({ followsState: false, charges: ownCharges ?? startingCharges(type) });
+                      setSaid(
+                        ownCharges
+                          ? 'The type has the charges you chose again.'
+                          : 'The type has its own charges now, starting from the usual ones offered today.',
+                      );
                       focusPicker();
                     }}
                     isDisabled={busy}
@@ -422,8 +447,8 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                   <ChargePicker
                     id={pickerId}
                     label="Add a charge"
-                    effectiveOn={undefined}
-                    description="From your agency’s catalog, in effect today."
+                    effectiveOn={today}
+                    description={`From your agency’s catalog${today ? ', in effect today' : ''}.`}
                     isChosen={(id) => draft.charges.some((c) => c.id === id)}
                     onChoose={addCharge}
                   />
@@ -437,6 +462,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                     <Button
                       data-charges="usual"
                       onPress={() => {
+                        setOwnCharges(draft.charges);
                         set({ followsState: true, charges: [] });
                         setSaid('The type follows the usual charges for this state again, once saved.');
                         // The button pressed is gone: the keyboard goes to the one that undoes it.
@@ -451,7 +477,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
               </>
             )}
             {errorOf('charges') && (
-              <p role="alert" className={styles.error}>
+              <p id={chargesErrorId} role="alert" className={styles.error}>
                 {errorOf('charges')}
               </p>
             )}
