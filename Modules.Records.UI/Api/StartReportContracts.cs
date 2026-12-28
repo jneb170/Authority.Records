@@ -49,7 +49,8 @@ public sealed record StartReportRequest(
         OccurredOn?.UtcDateTime,
         OccurredOnTimeZoneId,
         OccurredTo?.UtcDateTime,
-        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
+        // An element sent as null stays one, here and in the people, for the validator to refuse on its field.
+        Officers?.Select(o => o is null ? null! : new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
         ChargeIds,
         Place is null ? null : new StartReportPlace(Place.LocationId, Place.New?.ToCommand()),
         People?.Select(p => p is null

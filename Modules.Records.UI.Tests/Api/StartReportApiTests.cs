@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Interfaces.Messages;
@@ -255,6 +256,126 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Equal(rows.Names + 3, (await RowsAsync(agency)).Names);
     }
 
+    /// <summary>Two new people of one request said to be two: what the single create keeps of such an answer is kept, though the index holds neither yet.</summary>
+    [Fact]
+    public async Task Two_new_people_said_to_be_two_leave_the_answer_and_its_reason_on_the_trail()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.NameDuplicateStrongMatch, NameDuplicateStrongMatchModes.RequireReason);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+        var twin = Unique("Vandermeer");
+        var key = Guid.NewGuid();
+        object Body(string? reason) => new
+        {
+            startKey = key,
+            description = "Twins",
+            people = new object[]
+            {
+                new { @ref = "p1", @new = NewPerson(twin, "Joris", "1990-01-15"), roles = new[] { new { roleId = witness } } },
+                new
+                {
+                    @ref = "p2", differentFromRefs = new[] { "p1" }, roles = new[] { new { roleId = witness } },
+                    @new = new { nameType = "Person", lastOrBusinessName = twin, firstName = "Joris", dateOfBirth = "1990-01-15", notDuplicateReason = reason },
+                },
+            },
+        };
+
+        var asked = await Problem.ReadAsync(await client.PostAsync(Route, Body(null)), HttpStatusCode.Conflict);
+        var question = Assert.Single(asked.GetProperty("people").EnumerateArray());
+        Assert.True(question.GetProperty("reasonRequired").GetBoolean() && question.GetProperty("reasonMissing").GetBoolean());
+
+        await ReadAsync(await client.PostAsync(Route, Body("Twin brothers, both present")), HttpStatusCode.Created);
+
+        using var scope = host.Services.CreateScope();
+        var names = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Names.IgnoreQueryFilters()
+            .Where(n => n.LastOrBusinessName == twin).OrderBy(n => n.RecordNumber).Select(n => new { n.Id, n.RecordNumber }).ToListAsync();
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == "NameCreatedDespiteMatches");
+        Assert.Equal(names[1].Id, row.AggregateId);
+        var payload = JsonSerializer.Deserialize<JsonElement>(row.Payload);
+        Assert.Equal("Twin brothers, both present", payload.GetProperty("Reason").GetString());
+        var other = Assert.Single(payload.GetProperty("Matches").EnumerateArray());
+        Assert.Equal((names[0].Id, names[0].RecordNumber), (other.GetProperty("NameId").GetGuid(), other.GetProperty("RecordNumber").GetInt64()));
+        Assert.Equal("ConfirmWithReason", other.GetProperty("Action").GetString());
+        Assert.NotEmpty(other.GetProperty("Evidence").EnumerateArray());
+        // The parts' own change rows are the trail of a report that was saved: the request adds none of its own.
+        Assert.DoesNotContain(await host.AuditRowsForAsync(officer.UserId), r => r.RequestName == nameof(StartReportCommand) && r.Outcome == AuditOutcomes.Succeeded);
+    }
+
+    /// <summary>
+    /// Another reporting officer beside the time it occurred, which the page's save refuses in one save: whoever could work on the report is
+    /// named, also where a child on it restricts it on that date, and whoever could not is refused with nothing saved.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Another_reporting_officer_is_named_with_the_time_when_they_could_see_the_report(bool aChild, bool holdsJuvenile)
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        var colleague = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, holdsJuvenile ? OfficerBut(string.Empty, Permissions.RestrictedJuvenile) : OfficerBut(string.Empty));
+        using var client = await host.SignedInAsync(officer);
+        var suspect = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Suspect", "Suspect");
+        var charge = await host.AddChargeAsync(agency);
+        var rows = await RowsAsync(agency);
+
+        var response = await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "A child on it",
+            occurredOn = new DateTimeOffset(2026, 11, 20, 14, 30, 0, TimeSpan.FromHours(-6)),
+            officers = new object[] { new { role = "Reporting", userId = colleague.UserId }, new { role = "Assisting", userId = officer.UserId } },
+            chargeIds = new[] { charge },
+            people = new[] { new { @ref = "p1", @new = NewPerson(Unique("Young"), holdsJuvenile ? "Robin" : "Pat", aChild ? (holdsJuvenile ? "2012-09-17" : "2013-05-06") : "1983-05-06"), roles = new[] { new { roleId = suspect } } } },
+        });
+
+        if (aChild && !holdsJuvenile)
+        {
+            var problem = await RefusedAsync(response, "report", agency, rows);
+            Assert.Equal("officers.reporting.cannot-act", Problem.Code(problem));
+            return;
+        }
+        var incident = (await ReadAsync(response, HttpStatusCode.Created)).GetProperty("incidentId").GetGuid();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(["Assisting:" + officer.UserId, "Reporting:" + colleague.UserId],
+            (await db.OfficersOfRecord.IgnoreQueryFilters().Where(o => o.OwnerId == incident).ToListAsync()).Select(o => $"{o.Role}:{o.UserId}").Order());
+        Assert.Equal(aChild, await db.RestrictedRecords.IgnoreQueryFilters().AnyAsync(r => r.RecordId == incident && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0));
+        Assert.Equal(1, await db.IncidentChargeLinks.IgnoreQueryFilters().CountAsync(l => l.IncidentId == incident));
+        Assert.NotNull(await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident).Select(i => i.OccurredOn).SingleAsync());
+    }
+
+    /// <summary>What the times or the list of officers rule out by themselves is refused before the number is taken.</summary>
+    [Fact]
+    public async Task Times_out_of_order_and_a_malformed_list_of_officers_take_no_number()
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+        var charge = await host.AddChargeAsync(agency);
+        async Task<long> NumberAsync() => Sequence((await ReadAsync(await client.PostAsync("/api/v1/incidents", new { description = "For its number" }), HttpStatusCode.Created))
+            .GetProperty("details").GetProperty("incidentNum").GetString());
+        var number = await NumberAsync();
+        var rows = await RowsAsync(agency);
+
+        // Occurred later than now, when a report that does not say is taken as reported.
+        var later = await RefusedAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(), description = "Tomorrow", occurredOn = DateTimeOffset.UtcNow.AddDays(1), chargeIds = new[] { charge },
+        }), "report", agency, rows);
+        Assert.Equal("incident.reported-on.before-start", Problem.Code(later));
+        var twice = new { role = "Reporting", userId = officer.UserId };
+        await RefusedAsync(await client.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "Two", officers = new[] { twice, twice } }), "report", agency, rows);
+        // A null in the list is refused on its field, never an error 500.
+        var problem = await Problem.ReadAsync(await client.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "None", officers = new object?[] { null } }), HttpStatusCode.BadRequest);
+        Assert.Contains("Officers", problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+
+        Assert.Equal(number + 1, await NumberAsync());
+    }
+
     [Fact]
     public async Task A_part_the_user_may_not_save_is_a_403_that_names_the_part_and_saves_nothing_and_takes_no_number()
     {
@@ -420,14 +541,20 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         using var client = await host.SignedInAsync(officer);
         using var second = await host.SignedInAsync(officer);
 
-        // The same request twice: the one that loses the race answers with the report the other saved.
-        var same = new { startKey = Guid.NewGuid(), description = "Raced, the same" };
+        // The same request twice: the one that loses the race answers with the report the other saved, though that report is by then one of
+        // the same call, and its number one in use.
+        var same = new { startKey = Guid.NewGuid(), incidentNum = Unique("26"), cfsNum = Unique("CFS"), description = "Raced, the same" };
         HttpResponseMessage? winner = null;
         host.BeforeTheSave = async () => winner = await second.PostAsync(Route, same);
         var loser = await ReadAsync(await client.PostAsync(Route, same), HttpStatusCode.OK);
         var won = await ReadAsync(winner!, HttpStatusCode.Created);
         Assert.True(loser.GetProperty("alreadyStarted").GetBoolean());
         Assert.Equal(won.GetProperty("incidentId").GetGuid(), loser.GetProperty("incidentId").GetGuid());
+
+        same = same with { startKey = Guid.NewGuid(), incidentNum = "", cfsNum = Unique("CFS") };
+        host.BeforeTheSave = async () => winner = await second.PostAsync(Route, same);
+        loser = await ReadAsync(await client.PostAsync(Route, same), HttpStatusCode.OK);
+        Assert.Equal((await ReadAsync(winner!, HttpStatusCode.Created)).GetProperty("incidentId").GetGuid(), loser.GetProperty("incidentId").GetGuid());
 
         // Two requests that differ: the loser's addition is not dropped in silence, and it is never an error 500.
         var key = Guid.NewGuid();
@@ -450,7 +577,8 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         var text = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode is >= 400 and < 500, $"{(int)response.StatusCode}: {text}");
         var problem = JsonSerializer.Deserialize<JsonElement>(text, ApiClient.Json);
-        Assert.Equal(part, problem.GetProperty("part").GetString());
+        Assert.True(problem.TryGetProperty("part", out var named), text);
+        Assert.Equal(part, named.GetString());
         Assert.Equal(before, await RowsAsync(agency));
         return problem;
     }
@@ -680,8 +808,24 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Equal((AuditSubjects.Name, existing), (row.RecordType, row.AggregateId)); // one record lives on the row itself
         foreach (var typed in new[] { "FBI55190", last, "Somebody else", "1980-04-05" })
             Assert.DoesNotContain(typed, row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
+        // Filed under a name it found, as a refused name create's is: with a victim's name protected in the agency, whoever may not see every
+        // one reads no number there.
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var victim = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");
+        var protects = (await ReadAsync(await clerk.PostAsync("/api/v1/incidents", new { description = "Another" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var entry = (await ReadAsync(await clerk.PostAsync($"/api/v1/incidents/{protects}/persons", new { nameId = existing, roleId = victim }), HttpStatusCode.Created))
+            .GetProperty("involvementId").GetGuid();
+        await ReadAsync(await clerk.PostAsync($"/api/v1/involvements/{entry}/pseudonym",
+            new { pseudonym = "A.B.", basis = "FamilyViolence", formReceivedOn = "2026-11-20" }), HttpStatusCode.Created);
+        var reader = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RecordsPseudonym).Append(Permissions.AuditRead).Distinct()]);
+        var log = await host.SendAsAsync(reader, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: officer.UserId, PageSize: 100)));
+        var shown = Assert.Single(log.Items, r => r.Id == row.Id);
+        Assert.Equal((null, Guid.Empty), (shown.RecordNumber, shown.AggregateId));
 
         // "Use this one".
+        rows = await RowsAsync(agency);
         await ReadAsync(await client.PostAsync(Route, With(new { nameId = existing, roles })), HttpStatusCode.Created);
         Assert.Equal(rows.Names, (await RowsAsync(agency)).Names);
     }

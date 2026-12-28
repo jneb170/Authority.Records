@@ -52,6 +52,10 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
                 .WithMessage("Too many entries are confirmed as different people.");
         }).When(x => x.People is not null && x.People.All(p => p is not null));
 
+        RuleFor(x => x.Officers)
+            .Must(officers => officers is null || officers.All(o => o is not null))
+            .WithMessage("Each entry of officers is an officer.");
+
         RuleFor(x => x.ChargeIds)
             .Must(ids => ids is null || ids.Count <= StartReportCommand.MaxCharges)
             .WithMessage($"A report is started with at most {StartReportCommand.MaxCharges} charges. Add the others once it is saved.")

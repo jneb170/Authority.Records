@@ -314,8 +314,11 @@ public static class IncidentApiEndpoints
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = incident.Id }), incident);
     }
 
-    /// <summary>The largest body of <c>POST /incidents/start</c>: a narrative of its full length in any script, and the rest of the page.</summary>
-    internal const int StartReportBodyBytes = 2 * 1024 * 1024;
+    /// <summary>
+    /// The largest body of <c>POST /incidents/start</c>: a narrative of its full length (a million characters, three bytes each at most in
+    /// UTF-8), and a megabyte for the rest of the page.
+    /// </summary>
+    internal const int StartReportBodyBytes = 4 * 1024 * 1024;
 
     private static async Task<IResult> StartAsync(StartReportRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {

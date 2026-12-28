@@ -418,6 +418,9 @@ public sealed class RecordVisibilityCoverageTests
         // open it, so nothing is saved twice (roadmap 4.13, entry by type, E22): its id and number alone are told, and to that person alone.
         // And the report the request itself just made is found for the parts that follow it, by somebody who may start one and not read one.
         ["Incidents/Commands/StartReport/StartReportHandler.cs"] = 2,
+        // Whether another user already qualifies for the restrictions of a report they are to be the reporting officer of (post-MVP item 1, D21). The
+        // question is theirs, not the saving user's, and only its answer is used.
+        ["Officers/OfficersOfRecordWriter.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

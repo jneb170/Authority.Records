@@ -415,11 +415,15 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
     /// against. The key stays, so the request that comes again finds the report and does not make a second one with the person on it.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)] // only their arrest is on the order, and the report is not
-    public async Task The_digest_of_the_request_the_report_was_saved_from_goes_and_its_key_stays(bool offTheReport)
+    [InlineData(true, false)]
+    [InlineData(true, true)] // an officer took them off the report before the order: their entry is still in its history, and the order finds it there
+    [InlineData(false, false)] // only their arrest is on the order, and the report is not
+    public async Task The_digest_of_the_request_the_report_was_saved_from_goes_and_its_key_stays(bool offTheReport, bool takenOffBefore)
     {
         var r = await SharedReportAsync();
+        if (takenOffBefore)
+            foreach (var entry in new[] { r.Suspect, r.Witness })
+                await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, entry));
         var key = await SavedByOneRequestAsync(r.IncidentId);
         var another = await CreateIncidentAsync();
         var anotherKey = await SavedByOneRequestAsync(another);

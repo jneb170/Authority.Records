@@ -43,8 +43,8 @@ namespace Modules.Records.Application.Incidents.Commands.StartReport;
 /// </summary>
 /// <remarks>
 /// Everything before <see cref="ISharedSaveScope.OpenAsync"/> reads through this handler's own context; nothing after it does:
-/// while the shared save is open, a read on another connection would wait on its rows (PostgreSQL) or fail as locked (the test
-/// host's SQLite), and would not see what the sends before it wrote.
+/// while the shared save is open, a read on another connection does not see what the sends before it wrote (PostgreSQL), or
+/// fails as locked (the test host's SQLite).
 /// </remarks>
 public sealed class StartReportHandler(
     IApplicationDbContext db,
@@ -75,20 +75,37 @@ public sealed class StartReportHandler(
         var agencyId = tenant.GetAgencyId();
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before creating an incident.");
-        var jurisdictionId = tenant.GetJurisdictionId();
-        var where = new Where(jurisdictionId, agencyId, userId);
+        var where = new Where(tenant.GetJurisdictionId(), agencyId, userId);
 
         // E22, first of all: a request that was saved before saves nothing again and counts nothing.
         var digest = request.Digest();
         if (await StartedAsync(request.StartKey, digest, where, cancellationToken) is { } started)
             return started;
 
+        try
+        {
+            return await StartAsync(request, digest, where, cancellationToken);
+        }
+        catch (Exception refused) when (refused is not OperationCanceledException && shared.Current is null)
+        {
+            // E22: two sends of one key at once (a double press). The unique index settles two that both came to save, and one
+            // that came later is refused before that, by what the first has just saved: its number in use, the report itself as a
+            // possible duplicate, the demo limit. Everything of this one was rolled back; if the key is on a report now, this
+            // send is answered as any send after it, and else with its own refusal.
+            if (await StartedAsync(request.StartKey, digest, where, cancellationToken) is { } raced)
+                return raced;
+            throw;
+        }
+    }
+
+    private async Task<StartReportResult> StartAsync(StartReportCommand request, string digest, Where where, CancellationToken cancellationToken)
+    {
         var place = request.Place?.New is { } newPlace ? newPlace with { CheckMatches = true } : null;
         var people = (request.People ?? []).ToList();
 
         // Step 1: everything that can refuse without saving. Step 2: every duplicate question. Neither takes a number.
         var known = await RefuseEarlyAsync(request, place, people, where, cancellationToken);
-        await AskEveryQuestionAsync(request, place, people, known, where, cancellationToken);
+        var apart = await AskEveryQuestionAsync(request, place, people, known, where, cancellationToken);
 
         // Step 3: the number, in a save of its own before the transaction, so the agency's counter is not held for its length.
         var details = request.Details;
@@ -96,27 +113,19 @@ public sealed class StartReportHandler(
             details = details with
             {
                 IncidentNum = await RecordNumbers.TakeNextAsync(
-                    db, jurisdictionId, agencyId, InvolvementOwnerTypes.Incident, _time.GetUtcNow().UtcDateTime, cancellationToken),
+                    db, where.JurisdictionId, where.AgencyId, InvolvementOwnerTypes.Incident, _time.GetUtcNow().UtcDateTime, cancellationToken),
             };
 
-        try
-        {
-            return await SaveAsync(request, details, digest, place, people, known, where, cancellationToken);
-        }
-        catch (DbUpdateException) when (shared.Current is null)
-        {
-            // E22: two sends of one key that raced are settled by the unique index. Everything of this one was rolled back;
-            // if the key is on a report now, this send is answered as any send after it.
-            if (await StartedAsync(request.StartKey, digest, where, cancellationToken) is { } raced)
-                return raced;
-            throw;
-        }
+        return await SaveAsync(request, details, digest, place, people, known, apart, where, cancellationToken);
     }
 
     private sealed record Where(Guid JurisdictionId, Guid AgencyId, Guid UserId);
 
     /// <summary>What step 1 read of the records that exist, for the steps after it.</summary>
     private sealed record Known(CallForService? Call, IReadOnlyDictionary<int, Guid> NameIds);
+
+    /// <summary>Two new entries of the request that match, and that the user said are two people: kept in the trail once both have a record.</summary>
+    private sealed record Apart(int First, int Later, NameCreateMatchAction Action, IReadOnlyList<string> Evidence);
 
     /// <summary>
     /// The report this key started, when the request is the one it was saved from. Read past two filters, in the agency: a
@@ -148,9 +157,12 @@ public sealed class StartReportHandler(
         var failures = new List<ValidationFailure>();
         await ValidateAsync(new CreateIncidentCommand(
             request.Details, request.ReportedOn, request.FromCallId, request.Place?.LocationId, request.EntryTypeId), string.Empty, failures, cancellationToken);
-        var followUp = FollowUp(request, NotYet, NotYet, request.Details, request.Place?.LocationId, request.ReportedOn);
-        if (followUp is not null)
-            await ValidateAsync(followUp, string.Empty, failures, cancellationToken);
+        var whenAndCharges = WhenAndCharges(request, NotYet, NotYet, request.Details, request.Place?.LocationId, request.ReportedOn);
+        if (whenAndCharges is not null)
+            await ValidateAsync(whenAndCharges, string.Empty, failures, cancellationToken);
+        var namesOfficers = OfficersOf(request, NotYet, NotYet, request.Details, request.Place?.LocationId, request.ReportedOn);
+        if (namesOfficers is not null)
+            await ValidateAsync(namesOfficers, string.Empty, failures, cancellationToken);
         if (place is not null)
             await ValidateAsync(place, PlacePath, failures, cancellationToken);
         for (var i = 0; i < people.Count; i++)
@@ -177,8 +189,10 @@ public sealed class StartReportHandler(
         // A report's place is chosen by someone who may read locations, a new one included (CreateIncidentHandler).
         if (place is not null && !db.Access.CanReadLocations)
             throw Refused(PermissionRefusal.For(modules, where.AgencyId, Permissions.LocationRead), StartReportParts.Place);
-        if (followUp is not null)
-            EnsureMay<SaveIncidentPageCommand>(request.ChargeIds is { Count: > 0 } ? StartReportParts.Charges : StartReportParts.Report, where);
+        if (whenAndCharges is not null)
+            EnsureMay<SaveIncidentPageCommand>(PartOfWhenAndCharges(request), where);
+        if (namesOfficers is not null)
+            EnsureMay<SaveIncidentPageCommand>(StartReportParts.Report, where);
         for (var i = 0; i < people.Count; i++)
         {
             if (people[i].New is not null)
@@ -195,6 +209,17 @@ public sealed class StartReportHandler(
             ? await db.CallsForService.AsNoTracking().WhereVisibleTo(db.Access, db).FirstOrDefaultAsync(c => c.Id == callId, cancellationToken)
               ?? throw new InvalidOperationException(CreateIncidentHandler.CallNotFound)
             : null);
+        // When it occurred against when it was reported, which the create fills where the request leaves it out.
+        await PartAsync(StartReportParts.Report, string.Empty, () =>
+        {
+            var now = _time.GetUtcNow().UtcDateTime;
+            Incident.EnsureTimesInOrder(request.OccurredOn, request.OccurredTo,
+                request.ReportedOn ?? (call is not null ? CreateIncidentHandler.ReportedWithCall(call, now) : now));
+            // The list's own rules. Whether each may be named is asked by the save, once the report is what it is.
+            if (request.Officers is { } officers)
+                IncidentOfficers.Validated(officers);
+            return Task.FromResult(true);
+        });
         await PartAsync(StartReportParts.Report, string.Empty, async () =>
         {
             if (request.EntryTypeId is { } entryTypeId)
@@ -291,7 +316,8 @@ public sealed class StartReportHandler(
 
     // ---- Step 2 --------------------------------------------------------------------------------------------------------------
 
-    private async Task AskEveryQuestionAsync(
+    /// <returns>The pairs of new entries that match and were confirmed as two people.</returns>
+    private async Task<IReadOnlyList<Apart>> AskEveryQuestionAsync(
         StartReportCommand request, CreateLocationCommand? place, List<StartReportPerson> people, Known known, Where where, CancellationToken cancellationToken)
     {
         IReadOnlyList<LocationMatchDto>? placeMatches = null;
@@ -335,34 +361,38 @@ public sealed class StartReportHandler(
         }
 
         // The new entries of one request against each other: the index learns of them only after the commit.
+        var apart = new List<Apart>();
         if (compared.Count > 1)
         {
-            var finder = new NameMatchFinder(db, today: DateOnly.FromDateTime(agencyClock.Now));
             var actionFor = await NameCreateGate.ActionsAsync(db, where.AgencyId, cancellationToken);
-            for (var a = 0; a < compared.Count; a++)
-                for (var b = a + 1; b < compared.Count; b++)
+            var pairs = await new NameMatchFinder(db, today: DateOnly.FromDateTime(agencyClock.Now))
+                .CompareEntriesAsync(where.JurisdictionId, compared.ConvertAll(c => c.Probe), cancellationToken);
+            foreach (var (a, b, result) in pairs)
+            {
+                var (first, later) = (compared[a].Index, compared[b].Index);
+                var action = actionFor(result);
+                if (action == NameCreateMatchAction.None)
+                    continue;
+                var confirmed = (people[later].DifferentFromRefs ?? []).Contains(people[first].Ref, StringComparer.Ordinal)
+                                || (people[first].DifferentFromRefs ?? []).Contains(people[later].Ref, StringComparer.Ordinal);
+                var reasonMissing = action == NameCreateMatchAction.ConfirmWithReason
+                                    && string.IsNullOrWhiteSpace(people[later].New!.NotDuplicateReason);
+                var evidence = result.Evidence.Select(e => e.Code).ToList();
+                if (action != NameCreateMatchAction.Block && confirmed && !reasonMissing)
                 {
-                    var (first, later) = (compared[a].Index, compared[b].Index);
-                    var result = await finder.CompareEntriesAsync(where.JurisdictionId, compared[b].Probe, compared[a].Probe, cancellationToken);
-                    var action = actionFor(result);
-                    if (action == NameCreateMatchAction.None)
-                        continue;
-                    var confirmed = (people[later].DifferentFromRefs ?? []).Contains(people[first].Ref, StringComparer.Ordinal)
-                                    || (people[first].DifferentFromRefs ?? []).Contains(people[later].Ref, StringComparer.Ordinal);
-                    var reasonMissing = action == NameCreateMatchAction.ConfirmWithReason
-                                        && string.IsNullOrWhiteSpace(people[later].New!.NotDuplicateReason);
-                    if (action != NameCreateMatchAction.Block && confirmed && !reasonMissing)
-                        continue;
-                    var same = new ReportSameEntry(people[first].Ref, first, action, result.Evidence.Select(e => e.Code).ToList());
-                    var asked = questions.TryGetValue(later, out var already) ? already : new ReportPersonQuestion(people[later].Ref, later, [], false, false, false, []);
-                    questions[later] = asked with
-                    {
-                        Blocked = asked.Blocked || action == NameCreateMatchAction.Block,
-                        ReasonRequired = asked.ReasonRequired || action == NameCreateMatchAction.ConfirmWithReason,
-                        ReasonMissing = asked.ReasonMissing || (confirmed && reasonMissing),
-                        SameAsEntries = [.. asked.SameAsEntries, same],
-                    };
+                    apart.Add(new Apart(first, later, action, evidence));
+                    continue;
                 }
+                var same = new ReportSameEntry(people[first].Ref, first, action, evidence);
+                var asked = questions.TryGetValue(later, out var already) ? already : new ReportPersonQuestion(people[later].Ref, later, [], false, false, false, []);
+                questions[later] = asked with
+                {
+                    Blocked = asked.Blocked || action == NameCreateMatchAction.Block,
+                    ReasonRequired = asked.ReasonRequired || action == NameCreateMatchAction.ConfirmWithReason,
+                    ReasonMissing = asked.ReasonMissing || (confirmed && reasonMissing),
+                    SameAsEntries = [.. asked.SameAsEntries, same],
+                };
+            }
         }
 
         // The report itself, by the check the pages run today, for those who may read reports; every match is answered by id.
@@ -377,6 +407,7 @@ public sealed class StartReportHandler(
 
         if (placeMatches is not null || questions.Count > 0 || reports.Count > 0)
             throw new ReportPossibleDuplicatesException(placeMatches, [.. questions.Values], reports);
+        return apart;
     }
 
     private static ReportPersonQuestion QuestionOf(StartReportPerson person, int index, PossibleDuplicateNameException possible, IReadOnlyList<ReportSameEntry> same) =>
@@ -386,7 +417,7 @@ public sealed class StartReportHandler(
 
     private async Task<StartReportResult> SaveAsync(
         StartReportCommand request, IncidentDetails details, string digest, CreateLocationCommand? place, List<StartReportPerson> people,
-        Known known, Where where, CancellationToken cancellationToken)
+        Known known, IReadOnlyList<Apart> apart, Where where, CancellationToken cancellationToken)
     {
         await using var save = await shared.OpenAsync(cancellationToken);
         var context = save.Context;
@@ -412,6 +443,7 @@ public sealed class StartReportHandler(
 
         // The people and organizations, then each one's roles and the report's own details of them.
         var linked = new List<StartReportLinked>();
+        var made = new Dictionary<int, NameDuplicateOverrideAudit.Other>();
         for (var i = 0; i < people.Count; i++)
         {
             var part = StartReportParts.Person(i);
@@ -419,10 +451,23 @@ public sealed class StartReportHandler(
             if (people[i].New is { } entry)
             {
                 var created = await SendAsync(save, part, NewPersonPath(i), people[i], entry, cancellationToken);
-                nameId = await context.Names.Where(n => n.RecordNumber == created.RecordNumber && n.JurisdictionId == where.JurisdictionId)
-                    .Select(n => n.Id).SingleAsync(cancellationToken);
+                (nameId, var version) = await context.Names.Where(n => n.RecordNumber == created.RecordNumber && n.JurisdictionId == where.JurisdictionId)
+                    .Select(n => new ValueTuple<Guid, long>(n.Id, n.Version)).SingleAsync(cancellationToken);
                 if (created.LinkedToExisting)
                     linked.Add(new StartReportLinked(people[i].Ref!, created.RecordNumber, created.DetailsProposed ?? []));
+                else
+                    made[i] = new NameDuplicateOverrideAudit.Other(nameId, created.RecordNumber);
+                // Two entries of the request said to be two people: the name create writes this row for a match in the index, and
+                // the index does not hold the first of them yet.
+                var others = apart.Where(p => p.Later == i && made.ContainsKey(i) && made.ContainsKey(p.First))
+                    .Select(p => made[p.First] with { Action = p.Action, Evidence = p.Evidence }).ToList();
+                if (others.Count > 0)
+                {
+                    context.AuditLogReadModels.Add(NameDuplicateOverrideAudit.Row(
+                        nameId, version, others, entry.NotDuplicateReason, where.JurisdictionId, where.AgencyId, where.UserId));
+                    await context.SaveChangesAsync(cancellationToken);
+                    save.BetweenCommands();
+                }
             }
             else
             {
@@ -439,16 +484,21 @@ public sealed class StartReportHandler(
             }
         }
 
-        // What the page's follow-up save carries today: when it occurred, the officers of record and the charges. It replaces
-        // every field, so it is given the report as the create stored it, and the version the sends before it left.
-        var version = await incidents.Where(i => i.Id == incident.Id).Select(i => i.ContentVersion).SingleAsync(cancellationToken);
+        // What the page's follow-up saves carry today: when it occurred and the charges, then the officers of record. Two saves,
+        // because who may be the reporting officer is decided on what the date made of the report (a child on it restricts it), so
+        // the page's save refuses to name another in the save that sets the date (OfficersOfRecordWriter). Each replaces every
+        // field, so it is given the report as the create stored it, and the version the sends before it left.
         var stored = details with { IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum, Description = incident.Description, CFSNum = incident.CFSNum };
-        if (FollowUp(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc) is { } followUp)
+        async Task SavePageAsync(string part, Func<Guid, SaveIncidentPageCommand?> commandOf)
         {
-            await PartAsync(request.ChargeIds is { Count: > 0 } ? StartReportParts.Charges : StartReportParts.Report, string.Empty,
-                async () => { await sender.Send(followUp, cancellationToken); return true; });
+            var version = await incidents.Where(i => i.Id == incident.Id).Select(i => i.ContentVersion).SingleAsync(cancellationToken);
+            if (commandOf(version) is not { } command)
+                return;
+            await PartAsync(part, string.Empty, async () => { await sender.Send(command, cancellationToken); return true; });
             save.BetweenCommands();
         }
+        await SavePageAsync(PartOfWhenAndCharges(request), version => WhenAndCharges(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc));
+        await SavePageAsync(StartReportParts.Report, version => OfficersOf(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc));
 
         if (request.Narrative is { } narrative)
             await SendAsync(save, StartReportParts.Narrative, NarrativePath, null, NarrativeOf(incident.Id, narrative), cancellationToken);
@@ -483,13 +533,25 @@ public sealed class StartReportHandler(
         }
     }
 
-    private static SaveIncidentPageCommand? FollowUp(
+    /// <summary>The save of when it occurred and the charges, or null for a request with neither. The order of the times was refused in step 1, so with charges what it refuses is a charge.</summary>
+    private static SaveIncidentPageCommand? WhenAndCharges(
         StartReportCommand request, Guid incidentId, Guid? version, IncidentDetails details, Guid? locationId, DateTime? reportedOn) =>
-        request.OccurredOn is null && request.OccurredTo is null && request.OccurredOnTimeZoneId is null && request.Officers is null
-        && request.ChargeIds is not { Count: > 0 }
+        request.OccurredOn is null && request.OccurredTo is null && request.OccurredOnTimeZoneId is null && request.ChargeIds is not { Count: > 0 }
             ? null
             : new SaveIncidentPageCommand(
                 incidentId, details, locationId, request.OccurredOn, request.ChargeIds, ChargeIdsToRemove: null, request.OccurredOnTimeZoneId,
+                version, Officers: null, new IncidentWhen(request.OccurredTo, reportedOn));
+
+    private static string PartOfWhenAndCharges(StartReportCommand request) =>
+        request.ChargeIds is { Count: > 0 } ? StartReportParts.Charges : StartReportParts.Report;
+
+    /// <summary>The save of the officers of record, once the report has its date, or null where the writer stays the reporting officer.</summary>
+    private static SaveIncidentPageCommand? OfficersOf(
+        StartReportCommand request, Guid incidentId, Guid? version, IncidentDetails details, Guid? locationId, DateTime? reportedOn) =>
+        request.Officers is null
+            ? null
+            : new SaveIncidentPageCommand(
+                incidentId, details, locationId, request.OccurredOn, ChargeIdsToAdd: null, ChargeIdsToRemove: null, request.OccurredOnTimeZoneId,
                 version, request.Officers, new IncidentWhen(request.OccurredTo, reportedOn));
 
     private static UpdateReportPersonCommand RowOf(Guid involvementId, StartReportRole role) =>

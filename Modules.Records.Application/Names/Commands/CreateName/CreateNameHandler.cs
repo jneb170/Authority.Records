@@ -93,7 +93,13 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         _dbContext.Names.Add(name);
 
         if (overridden.Count > 0)
-            AddDuplicateOverrideAudit(name, overridden, request.NotDuplicateReason, jurisdictionId, agencyId);
+            _dbContext.AuditLogReadModels.Add(NameDuplicateOverrideAudit.Row(
+                name.Id, name.Version,
+                overridden.Select(m => new NameDuplicateOverrideAudit.Other(m.Candidate.NameId, m.Candidate.RecordNumber)
+                {
+                    Action = m.Action, Evidence = m.Candidate.Evidence.Select(e => e.Code).ToList(),
+                }).ToList(),
+                request.NotDuplicateReason, jurisdictionId, agencyId, _tenantProvider.GetUserId()));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -154,42 +160,6 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
 
     /// <summary>The most candidates listed when a create is stopped.</summary>
     internal const int MaxListedMatches = 10;
-
-    /// <summary>
-    /// Records that a name was created although the user was shown strong matches: which ones,
-    /// on what evidence (codes only, never the matched values) and the reason given.
-    /// </summary>
-    private void AddDuplicateOverrideAudit(
-        Name name, IReadOnlyList<NameCreateMatch> matches, string? reason, Guid jurisdictionId, Guid agencyId)
-    {
-        var userId = _tenantProvider.GetUserId();
-        _dbContext.AuditLogReadModels.Add(AuditLogReadModel.Create(
-            id: Guid.NewGuid(),
-            eventId: Guid.NewGuid(),
-            eventType: NameDuplicateOverrideAudit.EventType,
-            severity: "Information",
-            occurredOnUtc: DateTime.UtcNow,
-            jurisdictionId: jurisdictionId,
-            aggregateId: name.Id,
-            aggregateVersion: name.Version,
-            recordType: "Name",
-            actionType: NameDuplicateOverrideAudit.ActionType,
-            userId: userId == Guid.Empty ? null : userId,
-            message: NameDuplicateOverrideAudit.Message,
-            payload: JsonSerializer.Serialize(new
-            {
-                NameId = name.Id,
-                Matches = matches.Select(m => new
-                {
-                    m.Candidate.NameId,
-                    m.Candidate.RecordNumber,
-                    Action = m.Action.ToString(),
-                    Evidence = m.Candidate.Evidence.Select(e => e.Code).ToList()
-                }).ToList(),
-                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
-            }),
-            agencyId: agencyId));
-    }
 
     /// <summary>
     /// Automatic linking (master indices specification, section 11). Off unless an administrator
@@ -309,6 +279,46 @@ public static class NameDuplicateOverrideAudit
     public const string ActionType = "CreatedDespiteMatches";
     public const string Message =
         "Name created after the user confirmed it is not the same as the existing names it matched.";
+
+    /// <summary>A name it matched and was said not to be: what was asked of the user, and the evidence as codes.</summary>
+    internal sealed record Other(Guid NameId, long RecordNumber)
+    {
+        public NameCreateMatchAction Action { get; init; }
+        public IReadOnlyList<string> Evidence { get; init; } = [];
+    }
+
+    /// <summary>
+    /// Records that a name was created although the user was shown strong matches: which ones,
+    /// on what evidence (codes only, never the matched values) and the reason given.
+    /// </summary>
+    internal static AuditLogReadModel Row(
+        Guid nameId, long version, IReadOnlyList<Other> matches, string? reason, Guid jurisdictionId, Guid agencyId, Guid userId) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: EventType,
+            severity: "Information",
+            occurredOnUtc: DateTime.UtcNow,
+            jurisdictionId: jurisdictionId,
+            aggregateId: nameId,
+            aggregateVersion: version,
+            recordType: "Name",
+            actionType: ActionType,
+            userId: userId == Guid.Empty ? null : userId,
+            message: Message,
+            payload: JsonSerializer.Serialize(new
+            {
+                NameId = nameId,
+                Matches = matches.Select(m => new
+                {
+                    m.NameId,
+                    m.RecordNumber,
+                    Action = m.Action.ToString(),
+                    m.Evidence
+                }).ToList(),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            }),
+            agencyId: agencyId);
 }
 
 /// <summary>Audit log values for an automatic link made on name entry.</summary>

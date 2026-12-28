@@ -84,7 +84,9 @@ internal sealed class SharedSaveScope(IServiceProvider services) : ISharedSaveSc
             if (_closed)
                 throw new ObjectDisposedException(nameof(ISharedSave));
 
-            await transaction.CommitAsync(cancellationToken);
+            // The last point at which a caller who left still leaves nothing: a commit cut off halfway could be saved or not.
+            cancellationToken.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(CancellationToken.None);
             await CloseAsync();
 
             // Committed: the caller's token no longer stops what completes it, as after any save.

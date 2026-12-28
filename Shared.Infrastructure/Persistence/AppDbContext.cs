@@ -1123,7 +1123,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)
     /// once the save has succeeded, so a save that failed changes none of them. The caller's token no longer stops it, as
-    /// for the dispatch below. Outside a transaction of the caller's (only carrying out a court order opens one), a failure
+    /// for the dispatch below. Outside a transaction of the caller's (carrying out a court order opens one, and so does a shared save), a failure
     /// is logged and the committed change still returns: the rows are a convenience, and the user's next change puts them
     /// right.
     /// </summary>

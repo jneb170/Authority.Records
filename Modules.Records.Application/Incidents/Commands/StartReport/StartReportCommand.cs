@@ -65,10 +65,14 @@ public sealed record StartReportCommand(
     /// <summary>The longest key the page makes up for a new entry.</summary>
     public const int MaxRefLength = 64;
 
-    /// <summary>The report is new, so a refused request names what it was to be made from: the call, the place and the people that exist.</summary>
+    /// <summary>
+    /// The report is new, so a refused request names what it was to be made from: the call, the place and the people that exist, no more of
+    /// them than a request may carry, since one that carries more is refused after this is asked.
+    /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         AuditSubjects.ByIds((AuditSubjects.CallForService, FromCallId), (AuditSubjects.Location, Place?.LocationId))
-            .Concat((People ?? []).Where(p => p?.NameId is not null).Select(p => AuditSubject.ById(AuditSubjects.Name, p.NameId!.Value)));
+            .Concat((People ?? []).Where(p => p?.NameId is not null).Take(MaxPeople)
+                .Select(p => AuditSubject.ById(AuditSubjects.Name, p.NameId!.Value)));
 
     /// <summary>The request holds typed text about people; keep it out of logs.</summary>
     public override string ToString() =>
@@ -129,8 +133,11 @@ public sealed record StartReportNarrative(string Title, string Content, Guid? Ki
 /// <param name="Linked">The new people the agency's automatic linking found in the index: the existing record was used and nothing was created.</param>
 public sealed record StartReportResult(Guid IncidentId, long RecordNumber, bool AlreadyStarted, IReadOnlyList<StartReportLinked> Linked) : IAuditSubjects
 {
-    /// <summary>The report, for the row of a request that saved nothing because it had been saved before.</summary>
-    public IEnumerable<AuditSubject> GetAuditSubjects() => [new AuditSubject(AuditSubjects.Incident, IncidentId, RecordNumber)];
+    /// <summary>
+    /// The report, for the row of a request that saved nothing because it had been saved before. A report saved now names none: the change
+    /// rows of its parts are its trail, and an answer that names a record gets a row beside them (<c>AuditBehavior</c>, D5).
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AlreadyStarted ? [new AuditSubject(AuditSubjects.Incident, IncidentId, RecordNumber)] : [];
 }
 
 /// <summary>A new person of the request who was linked to a record that exists, by the page's key.</summary>

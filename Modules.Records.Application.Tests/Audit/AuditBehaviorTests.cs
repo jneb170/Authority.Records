@@ -11,6 +11,7 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
@@ -21,6 +22,7 @@ using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Tests.Audit;
 
@@ -1302,6 +1304,27 @@ public sealed class AuditBehaviorTests
         // Shown, not changed: the message says the refusal showed the record.
         Assert.EndsWith("Showed name 41.", entry.Message);
         Assert.StartsWith("Failed: change to incident", entry.Message);
+    }
+
+    [Fact]
+    public async Task A_refusal_names_every_record_it_showed_though_they_are_more_than_a_page()
+    {
+        // A whole report with 50 new people asks about up to ten matches of each at once (roadmap 4.13, E21).
+        var shown = Enumerable.Range(1, 530).Select(n => new Item(Guid.NewGuid(), n).GetAuditSubject()).ToList();
+
+        await Assert.ThrowsAsync<DisclosingRefusal>(() => Behavior<ChangeThing, Unit>().Handle(
+            new ChangeThing(Guid.NewGuid()), _ => throw new DisclosingRefusal(shown), default));
+
+        Assert.Superset(shown.ToHashSet(), Assert.Single(_writer.Entries).Subjects.ToHashSet());
+    }
+
+    [Fact]
+    public void A_whole_report_names_no_more_people_than_it_may_carry()
+    {
+        // The row is written before the size of the request is refused.
+        var people = Enumerable.Range(0, 2_000).Select(_ => new StartReportPerson(null, NameId: Guid.NewGuid())).ToList();
+
+        Assert.Equal(StartReportCommand.MaxPeople, new StartReportCommand(Guid.NewGuid(), new IncidentDetails { IncidentNum = "", LocalNum = "" }, People: people).GetAuditSubjects().Count());
     }
 
     [Fact]
