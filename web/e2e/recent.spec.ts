@@ -1,7 +1,7 @@
 // Recently opened records (roadmap 5.1) at a desk: a new demo visitor's list starts with the burglary and what belongs to it,
 // opening one puts it at the top, and the panel stays beside the page; on a wide screen it stands open from the start. On a phone and a tablet: field-recent.spec.ts.
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { signInAsVisitor, standsStill, watchForErrors } from './helpers';
 
 test('the Recent panel opens a record, which then leads it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -29,8 +29,10 @@ test('on a computer whose screen can be touched, a finger on the time opens the 
   await page.setViewportSize({ width: 1366, height: 768 });
   await signInAsVisitor(page);
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
-  const rows = page.getByRole('complementary', { name: 'Recent' }).locator('[data-recent-link]');
+  const panel = page.getByRole('complementary', { name: 'Recent' });
+  const rows = panel.locator('[data-recent-link]');
   await expect(rows).toHaveCount(6);
+  await standsStill(panel);
   const pickup = rows.filter({ hasText: 'F-150' });
   const box = (await pickup.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
   // The browser says "hover: hover", as it does where the main pointer is a mouse, and the finger comes all the same.
