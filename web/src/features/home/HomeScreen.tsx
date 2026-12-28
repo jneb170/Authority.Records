@@ -46,7 +46,7 @@ import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
 import { TourStartPanel } from '../tour/TourStartPanel';
 import { areaNames, homeLayout, otherAreas, type WorkArea } from './layout';
-import type { QueueKey } from './workCards';
+import { reviewQueues, type QueueKey } from './workCards';
 import { sentBackByRecordsQuery, type RecordsCheckItem } from './workQueries';
 import { openedListsId, WorkWaiting } from './WorkWaiting';
 import styles from './home.module.css';
@@ -91,8 +91,10 @@ export function HomeScreen() {
   // be read, the page of their roles: a preference never keeps the page from showing. Until they are read (the shell has
   // usually read them already), the parts they decide wait: a queue the person's page leaves out is not read first and
   // then taken away.
-  const mine = useQuery(mySettingsQuery);
-  const ready = !mine.isLoading;
+  // One try, as the other screens that wait for them. Once they have been asked for, the page stays: a later read that fails
+  // again must not take it away and read every list anew.
+  const mine = useQuery({ ...mySettingsQuery, retry: false });
+  const ready = mine.isFetched || !mine.isLoading;
   const chosen = homeLayout(user.roles, can, mine.data);
   // The other queues the person may work, shown for this visit once they ask (the line at the foot).
   const [more, setMore] = useState(false);
@@ -110,6 +112,8 @@ export function HomeScreen() {
       }
       return next;
     });
+  // A review list stands only while the page shows that work: "Hide them" takes its list with its card.
+  const listed = areas.includes('review') ? opened : new Set([...opened].filter((q) => !reviewQueues.has(q)));
   const start = <StartActions can={can} />;
   return (
     <>
@@ -138,14 +142,15 @@ export function HomeScreen() {
             areas={areas}
             // What the agency owes on its calls: for somebody whose page starts reports, shown with their own work, or
             // with the reports they review. Not on a page that shows other work only (the records unit's, the case queues).
-            agencyCalls={chosen.newButtons !== 'none' && (areas.length === 0 || areas.includes('review'))}
-            opened={opened}
+            agencyCalls={chosen.newButtons !== 'none' && (chosen.areas.length === 0 || chosen.areas.includes('review'))}
+            ownFirst={chosen.areas.length === 0}
+            opened={listed}
             onToggle={toggle}
           />
-          {opened.size > 0 && (
+          {listed.size > 0 && (
             <OpenedLists
               user={user}
-              opened={opened}
+              opened={listed}
               timeZone={settings?.timeZoneId}
               clock={settings?.timeDisplayFormat}
             />

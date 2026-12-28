@@ -55,7 +55,8 @@ export function MyRecentWork({
       {work.error ? <ProblemMessage error={work.error} action="Could not load your recent work" /> : null}
       {work.data && (
         <>
-          {showsDrafts && (
+          {/* Each list only while it holds something: an empty one takes no room. */}
+          {showsDrafts && drafts.length > 0 && (
             <div className={styles.queue}>
               <h3 className={styles.queueTitle}>
                 My drafts <span className={styles.badge}>{draftCount}</span>
@@ -71,21 +72,21 @@ export function MyRecentWork({
                 rows={drafts}
                 rowKey={(i) => `${i.recordType}:${i.recordId}`}
                 rowHref={recordHref}
-                empty="No drafts: everything you started is finished."
               />
             </div>
           )}
-          <div className={styles.queue}>
-            <h3 className={styles.queueTitle}>Recently created or changed</h3>
-            <DataTable
-              label="Records I recently created or changed"
-              columns={columns}
-              rows={recent}
-              rowKey={(i) => `${i.recordType}:${i.recordId}`}
-              rowHref={recordHref}
-              empty="No other records you created or changed."
-            />
-          </div>
+          {recent.length > 0 && (
+            <div className={styles.queue}>
+              <h3 className={styles.queueTitle}>Recently created or changed</h3>
+              <DataTable
+                label="Records I recently created or changed"
+                columns={columns}
+                rows={recent}
+                rowKey={(i) => `${i.recordType}:${i.recordId}`}
+                rowHref={recordHref}
+              />
+            </div>
+          )}
         </>
       )}
     </section>

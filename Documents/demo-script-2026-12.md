@@ -26,9 +26,9 @@ fictional agency, "Demo Police Department".
 ## Before you start
 
 Checklist:
-- [ ] The demo was reset last night. Home should show, under Waiting for you, **Reports to review 2** and a
-  **Cases waiting** card with a count for each case queue (awaiting approval, to screen, unassigned, overdue, to file,
-  no recent activity), then **The agency's numbers**.
+- [ ] The demo was reset last night. Home should show, under Waiting for you, a **Review** group (reports
+  to review, field contacts, calls that need a report) and a **Cases** group (to screen, with no investigator, requests to
+  approve, and one line of cases to watch), then the New buttons, and **The agency's numbers** at the foot.
 - [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
 - [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
@@ -58,9 +58,10 @@ Q&A cheat sheet (six likely questions):
 
 ### 1. Start (1 min)
 1. Press "Explore the live demo". You land on the React home (`/app/`).
-2. Point at **Waiting for you** (a card for each queue that holds something: two reports waiting for review, the
-   records queues, the case queues, each a link), **The agency's numbers** (the last 28 days against last year, the
-   offenses by month and the most reported), and **My recent work** ("Nothing yet": it fills as you work, see step 4.4).
+2. Point at **Waiting for you** (a card for each queue of a supervisor's job that holds something: reports to
+   review, the case queues), **The agency's numbers** at the foot (three counts, the last 28 days against last year), and
+   the line under them, **Show them**, which opens the records unit's queues for whoever covers that desk. **My recent
+   work** joins the page once you have made or changed a record (see step 4.4).
    *Why:* home shows the signed-in person's own work first, in the order of their job, and counts only the records
    they may open.
 

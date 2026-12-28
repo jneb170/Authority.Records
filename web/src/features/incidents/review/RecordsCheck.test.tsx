@@ -212,6 +212,24 @@ describe('Records', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
+  it('is told of a refusal after the agency switched the check off behind an open dialog', async () => {
+    check = checkWith({}, { canCheck: true, canSendBack: true });
+    const { rerender } = show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back for a correction…' }));
+    await userEvent.type(await screen.findByLabelText(/What to correct/), 'Add the plate.');
+    on = false;
+    rerender(
+      <QueryClientProvider client={client}>
+        <RecordsCheck incident={incident} zone="America/Chicago" clock="24h" />
+      </QueryClientProvider>,
+    );
+    post.mockRejectedValueOnce(
+      new ApiProblem(422, { title: 'Refused', detail: 'Records does not check reports here.', code: 'off' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText(/Records does not check reports here/)).toBeInTheDocument();
+  });
+
   it('is told why somebody else checks a report they wrote, and is offered no step', async () => {
     check = checkWith({}, { cannotCheckReason: 'You wrote this report, so somebody else checks it for Records.' });
     show();

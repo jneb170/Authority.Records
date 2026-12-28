@@ -31,6 +31,7 @@ import {
   type AgainstLastYear,
   type HomeTile,
 } from './numbers';
+import { useAsked } from './useAsked';
 import styles from './home.module.css';
 
 export interface AgencyNumbersProps {
@@ -54,10 +55,10 @@ export function AgencyNumbers({ can, timeZone, clock, size = 'full', cases = fal
   // The offenses report counts incidents' offenses: without incident.read the server has nothing to run it over.
   const today = agencyToday(timeZone);
   const period = today ? lastTwelveMonths(today) : null;
-  const offenses = useQuery({
-    ...homeOffensesQuery(period?.from ?? '', period?.to ?? ''),
-    enabled: size === 'full' && period !== null && can(Permissions.incidentRead),
-  });
+  const offenses = useAsked(
+    homeOffensesQuery(period?.from ?? '', period?.to ?? ''),
+    size === 'full' && period !== null && can(Permissions.incidentRead),
+  );
 
   const every = tiles.data ? homeTiles(tiles.data) : [];
   const shown = size === 'brief' ? every.filter((t) => briefTiles(cases).includes(t.key)) : every;

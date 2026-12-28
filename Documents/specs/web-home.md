@@ -110,17 +110,21 @@ for work they may open, buttons they may use and numbers they may run, and says 
 - **A role the agency made** (and somebody with no role) gets the kinds of work where it may act, not only read (the
   third column of the first table); the buttons first for somebody who only writes, under the queues for a reviewer;
   three counts for a reviewer or case supervisor, the numbers in full for somebody who writes nothing and works no queue
-  (`byWhatTheyMayDo`).
+  (`byWhatTheyMayDo`). **Beside a standard role** it adds only the kinds of work that role does not account for, and leaves
+  the buttons and the numbers to it: the permissions are the person's, not each role's, so an administrator (who may
+  approve and supervise by default) with a narrow extra role keeps the administrator's page, and an officer whose extra
+  role approves reports is shown the review queues.
 - **Several roles add together**: every kind of work of each, the more prominent place for the buttons (never first
   once the page has other people's work) and the fuller numbers. This is only for Automatic: a value stored for a role
   follows the layer rules, where the highest-ranked role speaks.
 - **Permission is still the floor.** A setting shows a kind of work and never a record: every card is read with its own
   request and permission (`WorkWaiting.tsx` asks each only where the permission admits it and the page shows its kind
-  of work), so "Shown" for somebody who may open none of it shows nothing.
+  of work), so "Shown" for somebody who may open none of it changes nothing on their page.
 - **Never hidden:** the person's notifications and their own work, with what was returned to them.
 - **A queue the page leaves out is not read**, so it writes nothing to the audit log. The kinds of work the person may
   open and their page leaves out are one line at the foot ("You can also work the records queues. Your home page leaves
-  them out.") with "Show them", which reads them and shows them under "Waiting for you" until the person leaves the page.
+  them out.") with "Show them", which reads them and shows them under "Waiting for you" until the person leaves the page or presses "Hide them", which
+  takes a list opened from them away too. Where the person's own work is their page, it stays first, in cards.
 
 **The order is fixed**, and document order is screen order at every width: the demo's tour panel, the New buttons when
 first, Notifications, Waiting for you (a small heading over each kind of work when the page has more than one), the
@@ -151,7 +155,7 @@ one that failed it says so.
 | Cases to watch | case queues | the same | the same | one wide card: overdue, no recent activity, to file, a count and a link each, a zero left out, and how many to file in custody are past the deadline |
 | Reports for Records to check | records | `incident.records-check` with `incident.read`, only while the agency has the check on | `GET /incidents/records-check`, one row | the oldest approval |
 | Incoming from other systems | records | `interface.review` | `GET /suggestions/counts` (the menu's own count) | none; how many are overdue |
-| NIBRS reports to fix | records | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted` with `Kind=Rejected` and with `Kind=RejectedAfterAcceptance`, one row each | one card when more than one of the three holds a report, with how many of each; one alone keeps its own name and names its latest |
+| NIBRS reports to fix | records | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted` with `Kind=Rejected` and with `Kind=RejectedAfterAcceptance`, one row each | one card when more than one of the three holds a report, with how many of each, a link to each, and no total (a report rejected after acceptance and corrected since waits in two of them); one alone keeps its own name and names its latest |
 | Possible duplicate names | records | `name.merge` | `GET /names/duplicates?Status=Open`, one row | the strongest match, by the two record numbers and the reason, never by a person's name |
 | Records requests open | records | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words. One with no date left to meet (its response is recorded) is named with its status |
 | Cases ready to file | records | `case.read` with `incident.read` | `GET /cases/counts` | none. The only case card the records unit sees |
@@ -167,7 +171,8 @@ one that failed it says so.
   reports and requests to reopen awaiting the person; what was returned or sent back to them; the supplements they owe)
   open under the cards from the card's "Show all N" (`OpenedLists`, `HomeScreen.tsx`): ten rows each with the total,
   each row a link to its record, as the tables under "Reports needing you" were. A card with one record has no "Show
-  all": it names the record. Opening a list reads nothing: it shows the card's own answer.
+  all": it names the record. Where the lists hold less than the card counts the press says so: "Show 10 of 25", or "Show
+  all 3 supplements" on a card that also counts drafts, which "My recent work" lists. Opening a list reads nothing: it shows the card's own answer.
 - **Somebody new owns nothing**, so their own cards are empty. An officer's page then shows what the agency owes: the
   calls dispatch marked as needing a report that nobody has written. A reviewer has that card with the shift's reports.
   It is not asked for on a page without the New buttons: a records clerk or a detective may write a report, and the

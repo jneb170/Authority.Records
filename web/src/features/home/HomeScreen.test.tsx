@@ -2,7 +2,8 @@
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -314,9 +315,17 @@ vi.mock('./numbers', async (original) => {
 const { counts } = await import('../cases/fixtures');
 const { ApiProblem } = await import('../../api/problems');
 const { HomeScreen } = await import('./HomeScreen');
+const { awaitingReviewQuery } = await import('./api');
 
+const mySettingsKey = ['me', 'settings'];
+/** The cache of the page mounted last. */
+let client: QueryClient;
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return mountAgain();
+}
+/** The page opened again in the same session, with what it read before still in the cache. */
+function mountAgain() {
   return render(
     <QueryClientProvider client={client}>
       <HomeScreen />
@@ -695,16 +704,21 @@ describe('the home page', () => {
       // The count is in the card's name, for a reader who does not see the large figure.
       expect(incomingCard).toHaveAccessibleName(/Incoming from other systems, 5/);
 
-      // The three NIBRS queues are one card while more than one holds a report: how many of each, and the queue.
+      // The three NIBRS queues are one card while more than one holds a report: how many of each, each opening its own.
       const nibrs = await card('NIBRS reports to fix');
-      expect(nibrs).toHaveAccessibleName(/NIBRS reports to fix, 6/);
       expect(within(nibrs).getByRole('link', { name: 'NIBRS reports to fix' })).toHaveAttribute(
         'href',
         '/app/nibrs/queue',
       );
       expect(
-        within(nibrs).getByText('1 the state rejected, 3 to resubmit or delete, 2 rejected after acceptance'),
-      ).toBeVisible();
+        within(nibrs)
+          .getAllByRole('listitem')
+          .map((part) => [part.textContent, within(part).getByRole('link').getAttribute('href')]),
+      ).toEqual([
+        ['1 the state rejected', '/app/nibrs/queue?queue=rejected'],
+        ['3 to resubmit or delete', '/app/nibrs/queue'],
+        ['2 rejected after acceptance', '/app/nibrs/queue?queue=rejectedAfter'],
+      ]);
       // A possible duplicate is named by its record numbers, never by the people's names.
       expect(within(await card('Possible duplicate names')).getByText(/Names #10005 and #10031/)).toBeVisible();
       const requests = await card('Records requests open');
@@ -1436,7 +1450,7 @@ describe('the home page', () => {
 
     it('shows a user without case.supervise only their own counts, not the agency queues', async () => {
       permissions = [...everything, 'case.read'];
-      // Their page is set to show the case queues: a setting shows a kind of work, and never a queue the person may not work.
+      // The agency shows everyone the case queues: a setting never gives a queue to somebody who may not work it.
       mySettings = [{ key: 'HomeCaseQueues', value: 'Shown' }];
       caseCounts = { mine: 2, toScreen: 4, unassigned: 7, awaitingApproval: 2, overdue: 3, stalled: 5, toFile: 1 };
       mount();
@@ -1605,7 +1619,8 @@ describe('the home page', () => {
       mount();
       const block = await section();
       expect(within(block).getByText('The first 10 of your 14 drafts.')).toBeInTheDocument();
-      expect(within(block).getByText('No other records you created or changed.')).toBeInTheDocument();
+      // No other record: that list takes no room.
+      expect(within(block).queryByRole('heading', { name: 'Recently created or changed' })).toBeNull();
     });
 
     it('takes no room, rather than showing anyone else’s records, when the user has no work', async () => {
@@ -1809,6 +1824,68 @@ describe('the home page', () => {
       expect(await screen.findByRole('heading', { level: 3, name: /^Reports to review/ })).toBeInTheDocument();
       expect(askedWork).toEqual([]);
       expect(askedMySettings).toBe(1);
+
+      // Asked again and failing again (the window comes back into focus): the page stays, and reads no list anew.
+      const before = [...asked];
+      await act(() => client.refetchQueries({ queryKey: mySettingsKey }));
+      expect(askedMySettings).toBe(2);
+      expect(screen.getByRole('heading', { level: 3, name: /^Reports to review/ })).toBeInTheDocument();
+      expect(asked).toEqual(before);
+    });
+
+    it('takes an opened list away with its card on "Hide them", and says nothing of a queue no longer asked for', async () => {
+      roles = ['Admin'];
+      permissions = everything;
+      mySettings = [];
+      awaiting = [report(1), report(2)];
+      failSupplements = true;
+      mount();
+      const other = await screen.findByRole('region', { name: 'Other work you can do' });
+      await userEvent.click(within(other).getByRole('button', { name: 'Show them' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Show all 2: Reports to review/ }));
+      expect(await screen.findByRole('grid', { name: 'Reports awaiting my review' })).toBeInTheDocument();
+      expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
+
+      await userEvent.click(within(other).getByRole('button', { name: 'Hide them' }));
+      expect(screen.queryByRole('grid', { name: 'Reports awaiting my review' })).toBeNull();
+      expect(screen.queryByText(/Could not load everything that is waiting/)).toBeNull();
+      expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+    });
+
+    it('keeps the way to close an open list when only one report is left in it', async () => {
+      roles = ['Supervisor'];
+      permissions = sergeant;
+      mySettings = [];
+      awaiting = [report(1), report(2)];
+      mount();
+      await userEvent.click(await screen.findByRole('button', { name: /Show all 2: Reports to review/ }));
+      awaiting = [report(1)];
+      await act(() => client.refetchQueries({ queryKey: awaitingReviewQuery.queryKey }));
+      await userEvent.click(await screen.findByRole('button', { name: /Hide the list: Reports to review/ }));
+      expect(screen.queryByRole('grid', { name: 'Reports awaiting my review' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /: Reports to review/ })).toBeNull();
+    });
+
+    it('drops a part the person turned off, though the page read it a moment ago', async () => {
+      const call = { id: 'c1', callNumber: 'N104402', typeReceived: 'THEFT', address: '2200 Harrow Ave' };
+      roles = ['Officer'];
+      permissions = [...officer, 'call.read', 'reports.run'];
+      mySettings = [{ key: 'HomeNumbers', value: 'Full' }];
+      work = { 'agency-calls': { items: [call], totalCount: 5 } };
+      const first = mount();
+      expect(await screen.findByRole('link', { name: 'Calls that need a report' })).toBeInTheDocument();
+      await waitFor(() => expect(askedNumbers).toHaveLength(2));
+      first.unmount();
+
+      mySettings = [
+        { key: 'HomeNumbers', value: 'Brief' },
+        { key: 'HomeNewButtons', value: 'Hidden' },
+      ];
+      await client.refetchQueries({ queryKey: mySettingsKey, type: 'all' });
+      mountAgain();
+      expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Calls that need a report' })).toBeNull();
+      expect(screen.queryByText('Offenses by month')).toBeNull();
     });
   });
 });

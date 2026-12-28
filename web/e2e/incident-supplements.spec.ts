@@ -100,7 +100,7 @@ test('a supplement written on a closed report from the incident waits on the hom
     .getByRole('row')
     .filter({ hasText: title });
   await expect(async () => {
-    const showAll = waiting.getByRole('button', { name: /^Show all \d+ ?: .*[Ss]upplements/ });
+    const showAll = waiting.getByRole('button', { name: /^Show all \d+( supplements?)? ?: .*[Ss]upplements/ });
     if ((await showAll.count()) > 0) await showAll.click({ timeout: 2000 });
     await expect(waitingRow.or(waiting.getByRole('link', { name: new RegExp(title) })).first()).toBeVisible({
       timeout: 2000,

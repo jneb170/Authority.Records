@@ -6,7 +6,8 @@
 //   1. the person's own choice, their role's or their agency's (the five Home settings of the server's catalog, read through
 //      GET /me/settings, where the server has already picked the layer in use);
 //   2. on "Automatic", the standard roles they hold, each with the page the product ships for that job (`standardRoles`);
-//   3. for a role the agency made, the areas where the person may act, not only read (`byWhatTheyMayDo`).
+//   3. for a role the agency made, the areas where the person may act, not only read (`byWhatTheyMayDo`). Beside a standard
+//      role it adds only the areas that role does not already account for, so a narrow extra role never fills the page again.
 // Somebody with several roles gets the areas of all of them. Nothing here opens a queue: every card is still read with its
 // own permission (WorkWaiting.tsx), so a setting can show an area and never a record.
 import { mySettingValue, type MySettings } from '../../api/mySettings';
@@ -62,6 +63,12 @@ export const standardRoles: Readonly<Record<string, HomeLayout>> = {
   // The jurisdiction's role works no agency queue.
   Super: { areas: [], newButtons: 'none', numbers: 'none' },
 };
+
+/**
+ * The areas a standard role may act in by default though its page leaves them out (`RolePermissions`; HomeSettingsTests keeps
+ * the two together). Somebody's acting there says nothing of another role they hold.
+ */
+const actsButLeavesOut: Readonly<Record<string, readonly WorkArea[]>> = { Admin: ['review', 'cases'] };
 
 type Can = (permission: string) => boolean;
 
@@ -133,9 +140,14 @@ function together(pages: HomeLayout[]): HomeLayout {
 /** The page with every setting on "Automatic": by the roles the person holds. */
 export function automaticLayout(roles: readonly string[], can: Can): HomeLayout {
   const known = roles.flatMap((role) => (standardRoles[role] ? [standardRoles[role]] : []));
-  // A role the agency made, or nobody's role at all: what the person may act on speaks for it.
-  const unknown = known.length < roles.length || roles.length === 0;
-  return together([...known, ...(unknown ? [byWhatTheyMayDo(can)] : [])]);
+  // Roles the agency made alone, or no role at all: what the person may act on speaks for them.
+  if (known.length === 0) return byWhatTheyMayDo(can);
+  if (known.length === roles.length) return together(known);
+  // One beside a standard role. The permissions are the person's, not each role's, so what the standard role accounts for is
+  // set aside: the agency's role adds the kinds of work it brings, and the buttons and the numbers stay the standard role's.
+  const accounted = roles.flatMap((role) => actsButLeavesOut[role] ?? []);
+  const brought = byWhatTheyMayDo(can).areas.filter((area) => !accounted.includes(area));
+  return together([...known, { areas: brought, newButtons: 'none', numbers: 'none' }]);
 }
 
 const choice = <T extends string>(value: string | null, choices: Readonly<Record<string, T>>): T | undefined =>
@@ -150,7 +162,8 @@ export function homeLayout(roles: readonly string[], can: Can, mine: MySettings 
   if (!mine) return automatic;
   const shown = (area: WorkArea) => {
     const value = mySettingValue(mine, homeSettingKeys[area]);
-    return value === 'Shown' ? true : value === 'Hidden' ? false : automatic.areas.includes(area);
+    // "Shown" for a whole agency or role reaches people who may open none of that work: their page stays as it is.
+    return value === 'Shown' ? mayOpen(area, can) : value === 'Hidden' ? false : automatic.areas.includes(area);
   };
   const areas = workAreas.filter(shown);
   return {

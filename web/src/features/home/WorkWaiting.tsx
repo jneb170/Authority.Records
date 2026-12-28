@@ -3,8 +3,7 @@
 // person may already make, asked only where their permissions admit it and their page shows its kind of work: nobody is
 // sent a refusal, and a queue that is not somebody's job is not read (or written to the audit log) until they ask for it.
 // A review queue has no screen of its own: its card opens its list under the cards (HomeScreen.tsx), from the same read.
-import { useQuery } from '@tanstack/react-query';
-import { BriefcaseBusiness, CircleCheck } from 'lucide-react';
+import { BriefcaseBusiness, CircleCheck, ClipboardCheck } from 'lucide-react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { useAgencySettings } from '../../api/agency';
 import { incomingCountsQuery } from '../../api/incoming';
@@ -22,6 +21,7 @@ import {
   supplementsToFinishQuery,
 } from './api';
 import { areaTitles, type WorkArea } from './layout';
+import { useAsked } from './useAsked';
 import { homeWork, type QueueKey, type WorkCard } from './workCards';
 import {
   callsNeedingReportQuery,
@@ -44,77 +44,64 @@ export interface WorkWaitingProps {
    * report from a call is the person's job or their shift's (HomeScreen.tsx). Their own calls always show.
    */
   agencyCalls: boolean;
+  /** Their own work is their page: it stands first, in cards, and any queues they asked to see come under it. */
+  ownFirst: boolean;
   /** The lists open under the cards, and what a card's "Show all" does. */
   opened: ReadonlySet<QueueKey>;
   onToggle: (queues: QueueKey[]) => void;
 }
 
-export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onToggle }: WorkWaitingProps) {
+export function WorkWaiting({ can, areas, agencyCalls: owedCalls, ownFirst, opened, onToggle }: WorkWaitingProps) {
   const incidents = can(Permissions.incidentRead);
   const review = areas.includes('review');
   const records = areas.includes('records');
   // The review queues and the user's own work, each under the rule its list asks it with (HomeScreen.tsx).
-  const awaiting = useQuery({
-    ...awaitingReviewQuery,
-    enabled: review && incidents && can(Permissions.incidentApprove),
-  });
-  const supplements = useQuery({
-    ...awaitingSupplementReviewQuery,
-    enabled: review && incidents && can(Permissions.incidentApprove),
-  });
-  const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: review && can(Permissions.arrestApprove) });
-  const reopenRequests = useQuery({
-    ...awaitingReopenRequestsQuery,
-    enabled: review && incidents && can(Permissions.incidentReopen),
-  });
-  const returned = useQuery({ ...returnedToMeQuery, enabled: incidents && can(Permissions.incidentWrite) });
-  const returnedArrests = useQuery({ ...arrestsReturnedToMeQuery, enabled: can(Permissions.arrestWrite) });
-  const toFinish = useQuery({ ...supplementsToFinishQuery, enabled: incidents && can(Permissions.recordsWrite) });
+  const awaiting = useAsked(awaitingReviewQuery, review && incidents && can(Permissions.incidentApprove));
+  const supplements = useAsked(awaitingSupplementReviewQuery, review && incidents && can(Permissions.incidentApprove));
+  const arrests = useAsked(awaitingArrestReviewQuery, review && can(Permissions.arrestApprove));
+  const reopenRequests = useAsked(awaitingReopenRequestsQuery, review && incidents && can(Permissions.incidentReopen));
+  const returned = useAsked(returnedToMeQuery, incidents && can(Permissions.incidentWrite));
+  const returnedArrests = useAsked(arrestsReturnedToMeQuery, can(Permissions.arrestWrite));
+  const toFinish = useAsked(supplementsToFinishQuery, incidents && can(Permissions.recordsWrite));
   // Drafts are of incidents, arrests and citations: a reader of none has none ("My recent work" asks the same).
-  const recentWork = useQuery({
-    ...myRecentWorkQuery,
-    enabled: [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can),
-  });
+  const recentWork = useAsked(
+    myRecentWorkQuery,
+    [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can),
+  );
   // A case shows its incident: the server counts cases only for a reader of both.
-  const cases = useQuery({ ...caseCountsQuery, enabled: can(Permissions.caseRead) && incidents });
+  const cases = useAsked(caseCountsQuery, can(Permissions.caseRead) && incidents);
 
   // The menu's own count, which it reads for the same person (layout/IncomingCount.tsx).
-  const incoming = useQuery({ ...incomingCountsQuery, enabled: records && can(Permissions.interfaceReview) });
+  const incoming = useAsked(incomingCountsQuery, records && can(Permissions.interfaceReview));
   // The queue lists only reports of records the reader may open: with no record read it is always empty (the menu's rule).
   const nibrsReader =
     records &&
     can(Permissions.nibrsReport) &&
     [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can);
-  const nibrs = useQuery({ ...nibrsToFixQuery, enabled: nibrsReader });
-  const nibrsRejected = useQuery({ ...nibrsRejectedQuery('Rejected'), enabled: nibrsReader });
-  const nibrsRejectedAfter = useQuery({ ...nibrsRejectedQuery('RejectedAfterAcceptance'), enabled: nibrsReader });
-  const duplicates = useQuery({ ...duplicateNamesQuery, enabled: records && can(Permissions.nameMerge) });
-  const release = useQuery({ ...openReleaseRequestsQuery, enabled: records && can(Permissions.releaseRead) });
-  const fieldContacts = useQuery({
-    ...fieldContactsToReviewQuery,
-    enabled: review && can(Permissions.fieldContactReview),
-  });
+  const nibrs = useAsked(nibrsToFixQuery, nibrsReader);
+  const nibrsRejected = useAsked(nibrsRejectedQuery('Rejected'), nibrsReader);
+  const nibrsRejectedAfter = useAsked(nibrsRejectedQuery('RejectedAfterAcceptance'), nibrsReader);
+  const duplicates = useAsked(duplicateNamesQuery, records && can(Permissions.nameMerge));
+  const release = useAsked(openReleaseRequestsQuery, records && can(Permissions.releaseRead));
+  const fieldContacts = useAsked(fieldContactsToReviewQuery, review && can(Permissions.fieldContactReview));
   // Records' check after approval (post-MVP item 14): asked only while the agency has it on. Off means off.
   const settings = useAgencySettings();
   const recordsReview = incidents && settings.data?.recordsReviewOn === true;
-  const recordsToCheck = useQuery({
-    ...reportsForRecordsQuery,
-    enabled: records && recordsReview && can(Permissions.incidentRecordsCheck),
-  });
+  const recordsToCheck = useAsked(
+    reportsForRecordsQuery,
+    records && recordsReview && can(Permissions.incidentRecordsCheck),
+  );
   // A report sent back waits for somebody who may change it or answer.
-  const recordsSentBack = useQuery({
-    ...sentBackByRecordsQuery,
-    enabled: recordsReview && can(Permissions.incidentWrite),
-  });
+  const recordsSentBack = useAsked(sentBackByRecordsQuery, recordsReview && can(Permissions.incidentWrite));
   // A call that needs a report waits for somebody who may write one. The agency's are asked for only when the person
   // has none of their own, so someone new still sees what is owed, and only on a page whose job that is: a records
   // clerk or a detective may write a report, and the patrol shift's calls are still not theirs.
   const reportWriter = can(Permissions.callRead) && can(Permissions.incidentWrite);
-  const myCalls = useQuery({ ...callsNeedingReportQuery(true), enabled: reportWriter });
-  const agencyCalls = useQuery({
-    ...callsNeedingReportQuery(false),
-    enabled: reportWriter && owedCalls && myCalls.data?.totalCount === 0,
-  });
+  const myCalls = useAsked(callsNeedingReportQuery(true), reportWriter);
+  const agencyCalls = useAsked(
+    callsNeedingReportQuery(false),
+    reportWriter && owedCalls && myCalls.data?.totalCount === 0,
+  );
 
   const reads = [
     awaiting,
@@ -143,7 +130,7 @@ export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onTogg
     myCalls,
     agencyCalls,
   ];
-  // A read that is not asked for is neither loading nor failed; one the browser holds back while it is offline has not
+  // A read that is not asked for is neither loading nor failed (useAsked.ts); one the browser holds back while it is offline has not
   // answered either.
   const loading = reads.some((r) => r.isLoading || (r.isPending && r.isPaused));
   // Any read that failed: the page must not say that nothing waits when it could not look. The agency's settings say so
@@ -176,6 +163,7 @@ export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onTogg
       agencyCalls: agencyCalls.data,
     },
     areas,
+    ownFirst,
   );
   const something = work.groups.length > 0 || work.yours.length > 0;
   const toggle = { opened, onToggle };
@@ -190,7 +178,7 @@ export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onTogg
       {error ? <ProblemMessage error={error} action="Could not load everything that is waiting" /> : null}
       {work.groups.map((g) => {
         // A heading over the cards only where the page has more than one kind of work: one kind needs no name.
-        const title = work.groups.length > 1 && g.group !== 'yours' ? areaTitles[g.group] : undefined;
+        const title = work.groups.length < 2 ? undefined : g.group === 'yours' ? 'Your own work' : areaTitles[g.group];
         const titleId = `home-work-group-${g.group}`;
         return (
           <div key={g.group} className={styles.workGroup}>
@@ -224,7 +212,7 @@ export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onTogg
             </p>
           ))
         ))}
-      {something && work.groups.length === 0 && areas.length > 0 && !loading && !unread && (
+      {something && areas.length > 0 && work.groups.every((g) => g.group === 'yours') && !loading && !unread && (
         <p className={styles.allClear}>
           <CircleCheck aria-hidden="true" />
           Nothing is waiting in your queues.
@@ -253,10 +241,15 @@ interface Toggle {
   onToggle: (queues: QueueKey[]) => void;
 }
 
-/** The lists a card opens, where it holds more than the one it already names. */
-const listsOf = (card: WorkCard) => (card.opens && (card.count ?? 0) > 1 ? card.opens : undefined);
-
 const isOpen = (queues: QueueKey[], opened: ReadonlySet<QueueKey>) => queues.every((q) => opened.has(q));
+
+/** The lists a card opens, where they hold more than the one it already names; an open list keeps its button until it is closed. */
+const listsOf = (card: WorkCard, opened: ReadonlySet<QueueKey>) =>
+  card.opens && ((card.lists?.total ?? 0) > 1 || isOpen(card.opens, opened)) ? card.opens : undefined;
+
+/** "Show all 4", or "Show 10 of 25" where the page has only the first rows of a longer queue. */
+const showWords = ({ rows, total, what }: NonNullable<WorkCard['lists']>) =>
+  [rows < total ? `Show ${rows} of ${total}` : `Show all ${total}`, what].filter(Boolean).join(' ');
 
 /** The id of the lists under the cards (HomeScreen.tsx), which a card's "Show all" controls. */
 export const openedListsId = 'home-opened-lists';
@@ -265,7 +258,7 @@ export const openedListsId = 'home-opened-lists';
 function YoursItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
   const text = card.brief ?? card.label;
   const alert = card.alert && <span className={styles.workAlert}>{card.alert}</span>;
-  const lists = listsOf(card);
+  const lists = listsOf(card, opened);
   // A queue with a screen goes to it; one record alone goes to that record.
   const href = card.href ?? ((card.count ?? 0) <= 1 ? card.next?.href : undefined);
   if (lists)
@@ -298,16 +291,16 @@ function YoursItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
 
 function WorkCardItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
   const id = `home-work-${card.key}`;
-  const lists = listsOf(card);
+  const lists = listsOf(card, opened);
   return (
-    <li className={card.parts ? `${styles.workCard} ${styles.workCardWide}` : styles.workCard} aria-labelledby={id}>
+    <li className={card.wide ? `${styles.workCard} ${styles.workCardWide}` : styles.workCard} aria-labelledby={id}>
       {card.count !== undefined ? (
         <span className={styles.workCount} aria-hidden="true">
           {card.count}
         </span>
       ) : (
         <span className={styles.workIcon}>
-          <BriefcaseBusiness aria-hidden="true" />
+          {card.group === 'records' ? <ClipboardCheck aria-hidden="true" /> : <BriefcaseBusiness aria-hidden="true" />}
         </span>
       )}
       <div className={styles.workBody}>
@@ -336,7 +329,7 @@ function WorkCardItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
             aria-controls={isOpen(lists, opened) ? openedListsId : undefined}
             onPress={() => onToggle(lists)}
           >
-            {isOpen(lists, opened) ? 'Hide the list' : `Show all ${card.count}`}
+            {isOpen(lists, opened) || !card.lists ? 'Hide the list' : showWords(card.lists)}
             <span className="sr-only">: {card.label}</span>
           </AriaButton>
         )}

@@ -98,7 +98,7 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
 
   // An open dialog stays, with the words typed in it, whatever is read behind it: the server refuses a step that no longer
   // applies, and the box then says why and keeps the note.
-  if ((!on && asking === undefined) || incident.isDeleted) return null;
+  if ((!on && asking === undefined && problem === undefined) || incident.isDeleted) return null;
   if (!check)
     return error ? <ProblemMessage error={error} action="Could not load Records’ check of this report" /> : null;
   const correcting = check.on && check.beingCorrected;

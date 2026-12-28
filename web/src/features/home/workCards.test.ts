@@ -45,6 +45,20 @@ describe('the page by kind of work', () => {
     expect(work.yours).toEqual([]);
   });
 
+  it('puts queues the person asked to see under their own work, where that is their page', () => {
+    const calls = { id: 'c1', callNumber: 'N104402' };
+    const work = homeWork(
+      { ...answers, supervisor: false, agencyCalls: page([calls]) } as unknown as WorkAnswers,
+      ['records'],
+      true,
+    );
+    expect(work.groups.map((g) => [g.group, g.cards.map((c) => c.key)])).toEqual([
+      ['yours', ['reports-returned', 'calls-needing-report', 'cases-mine']],
+      ['records', ['incoming-review']],
+    ]);
+    expect(work.yours).toEqual([]);
+  });
+
   it('keeps the one line while the queues are empty, so the page keeps its shape', () => {
     const work = homeWork({ supervisor: false, returned: answers.returned }, ['review']);
     expect(work.groups).toEqual([]);
@@ -148,10 +162,15 @@ describe('the cards', () => {
     expect(all).toMatchObject({
       key: 'nibrs-to-fix',
       label: 'NIBRS reports to fix',
-      count: 9,
       href: '/app/nibrs/queue',
-      next: { lead: 'Of them', text: '6 the state rejected, 2 to resubmit or delete, 1 rejected after acceptance' },
+      parts: [
+        { count: 6, label: 'the state rejected', href: '/app/nibrs/queue?queue=rejected' },
+        { count: 2, label: 'to resubmit or delete', href: '/app/nibrs/queue' },
+        { count: 1, label: 'rejected after acceptance', href: '/app/nibrs/queue?queue=rejectedAfter' },
+      ],
     });
+    // No total: a report rejected after it was accepted, and corrected since, waits in two of the queues.
+    expect(all?.count).toBeUndefined();
   });
 
   it('makes one card of what was returned to the person, whoever returned it', () => {
@@ -291,6 +310,28 @@ describe('the cards', () => {
     const unnamed = card([draft('1', 'Returned')], 4);
     expect(unnamed?.count).toBe(4);
     expect(unnamed?.next).toBeUndefined();
+  });
+
+  it('says what a card’s list holds, which is not always all the card counts', () => {
+    const supplement = { incidentId: 'i2', incidentNum: '26-000002', recordNumber: 2, title: 'Lab results' };
+    const drafts = { drafts: [], draftCount: 1, toFinishCount: 1, recent: [] };
+    const owed = { supervisor: false, toFinish: page([supplement], 3), recentWork: drafts } as unknown as WorkAnswers;
+    // The drafts are listed under "My recent work": the card counts both and opens the supplements.
+    expect(workCards(owed, [])).toEqual([
+      expect.objectContaining({ count: 4, opens: ['toFinish'], lists: { rows: 1, total: 3, what: 'supplements' } }),
+    ]);
+    // In a line under other people's queues each says its own.
+    expect(workCards(owed, ['review']).map((c) => [c.brief, c.opens])).toEqual([
+      ['3 supplements to finish', ['toFinish']],
+      ['1 draft to finish', undefined],
+    ]);
+    const report = { incidentId: 'i1', incidentNum: '26-000001', recordNumber: 1, description: 'Theft' };
+    const [review] = workCards({
+      supervisor: false,
+      awaiting: page([report, report], 25),
+      supplements: page([supplement]),
+    } as unknown as WorkAnswers);
+    expect(review).toMatchObject({ count: 26, lists: { rows: 3, total: 26 } });
   });
 
   it('says a field contact’s kind in the words its screens use', () => {

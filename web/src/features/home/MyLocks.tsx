@@ -2,6 +2,7 @@
 // records the signed-in user is editing now (GET /api/v1/me/locks, their own locks in their agency only), each with when
 // the lock was last renewed (taken, or renewed by working on the record), a link to open the record (where it has a React screen) and Release, which sends the record's own release route: the server
 // checks the lock is theirs. A lock someone took over or that lapsed is simply gone from the next read.
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';
 import { Button } from '../../components/Button';
@@ -14,11 +15,18 @@ import home from './home.module.css';
 
 export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clock: string | undefined }) {
   const locks = useQuery(myLocksQuery);
-  if (!locks.data && !locks.error) return null;
+  const [released, setReleased] = useState(false);
+  const outcome = useRef<HTMLParagraphElement>(null);
   const rows = locks.data?.locks ?? [];
+  // The last lock let go here takes its row, and the pressed button, with it: the section stays to say so, and holds the focus.
+  const allReleased = released && locks.data !== undefined && rows.length === 0;
+  useEffect(() => {
+    if (allReleased) outcome.current?.focus();
+  }, [allReleased]);
+  if (!locks.data && !locks.error) return null;
   const when = (utc: string) => (timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '');
   // No lock held: no room taken.
-  if (locks.data && rows.length === 0) return null;
+  if (locks.data && rows.length === 0 && !allReleased) return null;
   return (
     <section className={home.section} aria-labelledby="home-my-locks-title">
       <div className={home.sectionHeader}>
@@ -31,15 +39,25 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
       {rows.length > 0 && (
         <ul className={styles.list} aria-label="My open locks">
           {rows.map((lock) => (
-            <LockRow key={`${lock.recordType}:${lock.recordId}`} lock={lock} when={when} />
+            <LockRow
+              key={`${lock.recordType}:${lock.recordId}`}
+              lock={lock}
+              when={when}
+              onRelease={() => setReleased(true)}
+            />
           ))}
         </ul>
+      )}
+      {allReleased && (
+        <p ref={outcome} tabIndex={-1} className={home.muted}>
+          No open locks.
+        </p>
       )}
     </section>
   );
 }
 
-function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }) {
+function LockRow({ lock, when, onRelease }: { lock: MyLock; when: (utc: string) => string; onRelease: () => void }) {
   const queryClient = useQueryClient();
   const release = useMutation({
     mutationFn: () => releaseMyLock(lock),
@@ -64,7 +82,10 @@ function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }
       </span>
       <Button
         variant="secondary"
-        onPress={() => release.mutate()}
+        onPress={() => {
+          onRelease();
+          release.mutate();
+        }}
         isDisabled={release.isPending}
         aria-label={`Release lock on ${label}`}
       >

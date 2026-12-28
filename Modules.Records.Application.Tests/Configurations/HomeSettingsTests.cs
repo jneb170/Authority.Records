@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 
@@ -39,6 +40,37 @@ public class HomeSettingsTests
         Assert.Empty(setting.OpenedBy);
         Assert.Null(setting.Validate("Hidden"));
         Assert.NotNull(setting.Validate("Everything"));
+    }
+
+    /// <summary>
+    /// Beside a role the agency made, a standard role accounts for the kinds of work its default permissions act in
+    /// (<c>layout.ts</c>: <c>standardRoles</c>, and <c>actsButLeavesOut</c> for what its page leaves out). A default role
+    /// given or refused one of these permissions changes one of those two tables with this one.
+    /// </summary>
+    [Fact]
+    public void The_standard_roles_act_in_the_kinds_of_work_the_page_accounts_for()
+    {
+        var acts = RoleNames.All.Select(role => (role, areas: string.Join(",", Areas(RolePermissions.For(role)))))
+            .Where(r => r.areas.Length > 0)
+            .OrderBy(r => r.role, StringComparer.Ordinal);
+
+        Assert.Equal(
+            [
+                (RoleNames.Admin, "review,cases"), (RoleNames.InvestigationsSupervisor, "cases"), (RoleNames.Records, "records"),
+                (RoleNames.RecordsSupervisor, "records"), (RoleNames.Supervisor, "review"),
+            ],
+            acts);
+
+        // `actsIn` in layout.ts.
+        static IEnumerable<string> Areas(IReadOnlySet<string> held)
+        {
+            if (held.Overlaps([Permissions.IncidentApprove, Permissions.ArrestApprove, Permissions.FieldContactReview]))
+                yield return "review";
+            if (held.Contains(Permissions.CaseSupervise))
+                yield return "cases";
+            if (held.Overlaps([Permissions.NibrsSubmit, Permissions.ReleasePrepare, Permissions.IncidentRecordsCheck]))
+                yield return "records";
+        }
     }
 
     [Fact]

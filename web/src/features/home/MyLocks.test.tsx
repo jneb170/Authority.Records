@@ -64,8 +64,9 @@ describe('releasing an open lock', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
     expect(delete_).toHaveBeenCalledWith('/api/v1/arrests/{id}/lock', { params: { path: { id: 'a1' } } });
-    // The last lock gone, the section takes no room.
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'My open locks' })).toBeNull());
+    // The pressed button went with its row: the section says what is left, and holds the focus.
+    expect(await screen.findByText('No open locks.')).toHaveFocus();
+    expect(screen.queryByRole('list', { name: 'My open locks' })).toBeNull();
   });
 
   it("shows the server's refusal and keeps the lock listed", async () => {

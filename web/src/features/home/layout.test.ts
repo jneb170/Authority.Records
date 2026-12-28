@@ -94,6 +94,17 @@ describe('the page of a role the agency made', () => {
     expect(byWhatTheyMayDo(nothing)).toEqual({ areas: [], newButtons: 'none', numbers: 'full' });
   });
 
+  it('brings beside a standard role only the work that role does not account for', () => {
+    // The administrator may approve and supervise already: a narrow extra role does not fill their page with it.
+    const admin = can(['incident.write', 'incident.approve', 'case.supervise']);
+    expect(automaticLayout(['Admin', 'custom-4f2a'], admin)).toEqual(standardRoles.Admin);
+    // Nor does it give a detective the New buttons, or the evidence room the agency's numbers.
+    expect(automaticLayout(['Investigator', 'custom-4f2a'], can(['incident.write']))).toEqual(
+      standardRoles.Investigator,
+    );
+    expect(automaticLayout(['EvidenceTechnician', 'custom-4f2a'], nothing)).toEqual(standardRoles.EvidenceTechnician);
+  });
+
   it('speaks for an unknown role beside a standard one, and for somebody with no role', () => {
     expect(automaticLayout(['Officer', 'custom-4f2a'], can(['incident.write', 'nibrs.submit'])).areas).toEqual([
       'records',
@@ -123,6 +134,12 @@ describe('what the agency, a role or the person chose', () => {
       newButtons: 'lower',
       numbers: 'brief',
     });
+  });
+
+  it('leaves the page of somebody who may open none of that work as it is', () => {
+    // An agency that shows every kind of work to everyone: an officer's page keeps its shape.
+    const all = mine({ HomeReviewWork: 'Shown', HomeCaseQueues: 'Shown', HomeRecordsWork: 'Shown' });
+    expect(homeLayout(['Officer'], can(['incident.read', 'incident.write']), all)).toEqual(standardRoles.Officer);
   });
 
   it('is the automatic page while the settings are not read, or hold a value this version does not know', () => {

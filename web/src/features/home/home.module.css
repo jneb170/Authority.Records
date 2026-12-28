@@ -4,18 +4,6 @@
 }
 
 .sectionHeader {
-  margin: 0;
-}
-
-.sectionFolded .kicker {
-  display: none;
-}
-
-.sectionFolded .sectionTitle {
-  font-size: var(--font-size-300);
-}
-
-.sectionHeader {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
