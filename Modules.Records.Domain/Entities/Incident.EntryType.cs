@@ -64,6 +64,25 @@ public sealed partial class Incident
     public string? StartDigest { get; private set; }
 
     /// <summary>
+    /// Keeps the key and digest of the one request that saves this new report (E22). Once, on a report that is being made:
+    /// a report that has them keeps them.
+    /// </summary>
+    public void StartedBy(Guid startKey, string startDigest)
+    {
+        if (startKey == Guid.Empty)
+            throw new ArgumentException("A start key is not empty.", nameof(startKey));
+        if (string.IsNullOrWhiteSpace(startDigest) || startDigest.Length > MaxStartDigestLength)
+            throw new ArgumentException($"A start digest has 1 to {MaxStartDigestLength} characters.", nameof(startDigest));
+        if (StartKey is not null)
+            throw new InvalidOperationException("This report already has its start key.");
+        StartKey = startKey;
+        StartDigest = startDigest;
+    }
+
+    /// <summary>The longest digest the report keeps (its column's length).</summary>
+    public const int MaxStartDigestLength = 64;
+
+    /// <summary>
     /// When the answers filled in for the state report were checked (E14): by the submit for review, or by the open where the
     /// agency does not review incident reports. Null while a report has filled-in answers nobody has checked, and for one that
     /// never had any. Written by 4.13 PR 10a's submit, and by nothing before it.
