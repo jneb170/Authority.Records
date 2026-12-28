@@ -244,6 +244,9 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard.
         ["Evidence/Holds/EvidenceHoldFacts.cs"] = 2,
+        // The active items whose days count from a record that a court order is to take away, whoever may see them (1.20 PR 4d-1): what goes out is which of
+        // the order's own records it is, never the item or the day, and the order is refused.
+        ["Evidence/Holds/EvidenceEligibility.cs"] = 1,
         // The items on a disposition request (1.11 PR 5a, D14), whoever may see them: which of them the caller sees decides what they are told
         // and may do (EvidenceDispositionAccess), and an item they do not see is counted, never named. And the open requests a case officer
         // may sign, by the ids of the request and the item.

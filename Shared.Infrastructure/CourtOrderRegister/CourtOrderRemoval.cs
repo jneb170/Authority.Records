@@ -721,10 +721,12 @@ internal sealed partial class CourtOrderRemoval(
     /// <summary>
     /// The database would not go on because of what somebody else wrote at the same moment: two transactions waited for each other, or a row that this one
     /// deletes got another that names it after the look. (On SQLite, with its one writer at a time, only the first can be; the second would be a key that the
-    /// catalog lacks, which the tests are to see.)
+    /// catalog lacks, which the tests are to see.) A refusal of the product's own triggers has the code of a foreign key that restricts and names no
+    /// constraint: it would come every time, so it is an error and nothing to try again.
     /// </summary>
     private static bool IsRace(Exception exception) => AppDbContextAuditWriter.IsBusy(exception)
-        || exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation or Npgsql.PostgresErrorCodes.RestrictViolation };
+        || exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation }
+            or Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.RestrictViolation, ConstraintName.Length: > 0 };
 
     /// <summary>With the database's own words in the log: a key that the catalog lacks would say the same to whoever carries the order out, each time.</summary>
     private DomainException CaughtUp(Exception exception)

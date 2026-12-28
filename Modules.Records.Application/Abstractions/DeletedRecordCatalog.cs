@@ -149,15 +149,18 @@ public static class DeletedRecordCatalog
         new("AreaStampRun", Kind.NotARecord, null, null, null, "A pass that gave an agency's reports their areas (1.12, D21, D22): never deleted."),
         new("EvidenceStorageLocation", Kind.NotARecord, null, null, null, "An evidence storage location: deactivated, never deleted (1.11, D10)."),
         new("EvidenceItem", Kind.NotARecord, null, null, null,
-            "An evidence item (1.11, D6): never deleted or soft deleted, the save refuses it; its custody ends by a disposition, and its chain of custody is insert-only."),
+            "An evidence item (1.11, D6): never deleted or soft deleted, the save refuses it; its custody ends by a disposition, and its chain of custody is insert-only. "
+            + "A court order that removes the report it was taken in on takes both for good (1.20 PR 4d-1)."),
         new("EvidenceInventory", Kind.NotARecord, null, null, null,
             "An inventory or audit of a storage location (1.11, D19): cancelled or completed, never deleted or soft deleted, the save refuses it; its lines are insert-only."),
         new("EvidenceHold", Kind.NotARecord, null, null, null,
-            "A hold on evidence (1.11, D11): never edited, deleted or soft deleted, the save and the database refuse it; a lift ends it and both are kept."),
+            "A hold on evidence (1.11, D11): never edited, deleted or soft deleted, the save and the database refuse it; a lift ends it and both are kept. "
+            + "A court order that removes the report takes it for good, with the report's evidence (1.20 PR 4d-1), and leaves nothing to list here."),
         new("EvidenceHoldRelease", Kind.NotARecord, null, null, null,
             "The lift or release of a hold on evidence (1.11, D11): insert-only, like the hold."),
         new("EvidenceDispositionRequest", Kind.NotARecord, null, null, null,
-            "A request to dispose of evidence (1.11, D14): cancelled or decided, never deleted or soft deleted, the save and the database refuse it."),
+            "A request to dispose of evidence (1.11, D14): cancelled or decided, never deleted or soft deleted, the save and the database refuse it; "
+            + "a court order that removes the report of its last item takes it for good (1.20 PR 4d-1)."),
         new("Personnel", Kind.NotARecord, null, null, null, "Dated assignments: ended or cancelled, never deleted (1.3)."),
         new("NameNickname", Kind.NotARecord, null, null, null, "The jurisdiction's nickname table (William and Bill), not a name's own: pairs are switched off, never deleted."),
         new("RecordOutput", Kind.NotARecord, null, null, null, "The print and export log (1.7): never deleted."),

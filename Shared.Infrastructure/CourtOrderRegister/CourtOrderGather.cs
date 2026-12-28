@@ -187,6 +187,26 @@ internal static class CourtOrderGather
     public const string EvidenceRequestItems = "EvidenceDispositionItems";
 
     /// <summary>
+    /// Those of the rows the journal names that are there for as long as a request to dispose of evidence is: the request itself, its terms, and what the
+    /// print log has of it. None goes on the journal's word: they go with the request, once nothing on it stays.
+    /// </summary>
+    public static async Task<HashSet<(string Table, Guid Id)>> WithRequestsAsync(
+        CourtOrderTables tables, IReadOnlyCollection<(string Table, Guid Id)> journaled, CancellationToken cancellationToken)
+    {
+        var with = journaled.Where(r => EvidenceRequestTables.Contains(r.Table)).ToHashSet();
+        var requests = with.Where(r => r.Table == EvidenceRequests).Select(r => r.Id).ToHashSet();
+        if (requests.Count == 0)
+            return with;
+        var prints = tables[Prints];
+        var named = journaled.Where(r => r.Table == Prints).Select(r => r.Id).Distinct().ToList();
+        with.UnionWith((await tables.SelectAsync(prints, prints.KeyColumns[0], named, [prints.Column("SubjectId")], cancellationToken))
+            .Where(row => row[^1] is not null && requests.Contains(CourtOrderTables.ToGuid(row[^1]))).Select(row => (Prints, CourtOrderTables.ToGuid(row[0]))));
+        return with;
+    }
+
+    private const string Prints = "RecordOutputs";
+
+    /// <summary>
     /// Those of <paramref name="requests"/> that hold an item that is not <paramref name="going"/>: such a request stays, with its terms and what it holds of
     /// that item (roadmap 1.20 PR 4d). The journal can name one: a restored backup brought it back, and an item was put on it since, or another line of the
     /// order, which cannot be removed again yet, has an item on it.
