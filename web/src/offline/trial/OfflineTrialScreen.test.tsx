@@ -55,8 +55,8 @@ beforeEach(() => {
   kept = undefined;
   vi.mocked(trialStore.readTrial).mockImplementation(() => Promise.resolve(kept));
   vi.mocked(trialStore.startTrial).mockImplementation((trial) => {
-    kept = trial;
-    return Promise.resolve();
+    kept ??= trial;
+    return Promise.resolve(kept);
   });
   vi.mocked(trialStore.changeTrial).mockImplementation((change) => {
     kept = kept && change(kept);
@@ -211,6 +211,50 @@ describe('who may set it up', () => {
     await user.click(button('Set up this device'));
     await screen.findByRole('heading', { name: '1. Make a passkey' });
     expect(results()).toContain('could not keep the app’s files');
+  });
+});
+
+describe('a store that refuses', () => {
+  const full = () => new DOMException('No room.', 'QuotaExceededError');
+
+  it('leaves nothing of a set-up that failed half way, for which there would be no button', async () => {
+    vi.mocked(trialStore.startTrial).mockRejectedValue(new DOMException('No such key.', 'DataCloneError'));
+    const user = userEvent.setup();
+    await show();
+    await user.click(button('Set up this device'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('DataCloneError: No such key.');
+    expect(device.dropApp).toHaveBeenCalled();
+    expect(trialStore.removeTrial).toHaveBeenCalled();
+    expect(results()).toContain('DataCloneError: No such key.');
+  });
+
+  it('takes nothing off a device that another tab set up meanwhile', async () => {
+    const user = userEvent.setup();
+    await show();
+    kept = { setUpAt: 1, signingKey: {} as CryptoKeyPair, passkeys: [], events: [] };
+    vi.mocked(device.keepApp).mockRejectedValue(new Error('The browser could not keep the app’s files.'));
+    await user.click(button('Set up this device'));
+    await screen.findByRole('alert');
+    expect(device.dropApp).not.toHaveBeenCalled();
+    expect(trialStore.removeTrial).not.toHaveBeenCalled();
+  });
+
+  it('shows the other tab’s trial where that one was set up first', async () => {
+    const user = userEvent.setup();
+    await show();
+    kept = { setUpAt: 1, signingKey: {} as CryptoKeyPair, passkeys: [made], events: [] };
+    await user.click(button('Set up this device'));
+    expect(await screen.findByRole('group', { name: 'Passkey 1: This device' })).toBeInTheDocument();
+  });
+
+  it('says so when a passkey was made and can’t be kept', async () => {
+    const { user } = await setUp();
+    vi.mocked(trialStore.changeTrial).mockRejectedValue(full());
+    await user.click(button('Make the passkey'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /passkey was made, and the browser refused to keep .*QuotaExceededError.*Delete the passkey/,
+    );
+    expect(button('Make the passkey')).toBeEnabled();
   });
 });
 

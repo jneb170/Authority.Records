@@ -91,15 +91,23 @@ Each stands alone. To start the app again: PowerShell, then `cd "$HOME\offline-t
 6. **Clear on exit:** in Edge, **Settings**, **Privacy, search, and services**, **Clear browsing data on close**, switch on
    **Cookies and other site data**. Close Edge and open the page.
    **Look for:** whether the page asks to be set up again. Switch the setting off afterwards.
+7. **A private window:** in Edge, press Ctrl+Shift+N, open the page there and do C from step 7, if the page lets you. Copy the
+   results before you close the window.
+8. **One Windows account for two people:** only if somebody else also has a finger or a face set up in your Windows account. Have
+   them press **Unlock**.
+   **Look for:** whether your sentence opens for them. It is expected to.
 
 ### F. Clean up, after the results are sent
 
-1. On the trial page, press **Remove the trial from this device**.
-2. Open **Settings**, **Accounts**, **Passkeys**, find `localhost`, and delete it.
-3. In PowerShell: `cd "$HOME\offline-trial"`, then
+1. On the trial page, press **Remove the trial from this device**. Do this in each browser, installed app and Windows account you used.
+2. Open **Settings**, **Accounts**, **Passkeys**, find `localhost`, and delete it. Do this in each Windows account you used.
+3. If the app still runs, close its PowerShell window. Open a new one.
+4. Paste these two lines, one after the other:
+   `cd "$HOME\offline-trial"`
    `powershell -ExecutionPolicy Bypass -File scripts\run-offline-trial.ps1 -Remove`
-4. Then: `cd $HOME; Remove-Item -Recurse -Force "$HOME\offline-trial"`
-5. Delete the new entry from your authenticator app.
+   **Look for:** "Removed".
+5. Paste this: `cd $HOME; Remove-Item -Recurse -Force "$HOME\offline-trial"`
+6. Delete the new entry from your authenticator app.
 
 ## iPhone
 

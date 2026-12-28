@@ -80,13 +80,26 @@ describe('the app’s page', () => {
     expect(source).toEqual({ from: 'device', because: 'no answer in time' });
   });
 
+  it('is the proxy’s own answer where the device has no copy', async () => {
+    const down = new Response('down', { status: 503 });
+    const { response, source } = await answerIndex(() => Promise.resolve(down), nothingKept);
+    expect(response).toBe(down);
+    expect(source).toEqual({ from: 'server' });
+  });
+
   it('waits for the server where the device has no copy', async () => {
     let answer: (response: Response) => void = () => {};
     const slow = new Promise<Response>((done) => (answer = done));
-    const page = answerIndex(() => slow, nothingKept, 1);
     const fromServer = new Response('the server’s, late');
-    answer(fromServer);
-    expect((await page).response).toBe(fromServer);
+    // It answers only once the time is up and the device was asked.
+    const nothingKeptThen = () => {
+      answer(fromServer);
+      return nothingKept();
+    };
+    expect(await answerIndex(() => slow, nothingKeptThen, 1)).toEqual({
+      response: fromServer,
+      source: { from: 'server' },
+    });
     await expect(answerIndex(() => Promise.reject(new TypeError('Failed to fetch')), nothingKept)).rejects.toThrow(
       'Failed to fetch',
     );

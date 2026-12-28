@@ -53,7 +53,8 @@ function Invoke-Step([string] $what, [scriptblock] $command) {
 }
 
 if ($Remove) {
-    if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+    try { if (Test-Path $work) { Remove-Item -Recurse -Force $work } }
+    catch { Stop-WithMessage "Something still uses $work. Close the window that runs the app, and run this again." }
     Write-Host "Removed $work."
     exit 0
 }

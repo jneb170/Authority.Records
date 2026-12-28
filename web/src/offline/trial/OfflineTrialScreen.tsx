@@ -295,6 +295,13 @@ function Outcome({ said }: { said: Said | undefined }) {
 
 type Note = (text: string, change?: (kept: Trial) => Trial) => Promise<void>;
 
+/** After a set-up that failed: nothing half done stays, because with no trial kept the page has no button that takes the worker off. */
+async function takeBack() {
+  if (await readTrial().catch(() => undefined)) return;
+  await dropApp();
+  await removeTrial();
+}
+
 /** For an administrator who is no demo visitor; anybody else is told so. */
 function SetUp({
   installed,
@@ -331,9 +338,9 @@ function SetUp({
           ),
         ],
       };
-      await startTrial(trial);
-      onSetUp(trial);
+      onSetUp(await startTrial(trial));
     } catch (error) {
+      await takeBack().catch(() => undefined);
       const problem = `This device could not be set up. ${promptProblem(error).said}`;
       note(problem);
       setSaid({ kind: 'error', text: problem });
@@ -389,8 +396,10 @@ function MakePasskey({ passkeys, note }: { passkeys: readonly TrialPasskey[]; no
     setBusy(true);
     setSaid(undefined);
     const start = performance.now();
+    let isMade = false;
     try {
       const passkey = await makePasskey(kind);
+      isMade = true;
       await note(`Passkey made in ${seconds(performance.now() - start)}. ${passkeyText(passkey)}`, (kept) => ({
         ...kept,
         passkeys: [...kept.passkeys, passkey],
@@ -405,8 +414,16 @@ function MakePasskey({ passkeys, note }: { passkeys: readonly TrialPasskey[]; no
       );
     } catch (error) {
       const { said: name, message } = promptProblem(error);
-      await note(`Making a passkey (${kind}) did not work after ${seconds(performance.now() - start)}. ${name}`);
-      setSaid({ kind: 'error', text: message });
+      setSaid({
+        kind: 'error',
+        text: isMade
+          ? `The passkey was made, and the browser refused to keep the trial’s own part of it (${name}). Delete the passkey as step 6 says.`
+          : message,
+      });
+      const after = seconds(performance.now() - start);
+      await note(
+        `Making a passkey (${kind}) did not work after ${after}${isMade ? ', in the page’s store' : ''}. ${name}`,
+      ).catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -518,7 +535,7 @@ function OnePasskey({
       const { said: problem, message } = promptProblem(error);
       const after = seconds(performance.now() - start);
       setSaid({ kind: 'error', text: message });
-      await note(`${name}: ${what} FAILED after ${after}: ${problem}${await surroundings()}`);
+      await note(`${name}: ${what} FAILED after ${after}: ${problem}${await surroundings()}`).catch(() => undefined);
     } finally {
       setBusy(false);
     }

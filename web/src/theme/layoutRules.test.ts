@@ -80,6 +80,11 @@ describe('online only (R8)', () => {
     expect(using).toEqual(storageFiles);
   });
 
+  it('keeps nothing in the browser’s store for a worker’s files but the app’s own files, for the offline trial', () => {
+    const using = sources.filter((f) => /\bcaches\s*[.[]|\bCacheStorage\b/.test(read(f))).sort();
+    expect(using).toEqual(['offline/trial/device.ts', 'offline/worker.ts']);
+  });
+
   // The trial's: the one file that registers the worker, and the manifest it links while its page is open. The server serves neither
   // the worker nor the manifest while the trial is off (ServiceWorkerApiTests). Offline mode's own files take their place in PR 5a.
   const trialFiles = ['public/offline/manifest.webmanifest', 'src/offline/trial/device.ts'];
@@ -110,7 +115,10 @@ describe('online only (R8)', () => {
   });
 
   it('lets no other screen use the offline trial', () => {
-    const using = sources.filter((f) => !f.startsWith('offline/') && /from ['"][^'"]*\/offline\//.test(read(f)));
+    // However it is imported: `from '…'`, for its effects alone, or when it is needed.
+    const using = sources.filter(
+      (f) => !f.startsWith('offline/') && /\b(from|import)\s*\(?\s*['"`][^'"`]*\/offline\//.test(read(f)),
+    );
     expect(using).toEqual(['router.tsx']);
   });
 });

@@ -72,38 +72,55 @@ export async function readTrial(): Promise<Trial | undefined> {
   }
 }
 
-export async function startTrial(trial: Trial): Promise<void> {
-  const database = await openDatabase(true);
-  if (!database) throw new Error('The browser could not open its store.');
+/**
+ * Puts what `change` makes of what is kept in its place, read and written in one transaction, so two tabs lose nothing of each other's.
+ * What goes wrong in it, such as a store that refuses the signing key, is the error the caller gets: left to itself the browser
+ * would only say that the transaction was aborted.
+ */
+async function replaceTrial(
+  database: IDBDatabase,
+  change: (kept: Trial | undefined) => Trial | undefined,
+): Promise<Trial | undefined> {
   try {
     const transaction = database.transaction(table, 'readwrite');
-    transaction.objectStore(table).put(trial, only);
-    await settled(transaction);
+    const store = transaction.objectStore(table);
+    let now: Trial | undefined;
+    let problem: unknown;
+    const request = store.get(only) as IDBRequest<Trial | undefined>;
+    request.onsuccess = () => {
+      try {
+        now = change(request.result);
+        if (now && now !== request.result) store.put(now, only);
+      } catch (error) {
+        problem = error;
+        transaction.abort();
+      }
+    };
+    await settled(transaction).catch((error: unknown) => {
+      throw problem ?? error;
+    });
+    return now;
   } finally {
     database.close();
   }
 }
 
-/** Changes what is kept, read and written in one transaction, so two tabs lose nothing of each other's. */
+/** Keeps a new trial, and returns what is kept: the one that is there already, where another tab of the page was set up first. */
+export async function startTrial(trial: Trial): Promise<Trial> {
+  const database = await openDatabase(true);
+  if (!database) throw new Error('The browser could not open its store.');
+  return (await replaceTrial(database, (kept) => kept ?? trial)) ?? trial;
+}
+
+/** Changes what is kept, and returns it; undefined where nothing is. */
 export async function changeTrial(change: (trial: Trial) => Trial): Promise<Trial | undefined> {
   const database = await openDatabase(false);
   if (!database) return undefined;
-  try {
-    const transaction = database.transaction(table, 'readwrite');
-    const store = transaction.objectStore(table);
-    let changed: Trial | undefined;
-    const request = store.get(only) as IDBRequest<Trial | undefined>;
-    request.onsuccess = () => {
-      if (!request.result) return;
-      changed = change(request.result);
-      changed = { ...changed, events: changed.events.slice(-mostEvents) };
-      store.put(changed, only);
-    };
-    await settled(transaction);
-    return changed;
-  } finally {
-    database.close();
-  }
+  return replaceTrial(database, (kept) => {
+    if (!kept) return undefined;
+    const changed = change(kept);
+    return { ...changed, events: changed.events.slice(-mostEvents) };
+  });
 }
 
 export function removeTrial(): Promise<void> {

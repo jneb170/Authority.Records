@@ -41,6 +41,15 @@ async function addPasskeyDevice(page: Page) {
   });
 }
 
+/** What the trial can leave in a browser. */
+const leftOnDevice = (page: Page) =>
+  page.evaluate(async () => ({
+    workers: (await navigator.serviceWorker.getRegistrations()).length,
+    stores: await caches.keys(),
+    databases: (await indexedDB.databases()).map(({ name }) => name),
+  }));
+const nothing = { workers: 0, stores: [], databases: [] };
+
 const results = (page: Page) => page.getByRole('textbox', { name: 'Everything this page saw' });
 
 test('a passkey opens the sentence with no connection, and opening the app still counts as using it', async ({
@@ -57,6 +66,10 @@ test('a passkey opens the sentence with no connection, and opening the app still
   await page.getByRole('link', { name: 'Open this page again' }).click();
   await expect(page.getByText(/^Opening the page without the app’s worker counted as activity/)).toBeVisible();
 
+  const otherTab = await context.newPage();
+  await otherTab.goto(trial);
+  await expect(otherTab.getByRole('button', { name: 'Set up this device' })).toBeVisible();
+
   await page.getByRole('button', { name: 'Set up this device' }).click();
   await page.getByRole('button', { name: 'Make the passkey' }).click();
   await page.getByRole('textbox', { name: 'A sentence, nothing real' }).fill('The quick brown fox');
@@ -64,6 +77,11 @@ test('a passkey opens the sentence with no connection, and opening the app still
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.getByText('The quick brown fox')).toBeVisible();
   await expect(results(page)).toHaveValue(/unlock WORKED.*the server answers/);
+
+  // A tab that was open before finds the trial, and doesn't start another in its place.
+  await otherTab.getByRole('button', { name: 'Set up this device' }).click();
+  await expect(otherTab.getByRole('button', { name: 'Unlock' })).toBeVisible();
+  await otherTab.close();
 
   // With the worker: the person's own press must still reach the server as one (the worker's navigation preload).
   await page.getByRole('link', { name: 'Open this page again' }).click();
@@ -95,12 +113,7 @@ test('a passkey opens the sentence with no connection, and opening the app still
   await page.getByRole('button', { name: 'Remove the trial from this device' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove it' }).click();
   await expect(page.getByText(/^The trial is off this device\./)).toBeVisible();
-  const left = await page.evaluate(async () => ({
-    workers: (await navigator.serviceWorker.getRegistrations()).length,
-    stores: await caches.keys(),
-    databases: (await indexedDB.databases()).map(({ name }) => name),
-  }));
-  expect(left).toEqual({ workers: 0, stores: [], databases: [] });
+  expect(await leftOnDevice(page)).toEqual(nothing);
 
   // Set up again on the same page: the browser gives the removed worker back without installing it, so its files must come again.
   await page.getByRole('button', { name: 'Set up this device' }).click();
@@ -109,6 +122,24 @@ test('a passkey opens the sentence with no connection, and opening the app still
   await page.goto(trial);
   await expect(page.getByText('this device (not reached)', { exact: true })).toBeVisible();
   noErrors();
+});
+
+test('a set-up that the browser’s store refuses says why, and leaves nothing on the device', async ({
+  page,
+  context,
+}) => {
+  await signInAsAdmin(page);
+  await carrySession(context);
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('A key can’t be kept.', 'DataCloneError');
+    };
+  });
+  await page.goto(trial);
+  await page.getByRole('button', { name: 'Set up this device' }).click();
+  await expect(page.getByRole('alert')).toContainText('DataCloneError: A key can’t be kept.');
+  await expect(results(page)).toHaveValue(/could not be set up\. DataCloneError/);
+  expect(await leftOnDevice(page)).toEqual(nothing);
 });
 
 test('nobody but an administrator sets it up, and the rest of the app has no worker', async ({ page, context }) => {
