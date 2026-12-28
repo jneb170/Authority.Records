@@ -212,6 +212,13 @@
   list-style: none;
 }
 
+/* As a candidate's link (DuplicateReview.module.css): the line takes the link target's height. */
+.reports a {
+  display: inline-block;
+  min-height: var(--link-target);
+  padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+}
+
 .bar {
   position: sticky;
   bottom: 0;

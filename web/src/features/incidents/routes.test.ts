@@ -26,13 +26,13 @@ const notFound = (attempt: () => void) => {
 };
 
 const pathOf = (r: (typeof incidentRoutes)[number]) => (r.options as { path?: string }).path;
-const startRoutes = ['/incidents/new', '/incidents/start'];
+const startRoutes = ['/incidents/new', '/incidents/start', '/incidents/start/$typeId'];
 const readRoutes = incidentRoutes.filter(
   (r) => !startRoutes.includes(pathOf(r) ?? '') && pathOf(r) !== '/incidents/records-check',
 );
 
 describe('the incident routes', () => {
-  // The blank report and "What happened?" (roadmap 4.13, E7), which leads to it: one rule for both.
+  // The blank report, "What happened?" (roadmap 4.13, E7) and a type's entry page (E9): one rule for all three.
   it.each(startRoutes)(
     '%s needs incident.write, whether or not the role reads incidents, as the classic create does',
     (path) => {

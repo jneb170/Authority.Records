@@ -84,7 +84,7 @@ test('an account that must enrol a second factor is sent to set it up, with no s
   // An admin who already enrolled (a reused database) gets the code step instead; both are correct.
   await expect(setUp.or(page.getByRole('heading', { name: 'Two-step sign-in', exact: true }))).toBeVisible();
   if (await setUp.isVisible()) {
-    await expect(setUp).toHaveAttribute('href', '/account/login?returnUrl=%2Fapp%2F');
+    await expect(setUp).toHaveAttribute('href', '/account/login?returnUrl=%2Fapp%2Fstart');
     expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   }
 });

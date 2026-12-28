@@ -2,7 +2,8 @@
 // page, and the one save. Driven by role and name, by the keyboard alone, and again on a phone's width.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { chooseFirst, fillDateTime, signInAsVisitor, watchForErrors } from './helpers';
+import { antiforgery, chooseFirst, fillDateTime, signInAsVisitor, watchForErrors } from './helpers';
+import { keepsLayoutRules } from './interfaceHelpers';
 
 /** The saves the page sent, with each answer's status: a second press must not send a second one. */
 function watchSaves(page: Page) {
@@ -13,6 +14,9 @@ function watchSaves(page: Page) {
   });
   return saves;
 }
+
+// A touch screen beside the keyboard and the mouse: the layout rules are measured at touch sizes.
+test.use({ hasTouch: true });
 
 test('an information report entered by keyboard alone is saved once when Save is pressed twice', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -61,6 +65,48 @@ test('an information report entered by keyboard alone is saved once when Save is
   noErrors();
 });
 
+test('a new person who is on file already is asked about, and the record on file is used', async ({ page }) => {
+  const noErrors = watchForErrors(page, [409]);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  // Letters only: the match leaves digits out of a name, so two runs' people would be one.
+  const last = `Onfile${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+  const created = await page.request.post('/api/v1/names', {
+    headers: await antiforgery(page),
+    data: { nameType: 'Person', lastOrBusinessName: last, firstName: 'Dana', dateOfBirth: '1988-03-14' },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { name } = (await created.json()) as { name: { recordNumber: number } };
+
+  await page.goto('/app/incidents/start');
+  await page.getByRole('link', { name: /Other information report/ }).click();
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Dana again, ${Date.now()}`);
+  await page.getByRole('button', { name: 'Add a person who is not on file' }).click();
+  await page.getByRole('textbox', { name: 'Last name' }).fill(last);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Dana');
+  await page.getByLabel('Date of birth').fill('1988-03-14');
+  await page.getByRole('button', { name: 'Add to the report' }).click();
+  await page.getByRole('button', { name: `Role of ${last}, Dana` }).click();
+  await page.getByRole('option', { name: 'Witness' }).click();
+  await page.getByRole('button', { name: /^Save as draft/ }).click();
+
+  const asked = page.getByRole('region', { name: 'Before this is saved: 1 question' });
+  await expect(asked.getByRole('heading', { name: /^Before this is saved/ })).toBeFocused();
+  await keepsLayoutRules(page, 'the questions of a save');
+  await asked
+    .getByRole('button', { name: new RegExp(`^Use this one for ${last}, Dana: No\\. ${name.recordNumber}$`) })
+    .click();
+  await asked.getByRole('button', { name: 'Save with these answers' }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await expect(page.getByText(`${last}, Dana`).first()).toBeVisible();
+  // Asked once, saved once, and the record on file is the one on the report.
+  expect(saves).toEqual([409, 201]);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const people = await (await page.request.get(`/api/v1/incidents/${id}/persons`)).text();
+  expect(people).toContain(`"nameRecordNumber":${name.recordNumber}`);
+  noErrors();
+});
+
 test('a report sent on without what the agency requires is saved, and its draft says what to add', async ({ page }) => {
   // The submit is refused (422) after the save: no time and no place were given.
   const noErrors = watchForErrors(page, [422]);
@@ -81,7 +127,7 @@ test('a report sent on without what the agency requires is saved, and its draft 
 });
 
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test.use({ viewport: { width: 390, height: 844 } });
 
   test('a type is started by touch, the page fits the width, and the report is saved and submitted', async ({
     page,
@@ -96,7 +142,9 @@ test.describe('on a phone', () => {
     expect(await fits()).toBe(true);
 
     await page.getByRole('textbox', { name: 'Description' }).fill(`Information taken at the desk, ${Date.now()}`);
-    await fillDateTime(page, 'Occurred from', '2026-01-04T14:30');
+    // Another minute of the year before in every run: the same place at the same time is asked about, as it should be.
+    const minute = new Date(Date.UTC(2025, 0, 1) + (Date.now() % 500_000) * 60_000).toISOString().slice(0, 16);
+    await fillDateTime(page, 'Occurred from', minute);
     await chooseFirst(page, 'Location', 'Ave');
     await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
 
