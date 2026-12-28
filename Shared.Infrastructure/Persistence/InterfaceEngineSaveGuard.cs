@@ -74,6 +74,9 @@ internal static class InterfaceEngineSaveGuard
         // Says what a jail's system says of an arrest it was sent (D24, PR 13b). It is shown on the arrest's page beside its source, and is no field of the
         // arrest: the report, its review and its prints say nothing of it.
         typeof(InterfaceOutsideReference),
+        // Says what the engine decided about a suggestion (A9, 1G.0 PR 23): a kind, a position, an outcome and a reason. It names the
+        // suggestion and no record, holds no value of either, and no reader of a record reads it. The engine itself inserts it.
+        typeof(InterfaceAcceptanceDecision),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>
