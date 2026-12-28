@@ -26,6 +26,25 @@ export async function openAdministration(page: Page) {
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
 }
 
+/**
+ * The menu with every group of it open. Most start folded, by the person's job (web/src/layout/dailyWork.ts), and a folded
+ * group's links are not on the page: so also before saying that an entry is NOT offered.
+ */
+export async function openWholeMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole('navigation', { name: 'Primary' });
+  await expect(menu.getByRole('link').first()).toBeVisible();
+  // A heading's own button: the theme and density under the last one are buttons too.
+  const folded = menu.locator('h2 button[aria-expanded="false"]');
+  while ((await folded.count()) > 0) await folded.first().click();
+  return menu;
+}
+
+/** Opens a screen from the menu by its entry's exact name, wherever the person's menu has it. */
+export async function followMenu(page: Page, entry: string) {
+  const menu = await openWholeMenu(page);
+  await menu.getByRole('link', { name: entry, exact: true }).click();
+}
+
 /** The two reads of the home page's numbers (features/home/numbers.ts). */
 const homeNumberReads = /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/;
 

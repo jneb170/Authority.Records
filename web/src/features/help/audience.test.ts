@@ -36,6 +36,7 @@ describe('whose work a Help task is', () => {
       'supervisor-review-field-contacts',
     ]);
     expect(yoursWith([Permissions.fieldContactRead, Permissions.fieldContactWrite])).toEqual([
+      'officer-change-a-record',
       'officer-record-a-field-contact',
     ]);
     expect(yoursWith([Permissions.incidentRead, Permissions.caseRead, Permissions.caseWork])).toEqual([

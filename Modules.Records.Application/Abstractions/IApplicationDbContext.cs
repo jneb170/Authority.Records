@@ -111,6 +111,12 @@ public interface IApplicationDbContext
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
     DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
+
+    /// <summary>
+    /// An agency's "What happened?" list (roadmap 4.13, entry by type). An aid to entry and nothing else (E5): only the files listed
+    /// in <c>EntryTypeAccessTests</c> read it.
+    /// </summary>
+    DbSet<ReportEntryType> ReportEntryTypes => throw new NotSupportedException("This context has no entry types.");
     /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
     DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
     /// <summary>Each added field's wordings, written only by the field's own methods.</summary>

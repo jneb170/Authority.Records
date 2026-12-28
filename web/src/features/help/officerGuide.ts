@@ -10,6 +10,7 @@ const changesRecords = [
   Permissions.incidentWrite,
   Permissions.arrestWrite,
   Permissions.citationWrite,
+  Permissions.fieldContactWrite,
   Permissions.nameWrite,
   Permissions.locationWrite,
   Permissions.propertyWrite,
@@ -28,7 +29,7 @@ export const officerGuide: Guide = {
       words: 'menu navigate shortcut keyboard jump sign out log out phone',
       steps: [
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
-        'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold or open it.',
+        'The menu opens with **Daily work**, the screens your job uses most. The rest are in groups below it, such as **Indexes** and **Records**: choose a group’s name to open or fold it.',
         'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to** at the top.',
         'To go back to a record you opened lately, open **Recent** at the right edge of the screen. On a phone, the clock button at the top opens it.',
         'On an incident report, choose **Sections** at the bottom to jump to a part of it.',
