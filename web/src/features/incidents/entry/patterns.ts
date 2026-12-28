@@ -3,11 +3,21 @@
 export interface EntryPattern {
   /** Under the narrative: the usual facts that have no field of their own (E8). */
   narrativeHint: string;
+  /** A crime pattern: its own questions, the block "For the state report" and the sentences. */
+  crime?: 'VehicleBurglary';
+  /** The page's own words for the two occurred times. */
+  whenLabels?: { occurredOn: string; occurredTo: string };
 }
 
 const pages: Record<string, EntryPattern> = {
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
+  // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.
+  VehicleBurglary: {
+    narrativeHint: 'How they got in, any cameras, who you spoke to, and what you did.',
+    crime: 'VehicleBurglary',
+    whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
+  },
 };
 
 export const entryPattern = (pattern: string): EntryPattern | undefined => pages[pattern];

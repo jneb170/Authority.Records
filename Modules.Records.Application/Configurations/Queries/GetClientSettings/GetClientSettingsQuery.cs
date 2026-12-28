@@ -76,6 +76,9 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="IncidentReviewOn">Whether the agency reviews incident reports (<c>ReportApprovalRequired</c> includes Incident), which
 /// a page that starts a report needs before the report exists: its button is "Save and submit" where they are reviewed and "Save and
 /// open" where they are not (roadmap 4.13, entry by type, E23). A report's own review read says the same of a report on file.</param>
+/// <param name="NibrsReportsCargoTheft">Whether the agency reports cargo theft (<c>NibrsReportsCargoTheft</c>), which a page that starts
+/// a report needs before the report exists: only then may it fill in "not a cargo theft" for the officer to check (roadmap 4.13, entry
+/// by type, E16). A report's own NIBRS read says the same of a report on file.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -104,7 +107,8 @@ public sealed record ClientSettingsDto(
     bool ArrestMagistrateLimitSet,
     int JuvenileCustodyUnderAge,
     bool RecordsReviewOn,
-    bool IncidentReviewOn);
+    bool IncidentReviewOn,
+    bool NibrsReportsCargoTheft);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -161,6 +165,7 @@ public sealed class GetClientSettingsHandler(
             JuvenileCustodyUnderAge: JuvenileCustody.UnderAge(settings),
             RecordsReviewOn: Incidents.RecordsChecks.RecordsReviewSetting.From(settings) is not null,
             IncidentReviewOn: ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired))
-                .Contains(ReportApprovalTypes.Incident));
+                .Contains(ReportApprovalTypes.Incident),
+            NibrsReportsCargoTheft: NibrsSettings.ReportsCargoTheft(settings.Effective(ConfigurationKeys.NibrsReportsCargoTheft)));
     }
 }

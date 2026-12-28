@@ -70,6 +70,23 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.OK, (await officer.PostAsync($"/api/v1/incidents/{id}/{follows}", new { })).StatusCode);
     }
 
+    /// <summary>
+    /// The entry page fills in "not a cargo theft" only where the agency reports cargo theft (roadmap 4.13, entry by type, E16), and
+    /// has no report yet to read that from: <c>nibrsReportsCargoTheft</c> of the client settings says it.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("No", false)]
+    [InlineData("Yes", true)]
+    public async Task The_client_settings_say_whether_the_agency_reports_cargo_theft(string? setting, bool reports)
+    {
+        var agency = Guid.NewGuid();
+        if (setting is not null) await host.SetAgencySettingAsync(agency, ConfigurationKeys.NibrsReportsCargoTheft, setting);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        Assert.Equal(reports, (await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("nibrsReportsCargoTheft").GetBoolean());
+    }
+
     [Fact]
     public async Task A_return_needs_comments_and_reaches_the_author()
     {

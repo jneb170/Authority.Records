@@ -8,7 +8,10 @@ import type { DuplicateProblem, DuplicateReview } from '../../../components/Dupl
 import type { Charge, Incident, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
+import { SerialStates } from '../../property/api';
+import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
+import type { StagedItem, StateAnswers } from './fills';
 
 export type StartReportRequest = components['schemas']['StartReportRequest'];
 export type StartReportResponse = components['schemas']['StartReportResponse'];
@@ -82,7 +85,54 @@ export interface EntryPage {
   narrativeKindId?: string | undefined;
   /** Reports the officer said are of another event. */
   notTheSameReportAs: readonly string[];
+  /** The sentences the page made from the entries (E17). A box that holds only these is not a narrative (E18, rule 7). */
+  sentences?: string | undefined;
+  /** A crime pattern's part of the save: what was taken, and the state report's answers with the list of those filled in. */
+  crime?: CrimePart | undefined;
 }
+
+/** What a crime pattern's page adds to the one save. */
+export interface CrimePart {
+  /** The items taken, each put on the report in the role whose loss is Stolen. */
+  items: readonly StagedItem[];
+  /** The agency's role for a stolen item (`PropertyInvolvementRole`, the one whose value is loss type 7). */
+  stolenRoleId: string | undefined;
+  state: StateAnswers;
+}
+
+/** The narrative as it is saved: nothing while the box is empty or still holds only the sentences the page made. */
+export const narrativeToSave = (page: Pick<EntryPage, 'narrative' | 'sentences'>) =>
+  page.narrative.trim() === '' || page.narrative.trim() === (page.sentences ?? '').trim() ? undefined : page.narrative;
+
+const wholeDollars = (value: string) => {
+  const n = Number(value.replace(/[,$\s]/g, ''));
+  return value.trim() !== '' && Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/**
+ * An item as the save takes it: a new property item by its kind, make, model and colour, on the report as stolen with its
+ * value. It carries no serial or owner-applied number, so it is not identifiable and matches nothing on file: a number is
+ * added on the item after the first save, where its own duplicate question can be asked.
+ */
+const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => ({
+  ref: item.ref,
+  new: toCreateRequest({
+    ...emptyValues(),
+    propertyDescriptionCode: item.descriptionCode,
+    isIdentifiable: 'no',
+    serialNumberState: SerialStates.unknown,
+    make: item.make.trim(),
+    model: item.model.trim(),
+    color: item.color.trim(),
+  }),
+  roles: [
+    {
+      roleId: stolenRoleId,
+      facts: { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null },
+    },
+  ],
+  differentFromRefs: [],
+});
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'>;
 
@@ -111,7 +161,9 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const v = page.values;
   const typeCharge = page.keepsTypeCharge ? typeChargeOf(page.type) : undefined;
   const added = page.charges.map((c) => c.id).filter((id) => id !== typeCharge?.id);
-  const narrative = page.narrative.trim();
+  const narrative = narrativeToSave(page);
+  const crime = page.crime;
+  const stolenRoleId = crime?.stolenRoleId;
   return {
     startKey: page.startKey,
     entryTypeId: page.type.id,
@@ -138,11 +190,27 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       differentFromRefs: p.nameId ? [] : p.differentFromRefs,
     })),
     chargeIds: [...(typeCharge ? [typeCharge.id] : []), ...added],
-    filledAnswers: typeCharge ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' }] : [],
-    narrative: narrative
-      ? { title: narrativeTitle, content: page.narrative, kindId: page.narrativeKindId || null }
-      : null,
+    filledAnswers: [
+      ...(typeCharge ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' as const }] : []),
+      // Only what the rules filled in, each with the value sent beside it in this request.
+      ...(crime?.state.filled ?? []).map((f) => ({
+        answer: f.answer,
+        ref: f.ref ?? null,
+        value: f.value,
+        kind: f.kind,
+      })),
+    ],
+    narrative: narrative ? { title: narrativeTitle, content: narrative, kindId: page.narrativeKindId || null } : null,
     notTheSameReportAs: [...page.notTheSameReportAs],
+    // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
+    ...(crime && {
+      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId)) : [],
+      offenses: crime.state.offenses,
+      victims: crime.state.victims,
+      offenders: crime.state.offenders,
+      unknownOffender: crime.state.unknownOffender,
+      cargoTheft: crime.state.cargoTheft,
+    }),
   };
 }
 
@@ -278,7 +346,10 @@ export const answerNotTheSame = (
   );
 
 /** The parts of the page a refusal can name. */
-export type EntryPart = 'report' | 'when' | 'place' | 'people' | 'charges' | 'narrative';
+export type EntryPart = 'report' | 'when' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state';
+
+/** The request's parts that belong to the state report block. */
+const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers', 'familyViolence'];
 
 /**
  * Where a refusal belongs: `part` on the problem (`report`, `place`, `people[1]`, `charges`, `narrative`), with the entry's
@@ -289,8 +360,17 @@ export function refusedPart(problem: ProblemDetails): { part: EntryPart; index?:
   if (typeof named !== 'string') return undefined;
   const found = /^([a-zA-Z]+)(?:\[(\d+)\])?$/.exec(named);
   if (!found) return undefined;
-  const part = found[1];
-  if (part !== 'report' && part !== 'place' && part !== 'people' && part !== 'charges' && part !== 'narrative')
+  const named_ = found[1] ?? '';
+  const part = stateParts.includes(named_) ? 'state' : named_;
+  if (
+    part !== 'report' &&
+    part !== 'place' &&
+    part !== 'people' &&
+    part !== 'charges' &&
+    part !== 'narrative' &&
+    part !== 'property' &&
+    part !== 'state'
+  )
     return undefined;
   return found[2] === undefined ? { part } : { part, index: Number(found[2]) };
 }
@@ -342,6 +422,10 @@ export function notOnDraft(page: EntryPage, draft: Pick<Incident, 'details' | 'l
   if (page.reportedOnTouched) missing.push('when it was reported, if you changed it');
   for (const p of page.people) missing.push(`${p.label}, if not on it yet`);
   if (page.charges.length > 0) missing.push('the charges you added');
-  if (page.narrative.trim()) missing.push('the narrative as it is now');
+  if (narrativeToSave(page)) missing.push('the narrative as it is now');
+  if (page.crime) {
+    if (page.crime.items.length > 0) missing.push('what was taken, if not on it yet');
+    missing.push('the state report’s answers, in its NIBRS part');
+  }
   return missing;
 }

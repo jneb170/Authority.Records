@@ -46,6 +46,8 @@ export interface WhoPartProps {
   onTyping: (typing: TypedPerson | undefined) => void;
   /** Why the page did not save: somebody is typed in and not added. Said, with `typingHoldId`, above their fields. */
   typingHeld: boolean;
+  /** The roles a pattern's page asks for, each one press for a person who has none yet ("Victim, and reported it"). */
+  quickRoles?: readonly { label: string; roleIds: string[] }[] | undefined;
 }
 
 /** The line that says a person typed in is not on the report yet: the page puts the focus here when it holds its save. */
@@ -63,6 +65,7 @@ export function WhoPart({
   typing,
   onTyping,
   typingHeld,
+  quickRoles,
 }: WhoPartProps) {
   const roles = useQuery(picklistQuery(personRolePicklist));
   const roleOptions = (roles.data ?? []).filter((r) => r.isActive).map((r) => ({ id: r.id, label: r.label }));
@@ -181,6 +184,13 @@ export function WhoPart({
                     </li>
                   ))}
                 </ul>
+                {p.roleIds.length === 0 &&
+                  quickRoles?.map((q) => (
+                    <Button key={q.label} onPress={() => change(p.ref, { roleIds: q.roleIds })}>
+                      {q.label}
+                      <span className="sr-only">: {p.label}</span>
+                    </Button>
+                  ))}
                 {left.length > 0 && (
                   <SelectField
                     id={`${searchId}-role-${p.ref}`}

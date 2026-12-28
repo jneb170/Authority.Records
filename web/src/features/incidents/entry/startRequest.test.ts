@@ -7,6 +7,7 @@ import {
   changePerson,
   emptyPerson,
   holdsTyped,
+  narrativeToSave,
   notOnDraft,
   personErrors,
   refusedPart,
@@ -18,6 +19,7 @@ import {
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
+import { noVehicleBurglaryAnswers, vehicleBurglaryState, type StagedItem } from './fills';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Reject', nonexistentLocalTime: 'Reject' };
@@ -306,7 +308,7 @@ describe('a refusal', () => {
     expect(refusedPart({ part } as never)).toEqual(expected);
   });
 
-  it.each([['vehicles[0]'], ['filledAnswers[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
+  it.each([['vehicles[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
     expect(refusedPart({ part } as never)).toBeUndefined();
   });
 
@@ -361,5 +363,124 @@ describe('notOnDraft', () => {
 
   it('names them too where the draft cannot be read', () => {
     expect(notOnDraft(full, undefined).slice(0, 2)).toEqual(['the description', 'the place']);
+  });
+});
+
+describe('a crime pattern’s part of the save', () => {
+  const laptop: StagedItem = {
+    ref: 'item-1',
+    descriptionCode: '07',
+    descriptionLabel: 'Computer Hardware/Software',
+    make: ' Dell ',
+    model: 'Latitude',
+    color: 'Black',
+    value: '1,200',
+    attached: false,
+  };
+  const answers = {
+    ...noVehicleBurglaryAnswers,
+    anythingTaken: 'yes' as const,
+    items: [laptop],
+    whoDidIt: 'nobody' as const,
+  };
+  const state = vehicleBurglaryState(answers, {
+    placePremiseType: '18',
+    reportsCargoTheft: true,
+    victimRefs: ['a'],
+    suspectRefs: [],
+  });
+  const crime = { items: [laptop], stolenRoleId: 'role-stolen', state };
+
+  it('sends none of its keys from a page without one, so that page’s body is as it was', () => {
+    const body = toStartRequest(page(), zone, modes);
+    for (const key of ['property', 'offenses', 'victims', 'offenders', 'unknownOffender', 'cargoTheft'])
+      expect(body).not.toHaveProperty(key);
+  });
+
+  it('sends each item as a new one in the stolen role, with its value and no number', () => {
+    const body = toStartRequest(page({ crime }), zone, modes);
+    expect(body.property).toHaveLength(1);
+    const item = body.property?.[0];
+    expect(item?.ref).toBe('item-1');
+    expect(item?.new?.details).toMatchObject({
+      propertyDescriptionCode: '07',
+      isIdentifiable: false,
+      make: ' Dell '.trim(),
+      model: 'Latitude',
+      color: 'Black',
+      serialNumberState: 'Unknown',
+      serialNumber: null,
+      ownerAppliedNumber: null,
+    });
+    expect(item?.roles).toEqual([{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }]);
+  });
+
+  it('says the value is unknown when none was typed', () => {
+    const body = toStartRequest(page({ crime: { ...crime, items: [{ ...laptop, value: '' }] } }), zone, modes);
+    expect(body.property?.[0]?.roles?.[0]?.facts).toEqual({ value: null, isValueUnknown: true });
+  });
+
+  it('sends the state answers, and lists exactly what the rules filled in with the value sent beside it', () => {
+    const body = toStartRequest(page({ crime }), zone, modes);
+    expect(body.offenses).toEqual(state.offenses);
+    expect(body.victims).toEqual(state.victims);
+    expect(body.unknownOffender).toBe(true);
+    expect(body.cargoTheft).toBe(false);
+    expect(body.filledAnswers).toEqual(
+      state.filled.map((f) => ({ answer: f.answer, ref: f.ref ?? null, value: f.value, kind: f.kind })),
+    );
+    for (const listed of body.filledAnswers ?? []) {
+      if (listed?.answer === '7')
+        expect(body.offenses?.find((o) => o?.ref === listed.ref)?.details?.attemptedCompleted).toBe(listed.value);
+      if (listed?.answer === '9')
+        expect(body.offenses?.find((o) => o?.ref === listed.ref)?.details?.locationType).toBe(listed.value);
+      if (listed?.answer === '24')
+        expect(body.victims?.find((v) => v?.ref === listed.ref)?.details?.offenseCodes?.join(',')).toBe(listed.value);
+    }
+  });
+
+  it('lists the type’s charge beside them', () => {
+    const type = { id: 'type-1', putsChargeOn: true, charges: [{ id: 'charge-1' }] } as EntryPage['type'];
+    const body = toStartRequest(page({ type, crime }), zone, modes);
+    expect(body.filledAnswers?.[0]).toEqual({ answer: 'charge', chargeId: 'charge-1', kind: 'FromType' });
+    expect(body.filledAnswers).toHaveLength(state.filled.length + 1);
+  });
+
+  it('gives the same body twice, so a second press saves nothing twice', () => {
+    expect(toStartRequest(page({ crime }), zone, modes)).toEqual(toStartRequest(page({ crime }), zone, modes));
+  });
+
+  it('names what a draft of an earlier try may lack', () => {
+    expect(notOnDraft(page({ crime }), undefined)).toEqual(
+      expect.arrayContaining(['what was taken, if not on it yet', 'the state report’s answers, in its NIBRS part']),
+    );
+  });
+});
+
+describe('the sentences the page made', () => {
+  const sentences = 'A laptop was reported taken. No suspect was seen.';
+  it('are not saved as a narrative by themselves', () => {
+    expect(narrativeToSave({ narrative: `${sentences}\n`, sentences })).toBeUndefined();
+    expect(toStartRequest(page({ narrative: sentences, sentences }), zone, modes).narrative).toBeNull();
+  });
+  it('are saved once the officer adds to them', () => {
+    const narrative = `${sentences} I spoke with the owner at the scene.`;
+    expect(toStartRequest(page({ narrative, sentences }), zone, modes).narrative?.content).toBe(narrative);
+  });
+  it('leave a page without sentences as it was', () => {
+    expect(narrativeToSave({ narrative: 'Typed by hand.', sentences: undefined })).toBe('Typed by hand.');
+    expect(narrativeToSave({ narrative: '  ', sentences: '' })).toBeUndefined();
+  });
+});
+
+describe('a refusal of a crime pattern’s part', () => {
+  it.each([
+    ['property[0]', { part: 'property', index: 0 }],
+    ['offenses[1]', { part: 'state', index: 1 }],
+    ['victims[0]', { part: 'state', index: 0 }],
+    ['offenders', { part: 'state' }],
+    ['filledAnswers[2]', { part: 'state', index: 2 }],
+  ])('%s belongs to its part of the page', (part, expected) => {
+    expect(refusedPart({ part } as never)).toEqual(expected);
   });
 });

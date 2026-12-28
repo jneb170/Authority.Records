@@ -1,0 +1,508 @@
+// A crime pattern's own parts of the entry page (roadmap 4.13, entry by type, "Vehicle burglary", E12 to E16): what was
+// taken, kept on the page until the one save, and the block "For the state report", which stands above the bar and never
+// folds. The block says line by line what the page filled in for the officer to check, apart from what the officer
+// chose, and asks what is never filled in: bias, once per offense. The rules are in fills.ts; nothing here decides one.
+import { useId, useState } from 'react';
+import { Button } from '../../../components/Button';
+import { ChoiceField, yesNo } from '../../../components/ChoiceField';
+import { CheckboxField, SelectField, TextField } from '../../../components/fields';
+import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { propertyLimits } from '../../property/propertyForm';
+import { factLimits } from '../../property/reportFacts';
+import type { NibrsCodeList, NibrsCodeLists } from '../nibrs/api';
+import {
+  attachedAhead,
+  cargoAsked,
+  codes,
+  noBiasAnswer,
+  vehicleBurglaryOffenses,
+  type BiasAnswer,
+  type FillContext,
+  type OwnAnswers,
+  type StagedItem,
+  type StateAnswers,
+  type VehicleBurglaryAnswers,
+} from './fills';
+import own from './entry.module.css';
+
+/** An item being typed in and not yet on the page's list: it holds the save, as a person typed in does. */
+export interface TypedItem {
+  descriptionCode: string;
+  make: string;
+  model: string;
+  color: string;
+  value: string;
+  /** "Was it attached to the car?", once the officer answered it; until then it follows the kind of item. */
+  attached?: boolean | undefined;
+}
+export const emptyItem: TypedItem = { descriptionCode: '', make: '', model: '', color: '', value: '' };
+export const holdsTypedItem = (typed: TypedItem | undefined) =>
+  typed !== undefined &&
+  [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value].some((v) => v.trim());
+
+/** The line that says an item typed in is not on the report yet: the page puts the focus here when it holds its save. */
+export const itemHoldId = 'entry-item-hold';
+export const takenQuestionId = 'entry-anything-taken';
+
+const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
+
+export interface TakenPartProps {
+  answers: VehicleBurglaryAnswers;
+  onChange: (answers: VehicleBurglaryAnswers) => void;
+  /** The agency's property descriptions (data element 15), by code. */
+  descriptions: readonly { value: string; label: string }[];
+  typing: TypedItem | undefined;
+  onTyping: (typing: TypedItem | undefined) => void;
+  typingHeld: boolean;
+}
+
+/** "Was anything taken?" and the items, each with "Was it attached to the car?". */
+export function TakenPart({ answers, onChange, descriptions, typing, onTyping, typingHeld }: TakenPartProps) {
+  const kindId = useId();
+  const [error, setError] = useState<string>();
+  const [said, setSaid] = useState('');
+  const set = (field: keyof TypedItem) => (value: string) => typing && onTyping({ ...typing, [field]: value });
+  const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
+  const label = (code: string) => descriptions.find((d) => d.value === code)?.label ?? code;
+
+  const add = () => {
+    if (!typing) return;
+    if (!typing.descriptionCode) {
+      setError('Choose what kind of item it is.');
+      focusWhenPresent(() => document.getElementById(kindId));
+      return;
+    }
+    const value = typing.value.trim().replace(/[,$\s]/g, '');
+    if (value !== '' && (!/^\d+$/.test(value) || Number(value) > factLimits.valueMax)) {
+      setError('The value is whole dollars, with no cents.');
+      return;
+    }
+    const item: StagedItem = {
+      ref: crypto.randomUUID(),
+      descriptionCode: typing.descriptionCode,
+      descriptionLabel: label(typing.descriptionCode),
+      make: typing.make,
+      model: typing.model,
+      color: typing.color,
+      value,
+      attached,
+    };
+    onChange({ ...answers, items: [...answers.items, item] });
+    setError(undefined);
+    setSaid(`${item.descriptionLabel} added.`);
+    // The next item starts at once: a second one is the same few keys.
+    onTyping(emptyItem);
+    focusWhenPresent(() => document.getElementById(kindId));
+  };
+  // Enter in an item's field adds the item; it must not reach the page's form, whose Enter saves. Other keys go on.
+  const onKey = (e: { key: string; preventDefault: () => void; continuePropagation: () => void }) => {
+    if (e.key !== 'Enter') return e.continuePropagation();
+    e.preventDefault();
+    add();
+  };
+
+  return (
+    <div className={own.who}>
+      <ChoiceField
+        id={takenQuestionId}
+        label="Was anything taken?"
+        options={yesNo}
+        value={answers.anythingTaken}
+        onChange={(value) => {
+          onChange({ ...answers, anythingTaken: value as VehicleBurglaryAnswers['anythingTaken'] });
+          if (value === 'yes' && answers.items.length === 0 && !typing) onTyping(emptyItem);
+          if (value === 'no') onTyping(undefined);
+        }}
+      />
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+      {answers.anythingTaken === 'no' && answers.items.length > 0 && (
+        <p className={own.quiet}>
+          The {answers.items.length === 1 ? 'item' : `${answers.items.length} items`} listed before will not be saved.
+          Answer Yes to keep {answers.items.length === 1 ? 'it' : 'them'}.
+        </p>
+      )}
+      {answers.anythingTaken === 'yes' && (
+        <>
+          {answers.items.length > 0 && (
+            <ul className={own.people} aria-label="What was taken">
+              {answers.items.map((item) => (
+                <li key={item.ref} className={own.person}>
+                  <span className={own.personName}>
+                    <strong>
+                      {[item.color, item.make, item.model].filter((p) => p.trim()).join(' ') || item.descriptionLabel}
+                    </strong>
+                    <span className={own.quiet}>
+                      {' '}
+                      {item.descriptionLabel}
+                      {item.value ? ` · $${Number(item.value).toLocaleString('en-US')}` : ' · value not known'}
+                    </span>
+                  </span>
+                  <ChoiceField
+                    label={`Was it attached to the car? (${item.descriptionLabel})`}
+                    options={yesNo}
+                    value={yesNoId(item.attached)}
+                    onChange={(value) =>
+                      onChange({
+                        ...answers,
+                        items: answers.items.map((i) => (i.ref === item.ref ? { ...i, attached: value === 'yes' } : i)),
+                      })
+                    }
+                  />
+                  <Button
+                    variant="quiet"
+                    onPress={() => {
+                      onChange({ ...answers, items: answers.items.filter((i) => i.ref !== item.ref) });
+                      setSaid(`${item.descriptionLabel} taken off.`);
+                    }}
+                  >
+                    Take off<span className="sr-only"> {item.descriptionLabel}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {typing ? (
+            <fieldset className={own.newPerson}>
+              <legend>{answers.items.length === 0 ? 'What was taken' : 'Another item'}</legend>
+              {typingHeld && (
+                <p id={itemHoldId} tabIndex={-1} className={own.entryError}>
+                  Nothing is saved yet: this item is not on the report. Add it, or press “Don’t add this item”, and save
+                  again.
+                </p>
+              )}
+              {error && <p className={own.entryError}>{error}</p>}
+              <div className={own.newPersonFields}>
+                <SelectField
+                  id={kindId}
+                  label="Kind of item"
+                  options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
+                  selectedKey={typing.descriptionCode || null}
+                  placeholder="Choose"
+                  onSelectionChange={(code) => onTyping({ ...typing, descriptionCode: code })}
+                />
+                <TextField
+                  label="Make"
+                  value={typing.make}
+                  onChange={set('make')}
+                  onKeyDown={onKey}
+                  maxLength={propertyLimits.make}
+                />
+                <TextField
+                  label="Model"
+                  value={typing.model}
+                  onChange={set('model')}
+                  onKeyDown={onKey}
+                  maxLength={propertyLimits.model}
+                />
+                <TextField
+                  label="Color"
+                  value={typing.color}
+                  onChange={set('color')}
+                  onKeyDown={onKey}
+                  maxLength={propertyLimits.color}
+                />
+                <TextField
+                  label="Value, in dollars"
+                  description="Leave blank if not known."
+                  value={typing.value}
+                  onChange={set('value')}
+                  onKeyDown={onKey}
+                  inputMode="numeric"
+                  maxLength={12}
+                />
+              </div>
+              <ChoiceField
+                label="Was it attached to the car?"
+                description="A catalytic converter, a license plate, wheels or tires: Yes."
+                options={yesNo}
+                value={yesNoId(attached)}
+                onChange={(value) => onTyping({ ...typing, attached: value === 'yes' })}
+              />
+              <div className={own.newPersonActions}>
+                <Button onPress={add}>Add the item</Button>
+                <Button
+                  variant="quiet"
+                  onPress={() => {
+                    onTyping(undefined);
+                    setError(undefined);
+                  }}
+                >
+                  Don’t add this item
+                </Button>
+              </div>
+            </fieldset>
+          ) : (
+            <Button onPress={() => onTyping(emptyItem)}>
+              {answers.items.length === 0 ? 'Add an item' : 'Another item'}
+            </Button>
+          )}
+          <p className={own.quiet}>A serial number is added on the item after the first save.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+const words = (list: NibrsCodeList | undefined, code: string | null | undefined) =>
+  code ? `${list?.codes.find((c) => c.code === code)?.meaning ?? 'Code'} (${code})` : undefined;
+const options = (list: NibrsCodeList | undefined, without: readonly string[] = []) =>
+  (list?.codes ?? [])
+    .filter((c) => !without.includes(c.code))
+    .map((c) => ({ id: c.code, label: `${c.meaning} (${c.code})` }));
+
+export const biasQuestionId = (offenseCode: string) => `entry-bias-${offenseCode}`;
+
+export interface StateBlockProps {
+  answers: VehicleBurglaryAnswers;
+  onChange: (answers: VehicleBurglaryAnswers) => void;
+  state: StateAnswers;
+  ctx: FillContext;
+  lists: NibrsCodeLists | undefined;
+  /** The people in a victim's role, as the page names them, by key. */
+  victimLabels: ReadonlyMap<string, string>;
+  /** The offenses whose bias question holds "Save and submit", once it was pressed. */
+  biasHeld: readonly string[];
+  /** The button that records the check: "Save and submit", or "Save and open" where the agency reviews no reports (E14). */
+  checkedBy: string;
+}
+
+/** "For the state report": what was filled in, what the officer chose, and what is always asked. */
+export function StateBlock({
+  answers,
+  onChange,
+  state,
+  ctx,
+  lists,
+  victimLabels,
+  biasHeld,
+  checkedBy,
+}: StateBlockProps) {
+  const [open, setOpen] = useState<keyof OwnAnswers>();
+  const offenseCodes = vehicleBurglaryOffenses(answers);
+  const first = state.offenses[0];
+  const isFilled = (answer: string) => state.filled.some((f) => f.answer === answer);
+  const chose = (key: keyof OwnAnswers) => key in answers.own;
+  const setOwn = (changed: OwnAnswers) => onChange({ ...answers, own: { ...answers.own, ...changed } });
+  const mark = (answer: string, key?: keyof OwnAnswers, usual = false) =>
+    key && chose(key) ? (
+      <span className={own.quiet}>your answer</span>
+    ) : isFilled(answer) ? (
+      <span className={own.filled}>{usual ? 'usual answer, check it' : 'filled in, check it'}</span>
+    ) : null;
+  const change = (key: keyof OwnAnswers, what: string) => (
+    <Button variant="quiet" onPress={() => setOpen(open === key ? undefined : key)} aria-expanded={open === key}>
+      Change<span className="sr-only"> {what}</span>
+    </Button>
+  );
+  const offenseName = (code: string) => lists?.offenses.find((o) => o.code === code)?.name ?? 'Offense';
+  const using = first?.details?.offenderSuspectedOfUsing ?? [];
+  const usingAsked = answers.whoDidIt !== 'nobody' || chose('suspectedOfUsing');
+  const setUsing = (code: string, on: boolean) => {
+    const now = chose('suspectedOfUsing') ? (answers.own.suspectedOfUsing ?? []) : [...answers.suspectedOfUsing];
+    // "Not applicable" stands alone; any other answer takes it off.
+    const next = on
+      ? code === codes.notUsing
+        ? [code]
+        : [...now.filter((c) => c !== codes.notUsing), code]
+      : now.filter((c) => c !== code);
+    if (answers.whoDidIt === 'nobody') setOwn({ suspectedOfUsing: next });
+    else onChange({ ...answers, suspectedOfUsing: next });
+  };
+  const setBias = (code: string, bias: BiasAnswer) => onChange({ ...answers, bias: { ...answers.bias, [code]: bias } });
+
+  return (
+    <div className={own.state}>
+      <p className={own.quiet}>
+        Filled in from what you entered above, for you to check. “{checkedBy}” records that you checked them.
+      </p>
+      <dl className={own.stateList}>
+        {offenseCodes.map((code) => (
+          <div key={code}>
+            <dt>Offense</dt>
+            <dd>
+              <strong>
+                {offenseName(code)} ({code})
+              </strong>{' '}
+              {mark('offense')}
+              <span className={own.quiet}> Follows “Was it attached to the car?”.</span>
+            </dd>
+          </div>
+        ))}
+        <div>
+          <dt>Attempted or completed</dt>
+          <dd>
+            {first?.details?.attemptedCompleted ? (
+              <>
+                <strong>{words(lists?.attemptedCompleted, first.details.attemptedCompleted)}</strong>{' '}
+                {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+              </>
+            ) : (
+              <span className={own.quiet}>Answer “Was anything taken?” above.</span>
+            )}
+            {open === 'attempted' && (
+              <SelectField
+                label="Attempted or completed"
+                options={options(lists?.attemptedCompleted)}
+                selectedKey={first?.details?.attemptedCompleted ?? null}
+                onSelectionChange={(code) => setOwn({ attempted: code })}
+              />
+            )}
+          </dd>
+        </div>
+        {answers.anythingTaken === 'no' && (
+          <div>
+            <dt>Property</dt>
+            <dd>
+              <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
+              <span className={own.quiet}> Follows “Was anything taken?”.</span>
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Kind of place</dt>
+          <dd>
+            {first?.details?.locationType ? (
+              <>
+                <strong>{words(lists?.locationType, first.details.locationType)}</strong> {mark('9', 'locationType')}{' '}
+                {change('locationType', 'the kind of place')}
+              </>
+            ) : (
+              <span className={own.quiet}>Answer “Kind of place” above.</span>
+            )}
+            {open === 'locationType' && (
+              <SelectField
+                label="Location type"
+                options={options(lists?.locationType, [lists?.rules.cyberspaceLocationType ?? ''])}
+                selectedKey={first?.details?.locationType ?? null}
+                onSelectionChange={(code) => setOwn({ locationType: code })}
+              />
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Victim</dt>
+          <dd>
+            {state.victims.length === 0 ? (
+              <span className={own.quiet}>Nobody yet: give the victim the role Victim under Who.</span>
+            ) : (
+              state.victims.map((v) => (
+                <span key={v.ref} className={own.stateLine}>
+                  <strong>{victimLabels.get(v.personRef ?? '') ?? 'A person'}</strong>: an individual (
+                  {codes.individual}), victim of {offenseCodes.join(' and ')} {mark('25')}
+                </span>
+              ))
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Offender</dt>
+          <dd>
+            {state.unknownOffender ? (
+              <>
+                <strong>Unknown: nobody saw anyone (00)</strong> {mark('36')}
+              </>
+            ) : state.offenders.length > 0 ? (
+              <strong>
+                {state.offenders.length === 1
+                  ? 'The suspect under Who'
+                  : `The ${state.offenders.length} suspects under Who`}
+              </strong>
+            ) : (
+              <span className={own.quiet}>
+                {answers.whoDidIt === ''
+                  ? 'Answer “Do we know who did it?” above.'
+                  : 'Nobody yet: give them the role Suspect under Who.'}
+              </span>
+            )}
+          </dd>
+        </div>
+        {!usingAsked && (
+          <div>
+            <dt>Alcohol, drugs or a computer</dt>
+            <dd>
+              <strong>Not suspected of using any ({codes.notUsing})</strong> {mark('8', undefined, true)}{' '}
+              <Button variant="quiet" onPress={() => setOwn({ suspectedOfUsing: [...using] })}>
+                Change<span className="sr-only"> suspected of using</span>
+              </Button>
+            </dd>
+          </div>
+        )}
+        {cargoAsked(offenseCodes, ctx) && (
+          <div>
+            <dt>Cargo theft</dt>
+            <dd>
+              <strong>
+                {state.cargoTheft === true
+                  ? 'A cargo theft (Y)'
+                  : state.cargoTheft === false
+                    ? 'Not a cargo theft (N)'
+                    : 'Not answered'}
+              </strong>{' '}
+              {mark('2A', 'cargoTheft', true)} {change('cargoTheft', 'cargo theft')}
+              {open === 'cargoTheft' && (
+                <ChoiceField
+                  label="Was it cargo: goods being moved in commerce?"
+                  options={yesNo}
+                  value={state.cargoTheft === null ? '' : yesNoId(state.cargoTheft)}
+                  onChange={(value) => setOwn({ cargoTheft: value === 'yes' })}
+                />
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {usingAsked && (
+        <fieldset className={own.described}>
+          <legend>Had they been drinking or using drugs? Was a phone or computer used to do it?</legend>
+          {(lists?.offenderSuspectedOfUsing.codes ?? []).map((c) => (
+            <CheckboxField
+              key={c.code}
+              label={`${c.meaning} (${c.code})`}
+              isSelected={using.includes(c.code)}
+              onChange={(on) => setUsing(c.code, on)}
+            />
+          ))}
+        </fieldset>
+      )}
+      {offenseCodes.map((code) => {
+        const bias = answers.bias[code] ?? noBiasAnswer;
+        const held = biasHeld.includes(code);
+        return (
+          <div key={code} className={own.described}>
+            <ChoiceField
+              id={biasQuestionId(code)}
+              label={
+                offenseCodes.length === 1
+                  ? 'Any sign the victim was chosen out of bias?'
+                  : `Any sign the victim was chosen out of bias? (${offenseName(code)})`
+              }
+              options={[
+                { id: 'no', label: 'No' },
+                { id: 'yes', label: 'Yes' },
+                { id: 'unknown', label: 'Not known' },
+              ]}
+              value={bias.answer}
+              onChange={(value) =>
+                setBias(code, { answer: value as BiasAnswer['answer'], kinds: value === 'yes' ? bias.kinds : [] })
+              }
+              error={held && bias.answer === '' ? 'Answer this before the report is submitted.' : undefined}
+            />
+            {bias.answer === 'yes' && (
+              <SelectField
+                label="What kind of bias?"
+                options={options(lists?.biasMotivation, [codes.biasNone, codes.biasUnknown])}
+                selectedKey={bias.kinds[0] ?? null}
+                placeholder="Choose"
+                onSelectionChange={(kind) => setBias(code, { answer: 'yes', kinds: [kind] })}
+                error={held && bias.kinds.length === 0 ? 'Choose the kind of bias.' : undefined}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
