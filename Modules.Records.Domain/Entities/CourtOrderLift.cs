@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
@@ -250,7 +251,7 @@ public sealed partial class CourtOrder
             other.ForgetNameField(nameId, field);
         line.Keep(nameId, field, value);
         MarkContentChanged();
-        AddDomainEvent(Changed("took over what a lifted order kept"));
+        AddDomainEvent(Changed(CourtOrderChangedDomainEvent.TookOver));
     }
 
     /// <summary>The order's effect is a mark on its records, which stay whole: it can be lifted. An order that seals is one since PR 7b-2.</summary>

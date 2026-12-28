@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -27,6 +28,20 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
 {
     public CourtOrderSealLiftTests() => AsCustodian();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddScoped<IAuditOrigin, WebOrigin>();
+    }
+
+    private sealed class WebOrigin : IAuditOrigin
+    {
+        public const string Address = "198.51.100.7";
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => Address;
+        public string? SessionId => "sid-42";
+    }
 
     [Fact]
     public async Task A_lift_takes_the_seal_off_touches_nothing_else_of_the_records_and_the_order_stays_the_custodians()
@@ -324,6 +339,17 @@ public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
         return (orderId, contactId);
     }
 
+    /// <summary>The lift that was asked for, confirmed by a custodian of agency A who has done nothing else.</summary>
+    private async Task<Guid> ConfirmedByAnotherAsync(Guid orderId)
+    {
+        var version = Guid.Parse((await GetAsync(orderId)).Version);
+        var custodian = Guid.NewGuid();
+        ActAs(custodian, AgencyA);
+        await Send(new ConfirmCourtOrderLiftCommand(orderId, version));
+        AsCustodian();
+        return custodian;
+    }
+
     private async Task LiftInAgencyBAsync(Guid orderId)
     {
         ActAs(UserB, AgencyB);
@@ -347,23 +373,56 @@ public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
         await ClearEveryNameFieldAsync(ofA);
         await CarryOutAsync(ofA);
         var (ofB, contactId) = await SealedInAgencyBAsync(r.NameId);
+        var lastChanged = (await OrderInDbAsync(ofB)).ModifiedBy;
+        Assert.NotNull(lastChanged);
 
-        await LiftSealAsync(ofA);
+        await Send(new LiftCourtOrderCommand(ofA, null, VacatedSeal));
+        var custodianOfA = await ConfirmedByAnotherAsync(ofA);
 
         Assert.Equal((None, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contactId)));
         Assert.Null((await NameAsync(r.NameId)).FbiNumber);
-        Assert.Equal(Fbi, Assert.Single(Assert.Single((await OrderInDbAsync(ofB)).ScopeLines).NameFields).Kept);
-        // What the lift wrote on agency B's order is in agency B's audit trail, and names nobody.
+        var taker = await OrderInDbAsync(ofB);
+        Assert.Equal((Fbi, lastChanged), (Assert.Single(Assert.Single(taker.ScopeLines).NameFields).Kept, taker.ModifiedBy));
+        // What the lift wrote on agency B's order is in agency B's audit trail, and names nobody: not the person, and not who lifted what, or from where.
         await using (var db = CreateDb())
         {
             var taken = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == ofB && a.Message!.Contains("took over")).ToListAsync());
             Assert.Equal(AgencyB, taken.AgencyId);
             Assert.DoesNotContain(Fbi, taken.Payload + taken.Message, StringComparison.Ordinal);
             Assert.DoesNotContain(r.NameId.ToString(), taken.Payload + taken.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal((null, null, null, null, AuditSources.System), (taken.UserId, taken.UserDisplayName, taken.ClientAddress, taken.SessionId, taken.Source));
+            // Agency A's own trail says who and from where, of the same request.
+            var lifted = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == ofA && a.Message!.EndsWith(": lifted.")).ToListAsync());
+            Assert.Equal((AgencyA, custodianOfA, WebOrigin.Address, taken.CorrelationId), (lifted.AgencyId, lifted.UserId, lifted.ClientAddress, lifted.CorrelationId));
+            Assert.NotNull(taken.CorrelationId);
+            Assert.DoesNotContain(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AgencyId == AgencyB).ToListAsync(),
+                a => JsonSerializer.Serialize(a).Contains(custodianOfA.ToString(), StringComparison.OrdinalIgnoreCase));
         }
 
         await LiftInAgencyBAsync(ofB);
         Assert.Equal((Fbi, None), ((await NameAsync(r.NameId)).FbiNumber, await MarksOfAsync(contactId)));
+    }
+
+    /// <summary>Within one agency the trail says who: the row of the order that took over names whoever lifted the other. Nobody edited that order all the same.</summary>
+    [Fact]
+    public async Task What_an_order_of_the_same_agency_takes_over_is_told_with_who_lifted_the_other()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        var contact = await ContactAsync(r.NameId);
+        var lifted = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(lifted);
+        await CarryOutAsync(lifted);
+        var takes = await SealedAsync((CourtOrders.FieldContactRecord, contact));
+        var lastChanged = (await OrderInDbAsync(takes)).ModifiedBy;
+
+        await Send(new LiftCourtOrderCommand(lifted, null, VacatedSeal));
+        var custodian = await ConfirmedByAnotherAsync(lifted);
+
+        await using var db = CreateDb();
+        var taken = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == takes && a.Message!.Contains("took over")).ToListAsync());
+        Assert.Equal((AgencyA, custodian, WebOrigin.Address, AuditSources.Web), (taken.AgencyId, taken.UserId, taken.ClientAddress, taken.Source));
+        Assert.Equal(lastChanged, (await OrderInDbAsync(takes)).ModifiedBy);
     }
 
     [Theory]

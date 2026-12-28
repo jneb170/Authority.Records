@@ -927,6 +927,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Guid? tenantId = null;
         // Roadmap 1.11 (D21): the custody events whose change rows this save stamped with their digests.
         HashSet<Guid> stampedCustodyEvents = [];
+        // Roadmap 1.20 PR 7b-2: the change rows that say nothing of who did it (IsAnotherAgencysOrder).
+        HashSet<AuditLogReadModel> rowsOfAnotherAgencysOrder = [];
         // The outbox rows of this save's events and notices, in the order they are dispatched below.
         var outboxMessages = new List<OutboxMessage>();
 
@@ -973,10 +975,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
+                var ofAnotherAgencysOrder = IsAnotherAgencysOrder(aggregate, actorAgencyId);
                 var changeRow = AuditLogEntryFactory.CreateFromDomainEvent(
                     domainEvent,
                     tenantId.Value,
-                    actorUserId,
+                    ofAnotherAgencysOrder ? null : actorUserId,
                     actorDisplayNames,
                     // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
                     domainEvent is IAgencyAuditedDomainEvent agencyEvent
@@ -989,6 +992,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     await StampCustodyDigestAsync(changeRow, custodyEvent, custodyEntries ??= CustodyEntries.Of(ChangeTracker), cancellationToken);
                     stampedCustodyEvents.Add(custodyEvent.CustodyEventId);
                 }
+                if (ofAnotherAgencysOrder)
+                    rowsOfAnotherAgencysOrder.Add(changeRow);
                 AuditLogReadModels.Add(changeRow);
             }
         }
@@ -1015,7 +1020,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.
-        var changeRowsAdded = StampChangeRows();
+        var changeRowsAdded = StampChangeRows(rowsOfAnotherAgencysOrder);
 
         // Roadmap 1.3 (D14): restrictions and access grants are written in the save's own transaction, so no record is
         // committed visible when it should be restricted. A save that touches none of their inputs needs no transaction
@@ -1382,9 +1387,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), masks
     /// the typed text in its payload (PR 5b), and says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
-    /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>.
+    /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>, and in one so do those of <paramref name="withoutOrigin"/>.
     /// </summary>
-    private bool StampChangeRows()
+    private bool StampChangeRows(IReadOnlySet<AuditLogReadModel> withoutOrigin)
     {
         var scope = AuditScope.Current;
         var any = false;
@@ -1396,7 +1401,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 continue;
 
             any = true;
-            if (scope is not null)
+            if (scope is not null && withoutOrigin.Contains(entry.Entity))
+                entry.Entity.StampOrigin(scope.CorrelationId, AuditSources.System, clientAddress: null, sessionId: null);
+            else if (scope is not null)
                 entry.Entity.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
 
             // A reason a handler wrote into its own row (a duplicate override's) is typed text, masked as an event's is.
@@ -1423,6 +1430,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Name or Location or PropertyItem or Vehicle => null,
         _ => actorAgencyId
     };
+
+    /// <summary>
+    /// The save changes a court order of another agency than the one the user works in. Only the lift of an order that sealed does, when the other order
+    /// takes over what it kept of a name (<c>CourtOrder.KeepNameField</c>, roadmap 1.20 PR 7b-2). The register is each agency's own (D21), so the row in that
+    /// agency's trail is the system's: no user, address or session, which would say whose order was lifted. The correlation id stays, by which the row
+    /// can be put beside the lift's own, in the trail of the agency that lifted.
+    /// </summary>
+    private static bool IsAnotherAgencysOrder(AggregateRoot? aggregate, Guid? actorAgencyId) =>
+        aggregate is CourtOrder order && actorAgencyId is { } own && order.AgencyId != own;
 
     private Guid? TryGetActorAgencyId()
     {
