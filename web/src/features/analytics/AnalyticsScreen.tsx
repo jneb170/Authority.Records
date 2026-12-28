@@ -44,6 +44,7 @@ import { firstLayer, reports } from './charts';
 import { cellKey, counted, recordsIn, windowDaysOf, windowFor } from './hotSpots';
 import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
 import { comparison, figure, reportSearchOf, unitText } from './tiles';
+import { standInTiles, TilePlaces } from './placeholders';
 import { useAreaShapes } from './useAreaShapes';
 import styles from './analytics.module.css';
 
@@ -116,31 +117,48 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
         </div>
         {summary.error ? (
           <ProblemMessage error={summary.error} action="Could not load the figures" />
-        ) : !summary.data ? (
-          <p role="status" className={styles.note}>
-            Counting…
-          </p>
         ) : (
           <div aria-busy={summary.isFetching || undefined}>
-            <p className={styles.figureNotes}>
-              <span>As of {asOf(summary.data.metadata.asOfUtc)}</span>
-              {summary.data.metadata.provisional && (
-                <span>Provisional: recent reports are still being written, reviewed and classified.</span>
-              )}
-            </p>
-            {summary.data.metadata.refreshing && (
+            {summary.data ? (
+              <p className={styles.figureNotes}>
+                <span>As of {asOf(summary.data.metadata.asOfUtc)}</span>
+                {summary.data.metadata.provisional && (
+                  <span>Provisional: recent reports are still being written, reviewed and classified.</span>
+                )}
+              </p>
+            ) : (
+              <p role="status" className={styles.figureNotes}>
+                <span>Counting…</span>
+                {/* The room the line about provisional figures takes, which most periods that end today carry. */}
+                <span className={styles.unseen} aria-hidden="true">
+                  Provisional: recent reports are still being written, reviewed and classified.
+                </span>
+              </p>
+            )}
+            {summary.data?.metadata.refreshing && (
               <StatusMessage kind="info" title="The figures are being refreshed">
                 Changes made in the last few minutes may not show yet.
               </StatusMessage>
             )}
-            <NotIncluded items={summary.data.metadata.notIncluded ?? []} />
+            <NotIncluded items={summary.data?.metadata.notIncluded ?? []} />
             {/* Beside each other on a wide screen, so the first screen holds the counts and where they happened. */}
             <div className={styles.figuresRow}>
-              <ul className={styles.tiles}>
-                {summary.data.tiles.map((t) => (
-                  <Tile key={t.key} tile={t} />
-                ))}
-              </ul>
+              {summary.data ? (
+                <ul className={styles.tiles}>
+                  {summary.data.tiles.map((t) => (
+                    <Tile key={t.key} tile={t} />
+                  ))}
+                </ul>
+              ) : (
+                <TilePlaces
+                  tiles={standInTiles({
+                    incidents: can(Permissions.incidentRead),
+                    arrests: can(Permissions.arrestRead),
+                    citations: can(Permissions.citationRead),
+                    cases: can(Permissions.caseRead) && can(Permissions.incidentRead),
+                  })}
+                />
+              )}
               <AreaCountsChart
                 period={period}
                 can={can}
@@ -152,7 +170,7 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
           </div>
         )}
       </section>
-      <YearCharts can={can} settings={settings} />
+      <YearCharts can={can} settings={settings} settingsFailed={!!settingsError} />
       {hasPermission(user, Permissions.locationRead) ? (
         <ActivitySection search={search} settings={settings} />
       ) : (

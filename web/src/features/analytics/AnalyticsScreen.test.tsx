@@ -595,7 +595,9 @@ it('keeps the areas the user chose when the period changes, and runs no other', 
     </QueryClientProvider>,
   );
   await vi.waitFor(() => expect(runs).not.toEqual([]));
-  expect(await screen.findByText('Offenses by area: Patrol districts')).toBeInTheDocument();
+  // The chart that is read, not the one holding its place, which is no region.
+  const where = await screen.findByRole('region', { name: 'Where it happened' });
+  expect(within(where).getByText('Offenses by area: Patrol districts')).toBeInTheDocument();
   const byArea = runs.filter((r) => r.key === 'offenses-by-period-and-area').map((r) => r.parameters);
   expect(byArea.map((p) => [p.relative, p.rows])).toEqual([['Last28Days', 'layer:11111111111141118111111111111111']]);
 });
@@ -686,8 +688,8 @@ it('draws the last 12 months for a reader of each record type, and names what it
   mount();
 
   const year = await screen.findByRole('region', { name: 'The last 12 months' });
-  expect(await within(year).findByText('Offenses by month')).toBeInTheDocument();
-  expect(within(year).getByText('11 in the last 12 months')).toBeInTheDocument();
+  expect(await within(year).findByText('11 in the last 12 months')).toBeInTheDocument();
+  expect(within(year).getByText('Offenses by month')).toBeInTheDocument();
   expect(within(year).getByText('Most reported offenses')).toBeInTheDocument();
   expect(await within(year).findByText('40.0%')).toBeInTheDocument();
   expect(within(year).getByText('2 of 5 cleared')).toBeInTheDocument();

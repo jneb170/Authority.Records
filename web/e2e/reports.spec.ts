@@ -168,3 +168,45 @@ test('the analytics page shows its figures with their reports, and the records o
   await expect(page).toHaveURL(/period=Last7Days/);
   noErrors();
 });
+
+test('the analytics page keeps each figure’s and chart’s place while it is read, so the map below stays put', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The pathnames of the reads that fill the page above the activity map.
+  const above = /^\/api\/v1\/(area-layers|analytics\/summary|reports\/standard\/[^/]+\/run)/;
+  const mapTop = () =>
+    page
+      .getByRole('heading', { level: 2, name: 'Activity map' })
+      .evaluate((heading) => heading.getBoundingClientRect().top + window.scrollY);
+  // How far the map may move: the demo's own rows are not always as many as a place is given (a young database has no
+  // "last year" under its areas). Without the places the map moved about 2,000 px on a laptop and 4,000 px on a phone.
+  for (const { width, height, within } of [
+    { width: 1280, height: 800, within: 80 },
+    { width: 390, height: 844, within: 250 },
+  ]) {
+    await page.setViewportSize({ width, height });
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(
+      (url) => above.test(url.pathname),
+      async (route) => {
+        await slow;
+        await route.continue();
+      },
+    );
+    await page.goto('/app/analytics');
+    await expect(page.getByText('Counting…').first()).toBeAttached();
+    const held = await mapTop();
+    answer();
+    await expect(page.getByRole('region', { name: 'Where it happened' })).toBeVisible();
+    await expect(page.getByRole('listitem', { name: 'Arrests' }).getByText(/^Prior period: /)).toBeVisible();
+    const year = page.getByRole('region', { name: 'The last 12 months' });
+    await expect(year).not.toHaveAttribute('aria-busy');
+    await expect(year.getByRole('figure', { name: /Open cases by age/ })).toBeVisible();
+    expect(Math.abs((await mapTop()) - held)).toBeLessThan(within);
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  noErrors();
+});
