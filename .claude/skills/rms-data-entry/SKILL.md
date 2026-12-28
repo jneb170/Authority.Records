@@ -79,7 +79,7 @@ Check the current state before assuming; the project is growing. At the time of 
 | Citation | `Citation` aggregate with `CitationNameSnapshot`, `CitationVehicle`, `CitationOffenseDetails`, `CitationTexasDetails`, `CitationViolationFlag` |
 | Charges and offense codes | `Charge` reference aggregate, seeded from `Documents/charges.tx.json` |
 | Code tables | Agency-scoped picklists: `PicklistTypes` and `PicklistDefaults` in `Modules.Records.Domain/Common`, `PicklistItem` (value, label, sort order, active, system default) |
-| Narratives and supplements | `Narrative` and `NarrativeLink`, owner types in `NarrativeOwnerTypes`; agency narrative templates (roadmap 2.4: `NarrativeTemplate`, offered by NIBRS offense code on a new incident narrative, inserted as headings and prompts, never facts; a region's, a role's and a person's own beside them, 3.11 PR 13a: `LayerNarrativeTemplate`) |
+| Narratives and supplements | `Narrative` and `NarrativeLink`, owner types in `NarrativeOwnerTypes`; agency narrative templates (roadmap 2.4: `NarrativeTemplate`, offered by NIBRS offense code on a new incident narrative, inserted as headings and prompts, never facts; a region's, a role's and a person's own beside them, 3.11 PR 13a: `LayerNarrativeTemplate`); what kind a narrative is (post-MVP 12: `Narrative.KindId`, an item of the agency's `NarrativeKind` picklist, never required or guessed; `Documents/specs/narrative-kinds.md`) |
 | Photos | `Mugshot` and `MugshotLink` |
 | Record numbering | `RecordNumber` value object (the system's own number); the agency's numbers, automatic and typed, one use each: `RecordNumbers` (`Documents/specs/3.10-record-numbers.md`) |
 | Keyboard shortcuts | Admin hotkey settings page |

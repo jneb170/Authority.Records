@@ -213,6 +213,9 @@ public static class IncidentApiEndpoints
             .WithDescription("Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. "
                 + "A returned supplement is listed for its writer and for whoever submitted the round that was returned, while they may still submit it.");
 
+        // Records' check after approval (post-MVP item 14): a row beside the report, its own file.
+        RecordsCheckApiEndpoints.MapRecordsCheck(incidents);
+
         incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The incident's edit lock as it stands, without taking it")
             .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
@@ -500,7 +503,7 @@ public static class IncidentApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
+            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement, request.KindId), ct);
 
         // The Location is the narrative's own route when it can be read back, else the incident's narrative list.
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));

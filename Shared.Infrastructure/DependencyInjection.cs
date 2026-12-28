@@ -326,6 +326,7 @@ public static class DependencyInjection
         services.Replace(ServiceDescriptor.Scoped<IAccessChangeLock, AccessChangeLock>());
         // Roadmap 1.6 (D32): the maintenance notice for every agency, in the accounts database.
         services.AddScoped<IInstallationNoticeStore, InstallationNoticeStore>();
+        DemoVisits.DemoVisitRegistration.AddDemoVisitLog(services);
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();

@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -32,6 +34,8 @@ using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.DemoVisits;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
@@ -98,6 +102,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Api;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.DemoVisits;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 using Xunit.Abstractions;
@@ -760,6 +765,10 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
         runs++;
 
+        // Who has tried the demo (roadmap 0.1): the list and its counts, and what is done to it every minute.
+        await AssertDemoVisitsRunAsync();
+        runs += 2;
+
         // Which administrators are locked out (roadmap 1.5): one, whom the agency's other administrator could unlock, so who can sign in
         // is read as well.
         await EnsureAccountAsync(LockedAdminEmail, RoleNames.Admin, enrolMfa: false);
@@ -773,6 +782,37 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         runs++;
 
         output.WriteLine($"Audit logs and Super's lists of accounts: {runs} queries.");
+    }
+
+    private async Task AssertDemoVisitsRunAsync()
+    {
+        var scopes = host.Services.GetRequiredService<IServiceScopeFactory>();
+        using var scope = scopes.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var session = await accounts.UserSessions.OrderByDescending(s => s.LastActivityUtc).Select(s => new { s.Id, s.LastActivityUtc }).FirstAsync();
+        var log = host.Services.GetRequiredService<DemoVisitLog>();
+        await log.EnteredAsync("before-" + session.Id[..8], "Supervisor", "10.1.2.3", automatic: false);
+        await log.RoleChangedAsync("before-" + session.Id[..8], "between", "Patrol officer");
+        await log.RoleChangedAsync("between", session.Id, "Supervisor");
+        await accounts.DemoVisits.ExecuteUpdateAsync(set => set.SetProperty(v => v.LastActiveUtc, session.LastActivityUtc.AddMinutes(-5)));
+        accounts.DemoVisits.Add(new RecordedDemoVisit
+        {
+            SessionId = "old", Roles = "Supervisor", StartedUtc = DateTime.UtcNow.AddDays(-400), LastActiveUtc = DateTime.UtcNow.AddDays(-400),
+        });
+        await accounts.SaveChangesAsync();
+
+        var upkeep = new DemoVisitUpkeep(scopes, host.Services.GetRequiredService<IIpPlaces>(), Options.Create(new DemoModeOptions { Enabled = true }),
+            TimeProvider.System, NullLogger<DemoVisitUpkeep>.Instance);
+        await upkeep.CopyActivityAsync(default);
+        await upkeep.FindPlacesAsync(default);
+        await upkeep.RemoveOldAsync(default);
+
+        var visits = await SendAsync(SuperEmail, new GetDemoVisitsQuery());
+        var visit = Assert.Single(visits.Visits.Items);
+        Assert.Equal(("Supervisor, Patrol officer", "10.1.2.3", 1, 0), (visit.Roles, visit.Address, visits.VisitorsLastSevenDays, visits.AutomaticChecks));
+        Assert.True(visit.LastActiveUtc >= session.LastActivityUtc);
+        Assert.Empty((await SendAsync(SuperEmail, new GetDemoVisitsQuery(Automatic: true))).Visits.Items);
+        Assert.Equal(0, await accounts.DemoVisits.CountAsync(v => v.PlaceCheckedUtc == null));
     }
 
     /// <summary>
@@ -940,6 +980,66 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await MarkAsync(isSealed: false);
         Assert.Equal((1, 1), await CountsAsync());
         Assert.NotNull(await UnfiledAsync());
+    }
+
+    private const string RecordsClerkEmail = "sweep.records@query-sweep.example";
+
+    /// <summary>
+    /// Records' check of approved reports (post-MVP item 14): both lists with each filter, the officer's own list, a
+    /// report's own read and the marks on the NIBRS queue, with the agency's check on. The lists are an anti-join over
+    /// the checks, the supplements and the amendments, which must translate on PostgreSQL whatever the seed holds.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheRecordsCheckLists_TheOfficersList_AReportsRead_AndTheQueueMarks_Run_WithTheCheckOn()
+    {
+        await EnsureAccountAsync(RecordsClerkEmail, RoleNames.Records, enrolMfa: true);
+        var clerk = await UserAsync(RecordsClerkEmail);
+        // On from a day before any seeded report was approved, written as the stored row is: the command would refuse a past day.
+        await InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            await db.AgencyConfigurations.IgnoreQueryFilters()
+                .Where(c => c.AgencyId == clerk.AgencyId && c.Key == ConfigurationKeys.RecordsReviewFrom).ExecuteDeleteAsync();
+            db.AgencyConfigurations.Add(new AgencyConfiguration(clerk.JurisdictionId, clerk.AgencyId, ConfigurationKeys.RecordsReviewFrom, "2020-01-01"));
+            await db.SaveChangesAsync();
+            return true;
+        });
+
+        RecordsCheckListDto? toCheck = null;
+        foreach (var list in RecordsCheckLists.All)
+        {
+            foreach (var (unit, officer, days) in new (Guid?, Guid?, int?)[]
+                     { (null, null, null), (Guid.NewGuid(), null, null), (null, clerk.Id, null), (null, null, 3), (Guid.NewGuid(), clerk.Id, 3) })
+            {
+                var page = await SendAsync(RecordsClerkEmail, new GetReportsForRecordsCheckQuery(list, unit, officer, days, PageSize: 5));
+                Assert.True(page.On);
+                if (list == RecordsCheckLists.ToCheck && unit is null && officer is null && days is null)
+                    toCheck = page;
+            }
+        }
+        Assert.True((await SendAsync(RecordsClerkEmail, new GetReportsSentBackByRecordsToMeQuery())).On);
+        Assert.True((await SendAsync(DemoEmail, new GetReportsSentBackByRecordsToMeQuery())).On);
+
+        // One report through the steps, where the seed holds an approved one: read, sent back (so both lists and the
+        // marks have a row to find) and taken back by checking it.
+        if (toCheck!.Items.FirstOrDefault(i => i.CannotCheckReason is null) is { } report)
+        {
+            var read = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
+            Assert.Equal(RecordsCheckStates.Due, read.State);
+            await SendAsync(RecordsClerkEmail, new SendIncidentBackFromRecordsCommand(report.IncidentId, read.BasisUtc!.Value, "The victim's date of birth is missing.", read.Last?.Id));
+            var waiting = await SendAsync(RecordsClerkEmail, new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer, PageSize: 100));
+            Assert.Contains(waiting.Items, i => i.IncidentId == report.IncidentId);
+            Assert.Equal(toCheck.ToCheckCount - 1, waiting.ToCheckCount);
+            var marks = await InApiScopeAsync(RecordsClerkEmail, services => RecordsCheckMarks.ForAsync(
+                services.GetRequiredService<AppDbContext>(), clerk.AgencyId, [report.IncidentId], TimeProvider.System, CancellationToken.None));
+            Assert.Equal(RecordsCheckStates.WithOfficer, marks[report.IncidentId].State);
+            var sentBack = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
+            await SendAsync(RecordsClerkEmail, new CheckIncidentForRecordsCommand(report.IncidentId, sentBack.BasisUtc!.Value, sentBack.Last!.Id));
+            Assert.Equal(RecordsCheckStates.Checked, (await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId))).State);
+        }
+
+        // The NIBRS work queue with the marks of its incident reports (decision 8). The records clerk holds nibrs.report.
+        await SendAsync(RecordsClerkEmail, new GetNibrsWorkQueueQuery());
     }
 
     [PostgresFact]

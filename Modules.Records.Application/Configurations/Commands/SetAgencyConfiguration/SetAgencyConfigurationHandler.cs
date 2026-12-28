@@ -22,11 +22,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     private readonly ICurrentUserContext? _currentUser;
     private readonly IAgencyModules? _modules;
     private readonly LastAdministratorRule? _administrators;
+    private readonly TimeProvider _clock;
 
     public SetAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, LastAdministratorRule? administrators = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, LastAdministratorRule? administrators = null,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
@@ -65,6 +68,15 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         if ((definition.NotApplicable(state)
              ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles, sentCargoTheft))) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
+        // Post-MVP item 14, decision 1: "On" is today in the agency's time zone, and no day before today is taken.
+        if (request.Key == ConfigurationKeys.RecordsReviewFrom)
+        {
+            var (stored, refusal) = Incidents.RecordsChecks.RecordsReviewSetting.ForStoring(
+                value, await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken), _clock.GetUtcNow().UtcDateTime);
+            if (refusal is not null)
+                throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), refusal)]);
+            value = stored!;
+        }
         await EnsureRegionAllowsAsync(definition, value, agencyId, cancellationToken);
         // Saving the state the agency already has changes no floor.
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)

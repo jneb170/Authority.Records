@@ -209,6 +209,15 @@ public static partial class PicklistDefaults
                 ("VictimImpact",           "Victim impact, restitution and protective order information"),
                 ("OffenseForms",           "Offense-specific forms: DWI, family violence, lineup"),
             ],
+            // The probable cause affidavit is not among them: it is a document with rules of its own (post-MVP item 12, PR 2).
+            PicklistTypes.NarrativeKind =>
+            [
+                (NarrativeKinds.Report,         "Report"),
+                (NarrativeKinds.ArrestNarrative, "Arrest narrative"),
+                (NarrativeKinds.Statement,      "Statement"),
+                (NarrativeKinds.FollowUp,       "Follow-up"),
+                (NarrativeKinds.Other,          "Other"),
+            ],
             _ => MasterIndexDefaults(picklistType)
         };
 }

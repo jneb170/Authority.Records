@@ -10,6 +10,7 @@ public sealed class UpdateNarrativeContentValidator : AbstractValidator<UpdateNa
     {
         RuleFor(x => x.NarrativeId).NotEmpty();
         RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
+        RuleFor(x => x.KindId).NotEqual(Guid.Empty).WithMessage(Narratives.NarrativeKindChoice.NotOffered);
 
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage("Narrative title is required.")
