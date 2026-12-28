@@ -3,10 +3,12 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Abstractions;
@@ -63,7 +65,8 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         // Whoever works the register writes the scope and declares it; they do not confirm it, whatever the agency holds (B3).
         AsClerk();
         Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(() => ConfirmAsync(order.OrderId))).Code);
-        Assert.True((await GetAsync(order.OrderId)).NeedsCustodian);
+        var read = await GetAsync(order.OrderId);
+        Assert.Equal((true, true, false), (read.NeedsCustodian, read.ConfirmedByCustodian, read.CanBeConfirmedByCaller));
         AsCustodian();
         await Send(new ReopenCourtOrderScopeCommand(order.OrderId, null));
         await ConfirmAsync(order.OrderId);
@@ -300,7 +303,7 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         var ofCase = await RetainAsync(CourtOrders.CaseRecord, caseId);
         await DecideKeptNameFieldsAsync(report, clear: true);
         await DecideKeptNameFieldsAsync(ofCase, clear: true);
-        // What closes with the report is shown before the scope is confirmed (B15 (g)): the arrest on it stays, and no longer shows it. One the order removes does not stay.
+        // What closes with the report is shown before the scope is confirmed (B15 (g)): the arrest on it stays, and no longer shows it.
         var closes = (await Send(new GetCourtOrderClosesWithQuery(orderId)))!;
         var closing = Assert.Single(closes.Reports);
         Assert.Equal((kept.IncidentId, caseId, kept.ArrestId), (closing.IncidentId, closing.Case?.CaseId, Assert.Single(closing.LoseTheirReport).RecordId));
@@ -339,6 +342,71 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         Assert.Equal((None, Fbi), (await MarksOfAsync(kept.IncidentId), (await NameAsync(kept.NameId)).FbiNumber));
         Assert.True(await ClerkOpensTheCaseAsync());
         Assert.Equal((CourtOrders.Verified, CourtOrders.Verified), await InspectionsAsync());
+    }
+
+    /// <summary>
+    /// What the custodian is shown before they confirm says of no record the order removes that it stays, or that it only closes: an arrest on the report that is
+    /// kept closed, and the filings against the person, wherever the carry-out takes them.
+    /// </summary>
+    /// <param name="how">What the order does with the person's other report, whose case has a filing that names no arrest.</param>
+    [Theory]
+    [InlineData("whole")]
+    [InlineData("arrest alone")]
+    [InlineData("person taken out")]
+    public async Task What_closes_with_a_report_kept_closed_leaves_out_what_the_order_removes(string how)
+    {
+        AsCustodian();
+        var (removed, kept) = await TwoArrestsAsync();
+        // The person has a second arrest, on the report that is kept closed.
+        var number = await Send(new CreateArrestCommand(removed.NameId, DateTime.UtcNow.Date.AddDays(-20).AddHours(10), [kept.IncidentNumber], "AR-26-RT3"));
+        Guid second;
+        await using (var db = CreateDb())
+            second = await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+        var keptCase = await OpenCaseAsync(kept.IncidentId);
+        var closes = await DraftFilingAsync(keptCase, kept.NameId, kept.ArrestId);
+        var goesWithTheArrest = await DraftFilingAsync(keptCase, removed.NameId, second);
+        var removedCase = await OpenCaseAsync(removed.IncidentId);
+        var goes = await DraftFilingAsync(removedCase, removed.NameId, null);
+        // And is on a third report as a suspect, which the order takes them out of, and whose case it says to keep.
+        var third = await CreateIncidentAsync();
+        await WithoutTextAsync(third);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, third, removed.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        var thirdCase = await OpenCaseAsync(third);
+        var stays = await DraftFilingAsync(thirdCase, removed.NameId, null);
+
+        var orderId = await LogAsync(Today.AddDays(-5));
+        Task<Guid> AddAsync(string type, Guid recordId, string disposition, Guid? person = null, bool? closed = null) => Send(new AddCourtOrderScopeLineCommand(
+            orderId, null, type, recordId, disposition, person, disposition == CourtOrders.Remove ? null : Clause, closed, "Adviser: as the order says."));
+        await AddAsync(CourtOrders.ArrestRecord, removed.ArrestId, CourtOrders.Remove);
+        await AddAsync(CourtOrders.ArrestRecord, second, CourtOrders.Remove);
+        foreach (var (type, recordId) in new[] { (CourtOrders.IncidentRecord, kept.IncidentId), (CourtOrders.CaseRecord, keptCase) })
+        {
+            var line = new Retaining(orderId, removed, kept, await AddAsync(type, recordId, CourtOrders.Retain, closed: true));
+            await SayTermsAsync(line);
+            await DecideKeptNameFieldsAsync(line, clear: false);
+        }
+        if (how != "arrest alone")
+            foreach (var (type, recordId) in new[] { (CourtOrders.IncidentRecord, removed.IncidentId), (CourtOrders.CaseRecord, removedCase) })
+                await (how == "whole" ? AddAsync(type, recordId, CourtOrders.Remove) : AddAsync(type, recordId, CourtOrders.Obliterate, removed.NameId));
+        await AddAsync(CourtOrders.IncidentRecord, third, CourtOrders.Obliterate, removed.NameId);
+        await AddAsync(CourtOrders.CaseRecord, thirdCase, CourtOrders.Retain, closed: false);
+
+        var shown = (await Send(new GetCourtOrderClosesWithQuery(orderId)))!;
+        var report = Assert.Single(shown.Reports);
+        Assert.Equal(kept.ArrestId, Assert.Single(report.LoseTheirReport).RecordId);
+        Assert.Equal(closes, Assert.Single(report.Case!.Filings).FilingId);
+        Assert.Equal((stays, 0), (Assert.Single(shown.FilingsThatStay).FilingId, shown.FilingsThatStayNotShown));
+
+        // And so it is once the order is carried out.
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await LeaveEveryTextAsync(orderId);
+        await CarryOutAsync(orderId);
+        await using var read = CreateDb();
+        var left = await read.CaseFilings.IgnoreQueryFilters().Select(f => f.Id).ToListAsync();
+        Assert.Equal(new[] { closes, stays }.Order(), left.Order());
+        Assert.DoesNotContain(left, id => id == goes || id == goesWithTheArrest);
+        Assert.Equal(Sealed, await MarksOfAsync(kept.IncidentId));
     }
 
     /// <summary>An order that lets a prosecutor see one record that is closed, opened.</summary>

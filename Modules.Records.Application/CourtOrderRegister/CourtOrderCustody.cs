@@ -51,6 +51,13 @@ internal sealed record CourtOrderCustody(int Custodians, bool HoldsSealedRecord)
     /// <summary>Whether a scope, and a close that rests on the search, is a custodian's to confirm.</summary>
     public bool IsConfirmedByCustodian => HasCustodian || HoldsSealedRecord;
 
+    /// <summary>
+    /// The same of <paramref name="order"/>: the scope of one to destroy that keeps a record closed is a custodian's to confirm whatever the agency holds (B3).
+    /// Said only while there is a scope to confirm: once the order is carried out, which of its records it kept closed is a custodian's alone to know.
+    /// </summary>
+    public bool IsConfirmedByCustodianOf(CourtOrder order) =>
+        IsConfirmedByCustodian || (order.Status is CourtOrders.Received or CourtOrders.Scoped && order.HasClosedRetainedLine);
+
     public static async Task<CourtOrderCustody> ReadAsync(
         IApplicationDbContext db, IRecordsCustodians custodians, ITenantProvider tenant, CancellationToken cancellationToken)
     {

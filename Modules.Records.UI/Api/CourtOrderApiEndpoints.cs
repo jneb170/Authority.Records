@@ -32,7 +32,7 @@ namespace Modules.Records.UI.Api;
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
 /// <c>court-order.involvement</c>, <c>court-order.pseudonym</c>, <c>court-order.identity</c>, <c>court-order.substitute</c>, <c>court-order.rows</c>,
 /// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>, <c>court-order.case-alone</c>,
-/// <c>court-order.custodian</c>, <c>court-order.no-custodian</c>, and for a visitor of the public demo, whatever they ask to change,
+/// <c>court-order.retained-line</c>, <c>court-order.custodian</c>, <c>court-order.no-custodian</c>, and for a visitor of the public demo, whatever they ask to change,
 /// <c>court-order.demo</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
 /// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
@@ -90,7 +90,7 @@ public static class CourtOrderApiEndpoints
                 + "has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a "
-                + "custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows. needsCustodian says that it "
+                + "custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows, or the order, not carried out yet, keeps a record closed. needsCustodian says that the agency "
                 + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.");
 
         orders.MapGet("/{id:guid}/closes-with", ClosesWithAsync).Produces<CourtOrderClosesWithDto>()
@@ -100,7 +100,7 @@ public static class CourtOrderApiEndpoints
                 + "report, its case with who works it and its filings to the prosecutor, the items of evidence taken in from it and the warrants entered from it. "
                 + "What you cannot open is counted in notShown; otherPeople is null, and counted in otherPeopleNotShown, without name.read or where a victim on "
                 + "the report has a pseudonym you may not see behind. filingsThatStay are the filings against the order's subject that name no arrest, on a "
-                + "case the order leaves open. An order that seals nothing has nothing in it. Audited as a view of the order, which names no record; "
+                + "case the order leaves open. A filing that goes with a record the order removes is in neither. An order that seals nothing has nothing in it. Audited as a view of the order, which names no record; "
                 + "each report shown that is restricted, and each victim shown by a name that a pseudonym keeps from others, is audited as when the report is opened.");
 
         orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -170,7 +170,8 @@ public static class CourtOrderApiEndpoints
                 + "whole a report that concerns someone else; sealing one that carries somebody else's criminal matter; removing an arrest, a citation or a name record that is not the "
                 + "person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line "
                 + "lacks one it needs. A FieldContact is put on an order to seal alone, and a "
-                + "Case under Restrict, Seal or Exempt only while its incident is on the order with the same disposition (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the "
+                + "Case is closed with its incident: under Restrict or Seal, or a Retain that keeps it closed, only while its incident is on the order in the same way, and under Exempt, or a "
+                + "Retain that leaves it in ordinary use, not while the order closes its incident (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the "
                 + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
                 + "the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or "
                 + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with "
@@ -214,7 +215,7 @@ public static class CourtOrderApiEndpoints
 
         orders.MapGet("/{id:guid}/scope/{lineId:guid}/name-fields", LineNameFieldsAsync).Produces<CourtOrderNameFieldsDto>()
             .WithSummary("What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep")
-            .WithDescription("Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line of an order not carried out yet: each of "
+            .WithDescription("Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line, or a Retain line that keeps its record closed, of an order not carried out yet: each of "
                 + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, with the name record's number, the field's label, its value, its "
                 + "digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since "
                 + "the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
@@ -226,7 +227,7 @@ public static class CourtOrderApiEndpoints
                 + $"records), and a line the order shows you. fields are up to {CourtOrders.MaxLineNameFieldsPerRequest}, "
                 + $"each with nameId, field ({List(CourtOrders.NameFields)}) and digest as they were shown, and clear. One that is not among those you were shown, or "
                 + "that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared "
-                + "or confirmed scope is opened again. A scope with a Seal line is not declared, confirmed or carried out while a field is undecided (422 "
+                + "or confirmed scope is opened again. A scope with such a line is not declared, confirmed or carried out while a field is undecided (422 "
                 + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -258,7 +259,8 @@ public static class CourtOrderApiEndpoints
                 + "candidate is in the scope or set aside, those not shown to you included (422 court-order.candidates-undecided), "
                 + "and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 "
                 + "court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the "
-                + "record is decided, those you cannot read included (422 court-order.rows). With no line, every "
+                + "record is decided, those you cannot read included (422 court-order.rows). Of a Retain line that keeps its record closed it is said what lifts the retention and when it is looked at "
+                + "again (422 court-order.retained-line; no route says it yet), and no Case is under a line that its incident's makes untrue (422 court-order.case-alone). With no line, every "
                 + "set-aside must be one the order shows you (422 court-order.scope.unreadable).");
 
         orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)

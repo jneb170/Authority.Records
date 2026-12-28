@@ -169,7 +169,7 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="ExemptHelp">For an order to seal: which records the state's law exempts, beside <c>Exempt</c> (D16); null where nothing is on file.</param>
 /// <param name="ConfirmedByCustodian">
 /// True when a custodian of records confirms the scope, and a close as no records or cannot identify: the agency has one, or holds a record a court sealed,
-/// and the search leaves such a record out for everybody else (D8, B1, B2).
+/// and the search leaves such a record out for everybody else (D8, B1, B2), or the order is one to destroy, not carried out yet, that keeps a record closed (B3).
 /// </param>
 /// <param name="NeedsCustodian">As in the queue (<see cref="CourtOrderListItemDto"/>).</param>
 /// <param name="TextsLeftAsTheyAre">
@@ -561,7 +561,7 @@ public sealed class GetCourtOrderHandler(
                 !order.IsLifted && lift.AskedAtUtc is not null && readable.Count == order.ScopeLines.Count
                 && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
                 order.IsLiftToRepeat),
-            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order), textsLeft,
+            kind?.ExemptHelp, custody.IsConfirmedByCustodianOf(order), custody.IsWaitedForBy(order), textsLeft,
             await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
             order.ContentVersion.ToString());
     }
