@@ -19,7 +19,7 @@ import { entryAllowed, navigation, type NavEntry } from './navigation';
 export function landingEntry(user: CurrentUser | null | undefined): (NavEntry & { to: string }) | undefined {
   for (const section of navigation)
     for (const entry of section.entries)
-      if (entry.to && !entry.demoOnly && !entry.neverLanding && user && entryAllowed(entry, user.permissions))
+      if (entry.to && !entry.demoOnly && !entry.neverLanding && !entry.whenOn && user && entryAllowed(entry, user.permissions))
         return entry as NavEntry & { to: string };
   return undefined;
 }
