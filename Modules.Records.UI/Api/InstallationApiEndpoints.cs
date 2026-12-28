@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Application.DemoVisits;
 using Modules.Records.Application.InstallationNotices;
 using Modules.Records.Application.InstallationNotices.Commands;
 using Modules.Records.Application.InstallationNotices.Queries;
@@ -11,8 +13,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The maintenance notice for every agency of the installation (roadmap 1.6, D32): what every user is shown, and, for Super, setting it
-/// and taking it away; and, for Super, the narrative templates that former jurisdiction administrators left (roadmap 3.11, D32). None of
-/// it belongs to an agency, so nothing here depends on the one the session works in.
+/// and taking it away; and, for Super, the narrative templates that former jurisdiction administrators left (roadmap 3.11, D32), and who
+/// has tried the public demo (roadmap 0.1). None of it belongs to an agency, so nothing here depends on the one the session works in.
 /// </summary>
 public static class InstallationApiEndpoints
 {
@@ -70,6 +72,14 @@ public static class InstallationApiEndpoints
             .WithDescription("Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for "
                 + "an account that is not there or has a home agency. 204 too when none are left. 409 concurrency when one changes at the same moment: then none is deleted. "
                 + "Narratives already written from them are not changed. Audited.");
+
+        installation.MapGet("/demo-visits", (ISender sender, CancellationToken ct, bool automatic = false, int page = 1, int pageSize = ListPaging.DefaultPageSize) =>
+                sender.Send(new GetDemoVisitsQuery(automatic, page, pageSize), ct))
+            .WithSummary("Super: who has tried the public demo, the newest first")
+            .WithDescription("Needs super.audit-read (the Super role), which no agency role and so no visitor of the demo holds. Each visit: when it began, when its visitor "
+                + "was last active, the roles they took, the address they came from and roughly where that is (city, region and country, each null when not known or "
+                + "not looked up yet). Never what they opened. automatic=true lists the project's own checks of the site instead. Kept a year, through every reset of the demo's "
+                + "data. Empty on a server that never offered the demo. Audited.");
 
         return installation;
     }

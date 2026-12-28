@@ -13272,6 +13272,81 @@
         ],
         "type": "object"
       },
+      "DemoVisitDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastActiveUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "type": "string"
+          },
+          "startedUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "startedUtc",
+          "lastActiveUtc",
+          "roles",
+          "address",
+          "city",
+          "region",
+          "country"
+        ],
+        "type": "object"
+      },
+      "DemoVisitsDto": {
+        "properties": {
+          "automaticChecks": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visitorsLastSevenDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/PagedResultOfDemoVisitDto"
+          }
+        },
+        "required": [
+          "visits",
+          "visitorsLastSevenDays",
+          "automaticChecks"
+        ],
+        "type": "object"
+      },
       "DigitalEvidenceReferenceDto": {
         "properties": {
           "capturedAtUtc": {
@@ -37428,6 +37503,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfDemoVisitDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DemoVisitDto"
             },
             "type": "array"
           },
@@ -79485,6 +79601,55 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/installation/demo-visits": {
+      "get": {
+        "description": "Needs super.audit-read (the Super role), which no agency role and so no visitor of the demo holds. Each visit: when it began, when its visitor was last active, the roles they took, the address they came from and roughly where that is (city, region and country, each null when not known or not looked up yet). Never what they opened. automatic=true lists the project's own checks of the site instead. Kept a year, through every reset of the demo's data. Empty on a server that never offered the demo. Audited.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "automatic",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoVisitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: who has tried the public demo, the newest first",
+        "tags": [
+          "Installation"
         ]
       }
     },
