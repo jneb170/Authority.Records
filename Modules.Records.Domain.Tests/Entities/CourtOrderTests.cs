@@ -188,6 +188,28 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void A_corrected_order_asks_for_what_was_answered_against_its_scope_again_while_the_scope_is_open_too()
+    {
+        // What somebody said of a text of a record that stays is held against the scope's version (D23, B8). A scope opened again keeps it.
+        var order = Log();
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+        var answered = order.ScopeVersion;
+        order.ReopenScope();
+        Assert.Equal((CourtOrders.Received, answered), (order.Status, order.ScopeVersion));
+
+        // A date that says nothing of whom or what the order reaches leaves it; what the order says does not.
+        order.Update(Details(), new DateOnly(2027, 2, 1), Today);
+        Assert.Equal(answered, order.ScopeVersion);
+        order.Update(Details(court: "District Court 147"), null, Today);
+        Assert.NotEqual(answered, order.ScopeVersion);
+        var corrected = order.ScopeVersion;
+        order.AddMatter(new CourtOrderMatterDetails("Evading arrest", new DateOnly(2025, 3, 9), null, null, null, null), Today);
+        Assert.NotEqual(corrected, order.ScopeVersion);
+    }
+
+    [Fact]
     public void What_changed_is_one_of_a_few_fixed_phrases_never_text_someone_typed()
     {
         var order = Log();

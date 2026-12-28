@@ -177,10 +177,9 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         Assert.Equal((Sealed, Sealed, 1), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contactId), (await GetAsync(orderId)).TextsLeftAsTheyAre));
     }
 
-    [Fact]
-    public async Task A_texts_report_is_put_on_the_order_the_scope_opens_again_and_the_other_answers_stand()
+    /// <summary>One arrest on two reports: both stay open beside a seal of the arrest, and each says something.</summary>
+    private async Task<(Guid ArrestId, Guid First, Guid Second)> ArrestOnTwoReportsAsync()
     {
-        // One arrest on two reports: both stay open, and each says something.
         var first = await CreateIncidentAsync();
         var second = await CreateIncidentAsync();
         await SayAsync(first, Says);
@@ -193,9 +192,36 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         }
         var nameId = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
         await Send(new CreateArrestCommand(nameId, DateTime.UtcNow.Date.AddDays(-30).AddHours(10), [firstNumber, secondNumber], "AR-26-CO7"));
-        Guid arrestId;
-        await using (var db = CreateDb())
-            arrestId = await db.Arrests.Where(a => a.NameId == nameId).Select(a => a.Id).SingleAsync();
+        await using var read = CreateDb();
+        return (await read.Arrests.Where(a => a.NameId == nameId).Select(a => a.Id).SingleAsync(), first, second);
+    }
+
+    [Fact]
+    public async Task After_a_backup_from_before_the_seal_the_check_keeps_the_answers_that_left_a_text_and_no_other()
+    {
+        var (arrestId, first, second) = await ArrestOnTwoReportsAsync();
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, arrestId));
+        var review = await TextsAsync(orderId);
+        var (stays, read) = (review.Texts.Single(t => t.Records[0].Id == first), review.Texts.Single(t => t.Records[0].Id == second));
+        await LeaveAsync(orderId, review, stays);
+        await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, read.ItemId, read.Digest, read.DecisionVersion));
+        BackUp();
+        await CarryOutAsync(orderId);
+
+        // The backup has the order from before it was carried out, with both answers: the check carries it out again (B6), and nobody is asked.
+        await RestoreAsync();
+        Assert.Equal(2, (await ReviewsAsync(orderId)).Count);
+        await CheckAsync();
+
+        Assert.Equal((Sealed, CourtOrders.CarriedOut), (await MarksOfAsync(arrestId), (await OrderInDbAsync(orderId)).Status));
+        Assert.Equal(first, Assert.Single(await ReviewsAsync(orderId)).RowId);
+        Assert.Equal(1, (await GetAsync(orderId)).TextsLeftAsTheyAre);
+    }
+
+    [Fact]
+    public async Task A_texts_report_is_put_on_the_order_the_scope_opens_again_and_the_other_answers_stand()
+    {
+        var (arrestId, first, second) = await ArrestOnTwoReportsAsync();
         var orderId = await SealingAsync((CourtOrders.ArrestRecord, arrestId));
 
         var review = await TextsAsync(orderId);

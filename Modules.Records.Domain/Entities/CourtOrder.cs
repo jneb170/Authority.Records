@@ -1589,9 +1589,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     /// </summary>
     private void WhatTheOrderSaysChanged()
     {
+        // Also while the scope is open: what was answered for a text of a record that stays (D23, B8) was answered about the order as it read then, and a
+        // scope opened again keeps its version until something changes (reopening it by hand, or putting a text's record on an order that seals).
+        ScopeVersion = Guid.NewGuid();
         if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
             return;
-        ScopeVersion = Guid.NewGuid();
         ClearScopeSteps();
         var from = Status;
         Status = CourtOrders.Received;
