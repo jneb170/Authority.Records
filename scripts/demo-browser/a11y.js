@@ -307,6 +307,8 @@ const DEFAULT_PAGES = [
     // Who was a jurisdiction administrator and left narrative templates (roadmap 3.11 PR 13c), and the question before a delete.
     { route: '/app/former-administrators', notices: true, waitFor: 'button:has-text("Delete")', as: 'former administrators' },
     { route: '/app/former-administrators', notices: true, clicks: ['button:has-text("Delete")'], waitFor: '[role="alertdialog"]', as: 'delete templates question' },
+    // Who has tried the demo (roadmap 0.1): one from a known place, one still there from nowhere known.
+    { route: '/app/demo-visits', notices: true, waitFor: 'text="2001:db8:85a3::8a2e:370:7334"', as: 'demo visits' },
     // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
@@ -719,17 +721,17 @@ async function stopActingAsRegionAdmin(page) {
 }
 
 // Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
-// permission Super sets the installation's with, which no account the crawl signs in with holds; with it, the former
-// administrators who left templates. Nothing is saved.
+// permissions of Super's screens, which no account the crawl signs in with holds; with them, the former administrators who
+// left templates and who has tried the demo. Nothing is saved.
 const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting',
-  '**/api/v1/installation/former-administrators/narrative-templates'];
+  '**/api/v1/installation/former-administrators/narrative-templates', '**/api/v1/installation/demo-visits?*'];
 async function showNotices(page) {
   const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
   const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
   await page.route(NOTICE_ROUTES[0], async (route) => {
     const response = await route.fetch();
     const me = await response.json();
-    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions'] } });
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions', 'super.audit-read'] } });
   });
   await page.route(NOTICE_ROUTES[1], (route) => route.fulfill({ json: agency }));
   await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
@@ -738,6 +740,20 @@ async function showNotices(page) {
   }));
   await page.route(NOTICE_ROUTES[4], (route) => route.fulfill({
     json: [{ userId: '00000000-0000-0000-0000-000000000002', name: 'Lee Marsh', email: 'lee.marsh@region.example', jurisdiction: 'Travis County', count: 3 }],
+  }));
+  const now = new Date().toISOString();
+  const place = { city: 'Plano', region: 'Texas', country: 'United States' };
+  await page.route(NOTICE_ROUTES[5], (route) => route.fulfill({
+    json: {
+      visits: {
+        items: [
+          { id: '00000000-0000-0000-0000-000000000003', startedUtc: now, lastActiveUtc: now, roles: 'Records clerk', address: null, city: null, region: null, country: null },
+          { id: '00000000-0000-0000-0000-000000000004', startedUtc: '2026-12-22T15:30:00Z', lastActiveUtc: '2026-12-22T16:12:00Z', roles: 'Supervisor, Patrol officer', address: '2001:db8:85a3::8a2e:370:7334', ...place },
+        ],
+        totalCount: 2, pageNumber: 1, pageSize: 50,
+      },
+      visitorsLastSevenDays: 2, automaticChecks: 12,
+    },
   }));
 }
 async function stopShowingNotices(page) {

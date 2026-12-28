@@ -96,8 +96,8 @@ export function RoleOrderSection({ order, isOwn }: { order: RoleRank[]; isOwn: b
         Order of the roles
       </h2>
       <p className={styles.note}>
-        Somebody with several roles gets the settings of the highest of them here, and of that one alone. Where it has
-        none, they have the same as everyone. The order gives nobody a permission.
+        Somebody with several roles gets the settings of the highest one here, or everyone’s where it has none. The
+        order gives no permission.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {save.error &&

@@ -32,7 +32,7 @@ export function citationNarrativeOwner(
   const writes = hasPermission(user, Permissions.citationWrite);
   return {
     list: citationNarrativesQuery(citationId),
-    add: (title, content) => addCitationNarrative(citationId, title, content),
+    add: (title, content, kindId) => addCitationNarrative(citationId, title, content, kindId),
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),
     mayDelete: writes && hasPermission(user, Permissions.recordsDelete),
     isEditing,

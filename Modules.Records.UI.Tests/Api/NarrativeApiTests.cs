@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -290,6 +293,74 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         }
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: a narrative takes a kind of the agency's list when it is added, a save changes the kind only where it says
+    /// so (<c>changeKind</c>), and the answer names the kind and the writer: a name, and no e-mail address.
+    /// </summary>
+    [Fact]
+    public async Task ANarrative_TakesAKindOfTheAgencysList_ASaveChangesItOnlyWhenItSaysSo_AndTheWriterIsNamedWithoutAnAddress()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var kinds = await JsonAsync(await officer.GetAsync($"/api/v1/picklists/{PicklistTypes.NarrativeKind}"));
+        Guid Kind(string value) => kinds.EnumerateArray().Single(k => k.GetProperty("value").GetString() == value).GetProperty("id").GetGuid();
+        var incidentId = await CreateIncidentAsync(officer);
+
+        var added = await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Initial report", content = "The witness saw a car.", kindId = Kind(NarrativeKinds.Report) }), HttpStatusCode.Created);
+        var id = added.GetProperty("id").GetGuid();
+        Assert.Equal((Kind(NarrativeKinds.Report), "Report"), (added.GetProperty("kindId").GetGuid(), added.GetProperty("kind").GetString()));
+
+        var listed = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}/narratives"))).EnumerateArray());
+        Assert.Equal("Report", listed.GetProperty("kind").GetString());
+        Assert.Equal($"{RoleNames.Officer} Tester", listed.GetProperty("writtenBy").GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, listed.GetProperty("changedBy").ValueKind);
+        Assert.DoesNotContain(officerAccount.Email, listed.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+        // As an older screen saves: the text alone, which leaves the kind as it is.
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/narratives/{id}", new { title = "Initial report", content = "The witness saw a blue car." }));
+        Assert.Equal("Report", saved.GetProperty("kind").GetString());
+        var changed = await JsonAsync(await officer.SaveAsync($"/api/v1/narratives/{id}",
+            new { title = "Initial report", content = "The witness saw a blue car.", kindId = Kind(NarrativeKinds.Statement), changeKind = true }));
+        Assert.Equal("Statement", changed.GetProperty("kind").GetString());
+
+        var refused = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/narratives/{id}",
+            new { title = "Initial report", content = "The witness saw a blue car.", kindId = Guid.NewGuid(), changeKind = true }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(refused));
+        Assert.True(refused.GetProperty("errors").TryGetProperty("KindId", out _), refused.GetRawText());
+
+        var cleared = await JsonAsync(await officer.SaveAsync($"/api/v1/narratives/{id}",
+            new { title = "Initial report", content = "The witness saw a blue car.", kindId = (Guid?)null, changeKind = true }));
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("kind").ValueKind);
+    }
+
+    /// <summary>Post-MVP item 12: the writer of a narrative is still named once their account is switched off.</summary>
+    [Fact]
+    public async Task AWriterWhoHasLeft_IsStillNamedOnWhatTheyWrote()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        Guid incidentId;
+        using (var officer = await host.SignedInAsync(officerAccount))
+        {
+            incidentId = await CreateIncidentAsync(officer);
+            await AddNarrativeAsync(officer, incidentId);
+        }
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(officerAccount.UserId.ToString()))!;
+            user.IsActive = false;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
+
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var listed = Assert.Single((await JsonAsync(await supervisor.GetAsync($"/api/v1/incidents/{incidentId}/narratives"))).EnumerateArray());
+
+        Assert.Equal($"{RoleNames.Officer} Tester", listed.GetProperty("writtenBy").GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, listed.GetProperty("kind").ValueKind);
     }
 
     [Fact]

@@ -141,8 +141,8 @@ export function NarrativeTemplatesScreen() {
         }
       />
       <p className={styles.note}>
-        A template holds headings or prompts the writer replaces, never facts of a record. It is offered when the report has
-        one of its offense codes, or for every report when it lists none. Narratives already written from it do not change.
+        Headings or prompts, never facts of a record. Offered for its offense codes, or on every report when it lists
+        none.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem !== undefined && (
@@ -216,8 +216,7 @@ export function NarrativeTemplatesScreen() {
             <section aria-labelledby="templates-region" className={styles.section}>
               <h2 id="templates-region">From the region</h2>
               <p className={styles.note}>
-                The region writes these for all its agencies and may change them at any time. You can hide one here. The
-                region&rsquo;s administrator sees that the agency hides it.
+                Your region writes these and may change them. The region&rsquo;s administrator sees which you hide.
               </p>
               <ul className={styles.list} aria-label="Templates from the region">
                 {regions.map((t) => (

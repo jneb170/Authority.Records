@@ -54,6 +54,47 @@ test('a narrative is added, edited under its own lock, and deleted', async ({ pa
   noErrors();
 });
 
+// Post-MVP item 12: what kind a narrative is and who wrote it (Documents/specs/narrative-kinds.md).
+test('a new narrative starts as a report, names its writer, and can be given another kind or none', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Narrative kinds ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const section = page.getByRole('region', { name: 'Narratives' });
+  const add = section.getByRole('form', { name: 'Add a narrative' });
+  // The form of a report's own narrative starts as "Report"; the writer chooses another.
+  const kind = add.getByRole('button', { name: /Kind/ });
+  await expect(kind).toContainText('Report');
+  await kind.click();
+  await page.getByRole('option', { name: 'Statement' }).click();
+  await add.getByRole('textbox', { name: /^Title/ }).fill('Caller');
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('The caller heard glass break.');
+  await add.getByRole('button', { name: /Add narrative/ }).click();
+  await expect(section.getByText('Narrative “Caller” added.')).toBeVisible();
+  // The next one starts as a report again.
+  await expect(kind).toContainText('Report');
+
+  const item = section.getByRole('article', { name: 'Caller' });
+  await expect(item.getByRole('heading')).toContainText('Statement');
+  // The writer is named, never as "Unknown" for a signed-in person with a name.
+  await expect(item).toContainText(/Written by \S+/);
+  await expect(item).not.toContainText('Written by Unknown');
+
+  await item.getByRole('button', { name: /Edit/ }).click();
+  const editor = section.getByRole('form', { name: /Edit the narrative/ });
+  await expect(editor.getByRole('textbox', { name: /^Narrative/ })).not.toHaveAttribute('readonly', '');
+  const editorKind = editor.getByRole('button', { name: /Kind/ });
+  await expect(editorKind).toContainText('Statement');
+  await editorKind.click();
+  await page.getByRole('option', { name: 'No kind' }).click();
+  await editor.getByRole('button', { name: /^Save$/ }).click();
+  await expect(section.getByRole('article', { name: 'Caller' }).getByRole('heading')).toHaveText('Caller');
+  noErrors();
+});
+
 test('a narrative being added stays on screen when the report leaves edit mode, and can still be added', async ({
   page,
 }) => {
