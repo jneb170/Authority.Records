@@ -96,6 +96,83 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
     }
 
     /// <summary>
+    /// Puts back what a lifted order kept, on each name whose field holds nothing now (B7): a value recorded since is the later one, and stays. A name
+    /// record that is gone since took what was kept of it along.
+    /// </summary>
+    /// <returns>The names that got something back.</returns>
+    public async Task<List<Guid>> PutBackNameFieldsAsync(IReadOnlyCollection<CourtOrderKeptNameField> kept, CancellationToken cancellationToken)
+    {
+        var changed = new List<Guid>();
+        if (kept.Count == 0)
+            return changed;
+        var table = tables["Names"];
+        var fields = CourtOrders.NameFields;
+        foreach (var row in await tables.SelectAsync(
+                     table, "Id", kept.Select(k => k.NameId).Distinct().ToList(), fields.Select(table.Column).ToList(), cancellationToken, forUpdate: true))
+        {
+            var id = CourtOrderTables.ToGuid(row[0]);
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal);
+            for (var i = 0; i < fields.Count; i++)
+                if (row[table.KeyColumns.Count + i] is not string { Length: > 0 }
+                    && kept.FirstOrDefault(k => k.NameId == id && k.Field == fields[i]) is { Value.Length: > 0 } was)
+                    set[table.Column(fields[i])] = was.Value;
+            if (set.Count == 0)
+                continue;
+            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            await tables.UpdateAsync(table, id, set, cancellationToken);
+            changed.Add(id);
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// After a lift, a name shows the newest description that no record still sealed gave: where a record whose seal came off now gave that one, the name
+    /// takes it, and otherwise it is left as it is. A record that another order still seals gives the name nothing (B11), and neither does one that was
+    /// sealed by another order all along.
+    /// </summary>
+    /// <param name="names">The names on the records of the lifted order, and those the records described that are not on them any more.</param>
+    /// <param name="unsealedNow">The records whose seal came off in this transaction: their marks are not saved yet.</param>
+    /// <returns>The names whose own fields changed.</returns>
+    public async Task<List<Guid>> SetDescriptionsAfterLiftAsync(IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> unsealedNow, CancellationToken cancellationToken)
+    {
+        var changed = new List<Guid>();
+        if (names.Count == 0 || unsealedNow.Count == 0)
+            return changed;
+        var ids = names.ToList();
+        var history = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).SelectMany(n => n.DescriptorHistory)
+            .ToListAsync(cancellationToken);
+        var sources = history.Select(e => e.SourceOwnerId).OfType<Guid>().Distinct().ToList();
+        var closed = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => sources.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+        // What the database still says is sealed, less what this lift opens.
+        closed.ExceptWith(unsealedNow);
+
+        var table = tables["Names"];
+        foreach (var of in history.GroupBy(e => e.SubjectId).OrderBy(g => g.Key))
+        {
+            var newest = of.Where(e => !From(e, closed)).OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).LastOrDefault();
+            // Only where a record opened now gave the newest there is: anything else the name shows already.
+            if (newest is null || !From(newest, unsealedNow))
+                continue;
+            var open = newest.Descriptors;
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [table.Column(nameof(Name.HeightInches))] = open.HeightInches,
+                [table.Column(nameof(Name.WeightLbs))] = open.WeightLbs,
+                [table.Column(nameof(Name.HairColorId))] = open.HairColorId,
+                [table.Column(nameof(Name.EyeColorId))] = open.EyeColorId,
+                [table.Column(nameof(Name.SkinToneId))] = open.SkinToneId,
+                [table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid(),
+            };
+            await tables.UpdateAsync(table, of.Key, set, cancellationToken);
+            changed.Add(of.Key);
+        }
+        return changed;
+
+        static bool From(NameDescriptorEntry entry, IReadOnlySet<Guid> records) => entry.SourceOwnerId is { } source && records.Contains(source);
+    }
+
+    /// <summary>
     /// Ends the lock on each sealed record that somebody other than a custodian of records holds (B15 d): they could not open it any more, and nobody else
     /// could until it ran out.
     /// </summary>

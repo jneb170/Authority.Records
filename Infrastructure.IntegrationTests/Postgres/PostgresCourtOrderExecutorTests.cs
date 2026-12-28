@@ -585,6 +585,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
                     read.Fields.Select(f => new CourtOrderNameFieldInput(f.NameId, f.Field, f.Digest, Clear: true)).ToList()));
         }
         await ConfirmAsync(orderId);
+        await LeaveEveryTextAsync(orderId); // the order waits for the texts beside its records (B8)
         return orderId;
     }
 
@@ -633,22 +634,31 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
-    /// A backup from before a seal, restored (PR 7b-1b; A4, B6): the check after a restore meets the seal's entry, which it is not taught yet (PR 7b-2), and
-    /// holds the record, which keeps it closed. A seal that failed leaves nothing on the server.
+    /// A backup from before a seal, restored (PR 7b-2; B6), on the real server: the check seals the record again from the journal, empties the name's field
+    /// again and carries the order out again; a lift gives the field back; and a lift that a second restore loses is never done again by the check. A seal
+    /// that failed leaves nothing on the server.
     /// </summary>
     [PostgresFact]
-    public async Task A_seal_that_fails_leaves_nothing_on_postgres_and_one_restored_over_is_held()
+    public async Task A_seal_that_fails_leaves_nothing_on_postgres_and_one_restored_over_is_sealed_again_and_its_lift_left_to_a_custodian()
     {
         var r = await ArrestAsync();
         await using (var db = CreateDb())
             await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.FbiNumber, "730114KB6"));
+        async Task<string?> FbiAsync()
+        {
+            await using var db = CreateDb();
+            return await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).Select(n => n.FbiNumber).SingleAsync();
+        }
+        async Task<CourtOrder> OrderAsync(Guid id)
+        {
+            await using var db = CreateDb();
+            return await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == id);
+        }
         var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         Executor.JournalFails = new IOException("No space left on device");
         Assert.Equal("court-order.journal", (await RefusedAsync(orderId)).Code);
-        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
-        await using (var db = CreateDb())
-            Assert.Equal("730114KB6", await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).Select(n => n.FbiNumber).SingleAsync());
+        Assert.Equal((RecordRestrictions.None, "730114KB6"), (await MarksOfAsync(r.ArrestId), await FbiAsync()));
         Executor.JournalFails = null;
 
         BackUp();
@@ -658,12 +668,32 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         await RefusedAsync(orderId);
 
         await RestoreAsync();
-        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        Assert.Equal((RecordRestrictions.None, "730114KB6"), (await MarksOfAsync(r.ArrestId), await FbiAsync()));
         var report = await CheckAsync();
-        Assert.True(report.Held > 0);
-        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+
+        Assert.Equal((0, 0, 1, false), (report.Unresolved, report.Held, report.MarksSet, report.NeedsAttention));
+        Assert.Equal((RecordRestrictions.Sealed, null), (await MarksOfAsync(r.ArrestId), await FbiAsync()));
+        var order = await OrderAsync(orderId);
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.Equal("730114KB6", Assert.Single(order.ScopeLines.SelectMany(l => l.NameFields)).Kept);
+        var custodian = Acting;
         ActAs(UserB, AgencyA);
-        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed, Permissions.CourtOrderCarryOut])));
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+        ActAs(custodian.UserId, custodian.AgencyId);
+        ActWith(Clerk);
+
+        // The lift, on the server: the seal comes off and the name has its number again.
+        await Send(new LiftCourtOrderCommand(orderId, null, "Order of 3 December 2026 vacating the sealing order"));
+        await ConfirmLiftAsync(orderId);
+        Assert.Equal((RecordRestrictions.None, "730114KB6"), (await MarksOfAsync(r.ArrestId), await FbiAsync()));
+        Assert.False((await CheckAsync()).NeedsAttention);
+
+        // The same backup again: it has lost the lift. The check seals, and lifts nothing on the journal's word.
+        await RestoreAsync();
+        report = await CheckAsync();
+        Assert.True(report.NeedsAttention);
+        Assert.Equal((RecordRestrictions.Sealed, null), (await MarksOfAsync(r.ArrestId), await FbiAsync()));
+        Assert.True(await OrderAsync(orderId) is { IsLifted: false, IsLiftToRepeat: true });
     }
 }

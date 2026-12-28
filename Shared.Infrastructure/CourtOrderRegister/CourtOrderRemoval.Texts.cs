@@ -75,12 +75,26 @@ internal sealed partial class CourtOrderRemoval
             _texts.Add(new CourtOrderText(
                 text.Line, text.Table, text.Row, text.Column, text.Text, text.Digest,
                 table.MaxLengths.TryGetValue(text.Column, out var length) ? length : null,
-                CanRedact: !table.Fixed.Contains(text.Column),
-                CanDeleteRequest: text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
+                CanRedact: !order.BesideSeal && !table.Fixed.Contains(text.Column),
+                CanDeleteRequest: !order.BesideSeal && text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
                 above[(text.Table, text.Row)].Stay.Where(r => Belonging.Contains(r.Table)).ToList(),
                 above[(text.Table, text.Row)].Go.Where(r => Belonging.Contains(r.Table)).ToList(),
                 reviewed));
         }
+    }
+
+    /// <summary>
+    /// The texts beside an order that seals (amendment B8): what a removal of the same records would list, found the same way. The records the order
+    /// seals are taken with everything that is closed with them, and what stays and was joined to one of them is read. A record that is gone is the
+    /// seal's own refusal (<see cref="CourtOrderMarking"/>); here nothing stands beside it. Nothing that would stop a removal stops the look.
+    /// </summary>
+    private async Task ReadTextsBesideSealAsync(CancellationToken cancellationToken)
+    {
+        await _walk.FollowAsync(_taken, _lines.Select(l => (CourtOrderMarking.TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
+        while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
+        {
+        }
+        await ReadTextsAsync(await NeighboursAsync(await EmptyPointersAsync(cancellationToken), cancellationToken), cancellationToken);
     }
 
     private Task<Dictionary<Guid, CourtOrderTextReview>> ReviewsAsync(CancellationToken cancellationToken) =>
@@ -91,6 +105,9 @@ internal sealed partial class CourtOrderRemoval
     private async Task<bool> TakeDecisionAsync(
         HeldText text, CourtOrderTextReview review, IReadOnlyCollection<(string Table, Guid Id)> above, CancellationToken cancellationToken)
     {
+        // Beside a seal nothing is changed and the journal says nothing of a text: it was read, or it is left.
+        if (order.BesideSeal)
+            return CourtOrderTexts.AnswersBesideSeal(review.Decision);
         var left = text.Digest;
         if (review.Decision == CourtOrderTexts.Redact)
         {

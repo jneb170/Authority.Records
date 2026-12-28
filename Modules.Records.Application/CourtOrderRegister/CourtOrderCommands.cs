@@ -757,6 +757,36 @@ internal static class CourtOrderRules
         disposition is CourtOrders.Obliterate or CourtOrders.ReIdentify && personNameId is { } id && !person.Contains(id);
 
     /// <summary>
+    /// Puts a record on an order as a line, by every rule a line is put there by: who may decide on the record, what the order's effect allows of it, the
+    /// report of a case, the person, the adviser's instruction, the entries taken off, a mistaken identity, and the record kept from disposal. The caller saves.
+    /// Shared by the register's own request and by the look at the texts beside a seal, which puts a text's record on the order (B8).
+    /// </summary>
+    public static async Task<Guid> AddLineAsync(
+        IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, CourtOrder order,
+        AddCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = RequireAgency(tenant);
+        var access = db.Access;
+        order.EnsureBeforeCarryOut();
+        var number = await RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
+        await RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
+        order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
+        await RequireReportOfCaseAsync(db, access, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
+        await RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
+        var instructionNeeded = await InstructionNeededBecauseAsync(
+            db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
+        var involvements = await CourtOrderInvolvements.ToTakeOffAsync(
+            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
+        await CourtOrderIdentities.RequireAsync(
+            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.SubstituteNameId, cancellationToken);
+        var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
+            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements,
+            new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
+        await KeepFromDisposalAsync(db, access, [(request.RecordType, request.RecordId)], cancellationToken);
+        return id;
+    }
+
+    /// <summary>
     /// What an order does with a record follows from who is on it, so it is decided by a caller who can read name records
     /// (<see cref="RequireNameRead"/>) and from whom no victim on it is kept (1.27). Asked before anything of the order or the person, and answered
     /// the same whoever they name and whether or not the order has a line on the record: "already on this order" would tell them which
@@ -1246,26 +1276,10 @@ public sealed class AddCourtOrderScopeLineHandler(
 {
     public async Task<Guid> Handle(AddCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
     {
-        var agencyId = CourtOrderRules.RequireAgency(tenant);
-        var access = db.Access;
+        CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        order.EnsureBeforeCarryOut();
-        var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
-        await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
-        order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
-        await CourtOrderRules.RequireReportOfCaseAsync(db, access, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
-        await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
-        var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
-            db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
-        var involvements = await CourtOrderInvolvements.ToTakeOffAsync(
-            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
-        await CourtOrderIdentities.RequireAsync(
-            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.SubstituteNameId, cancellationToken);
-        var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
-            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements,
-            new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
-        await CourtOrderRules.KeepFromDisposalAsync(db, access, [(request.RecordType, request.RecordId)], cancellationToken);
+        var id = await CourtOrderRules.AddLineAsync(db, tenant, zones, currentUser, order, request, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return id;
     }

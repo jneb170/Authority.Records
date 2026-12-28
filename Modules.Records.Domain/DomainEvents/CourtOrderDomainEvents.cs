@@ -10,7 +10,11 @@ namespace Modules.Records.Domain.DomainEvents;
 public sealed record CourtOrderLoggedDomainEvent(Guid OrderId, int Year, long Number, string Status) : DomainEvent;
 
 /// <summary>An order's details, date, hold or scope changed. <paramref name="What"/> is one of a few fixed phrases.</summary>
-public sealed record CourtOrderChangedDomainEvent(Guid OrderId, int Year, long Number, string What) : DomainEvent;
+public sealed record CourtOrderChangedDomainEvent(Guid OrderId, int Year, long Number, string What) : DomainEvent
+{
+    /// <summary>The order keeps, from now on, what a lifted order kept of a name: that order's lift did it, and nobody edited this one.</summary>
+    public const string TookOver = "took over what a lifted order kept";
+}
 
 /// <summary>An order moved from one status to another.</summary>
 public sealed record CourtOrderStatusChangedDomainEvent(Guid OrderId, int Year, long Number, string From, string To) : DomainEvent;

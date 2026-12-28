@@ -51,6 +51,36 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
         return orderId;
     }
 
+    /// <summary>False in the tests of the look at the texts themselves, which answer for each text as they mean to.</summary>
+    protected bool AnswersTexts { get; set; } = true;
+
+    /// <summary>The scope confirmed, and of an order that seals the texts beside its records answered (<see cref="LeaveTextsAsync"/>).</summary>
+    protected new async Task ConfirmAsync(Guid orderId)
+    {
+        await base.ConfirmAsync(orderId);
+        if (AnswersTexts && (await OrderInDbAsync(orderId)).Effect == CourtOrders.Seal)
+            await LeaveTextsAsync(orderId);
+    }
+
+    /// <summary>
+    /// A custodian answers for every text beside the order's records that nobody has answered (B8), the same for all: each is left as it is. The order
+    /// waits for that, so every test that carries one out goes through here; whoever is signed in stays signed in.
+    /// </summary>
+    protected async Task<int> LeaveTextsAsync(Guid orderId)
+    {
+        var acting = Acting;
+        var other = acting.Permissions is { } held && !held.Contains(Permissions.RestrictedSealed);
+        if (other)
+            AsCustodian();
+        var left = await LeaveEveryTextAsync(orderId);
+        if (other)
+        {
+            ActAs(acting.UserId, acting.AgencyId);
+            ActWith(acting.Permissions);
+        }
+        return left;
+    }
+
     protected Task<Guid> SealingAsync(params (string Type, Guid Id)[] records) =>
         SealingAsync(records.Select(r => (r.Type, r.Id, CourtOrders.Seal)).ToArray());
 
@@ -64,6 +94,31 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
                 await Send(new DecideCourtOrderNameFieldsCommand(orderId, Guid.Parse(read.Version), line.Id,
                     read.Fields.Select(f => new CourtOrderNameFieldInput(f.NameId, f.Field, f.Digest, clear)).ToList()));
         }
+    }
+
+    protected const string VacatedSeal = "Order of 3 December 2026 vacating the sealing order";
+
+    /// <summary>An order to seal, carried out.</summary>
+    protected async Task<Guid> SealedAsync(params (string Type, Guid Id)[] records)
+    {
+        var orderId = await SealingAsync(records);
+        await CarryOutAsync(orderId);
+        return orderId;
+    }
+
+    /// <summary>The custodian who is signed in asks for the lift, and a second one confirms it.</summary>
+    protected async Task LiftSealAsync(Guid orderId)
+    {
+        await Send(new LiftCourtOrderCommand(orderId, null, VacatedSeal));
+        await ConfirmLiftAsync(orderId);
+    }
+
+    /// <summary>A decision opens the scope again: every field decided again, to be emptied, and the scope confirmed.</summary>
+    protected async Task ClearEveryNameFieldAsync(Guid orderId)
+    {
+        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
+        await DecideEveryNameFieldAsync(orderId, clear: true);
+        await ConfirmAsync(orderId);
     }
 
     protected async Task<CourtOrder> OrderInDbAsync(Guid orderId)
@@ -96,5 +151,31 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
         var refused = await RefusedAsync(orderId);
         Assert.Equal(code, refused.Code);
         return refused;
+    }
+
+    /// <summary>Every column of one row, as it is stored.</summary>
+    protected async Task<string> RowAsync(string table, Guid id)
+    {
+        await using var db = CreateDb();
+        await db.Database.OpenConnectionAsync();
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = $"SELECT * FROM \"{table}\" WHERE \"Id\" = @id";
+        var parameter = command.CreateParameter();
+        (parameter.ParameterName, parameter.Value) = ("@id", id);
+        command.Parameters.Add(parameter);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        return string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(i => $"{reader.GetName(i)}={(reader.IsDBNull(i) ? "null" : reader.GetValue(i))}"));
+    }
+
+    /// <summary>A field contact with the person of <paramref name="nameId"/>.</summary>
+    protected async Task<Guid> ContactAsync(Guid nameId)
+    {
+        var place = await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]);
+        await using var db = CreateDb();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, UserA, TestFieldContacts.Named(await NameAsync(nameId), UserA));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact.Id;
     }
 }

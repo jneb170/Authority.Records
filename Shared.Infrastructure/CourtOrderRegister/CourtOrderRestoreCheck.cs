@@ -187,6 +187,10 @@ public sealed partial class CourtOrderRestoreCheck(
             foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id)))
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
         }
+        // An entry of a seal took nothing either, and neither did the lift of an order that sealed: the seal is put on again by the one, and nothing is
+        // lifted by the other (B6).
+        var seals = known.Where(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!)).ToList();
+        known.RemoveAll(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!));
         // An entry of a mark took nothing, so nothing of it can come back, and its record is always there: it is asked about by itself.
         var marks = known.Where(e => e.IsOfMark).ToList();
         known.RemoveAll(e => e.IsOfMark);
@@ -195,7 +199,7 @@ public sealed partial class CourtOrderRestoreCheck(
 
         // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
         // leave an order that neither the check nor a person can finish. A line that a person carried out by hand since has a later entry.
-        var latest = known.Concat(marks).GroupBy(e => e.Entry!.LineId).ToDictionary(g => g.Key, g => g.Max(e => e.Entry!.WrittenAtUtc));
+        var latest = known.Concat(marks).Concat(seals).GroupBy(e => e.Entry!.LineId).ToDictionary(g => g.Key, g => g.Max(e => e.Entry!.WrittenAtUtc));
         var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0])
             .Where(c => !latest.TryGetValue(c.LineId, out var since) || since <= c.WrittenAtUtc).Select(c => c.OrderId).ToHashSet();
         bool CanRepeat(IEnumerable<CourtOrderJournaled> order) => !order.Any(e => doubted.Contains(e.Id) || notUnderstood.Contains(e.Entry!.OrderId));
@@ -232,16 +236,20 @@ public sealed partial class CourtOrderRestoreCheck(
             held += (await HideAsync(left, isBack: true)).Hidden;
         }
         // A line that marked its record and cannot be relied on hides it only where nothing else says what became of that: the record was never gone. So does
-        // every line that sealed one: that it is closed is asked at each check, and that it is not is all this version can find out (B6).
-        var toHide = unknown.Where(e => e.Copies.Count > 0).Concat(marks.Where(e => doubted.Contains(e.Id))).ToList();
+        // a line that sealed one and cannot be relied on: whether it is closed is asked at each check.
+        var toHide = unknown.Where(e => e.Copies.Count > 0).Concat(marks.Concat(seals).Where(e => doubted.Contains(e.Id))).ToList();
         // An entry nobody can read may be a line of any of these orders, or its lift: none is written, or lifted, as if the rest were all of it.
         var isAllRead = !journal.Any(e => e.Copies.Count == 0);
-        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        // The orders that seal, by anything the journal says of them: the part about orders of nondisclosure leaves them alone.
+        var sealing = seals.Select(e => e.Entry!.OrderId).Concat(journal.Where(e => e.IsOfSeal).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
+        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
+        var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        (set, unresolved) = (set + setSeals, unresolved + notSealed);
         // Each order by itself: what is hidden, and who is told, is of one order's agency.
-        foreach (var order in failed.GroupBy(e => e.Entry!.OrderId).Select(g => g.ToList()))
+        foreach (var order in failed.Concat(failedSeals).GroupBy(e => e.Entry!.OrderId).Select(g => g.ToList()))
             held += (await HideAsync(order, isBack: true)).Hidden;
-        var accounted = await AccountedForAsync(toHide.Where(e => e.IsOfMark || e.IsOfSeal).ToList(), cancellationToken);
+        var accounted = await AccountedForAsync(toHide.Concat(seals).Where(e => e.IsOfMark || e.IsOfSeal).DistinctBy(e => e.Id).ToList(), cancellationToken);
         foreach (var order in toHide.Where(e => !accounted.Contains(e.Id)).GroupBy(e => e.Copies[0].OrderId).Select(g => g.ToList()))
             if (await HideAsync(order, isBack: false) is { AnyBack: true } kept)
                 (unresolved, held) = (unresolved + order.Count, held + kept.Hidden);
@@ -251,7 +259,8 @@ public sealed partial class CourtOrderRestoreCheck(
             known.GroupBy(e => e.Entry!.OrderId).Where(o => CanRepeat(o) && !o.Any(e => back.Contains(e.Id))), apply, cancellationToken);
         // An entry nobody can read may name any record, and so may one that only a home that was not read has.
         if (copyBack && isAllRead)
-            await ShowAgainAsync(known.Concat(marks).Where(e => CanRepeat([e])).Concat(unknown.Where(e => e is { IsOfSeal: true, Content: not null } && accounted.Contains(e.Id) && !doubted.Contains(e.Id)))
+            await ShowAgainAsync(known.Concat(marks).Where(e => CanRepeat([e]))
+                    .Concat(unknown.Concat(seals).Where(e => e is { IsOfSeal: true, Content: not null } && accounted.Contains(e.Id) && !doubted.Contains(e.Id)))
                 .Where(e => !hidden.Contains(e.Content!.RecordId)), cancellationToken);
         return new CourtOrderRestoreReport(journal.Count, again, unresolved, held, journal.Count(e => e.Damaged), set);
     }
@@ -315,7 +324,8 @@ public sealed partial class CourtOrderRestoreCheck(
         doubted.UnionWith(carriedOut.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
-                                         || (e.IsOfMark && order.Effect != CourtOrders.Restrict)
+                                         // A lift is of an order of nondisclosure, or of one that sealed: by the kind it names.
+                                         || (e.IsOfMark && order.Effect != (e.Content is { } of && CourtOrderJournalForm.IsOfSealingOrder(of) ? CourtOrders.Seal : CourtOrders.Restrict))
                                          || (e.IsOfSeal && order.Effect != CourtOrders.Seal)
                                          || (order.IsCarriedOut && entry.Disposition != CourtOrderJournalEntry.Lifted && !order.Lines.Any(l =>
                                              l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId

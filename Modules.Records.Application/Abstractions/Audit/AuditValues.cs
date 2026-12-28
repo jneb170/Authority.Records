@@ -125,6 +125,13 @@ public static class IntegrityActions
     public const string RestoredMarksSet = "RestoredMarksSet";
 
     /// <summary>
+    /// A restored backup had an order that sealed records as it was before it was carried out, or before it was lifted (roadmap 1.20 PR 7b-2, B6): the
+    /// system sealed its records again and wrote on the order what was missing. It never lifts such an order: where the journal says that it was lifted,
+    /// the row says that a custodian of records has to lift it again. The row names the order and counts.
+    /// </summary>
+    public const string RestoredSealsSet = "RestoredSealsSet";
+
+    /// <summary>
     /// The audit trail said again, as after a restore of it, or still, what a court order had removed, and the system emptied those entries
     /// (roadmap 1.20 PR 9, D27, D29). The row names the order and counts.
     /// </summary>

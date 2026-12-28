@@ -35,6 +35,10 @@ public sealed record GetCourtOrdersQuery(
 /// True when the order needs a custodian of records and the agency has none: it seals records, or the agency holds a record a court sealed, so that nobody
 /// can confirm the order (D18, B2). From the day the order was received.
 /// </param>
+/// <param name="LiftToRepeat">
+/// True for an order that sealed, when the carried-out journal says that it was lifted and a restored backup brought it back in force (B6): it is listed
+/// with the open orders until a custodian of records lifts it again.
+/// </param>
 public sealed record CourtOrderListItemDto(
     Guid Id,
     string Number,
@@ -52,6 +56,7 @@ public sealed record CourtOrderListItemDto(
     bool OnHold,
     int ScopeLineCount,
     bool NeedsCustodian,
+    bool LiftToRepeat,
     string Version) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.CourtOrder, Id);
@@ -149,6 +154,10 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// and the search leaves such a record out for everybody else (D8, B1, B2).
 /// </param>
 /// <param name="NeedsCustodian">As in the queue (<see cref="CourtOrderListItemDto"/>).</param>
+/// <param name="TextsLeftAsTheyAre">
+/// Of an order that sealed and is in force: how many texts of records that stay open a custodian of records left as they were, though they speak of the
+/// person or may (B8). Nothing was taken out of them. Null for any other order, before it is carried out and after its lift.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -199,15 +208,20 @@ public sealed record CourtOrderDto(
     string? ExemptHelp,
     bool ConfirmedByCustodian,
     bool NeedsCustodian,
+    int? TextsLeftAsTheyAre,
     string Version);
 
-/// <summary>The lift of a carried-out order of nondisclosure (D20).</summary>
+/// <summary>The lift of a carried-out order of nondisclosure (D20), or of one that sealed (B11).</summary>
 /// <param name="Authority">The later order, as typed. Null when a restored backup had lost it.</param>
-/// <param name="LiftedAtUtc">Null while it waits for its second person, and the records are still kept from the public.</param>
+/// <param name="LiftedAtUtc">Null while it waits for its second person, and the records are still kept from the public, or sealed.</param>
 /// <param name="Confirmed">Null as well for a lift that the system repeated after a restore: who confirmed it is not known any more.</param>
 /// <param name="CanBeConfirmedByCaller">False for whoever asked where a second person is required, and while the order holds a record the caller cannot open.</param>
+/// <param name="ToRepeat">
+/// Of an order that sealed: the carried-out journal says that it was lifted, and a restored backup brought it back in force (B6). Its records are sealed
+/// until a custodian of records lifts it again by the paper; nobody may have asked yet (<paramref name="Asked"/> is then null).
+/// </param>
 public sealed record CourtOrderLiftDto(
-    string? Authority, CourtOrderStepDto? Asked, DateTime? LiftedAtUtc, CourtOrderStepDto? Confirmed, bool CanBeConfirmedByCaller);
+    string? Authority, CourtOrderStepDto? Asked, DateTime? LiftedAtUtc, CourtOrderStepDto? Confirmed, bool CanBeConfirmedByCaller, bool ToRepeat);
 
 /// <summary>
 /// The records the candidate search proposes for an order (decision D8), each with why it matched, where the order's
@@ -386,7 +400,10 @@ public sealed class GetCourtOrdersHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var statuses = request.Statuses is { Count: > 0 } asked ? asked : CourtOrders.OpenStatuses;
 
-        var query = db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => statuses.Contains(o.Status));
+        // Among the open ones, an order that sealed and whose lift a restored backup lost: it waits for a custodian of records, who alone is shown it (B6).
+        var withLiftsToRepeat = request.Statuses is not { Count: > 0 };
+        var query = db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => statuses.Contains(o.Status)
+            || (withLiftsToRepeat && o.Effect == CourtOrders.Seal && o.Lift != null && o.Lift.ConfirmedAtUtc == null && o.Lift.JournalEntryId != null));
 
         var total = await query.CountAsync(cancellationToken);
         var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)request.PageSize));
@@ -405,7 +422,7 @@ public sealed class GetCourtOrdersHandler(
             o.Id, o.DisplayNumber, o.KindCode, CourtOrderViews.KindLabel(o.KindCode), o.Effect, o.Status,
             CourtOrders.StatusLabel(o.Status), o.ReceivedOn, o.DueOn, o.DueBasis, o.StatutoryDueOn is not null,
             CourtOrderViews.DaysLeft(o, today), CourtOrderViews.NoticeDueOn(o), o.IsOnHold, o.ScopeLines.Count,
-            custody.IsWaitedForBy(o), o.ContentVersion.ToString())).ToList();
+            custody.IsWaitedForBy(o), o.IsLiftToRepeat, o.ContentVersion.ToString())).ToList();
         return new PagedResult<CourtOrderListItemDto>(items, total, page, request.PageSize);
     }
 }
@@ -463,6 +480,10 @@ public sealed class GetCourtOrderHandler(
         var identities = order.IsBeforeCarryOut
             ? await CourtOrderIdentities.OpenAsync(db, access, order, cancellationToken)
             : CourtOrderIdentitiesOpen.None;
+        // Only a custodian of records reads an order that sealed (D21), so the count is theirs alone.
+        int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
+            ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
+            : null;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -501,8 +522,10 @@ public sealed class GetCourtOrderHandler(
                 && order.ScopeLines.All(l => !CourtOrders.NeedsIdentityBasis(l.Disposition) || l.IdentityBasis is not null),
             order.Lift is not { } lift ? null : new CourtOrderLiftDto(
                 lift.Authority, Step(lift.AskedAtUtc, lift.AskedByUserId), lift.ConfirmedAtUtc, Step(lift.ConfirmedAtUtc, lift.ConfirmedByUserId),
-                !order.IsLifted && readable.Count == order.ScopeLines.Count && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId)),
-            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order),
+                !order.IsLifted && lift.AskedAtUtc is not null && readable.Count == order.ScopeLines.Count
+                && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
+                order.IsLiftToRepeat),
+            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order), textsLeft,
             order.ContentVersion.ToString());
     }
 }

@@ -11304,6 +11304,13 @@
           "subjectName": {
             "type": "string"
           },
+          "textsLeftAsTheyAre": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "undecidedCandidates": {
             "format": "int32",
             "type": [
@@ -11365,6 +11372,7 @@
           "exemptHelp",
           "confirmedByCustodian",
           "needsCustodian",
+          "textsLeftAsTheyAre",
           "version"
         ],
         "type": "object"
@@ -11458,6 +11466,9 @@
               "null",
               "string"
             ]
+          },
+          "toRepeat": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -11465,7 +11476,8 @@
           "asked",
           "liftedAtUtc",
           "confirmed",
-          "canBeConfirmedByCaller"
+          "canBeConfirmedByCaller",
+          "toRepeat"
         ],
         "type": "object"
       },
@@ -11647,6 +11659,9 @@
           "kindLabel": {
             "type": "string"
           },
+          "liftToRepeat": {
+            "type": "boolean"
+          },
           "needsCustodian": {
             "type": "boolean"
           },
@@ -11701,6 +11716,7 @@
           "onHold",
           "scopeLineCount",
           "needsCustodian",
+          "liftToRepeat",
           "version"
         ],
         "type": "object"

@@ -81,7 +81,9 @@ internal sealed partial class CourtOrderRemoval(
         if (_planned)
             throw new InvalidOperationException("The order was already planned.");
         RequireRuleForEveryTable();
-        if (await HoldRecordsAsync(cancellationToken))
+        if (order.BesideSeal)
+            await ReadTextsBesideSealAsync(cancellationToken);
+        else if (await HoldRecordsAsync(cancellationToken))
         {
             await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
             await TakeJournaledAsync(cancellationToken);

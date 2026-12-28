@@ -56,7 +56,8 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         !IsConcurrencyOnlyChange(entry) &&
         !IsReopenRequestOnlyChange(entry) &&
         !IsContactHoldOnlyChange(entry) &&
-        !IsVerificationOnlyChange(entry);
+        !IsVerificationOnlyChange(entry) &&
+        !IsOrderTakingOver(entry);
 
     /// <summary>
     /// The event of an approved report taken for editing with a reason: an incident's (1.1 PR 3) or an arrest's (the
@@ -93,6 +94,15 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         entry.Entity is Modules.Records.Domain.Entities.Location { DomainEvents.Count: > 0 } location
         && location.DomainEvents.All(e => e is Modules.Records.Domain.DomainEvents.LocationVerifiedDomainEvent)
         && entry.Properties.Where(p => p.IsModified).All(p => VerificationColumns.Contains(p.Metadata.Name) || ConcurrencyColumns.Contains(p.Metadata.Name));
+
+    /// <summary>
+    /// True when a court order only takes over what a lifted order kept of a name (roadmap 1.20 PR 7b-2). Nobody edited it, and the user who lifted the
+    /// other order can be another agency's, of whom this order says nothing (D21): "modified by" keeps naming the last to change it.
+    /// </summary>
+    private static bool IsOrderTakingOver(EntityEntry<AggregateRoot> entry) =>
+        entry.Entity is Modules.Records.Domain.Entities.CourtOrder { DomainEvents.Count: > 0 } order
+        && order.DomainEvents.All(e => e is Modules.Records.Domain.DomainEvents.CourtOrderChangedDomainEvent
+            { What: Modules.Records.Domain.DomainEvents.CourtOrderChangedDomainEvent.TookOver });
 
     private static readonly HashSet<string> VerificationColumns =
     [
