@@ -47,10 +47,14 @@ internal static class NondisclosureMarking
 
     /// <summary>
     /// The line when any of the records is under such an order, with the law the order rests on; else null. The caller holds only
-    /// records the reader was shown. A case is under its report's order.
+    /// records the reader was shown. A case is under its report's order. When one of them is sealed the line is the seal's
+    /// (<see cref="SealedMarking"/>).
     /// </summary>
     public static async Task<string?> ForRecordsAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
+        // A sealed record says so instead (amendment B9): the stricter of the two lines, and the only one such a paper carries.
+        if (await SealedMarking.ForRecordsAsync(db, recordIds, cancellationToken) is { } sealedLine)
+            return sealedLine;
         var access = db.Access;
         if (recordIds.Count == 0 || !access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed))
             return null;

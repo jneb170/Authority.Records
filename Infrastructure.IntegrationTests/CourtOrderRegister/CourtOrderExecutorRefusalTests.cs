@@ -651,6 +651,52 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A filing goes with its sealed arrest, and what it holds stays held (PR 7b-1b): a later order that removes the arrest, the case or the report waits for the
+    /// evidence as it would without the seal. The arrest is off the report, whose case is closed, so nothing but the filing holds it.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.ArrestRecord, false)]
+    [InlineData(CourtOrders.ArrestRecord, true)]
+    [InlineData(CourtOrders.CaseRecord, false)]
+    [InlineData(CourtOrders.CaseRecord, true)]
+    [InlineData(CourtOrders.IncidentRecord, false)]
+    [InlineData(CourtOrders.IncidentRecord, true)]
+    public async Task What_a_filing_holds_stays_in_the_way_of_a_removal_once_its_arrest_is_sealed(string removed, bool isSealed)
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        var other = await WithoutTextArrestAsync("AR-26-CO2", "Penhallow", "Dorian");
+        await using (var db = CreateDb())
+        {
+            await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaseStatus.Closed));
+            await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, RecordStatus.Closed));
+            // Of the report itself the evidence is on another arrest, linked to it: held through that link, and by nothing the report lists.
+            if (removed == CourtOrders.IncidentRecord)
+                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, r.IncidentId, other.ArrestId, UserA));
+            if (isSealed)
+                db.Set<RestrictedRecord>().Add(new RestrictedRecord(r.ArrestId, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var item = removed == CourtOrders.IncidentRecord
+            ? await EvidenceAsync(other.IncidentId, (InvolvementOwnerTypes.Arrest, other.ArrestId))
+            : await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        var orderId = await ConfirmedAsync((removed, removed switch
+        {
+            CourtOrders.ArrestRecord => r.ArrestId,
+            CourtOrders.CaseRecord => caseId,
+            _ => r.IncidentId,
+        }));
+
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+
+        await DisposedAsync(item);
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
     /// <summary>The filing says of no arrest that it is for it, and goes with the only record of its person on the report: an arrest taken off since, or a citation.</summary>
     [Theory]
     [InlineData(CourtOrders.ArrestRecord)]

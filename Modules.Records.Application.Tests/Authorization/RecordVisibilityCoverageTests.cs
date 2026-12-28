@@ -183,6 +183,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
+        // When a filing that is closed to the reader was sent and answered, to leave what the product wrote then off a case they were shown (1.20).
+        ["Cases/Filing/CaseFilingSeals.cs"] = 1,
         // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
         ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
@@ -212,8 +214,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
         // The reports a sealed arrest or citation is linked to, and their cases, whoever may see them (roadmap 1.20; 3.3 D25): their rows are
         // written again in the save that seals, as the projections write them, each row twice: once to hold it, once with what was counted. Ids,
-        // counts and arrest times go from row to row; nothing is shown.
-        ["Incidents/SealedBesideReports.cs"] = 4,
+        // counts and arrest times go from row to row; nothing is shown. The filings that name the record lead to a case whose arrest was unlinked since.
+        ["Incidents/SealedBesideReports.cs"] = 5,
         // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
         // reads goes to the audit trail only.
         ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,
@@ -227,8 +229,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
         // The items of a sealed report, by rules of their own beside WhereVisibleTo (roadmap 1.20): WhereTagOnlyTo and
         // WhereVisibleOrTagOnlyTo, for who may be told the tag, the shelf and "legal hold" (whoever reads one answers with no more), and
-        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none.
-        ["Evidence/Items/EvidenceItemRules.cs"] = 6,
+        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none. And OfSealedReports, asked for a
+        // paper alone: whether a request has an item of a sealed report, whoever prints, so that what was typed for both stays off it (3.3 B9).
+        ["Evidence/Items/EvidenceItemRules.cs"] = 7,
         ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
         ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
         // A count of a storage location (1.11 PR 6, D19) compares every item the system places there, whoever may see it: one left
@@ -289,6 +292,9 @@ public sealed class RecordVisibilityCoverageTests
         // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
         // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
+        // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
+        // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
         // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
         ["Geofile/ReportAreaStamper.cs"] = 3,
         ["Geofile/ReportStampWork.cs"] = 4,
@@ -421,6 +427,10 @@ public sealed class RecordVisibilityCoverageTests
         // Whether another user already qualifies for the restrictions of a report they are to be the reporting officer of (post-MVP item 1, D21). The
         // question is theirs, not the saving user's, and only its answer is used.
         ["Officers/OfficersOfRecordWriter.cs"] = 1,
+        // The names on a record an order seals, by every way the record names one, and the four fields of those names that a seal can clear
+        // (roadmap 1.20 PR 7b-1b, B7): one answer for everybody, since it decides what the seal empties. Shown to the custodian of records
+        // alone, under a line of the order that they can open; otherwise compared with what was decided, and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

@@ -277,6 +277,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(RemoveCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
             [typeof(GetCourtOrderLineRowsQuery)] = Permissions.CourtOrderRead,
             [typeof(DecideCourtOrderLineRowsCommand)] = Permissions.CourtOrderWrite,
+            [typeof(GetCourtOrderNameFieldsQuery)] = Permissions.RestrictedSealed,
+            [typeof(DecideCourtOrderNameFieldsCommand)] = Permissions.CourtOrderWrite,
             [typeof(GetCourtOrderCandidatesQuery)] = Permissions.CourtOrderWrite,
             [typeof(SetAsideCourtOrderCandidatesCommand)] = Permissions.CourtOrderWrite,
             [typeof(RemoveCourtOrderSetAsideCommand)] = Permissions.CourtOrderWrite,

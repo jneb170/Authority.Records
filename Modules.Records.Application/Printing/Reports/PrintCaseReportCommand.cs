@@ -1,3 +1,4 @@
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
@@ -191,7 +192,7 @@ internal sealed class CaseReportBuilder(
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
             // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
             // to decide: the list leaves out one the printer may not see.
-            var arrestOf = await db.CaseFilings.AsNoTracking().Where(f => f.CaseId == s.Id && f.ArrestId != null)
+            var arrestOf = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(db.Access).Where(f => f.CaseId == s.Id && f.ArrestId != null)
                 .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
             var facts = new Export.LinkedRecordFacts(db);
             await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);

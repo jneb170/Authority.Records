@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -97,8 +98,11 @@ internal static class ReportPersonRules
             throw new InvalidOperationException("The incident is closed, so it keeps the details it was closed with.");
     }
 
-    /// <summary>A tracked name involvement within the user's agency.</summary>
+    /// <summary>
+    /// A tracked name involvement within the user's agency. An entry on a record whose seal is closed to the caller is no entry to them
+    /// (<see cref="InvolvementRules.OpenAsync"/>).
+    /// </summary>
     public static async Task<NameInvolvement> FindAsync(IApplicationDbContext db, Guid involvementId, CancellationToken cancellationToken) =>
-        await db.NameInvolvements.FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken)
-        ?? throw new InvalidOperationException("The person is not on this report.");
+        await InvolvementRules.OpenAsync(db, await db.NameInvolvements.FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken), cancellationToken)
+            ?? throw new InvalidOperationException("The person is not on this report.");
 }

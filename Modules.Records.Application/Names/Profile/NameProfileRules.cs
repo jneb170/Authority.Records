@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
@@ -60,6 +61,17 @@ internal static class NameProfileRules
 
         return await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
+    }
+
+    /// <summary>
+    /// Tells a name loaded with its descriptions which of the records they came from, or a new one comes from, a court sealed
+    /// (<see cref="Name.SetSealedSources"/>; roadmap 1.20, 3.3 D18). Asked before a description is added, by whatever way: recorded, by an edit, or by a merge.
+    /// </summary>
+    public static async Task SetSealedSourcesAsync(IApplicationDbContext db, Name name, Guid? newSource, CancellationToken cancellationToken)
+    {
+        var sources = name.DescriptorHistory.Select(e => e.SourceOwnerId).Append(newSource).OfType<Guid>().Distinct().ToList();
+        if (sources.Count > 0)
+            name.SetSealedSources(await SealedRecords.Ids(db).Where(id => sources.Contains(id)).ToHashSetAsync(cancellationToken));
     }
 
     /// <summary>

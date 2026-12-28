@@ -516,6 +516,8 @@ public sealed class PrintEvidenceReceiptHandler(
         if (items.Count != itemIds.Count)
             throw await EvidenceItemRules.NotFoundAsync(db, agencyId, itemIds, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, itemIds, gave, cancellationToken);
+        // A receipt is handed to its receiver: not made of an item from a report a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, items.Values.Select(i => i.OwnerId).Distinct().ToList(), cancellationToken);
         if (!currentUser.HasPermission(Permissions.EvidenceCustody) && items.Values.Any(i => i.HolderUserId != me && !gave.Contains(i.Id)))
             throw new UnauthorizedAccessException(
                 $"A receipt is printed by a holder of {Permissions.EvidenceCustody}, or by the person who has the item or handed it over.");

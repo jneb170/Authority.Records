@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Common;
@@ -103,14 +104,28 @@ internal static class InvolvementRules
         return (max ?? 0) + 1;
     }
 
-    /// <summary>A tracked involvement of the given index, within the user's agency.</summary>
+    /// <summary>
+    /// The entry an id names, as the caller may know of it: none where it is on a record whose seal is closed to them (roadmap 1.20; 3.3 D25). Whoever
+    /// loads an entry by its id answers then as for an id that nothing has: the record's own "not found" would say that an id kept from before the seal
+    /// is of something.
+    /// </summary>
+    public static async Task<T?> OpenAsync<T>(IApplicationDbContext db, T? found, CancellationToken cancellationToken) where T : InvolvementLink
+    {
+        var access = db.Access;
+        return found is null || SystemAccess.IsActive || access.SeesEverySeal
+               || !await access.RestrictedRecords!.SealsClosedTo(access).AnyAsync(id => id == found.OwnerId, cancellationToken)
+            ? found
+            : null;
+    }
+
+    /// <summary>A tracked involvement of the given index, within the user's agency (<see cref="OpenAsync"/>).</summary>
     public static async Task<InvolvementLink> FindAsync(
         IApplicationDbContext db,
         string indexType,
         Guid involvementId,
         CancellationToken cancellationToken)
     {
-        return await Query(db, indexType).FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken)
+        return await OpenAsync(db, await Query(db, indexType).FirstOrDefaultAsync(x => x.Id == involvementId, cancellationToken), cancellationToken)
             ?? throw new InvalidOperationException("Involvement not found.");
     }
 

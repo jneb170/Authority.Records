@@ -42,6 +42,11 @@
     <EmbeddedResource Include="Shared\menu.json" />
   </ItemGroup>
 
+  <!-- The service worker that removes itself (ServiceWorkerEndpoints): served from the assembly, also without a front-end build. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Endpoints\removing-worker.js" />
+  </ItemGroup>
+
   <!-- Generated placeholder portraits for the demo names (DemoMugshots); never photographs. -->
   <ItemGroup>
     <EmbeddedResource Include="Demo\Mugshots\*.png" />

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Cases.Filing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
@@ -63,7 +64,7 @@ internal sealed class NameMergeLinkView
         var agencyId = access.AgencyId;
         var incidents = db.IncidentReadModels.WhereVisibleTo(access);
         var cases = db.CaseReadModels.WhereVisibleTo(access);
-        return db.CaseFilings.AsNoTracking()
+        return db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access)
             .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId) && cases.Any(c => c.Id == f.CaseId));
     }
 

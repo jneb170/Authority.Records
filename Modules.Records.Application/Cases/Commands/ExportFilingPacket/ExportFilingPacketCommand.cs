@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Domain.Abstractions;
@@ -54,6 +55,10 @@ public sealed class ExportFilingPacketHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "print the filing packet of", cancellationToken);
+        // A packet carries the report's narratives and people to the prosecutor: not made of a report a court sealed, a copy of one that
+        // went before the seal neither (3.3 B9). Of an arrest a court closed a packet holds nothing already (FilingPacketRecords), and what
+        // was sent before stays for whoever may open the arrest.
+        await SealedMarking.RefuseOutwardAsync(db, [caseRecord.IncidentId], cancellationToken);
         // Every packet, stored or drafted, carries the incident's narratives and people: a reader of the case who may not see
         // its incident (covered only by the unit the case is assigned to: owner, 6 December 2026) is refused both.
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Exporting the filing packet", cancellationToken);

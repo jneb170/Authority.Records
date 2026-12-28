@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -81,6 +82,13 @@ internal static class EvidenceItemRules
         agencyId == Guid.Empty
             ? db.EvidenceItems.Where(_ => false)
             : db.EvidenceItems.WhereReportSealedTo(db.Access).Where(i => i.AgencyId == agencyId);
+
+    /// <summary>The agency's items from a report a court sealed, whoever asks: for a paper that is read outside the agency (roadmap 1.20; 3.3 B9).</summary>
+    public static IQueryable<EvidenceItem> OfSealedReports(IApplicationDbContext db, Guid agencyId)
+    {
+        var sealedRecords = SealedRecords.Ids(db);
+        return db.EvidenceItems.Where(i => i.AgencyId == agencyId && agencyId != Guid.Empty && sealedRecords.Contains(i.OwnerId));
+    }
 
     /// <summary>Which of <paramref name="itemIds"/> the caller is told of by their tag alone.</summary>
     public static async Task<IReadOnlySet<Guid>> TagOnlyAmongAsync(

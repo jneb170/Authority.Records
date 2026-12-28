@@ -286,6 +286,32 @@ public sealed partial class ReportBuilderTests
         Assert.True(ExportJuveniles.ReportedAgeUnder("17", 18));
     }
 
+    /// <summary>A custodian of records lists a sealed record on the screen. The file has no row of it, and neither its count nor its text says one was left out (3.3 B9).</summary>
+    [Fact]
+    public async Task A_list_in_a_file_has_no_row_of_a_sealed_record_its_custodians_either()
+    {
+        await FixtureAsync();
+        ActWith(new HashSet<string>(Analyst) { Permissions.RestrictedSealed });
+        var before = await Send(ExportOf(OffensesListed, ReportFileFormat.Csv, Spring));
+        var sealedIncident = before.Records[0].RecordId!.Value;
+        var onScreen = (await Send(new GetReportRowsQuery(new ReportReference(Definition: OffensesListed), Spring))).Items;
+        var ofIt = onScreen.Count(r => r.RecordId == sealedIncident);
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(sealedIncident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(ofIt, (await Send(new GetReportRowsQuery(new ReportReference(Definition: OffensesListed), Spring))).Items.Count(r => r.RecordId == sealedIncident));
+        foreach (var format in new[] { ReportFileFormat.Csv, ReportFileFormat.Pdf })
+        {
+            var file = await Send(ExportOf(OffensesListed, format, Spring));
+            Assert.Equal((before.RowCount - ofIt, before.WithheldCount), (file.RowCount, file.WithheldCount));
+            Assert.Equal(before.Records.Skip(1).Select(r => r.RecordId), file.Records.Select(r => r.RecordId));
+        }
+        Assert.DoesNotContain(CsvLines(await Send(ExportOf(OffensesListed, ReportFileFormat.Csv, Spring))), l => l.Contains("ealed", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_list_of_arrests_withholds_a_juveniles_arrest_by_date_of_birth_or_its_nibrs_age_with_no_restriction_and_one_restricted_as_juvenile()
     {
