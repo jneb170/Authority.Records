@@ -96,6 +96,14 @@ internal sealed class NameMatchFinder
     }
 
     /// <summary>
+    /// How an entry scores against another entry that is not in the index yet, by the same matcher: two new people of one
+    /// request that saves a whole report (roadmap 4.13, entry by type, E21), which the index learns of only after the commit.
+    /// </summary>
+    public async Task<NameMatchResult> CompareEntriesAsync(
+        Guid jurisdictionId, NameMatchProfile probe, NameMatchProfile other, CancellationToken cancellationToken) =>
+        NameMatcher.Compare(probe, other, await NicknamesForAsync(jurisdictionId, probe, cancellationToken));
+
+    /// <summary>
     /// How two names in the index score against each other, the way the duplicate scan scores
     /// them; null when either is no longer in the index.
     /// </summary>
