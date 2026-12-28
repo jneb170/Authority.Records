@@ -37,6 +37,7 @@ public sealed record CourtOrderMatterInput(
 /// </summary>
 /// <param name="Authority">For a generic kind: the law the order itself cites.</param>
 /// <param name="ReturnOnly">The order was entered under a provision that does not allow obliteration (D14).</param>
+/// <param name="Inspection">For an order that lets somebody see sealed records (D19), and only for one: whom it names, why and until when.</param>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change)]
 public sealed record LogCourtOrderCommand(
@@ -54,7 +55,8 @@ public sealed record LogCourtOrderCommand(
     string? ReceivedFrom = null,
     string? ReceivedBy = null,
     DateOnly? HearingOn = null,
-    IReadOnlyList<CourtOrderMatterInput>? Matters = null) : IRequest<LoggedCourtOrder>;
+    IReadOnlyList<CourtOrderMatterInput>? Matters = null,
+    CourtOrderInspectionInput? Inspection = null) : IRequest<LoggedCourtOrder>;
 
 public sealed record LoggedCourtOrder(Guid Id, string Number, string Status, DateOnly? DueOn, string? DueBasis);
 
@@ -771,6 +773,9 @@ internal static class CourtOrderRules
         var number = await RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
         await RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
         order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
+        // B12: an order that lets somebody see sealed records lists sealed records only.
+        if (request.Disposition == CourtOrders.Inspect)
+            await CourtOrderInspections.RequireSealedAsync(db, request.RecordId, cancellationToken);
         await RequireReportOfCaseAsync(db, access, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
         await RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var instructionNeeded = await InstructionNeededBecauseAsync(
@@ -981,6 +986,7 @@ public sealed class LogCourtOrderValidator : AbstractValidator<LogCourtOrderComm
         RuleFor(x => x.Matters).Must(m => m is null || m.Count <= CourtOrders.MaxMatters)
             .WithMessage($"An order lists at most {CourtOrders.MaxMatters} matters.");
         RuleForEach(x => x.Matters).NotNull().ChildRules(CourtOrderValidation.Matter);
+        When(x => x.Inspection is not null, () => RuleFor(x => x.Inspection!).SetValidator(new CourtOrderInspectionInputValidator()));
     }
 }
 
@@ -1167,6 +1173,8 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
         // Only a kind the agency's state offers: an agency outside Texas never logs under a Texas statute (D3, D33).
         var kind = settings.State.FindCourtOrderKind(request.KindCode)
             ?? throw new DomainException("court-order.kind", "That kind of order is not one this agency's state offers.");
+        // An order that lets somebody see sealed records is a custodian's to log (D19).
+        CourtOrderInspections.RequireCustodianToLog(db.Access, kind);
 
         var now = DateTime.UtcNow;
         var today = CourtOrderRules.Today(zones, agencyId, now);
@@ -1179,7 +1187,7 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
             CourtOrderRules.Details(request.Court, request.CauseNumber, request.County, request.SignedOn, request.FinalOn,
                 request.SubjectName, request.SubjectDateOfBirth, request.Authority, request.ReturnOnly),
             receipt, request.HearingOn, (request.Matters ?? []).Select(CourtOrderRules.Matter), settings.TargetDays, today,
-            tenant.GetUserId(), now);
+            tenant.GetUserId(), now, request.Inspection?.ToDetails());
 
         // The domain's own refusals (a date that has not come, no court, no authority) come before a number is taken:
         // a refused entry must leave no gap in a sequence whose gaps are never explained (D25).

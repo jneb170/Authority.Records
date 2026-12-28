@@ -113,7 +113,7 @@ internal sealed class CitationReportBuilder(
             front.Add(new ReportFields([new("Docket number", form.DocketNumber), new("Page number", form.PageNumber)]));
 
         var charges = await sender.Send(new GetChargesByCitationQuery(c.Id), cancellationToken);
-        var incidents = await sender.Send(new GetIncidentsByCitationQuery(c.Id), cancellationToken);
+        var incidents = p.Named(await sender.Send(new GetIncidentsByCitationQuery(c.Id), cancellationToken), i => i.IncidentId);
         var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Citation, c.Id) { AsRecorded = true }, cancellationToken);
         var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
         var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Citation, c.Id, cancellationToken);

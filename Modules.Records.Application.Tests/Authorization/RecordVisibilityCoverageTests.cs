@@ -184,7 +184,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
         // When a filing that is closed to the reader was sent and answered, to leave what the product wrote then off a case they were shown (1.20).
-        ["Cases/Filing/CaseFilingSeals.cs"] = 1,
+        // And the same of filings on arrests that a paper for an inspection leaves out (1.20 PR 7c), whose case the custodian was shown.
+        ["Cases/Filing/CaseFilingSeals.cs"] = 2,
         // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
         ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
@@ -295,6 +296,9 @@ public sealed class RecordVisibilityCoverageTests
         // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
         // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
         ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
+        // The arrests that the filings of a listed case name (1.20 PR 7c, D19), to find the sealed ones the inspection order does not list: they are left
+        // out of the paper, and a custodian of records, who alone finds such an order, is told how many.
+        ["CourtOrderRegister/CourtOrderInspection.cs"] = 1,
         // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
         ["Geofile/ReportAreaStamper.cs"] = 3,
         ["Geofile/ReportStampWork.cs"] = 4,

@@ -305,6 +305,10 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(DeleteCourtOrderFileCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(LeaveCourtOrderTextCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(SealCourtOrderTextRecordCommand)] = Permissions.CourtOrderCarryOut, // and court-order.write, which its handler asks for
+            [typeof(SetCourtOrderInspectionCommand)] = Permissions.CourtOrderWrite,
+            [typeof(OpenCourtOrderInspectionCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(CloseCourtOrderInspectionCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(PrintSealedRecordForInspectionCommand)] = Permissions.RestrictedSealed, // and records.print, which its handler asks for
         };
         var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
             .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace
@@ -862,7 +866,11 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
 
         var kinds = await Send(new GetCourtOrderKindsQuery());
-        Assert.Equal(4, kinds.Count);
+        Assert.Equal(5, kinds.Count);
+        // The order that lets somebody see sealed records names its inspectors by no Texas statute (1.20 PR 7c).
+        var inspectors = Assert.Single(kinds, k => k.Effect == CourtOrders.Inspect).Inspectors!;
+        Assert.Equal([CourtOrderKinds.PrivateInspector, CourtOrderKinds.CriminalJusticeInspector], inspectors.Select(i => i.Code));
+        Assert.All(inspectors, i => Assert.DoesNotContain("sec.", i.Label));
         Assert.All(kinds, k =>
         {
             Assert.DoesNotContain("TX", k.Code);

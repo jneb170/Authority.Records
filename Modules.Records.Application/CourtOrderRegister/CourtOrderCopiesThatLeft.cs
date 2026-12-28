@@ -90,6 +90,9 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         // what was given out since under its mark as well. Of one whose records are
         // removed again after a restore, some can be: then both. Before that nothing is stored.
         var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
+        // A print made for an inspection says that the record was sealed, for good: nobody but a custodian of records is told of one (D21), or that one is left out.
+        if (access.SealedRecordsHidden)
+            stored.RemoveAll(c => c.Kind == CourtOrders.InspectionPrintCopy);
         IReadOnlyList<CourtOrderCopy> now = order.CarriedOutAtUtc is not null
             ? []
             : await CourtOrderCopies.ReadAsync(
@@ -205,6 +208,7 @@ internal static class CourtOrderCopies
         var reach = await Reach.OfAsync(db, access, lines, cancellationToken);
         var found = new Found(zone);
         await OutputsAsync(db, access, reach, found, cancellationToken);
+        await InspectionPrintsAsync(db, access, reach, found, cancellationToken);
         await ListsAsync(db, access, reach, found, cancellationToken);
         var events = await EventsAsync(db, access, lines, cancellationToken);
         await FilingsAsync(db, access, events, reach, found, cancellationToken);
@@ -325,6 +329,31 @@ internal static class CourtOrderCopies
             found.Add(o.OutputType == RecordOutputs.Attachment ? CourtOrders.DownloadedFileCopy : CourtOrders.PrintedCopy,
                 o.Id, 0, reach.LinesOf(o.SubjectId), o.Recipient, o.AtUtc, RecordOutputs.FormatLabel(o.Format),
                 RecordOutputs.FormatNumber(o.Year, o.Number), o.ByUserId);
+    }
+
+    /// <summary>
+    /// The prints made of a record while it was sealed, for the person an inspection order names (D19). The output log names the inspection order alone,
+    /// and that order says which record it was, and for whom. Read for a custodian of records, and for what an order stores, which is read in system mode.
+    /// </summary>
+    private static async Task InspectionPrintsAsync(
+        IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
+    {
+        if (db.Access.SealedRecordsHidden)
+            return;
+        var ids = reach.Ids;
+        var orders = await db.CourtOrders.AsNoTracking()
+            .Where(o => o.AgencyId == access.AgencyId && o.Effect == CourtOrders.Inspect && o.InspectionPrints.Any() && o.ScopeLines.Any(l => ids.Contains(l.RecordId)))
+            .ToListAsync(cancellationToken);
+        var prints = orders.SelectMany(o => o.InspectionPrints, (o, p) => (Print: p, o.ScopeLines.First(l => l.Id == p.LineId).RecordId))
+            .Where(p => ids.Contains(p.RecordId)).ToDictionary(p => p.Print.Id);
+        var logged = prints.Keys.ToList();
+        var outputs = await db.RecordOutputs.AsNoTracking()
+            .Where(o => o.AgencyId == access.AgencyId && o.Outcome == RecordOutputs.Completed && logged.Contains(o.Id))
+            .Select(o => new { o.Id, o.Format, o.Year, o.Number, o.ByUserId, o.AtUtc })
+            .ToListAsync(cancellationToken);
+        foreach (var o in outputs)
+            found.Add(CourtOrders.InspectionPrintCopy, o.Id, 0, reach.LinesOf(prints[o.Id].RecordId), prints[o.Id].Print.ReleasedTo ?? prints[o.Id].Print.InspectorName,
+                o.AtUtc, RecordOutputs.FormatLabel(o.Format), RecordOutputs.FormatNumber(o.Year, o.Number), o.ByUserId);
     }
 
     /// <summary>

@@ -235,9 +235,12 @@ public sealed class InterfaceReleaseTests
             foreach (var disposition in CourtOrders.Dispositions.Append("a-later-disposition"))
                 foreach (var retainClosed in new bool?[] { null, true, false })
                 {
-                    var leavesItInUse = disposition is CourtOrders.Restrict or CourtOrders.Exempt || (disposition == CourtOrders.Retain && retainClosed == false);
+                    // An inspection order lets somebody see a sealed record (3.3, D19): the seal holds the record, and the order must not once it is lifted.
+                    var leavesItInUse = disposition is CourtOrders.Restrict or CourtOrders.Exempt or CourtOrders.Inspect
+                        || (disposition == CourtOrders.Retain && retainClosed == false);
                     Assert.Equal(!ordersNothing.Contains(status) && status != CourtOrders.Verified && !leavesItInUse,
-                        ArrestForBookingReader.TakesAway(status, disposition, retainClosed));
+                        ArrestForBookingReader.TakesAway(status, disposition, retainClosed, isLifted: false));
+                    Assert.False(ArrestForBookingReader.TakesAway(status, disposition, retainClosed, isLifted: true));
                     Assert.Equal(!ordersNothing.Contains(status) && disposition == CourtOrders.Restrict,
                         ArrestForBookingReader.Restricts(status, disposition, isLifted: false));
                     Assert.False(ArrestForBookingReader.Restricts(status, disposition, isLifted: true));
