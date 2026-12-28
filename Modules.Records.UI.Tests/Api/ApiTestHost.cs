@@ -384,7 +384,14 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return true;
     });
 
-    private async Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send)
+    private Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send) =>
+        InApiScopeAsync(account, services => send(services.GetRequiredService<MediatR.ISender>()));
+
+    /// <summary>
+    /// Test arrangement only: runs <paramref name="act"/> with the services of a request scope that is
+    /// <paramref name="account"/>'s API request, as <see cref="SendAsAsync{T}(TestAccount, MediatR.IRequest{T})"/> makes it.
+    /// </summary>
+    public async Task<T> InApiScopeAsync<T>(TestAccount account, Func<IServiceProvider, Task<T>> act)
     {
         using var scope = Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -405,7 +412,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             // The agency a new session of the account works in (classic B0, D3, D4), as SessionStateMiddleware would put it.
             if (await services.GetRequiredService<ActiveAgencySwitcher>().NewSessionAsync(user, http.User, CancellationToken.None) is { } active)
                 http.Features.Set(active);
-            return await send(services.GetRequiredService<MediatR.ISender>());
+            return await act(services);
         }
         finally
         {

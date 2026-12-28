@@ -1053,6 +1053,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // the row of a request whose transaction was rolled back does not say that its change was saved.
         if (changeRowsAdded && Database.CurrentTransaction is null)
             AuditScope.Current?.MarkChangeRowsWritten();
+        else if (changeRowsAdded)
+            KeptDeliveries?.NoteChangeRows();
 
         // Clear events only after successful save
         foreach (var entity in domainEntities)
@@ -1073,7 +1075,14 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             // jurisdiction in its log line, not none.
             tenantId ??= contentChanges[0].JurisdictionId;
         }
-        if (domainEvents.Count > 0)
+        if (domainEvents.Count > 0 && KeptDeliveries is { } kept)
+        {
+            // A shared save (roadmap 4.13, E20 step 5): nothing is delivered before its commit. The outbox rows are
+            // written with the save; the events are kept and dispatched once, on an ordinary context, after it
+            // (DeliverKeptAsync), so no handler runs inside the open transaction or on this context.
+            kept.Keep(domainEvents, outboxMessages, tenantId);
+        }
+        else if (domainEvents.Count > 0)
         {
             var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
             // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
@@ -1088,6 +1097,27 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// While this context is a shared save's (<see cref="SharedSaveScope"/>, roadmap 4.13, E20): where its saves keep
+    /// their events instead of dispatching them. Null on every other context.
+    /// </summary>
+    internal SharedSaveScope.KeptDeliveries? KeptDeliveries { get; set; }
+
+    /// <summary>
+    /// Delivers the events a shared save kept, after its commit, on this ordinary context: dispatched once and their
+    /// outbox rows marked, as a save does for its own (<see cref="DispatchCommittedEventsAsync"/>,
+    /// <see cref="MarkDeliveredAsync"/>). What cannot be delivered is the outbox processor's, as there.
+    /// </summary>
+    internal async Task DeliverKeptAsync(IReadOnlyList<IDomainEvent> domainEvents, IReadOnlyList<OutboxMessage> outboxMessages, Guid? tenantId)
+    {
+        var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
+        var deliveredIn = TryGetCurrentTenantId();
+        await MarkDeliveredAsync(delivered
+            .Select(index => outboxMessages[index])
+            .Where(message => message.JurisdictionId == deliveredIn)
+            .ToList());
     }
 
     /// <summary>
