@@ -793,6 +793,46 @@ public static class SettingsCatalog
         },
 
         // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        // The probable cause affidavit's closing words (post-MVP item 12, PR 2, Documents/specs/narrative-kinds.md).
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitForm,
+            Area = SettingAreas.Arrests,
+            Title = "How a probable cause affidavit ends",
+            Description = "Oath: the affidavit prints a line for the person who gives the oath (\"Sworn to and subscribed before me\"). " +
+                          "Declaration: it prints the officer's declaration under penalty of perjury instead, with no oath line, and the " +
+                          "officer may still choose the oath for one document. Ask your magistrates and your prosecutor before choosing the " +
+                          "declaration: no Texas ruling was found on an unsworn declaration as an officer's probable cause affidavit, and the justice courts' training center says " +
+                          "the affidavit must be sworn. The wording is the one for an employee of a state agency, a city or a county.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AffidavitForms.Oath, "Oath: sworn before somebody who may give one"),
+                                    (AffidavitForms.Declaration, "Declaration under penalty of perjury")),
+            // Where the state has no declaration there is nothing to choose: every affidavit ends with the oath.
+            DefaultFor = s => s.Affidavit.HasDeclarationForm ? AffidavitForms.Oath : null,
+            AppliesIn = s => s.Affidavit.HasDeclarationForm,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.AffidavitForm, AffidavitForms.All),
+            LegalBasisFor = s => s.Affidavit.DeclarationLaw is { } law
+                ? $"An unsworn declaration under penalty of perjury may be used in place of an affidavit ({law}), except for an oath that must be taken before a specified official other than a notary."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitAddedLine,
+            Area = SettingAreas.Arrests,
+            Title = "A line your agency adds to its probable cause affidavits",
+            Description = "Printed after the statement and above the officer's signature, so the officer swears to it with the rest. It adds " +
+                          "to the wording and takes nothing out. A print made before a change must be made again before it can be marked as sworn. " +
+                          $"Have your agency's attorney read the wording. At most {ConfigurationKeys.MaxAffidavitAddedLineLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxAffidavitAddedLineLength,
+            UnsetMeans = "Nothing is added",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxAffidavitAddedLineLength ? null
+                : $"AffidavitAddedLine is the agency's own line on a probable cause affidavit, from 1 to {ConfigurationKeys.MaxAffidavitAddedLineLength} characters. Reset the setting to add nothing.",
+            FixedWordsFor = s => [.. s.Affidavit.Wording.Select(w => new SettingWords(w.Where, w.Text, w.Law))],
+        },
         new()
         {
             Key = ConfigurationKeys.ArrestReportDays,

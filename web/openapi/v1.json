@@ -706,6 +706,279 @@
         ],
         "type": "object"
       },
+      "AffidavitChargeLineDto": {
+        "properties": {
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offense": {
+            "type": "string"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "offense",
+          "statute",
+          "level"
+        ],
+        "type": "object"
+      },
+      "AffidavitChoicesRequest": {
+        "properties": {
+          "affiantIsWriter": {
+            "default": false,
+            "type": "boolean"
+          },
+          "chargeLineIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "form": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AffidavitFirstMarkingDto": {
+        "properties": {
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "swornAt",
+          "oathGiverName",
+          "oathGiverTitle",
+          "declarationCounty"
+        ],
+        "type": "object"
+      },
+      "AffidavitPrintDto": {
+        "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "form": {
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "printedAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          },
+          "printedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileId",
+          "outputNumber",
+          "printedAt",
+          "printedBy",
+          "form",
+          "isCurrent",
+          "canOpen"
+        ],
+        "type": "object"
+      },
+      "AffidavitSwornDto": {
+        "properties": {
+          "correctedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "correctedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correctionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "first": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AffidavitFirstMarkingDto"
+              }
+            ]
+          },
+          "markedAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          },
+          "markedBy": {
+            "type": "string"
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signedFileId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signedHow": {
+            "type": "string"
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "signedHow",
+          "swornAt",
+          "oathGiverName",
+          "oathGiverTitle",
+          "declarationCounty",
+          "signedFileId",
+          "markedBy",
+          "markedAt",
+          "correctionReason",
+          "correctedBy",
+          "correctedAt",
+          "first"
+        ],
+        "type": "object"
+      },
+      "AffidavitSwornRequest": {
+        "properties": {
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "swornAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AgencyChoiceResponse": {
         "properties": {
           "code": {
@@ -1266,6 +1539,15 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "fixedWords": {
+            "items": {
+              "$ref": "#/components/schemas/SettingWords"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "inheritedSource": {
@@ -2262,6 +2544,193 @@
         ],
         "type": "object"
       },
+      "ArrestAffidavitDto": {
+        "properties": {
+          "affiant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affiantIsWriter": {
+            "type": "boolean"
+          },
+          "affiantUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotPrint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeLineIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "form": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownForm": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/AffidavitPrintDto"
+            },
+            "type": "array"
+          },
+          "printsAsDraft": {
+            "type": "boolean"
+          },
+          "replacedByNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "replacesNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/NarrativeDto"
+          },
+          "sworn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AffidavitSwornDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "state",
+          "replacesNumber",
+          "replacedByNumber",
+          "statement",
+          "chargeLineIds",
+          "affiantIsWriter",
+          "affiantUserId",
+          "affiant",
+          "form",
+          "ownForm",
+          "missing",
+          "cannotPrint",
+          "printsAsDraft",
+          "prints",
+          "sworn"
+        ],
+        "type": "object"
+      },
+      "ArrestAffidavitsDto": {
+        "properties": {
+          "affidavits": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestAffidavitDto"
+            },
+            "type": "array"
+          },
+          "agencyForm": {
+            "type": "string"
+          },
+          "arrestingOfficer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canWrite": {
+            "type": "boolean"
+          },
+          "chargeLines": {
+            "items": {
+              "$ref": "#/components/schemas/AffidavitChargeLineDto"
+            },
+            "type": "array"
+          },
+          "notOffered": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "oathNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "writerChoosesForm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "canWrite",
+          "notOffered",
+          "writerChoosesForm",
+          "agencyForm",
+          "oathGiverTitles",
+          "oathNote",
+          "chargeLines",
+          "arrestingOfficer",
+          "timeZoneId",
+          "affidavits"
+        ],
+        "type": "object"
+      },
       "ArrestAmendmentDto": {
         "properties": {
           "amendmentId": {
@@ -2699,6 +3168,16 @@
               },
               {
                 "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "swornAffidavit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SwornAffidavitDto"
               }
             ]
           },
@@ -41757,6 +42236,17 @@
         ],
         "type": "object"
       },
+      "PrintAffidavitRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PrintEvidenceChainRequest": {
         "properties": {
           "recipient": {
@@ -55161,6 +55651,28 @@
           "Refused"
         ]
       },
+      "SettingWords": {
+        "properties": {
+          "law": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "where",
+          "text",
+          "law"
+        ],
+        "type": "object"
+      },
       "ShareRequest": {
         "properties": {
           "expectedVersion": {
@@ -55552,6 +56064,18 @@
           "displayName",
           "isRetired"
         ],
+        "type": "object"
+      },
+      "StartAffidavitRequest": {
+        "properties": {
+          "replacesAffidavitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "StartAmendmentRequest": {
@@ -57186,6 +57710,26 @@
           "name",
           "dependsOn",
           "dependsOnName"
+        ],
+        "type": "object"
+      },
+      "SwornAffidavitDto": {
+        "properties": {
+          "isDeclaration": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "number",
+          "swornAt",
+          "isDeclaration"
         ],
         "type": "object"
       },
@@ -66512,6 +67056,333 @@
           }
         },
         "summary": "What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits": {
+      "get": {
+        "description": "Needs records.read. title is what the state's law calls the document. Each affidavit has its statement (a narrative: lock, save and delete it through the narrative endpoints while state is Draft), the charge lines ticked, the affiant, the closing words (form: Oath or Declaration), its kept prints and, once sworn, how, when and before whom. missing lists what a print would lack (a warning, not a refusal) and is null for a reader who may not print; printsAsDraft says a print would be marked DRAFT and kept nowhere; a print's isCurrent says the affidavit still reads as that print, so it can be marked as the one signed. notOffered says why none is written on this arrest (a juvenile's, or one a court sealed, said to its custodian of records alone) and cannotPrint why this one is neither printed nor marked. An affidavit never shows among the arrest's narratives.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's probable cause affidavits, with what each still misses before printing",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Every charge of the arrest is ticked to begin with. replacesAffidavitId names a sworn affidavit of this arrest: the new one starts from its statement and choices, and both are kept. Refused on a juvenile's arrest (422 arrest.affidavit.juvenile), for one that is not sworn (arrest.affidavit.replaces.not-sworn) and for one already being replaced (arrest.affidavit.replaces.already). Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartAffidavitRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Start an affidavit on the arrest, or one that replaces a sworn one",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/files/{fileId}": {
+      "get": {
+        "description": "Needs records.print and what printing the affidavit needs. Audited as an export of the arrest. A print made before a victim of a linked incident had a pseudonym is opened only by a user who may see the victim's name (422 arrest.affidavit.pseudonym).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The kept PDF of one print, byte for byte: of a sworn affidavit, the paper that was signed",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}": {
+      "put": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. affiantIsWriter makes the caller the affiant in place of the arresting officer. form is sent only where writerChoosesForm is true (422 arrest.affidavit.form.agency otherwise). A charge line that is not the arrest's is 422 arrest.affidavit.charge; a sworn affidavit is 422 arrest.affidavit.sworn.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitChoicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save which charges it alleges, whether the writer is the affiant, and its closing words",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}/print": {
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Also needs records.print, arrest.read, name.read and charge.read, and incident.read and location.read where the arrest has an incident or a place: it is printed whole or not at all (403). The filled parts are read again from the arrest. With no statement or no affiant it is marked DRAFT and no file is kept. The names the arrest's incidents protect are replaced as on every print; where the arrested person is such a victim it is refused (422 arrest.affidavit.protected-accused). A sworn affidavit is not printed again (422 arrest.affidavit.sworn.print): open its signed print. Optional body: recipient. Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records). Where only its primary incident is sealed it is 403.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintAffidavitRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the affidavit to be signed on paper (PDF); the print's file is kept",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}/sworn": {
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Needs what printing needs. fileId is the print that was signed; it is refused when the statement or a filled part has changed since that print (422 arrest.affidavit.changed). An oath takes who gave it (oathGiverName, with a title; not the affiant: 422 arrest.affidavit.oath-giver.affiant); a declaration takes the county and nobody else. swornAt is the clock in the arrest's zone (timeZoneId), not in the future (422 arrest.affidavit.sworn-at.future). From then on the statement is locked, the signed print's file is the affidavit, and the other prints' files are deleted. Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitSwornRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record that a print came back signed: when, and before whom",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "put": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. The signed paper, its file and the statement do not change, and sworn is never taken back. reason is required (400 validation, on reason); a correction that changes nothing is 422 arrest.affidavit.correction.nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitSwornRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct a mistake in the marking of a sworn affidavit, with the reason",
         "tags": [
           "Arrests"
         ]

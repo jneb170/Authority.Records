@@ -151,6 +151,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.EvidenceHoldReleases, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceDispositionRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.ArrestAffidavits, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddAffidavitPrintsByPrinter(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddContactHoldsByPlacer(jurisdictionId, cutoff, perCreator, cancellationToken);
@@ -230,6 +232,17 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         foreach (var row in rows)
             perCreator[row.PlacedBy] = perCreator.GetValueOrDefault(row.PlacedBy) + row.Count;
     }
+
+    private async Task AddAffidavitPrintsByPrinter(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.ArrestAffidavitFiles
+            .Where(f => f.JurisdictionId == jurisdictionId && f.CreatedAtUtc >= cutoff)
+            .GroupBy(f => f.PrintedByUserId)
+            .Select(g => new { PrintedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.PrintedBy] = perCreator.GetValueOrDefault(row.PrintedBy) + row.Count;
+    }
 }
 
 /// <summary>
@@ -266,12 +279,15 @@ internal static class DemoCreates
             + await CountSince(db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
             + await CountSince(db.EvidenceDispositionRequests, userId, cutoff, cancellationToken)
             + await CountSince(db.Attachments, userId, cutoff, cancellationToken)
+            + await CountSince(db.ArrestAffidavits, userId, cutoff, cancellationToken)
+            + await AffidavitPrintsKeptSince(db, userId, cutoff, cancellationToken)
             + await ResponsesLoadedSince(db, userId, cutoff, cancellationToken)
             + await ScansRecordedSince(db, userId, cutoff, cancellationToken)
             + await ContactHoldsPlacedSince(db, userId, cutoff, cancellationToken);
     }
 
-    // The three that are no aggregates, each as the count of all visitors has it (AddResponsesByLoader, AddScansByRecorder, AddContactHoldsByPlacer).
+    // The four that are no aggregates, each as the count of all visitors has it (AddResponsesByLoader, AddScansByRecorder, AddContactHoldsByPlacer,
+    // AddAffidavitPrintsByPrinter).
     private static Task<int> ResponsesLoadedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
         db.NibrsSubmissionResponses.CountAsync(r => r.LoadedByUserId == userId && r.LoadedAtUtc >= cutoff, cancellationToken);
 
@@ -282,6 +298,10 @@ internal static class DemoCreates
 
     private static Task<int> ContactHoldsPlacedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
         db.FieldContactHolds.CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
+
+    /// <summary>The prints of affidavits the user made that are kept (post-MVP item 12, PR 2): each stores its PDF.</summary>
+    private static Task<int> AffidavitPrintsKeptSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        db.ArrestAffidavitFiles.CountAsync(f => f.PrintedByUserId == userId && f.CreatedAtUtc >= cutoff, cancellationToken);
 
     private static Task<int> CountSince<T>(
         DbSet<T> set, Guid userId, DateTime cutoff, CancellationToken cancellationToken)

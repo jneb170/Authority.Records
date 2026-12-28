@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 
@@ -44,6 +45,19 @@ public sealed class GetNarrativesByOwnerHandler
             select new { narrative, link.IsSupplement };
 
         var results = await query.ToListAsync(cancellationToken);
+
+        // The statement of an affidavit is listed with the affidavits, never among the narratives (post-MVP item 12, PR 2).
+        if (request.OwnerType == NarrativeOwnerTypes.Arrest && results.Count > 0)
+        {
+            var listed = results.Select(r => r.narrative.Id).ToList();
+            var statements = (await _dbContext.ArrestAffidavits.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.ArrestId == request.OwnerId && listed.Contains(a.NarrativeId)).Select(a => a.NarrativeId).ToListAsync(cancellationToken)).ToHashSet();
+            results = [.. results.Where(r => statements.Contains(r.narrative.Id) == request.Affidavits)];
+        }
+        else if (request.Affidavits)
+        {
+            results = [];
+        }
 
         // A supplement's review state, from its link (1.1 PR 6): the aggregate, so a screen never offers a change the
         // save-time freeze would refuse.

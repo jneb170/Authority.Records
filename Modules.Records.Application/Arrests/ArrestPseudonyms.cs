@@ -58,7 +58,7 @@ internal static class ArrestPseudonyms
         "A warrant that this arrest served, or the reason its lock was taken over for, holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string FileHeldMessage =
-        "This arrest has a file (it may be a removed one) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "This arrest has a file (it may be a removed one, or a kept print of an affidavit) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     /// <summary>
     /// What taking the arrest off <paramref name="incidentIds"/> asks, before the caller saves: refused for one from whom something of the
@@ -77,7 +77,9 @@ internal static class ArrestPseudonyms
             .Select(l => l.NarrativeId).Distinct().ToListAsync(cancellationToken);
         // A removed file too: whoever may remove one may restore it.
         var hasFiles = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
-            .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken);
+            .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken)
+            // And a kept print of an affidavit, which reads as it did when it was made.
+            || await db.ArrestAffidavitFiles.AsNoTracking().AnyAsync(f => f.ArrestId == arrestId, cancellationToken);
         // What a reviewer wrote, why an approved report was changed, and why the arrest's lock was taken over (a narrative's: LeaveNarrativesAsync):
         // an amendment's reason on an approved report alone, and otherwise only in the audit log, whose viewers withhold it while the arrest is
         // on the incident (AuditLogPseudonyms), as the notice to whoever lost the lock does (GetLockTakeoverNoticeHandler). No form sends any

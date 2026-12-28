@@ -249,6 +249,9 @@ internal sealed class ArrestReportBuilder(
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
                 $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
+            // Post-MVP item 12, PR 2: an affidavit is a document of its own, so this report names each with its state, not its text.
+            var affidavits = await Arrests.Affidavits.AffidavitLines.OfArrestAsync(db, arrest.Id, p.State.Affidavit.Title, p.Time, cancellationToken);
+            blocks.AddRange(affidavits.Select(line => new ReportNote(line)));
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
         }
 

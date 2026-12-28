@@ -84,6 +84,8 @@ public static class ArrestReviewSupport
         var locked = await (
                 from link in db.NarrativeLinks.AsNoTracking()
                 where link.OwnerType == NarrativeOwnerTypes.Arrest && link.OwnerId == arrestId
+                      // An affidavit's statement is no part of the report (post-MVP item 12, PR 2): it is written while the report is reviewed.
+                      && !db.ArrestAffidavits.Any(a => a.NarrativeId == link.NarrativeId)
                 join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
                 where narrative.LockedByUserId != null && narrative.LockedAtUtc != null
                 select new { narrative.Id, narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })

@@ -1423,6 +1423,9 @@ internal static partial class DemoDataset
                         ExpectedVersion: version,
                         Officers: officers));
                 });
+            // Last: it names the arresting officer, the charges and the place as they now are.
+            if (s.Key == SwornAffidavitArrest)
+                await Step($"write the affidavit of arrest {s.Key}", () => SwearAffidavitAsync(sender, arrest.Id));
         }
 
         /// <summary>

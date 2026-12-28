@@ -102,6 +102,7 @@ import { fromRead, sameLines } from './chargeLines';
 import { useChargeLineErrors } from './useChargeLineErrors';
 import { ArrestLocation } from './ArrestLocation';
 import { ArrestCustody } from './ArrestCustody';
+import { AffidavitSection } from './AffidavitSection';
 import { ArrestTracking } from './ArrestTracking';
 import { arrestTypeHelp } from './arrestTypes';
 import { NarrativesSection } from '../../components/NarrativesSection';
@@ -1313,6 +1314,16 @@ function ArrestEditor({
               settings={settings}
               unsaved={handover?.unsavedCustody}
               onSaved={() => setCustodyUnsaved(false)}
+            />
+          )}
+          {/* The probable cause affidavit (post-MVP item 12, PR 2): saved by itself, whatever the arrest's lock and review say. */}
+          {can.narratives && unlessDeleted(queryClient, arrest.id)() && (
+            <AffidavitSection
+              arrestId={arrest.id}
+              user={user}
+              settings={settings}
+              arrestingOfficerId={arrest.officers?.find((o) => o.role === 'Arresting')?.userId}
+              hasUnsavedChanges={dirty}
             />
           )}
           {/* Where the agency's rules send it (roadmap 1G.0 PR 14): nothing where none is for it. */}
